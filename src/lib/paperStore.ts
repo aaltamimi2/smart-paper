@@ -1,0 +1,249 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  onSnapshot,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from './firebase';
+import type {
+  PaperAssetRecord,
+  PaperAudioRecord,
+  PaperDocument,
+} from '../types/paper';
+
+const PAPERS_COL = 'papers';
+const ASSETS_COL = 'paper_assets';
+const AUDIO_COL = 'paper_audio';
+
+// Light browser IndexedDB cache for instant offline/mobile audio replay
+const IDB_NAME = 'smart_paper_audio_cache_v1';
+const IDB_STORE = 'audio_chunks';
+
+function openAudioIdb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const database = req.result;
+        if (!database.objectStoreNames.contains(IDB_STORE)) {
+          database.createObjectStore(IDB_STORE, { keyPath: 'cacheKey' });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function getCachedAudioLocal(cacheKey: string): Promise<PaperAudioRecord | null> {
+  const idb = await openAudioIdb();
+  if (!idb) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = idb.transaction(IDB_STORE, 'readonly');
+      const store = tx.objectStore(IDB_STORE);
+      const req = store.get(cacheKey);
+      req.onsuccess = () => resolve(req.result?.record || null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function setCachedAudioLocal(cacheKey: string, record: PaperAudioRecord): Promise<void> {
+  const idb = await openAudioIdb();
+  if (!idb) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = idb.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put({ cacheKey, record, savedAt: Date.now() });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export function subscribeUserPapers(
+  ownerId: string,
+  onChange: (papers: PaperDocument[]) => void,
+  onError?: (message: string) => void
+): Unsubscribe {
+  const q = query(collection(db, PAPERS_COL), where('ownerId', '==', ownerId));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: PaperDocument[] = [];
+      snap.forEach((docSnap) => {
+        const data = docSnap.data() as Omit<PaperDocument, 'id'>;
+        items.push({ ...data, id: docSnap.id });
+      });
+      items.sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+      onChange(items);
+    },
+    (err) => {
+      if (onError) {
+        onError(err.message);
+      }
+      try {
+        handleFirestoreError(err, OperationType.LIST, PAPERS_COL);
+      } catch {
+        // Logged via structured FirestoreErrorInfo
+      }
+    }
+  );
+}
+
+export async function saveCompiledPaper(
+  paper: PaperDocument,
+  assets: PaperAssetRecord[]
+): Promise<void> {
+  const paperPath = `${PAPERS_COL}/${paper.id}`;
+  const { isSample: _skip, id: _id, ...docBody } = paper;
+  try {
+    await setDoc(doc(db, PAPERS_COL, paper.id), docBody);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, paperPath);
+  }
+
+  for (const asset of assets) {
+    const assetDocId = `${paper.id}__${asset.assetKey}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const assetPath = `${ASSETS_COL}/${assetDocId}`;
+    const payload: Omit<PaperAssetRecord, 'id'> = {
+      ownerId: paper.ownerId,
+      paperId: paper.id,
+      assetKey: asset.assetKey,
+      kind: asset.kind,
+      pageNumber: asset.pageNumber,
+      dataUrl: asset.dataUrl,
+      width: asset.width,
+      height: asset.height,
+      createdAt: asset.createdAt || Date.now(),
+    };
+    try {
+      await setDoc(doc(db, ASSETS_COL, assetDocId), payload);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, assetPath);
+    }
+  }
+}
+
+export async function loadPaperAssets(
+  ownerId: string,
+  paperId: string
+): Promise<Record<string, PaperAssetRecord>> {
+  const q = query(
+    collection(db, ASSETS_COL),
+    where('ownerId', '==', ownerId),
+    where('paperId', '==', paperId)
+  );
+  try {
+    const snap = await getDocs(q);
+    const map: Record<string, PaperAssetRecord> = {};
+    snap.forEach((d) => {
+      const rec = d.data() as PaperAssetRecord;
+      map[rec.assetKey] = { ...rec, id: d.id };
+    });
+    return map;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, ASSETS_COL);
+  }
+}
+
+export async function loadPaperAudioMap(
+  ownerId: string,
+  paperId: string,
+  voiceId: string
+): Promise<Record<string, PaperAudioRecord>> {
+  const q = query(
+    collection(db, AUDIO_COL),
+    where('ownerId', '==', ownerId),
+    where('paperId', '==', paperId)
+  );
+  try {
+    const snap = await getDocs(q);
+    const map: Record<string, PaperAudioRecord> = {};
+    snap.forEach((d) => {
+      const rec = d.data() as PaperAudioRecord;
+      if (rec.voiceId === voiceId) {
+        map[rec.segmentId] = { ...rec, id: d.id };
+      }
+    });
+    return map;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, AUDIO_COL);
+  }
+}
+
+export async function savePaperAudioChunk(record: PaperAudioRecord): Promise<void> {
+  const safeId = `${record.paperId}__${record.segmentId}__${record.voiceId}__${record.modelId}`.replace(
+    /[^a-zA-Z0-9_-]/g,
+    '_'
+  );
+  const path = `${AUDIO_COL}/${safeId}`;
+  // Stay safely beneath Firestore's 1 MiB document size cap
+  if (record.audioBase64.length > 760_000) {
+    await setCachedAudioLocal(safeId, record);
+    return;
+  }
+  const { id: _id, ...payload } = record;
+  try {
+    await setDoc(doc(db, AUDIO_COL, safeId), payload);
+    await setCachedAudioLocal(safeId, record);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function updatePaperProgress(
+  paperId: string,
+  progressSegmentIndex: number,
+  previousUpdatedAt = 0
+): Promise<void> {
+  const path = `${PAPERS_COL}/${paperId}`;
+  try {
+    await updateDoc(doc(db, PAPERS_COL, paperId), {
+      progressSegmentIndex,
+      updatedAt: Math.max(Date.now(), previousUpdatedAt),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deletePaperCascade(ownerId: string, paperId: string): Promise<void> {
+  try {
+    const assetSnap = await getDocs(
+      query(
+        collection(db, ASSETS_COL),
+        where('ownerId', '==', ownerId),
+        where('paperId', '==', paperId)
+      )
+    );
+    await Promise.all(assetSnap.docs.map((d) => deleteDoc(d.ref)));
+
+    const audioSnap = await getDocs(
+      query(
+        collection(db, AUDIO_COL),
+        where('ownerId', '==', ownerId),
+        where('paperId', '==', paperId)
+      )
+    );
+    await Promise.all(audioSnap.docs.map((d) => deleteDoc(d.ref)));
+
+    await deleteDoc(doc(db, PAPERS_COL, paperId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `${PAPERS_COL}/${paperId}`);
+  }
+}

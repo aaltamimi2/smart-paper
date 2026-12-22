@@ -1,0 +1,165 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection papers (ID: paperId) -> ownerId: string (required, immutable, <=128), title: string (required, 1..400),
+//   authors: string (required, <=600), venue: string (required, <=200), abstract: string (required, <=4000),
+//   sourceType: string ('pdf'|'arxiv', immutable), sourceRef: string (<=300, immutable), pageCount: number (1..500),
+//   status: string ('compiling'|'ready'|'error'), mathMode: string ('professor'|'guided'|'strict'),
+//   figureInterludes: bool, chapters: list (<=100), symbolRegistry: list (<=100), pronunciationGlossary: list (<=100),
+//   segments: list (<=300), estimatedDurationMs: number (0..36000000), progressSegmentIndex: number (0..300),
+//   createdAt: number (>0, immutable), updatedAt: number (>0).
+// - Collection paper_assets (ID: paperId__assetKey) -> ownerId: string (immutable, <=128), paperId: string (immutable, <=128),
+//   assetKey: string (immutable, 1..128), kind: string ('page'|'figure'|'table'), pageNumber: number (1..500),
+//   dataUrl: string (1..750000, data:image/...), width: number (1..4096), height: number (1..4096), createdAt: number (>0, immutable).
+// - Collection paper_audio (ID: paperId__segmentId__voiceId) -> ownerId: string (immutable, <=128), paperId: string (immutable, <=128),
+//   segmentId: string (immutable, 1..128), voiceId: string (immutable, 1..128), modelId: string (1..128),
+//   mimeType: string ('audio/mpeg'|'audio/mp3'|'audio/wav'|'audio/ogg'), audioBase64: string (1..800000),
+//   durationMs: number (100..600000), wordTimings: list (<=1500), createdAt: number (>0, immutable).
+//
+// Access Matrix:
+// - papers: get/list/delete -> owner only (resource.data.ownerId == request.auth.uid);
+//   create -> authenticated owner (ownerId == request.auth.uid, progressSegmentIndex == 0);
+//   update -> owner only (immutable: ownerId, createdAt, sourceType, sourceRef).
+// - paper_assets: get/list/delete -> owner only; create -> owner of parent paper; update -> denied (immutable).
+// - paper_audio: get/list/delete -> owner only; create -> owner of parent paper;
+//   update -> owner only (immutable: ownerId, paperId, segmentId, voiceId, createdAt).
+// - All other paths -> denied by default.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function ownsParentPaper(paperId) {
+      return paperId is string
+        && paperId.size() > 0
+        && paperId.size() <= 128
+        && exists(/databases/$(database)/documents/papers/$(paperId))
+        && get(/databases/$(database)/documents/papers/$(paperId)).data.ownerId == request.auth.uid;
+    }
+
+    function isValidPaper(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'authors', 'venue', 'abstract',
+          'sourceType', 'sourceRef', 'pageCount', 'status', 'mathMode',
+          'figureInterludes', 'chapters', 'symbolRegistry', 'pronunciationGlossary',
+          'segments', 'estimatedDurationMs', 'progressSegmentIndex', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'authors', 'venue', 'abstract',
+          'sourceType', 'sourceRef', 'pageCount', 'status', 'mathMode',
+          'figureInterludes', 'chapters', 'symbolRegistry', 'pronunciationGlossary',
+          'segments', 'estimatedDurationMs', 'progressSegmentIndex', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 400
+        && data.authors is string && data.authors.size() <= 600
+        && data.venue is string && data.venue.size() <= 200
+        && data.abstract is string && data.abstract.size() <= 4000
+        && data.sourceType in ['pdf', 'arxiv']
+        && data.sourceRef is string && data.sourceRef.size() <= 300
+        && data.pageCount is number && data.pageCount >= 1 && data.pageCount <= 500
+        && data.status in ['compiling', 'ready', 'error']
+        && data.mathMode in ['professor', 'guided', 'strict']
+        && data.figureInterludes is bool
+        && data.chapters is list && data.chapters.size() <= 100
+        && data.symbolRegistry is list && data.symbolRegistry.size() <= 100
+        && data.pronunciationGlossary is list && data.pronunciationGlossary.size() <= 100
+        && data.segments is list && data.segments.size() <= 300
+        && data.estimatedDurationMs is number && data.estimatedDurationMs >= 0 && data.estimatedDurationMs <= 36000000
+        && data.progressSegmentIndex is number && data.progressSegmentIndex >= 0 && data.progressSegmentIndex <= 300
+        && data.createdAt is number && data.createdAt > 0
+        && data.updatedAt is number && data.updatedAt >= data.createdAt;
+    }
+
+    function isValidPaperAsset(data) {
+      return data.keys().hasAll([
+          'ownerId', 'paperId', 'assetKey', 'kind', 'pageNumber',
+          'dataUrl', 'width', 'height', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'paperId', 'assetKey', 'kind', 'pageNumber',
+          'dataUrl', 'width', 'height', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.paperId is string && data.paperId.size() > 0 && data.paperId.size() <= 128
+        && data.assetKey is string && data.assetKey.size() > 0 && data.assetKey.size() <= 128
+        && data.kind in ['page', 'figure', 'table']
+        && data.pageNumber is number && data.pageNumber >= 1 && data.pageNumber <= 500
+        && data.dataUrl is string && data.dataUrl.size() > 0 && data.dataUrl.size() <= 750000
+        && data.dataUrl.matches('^data:image/.*')
+        && data.width is number && data.width >= 1 && data.width <= 4096
+        && data.height is number && data.height >= 1 && data.height <= 4096
+        && data.createdAt is number && data.createdAt > 0;
+    }
+
+    function isValidPaperAudio(data) {
+      return data.keys().hasAll([
+          'ownerId', 'paperId', 'segmentId', 'voiceId', 'modelId',
+          'mimeType', 'audioBase64', 'durationMs', 'wordTimings', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'paperId', 'segmentId', 'voiceId', 'modelId',
+          'mimeType', 'audioBase64', 'durationMs', 'wordTimings', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.paperId is string && data.paperId.size() > 0 && data.paperId.size() <= 128
+        && data.segmentId is string && data.segmentId.size() > 0 && data.segmentId.size() <= 128
+        && data.voiceId is string && data.voiceId.size() > 0 && data.voiceId.size() <= 128
+        && data.modelId is string && data.modelId.size() > 0 && data.modelId.size() <= 128
+        && data.mimeType in ['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/ogg']
+        && data.audioBase64 is string && data.audioBase64.size() > 0 && data.audioBase64.size() <= 800000
+        && data.durationMs is number && data.durationMs >= 100 && data.durationMs <= 600000
+        && data.wordTimings is list && data.wordTimings.size() <= 1500
+        && data.createdAt is number && data.createdAt > 0;
+    }
+
+    match /papers/{paperId} {
+      allow get, list: if isDocOwner();
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.progressSegmentIndex == 0
+        && isValidPaper(request.resource.data);
+      allow update: if isDocOwner()
+        && isValidPaper(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt', 'sourceType', 'sourceRef'])
+        && request.resource.data.updatedAt >= resource.data.updatedAt;
+      allow delete: if isDocOwner();
+    }
+
+    match /paper_assets/{assetId} {
+      allow get, list: if isDocOwner();
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidPaperAsset(request.resource.data)
+        && ownsParentPaper(request.resource.data.paperId);
+      allow update: if false;
+      allow delete: if isDocOwner();
+    }
+
+    match /paper_audio/{chunkId} {
+      allow get, list: if isDocOwner();
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidPaperAudio(request.resource.data)
+        && ownsParentPaper(request.resource.data.paperId);
+      allow update: if isDocOwner()
+        && isValidPaperAudio(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'paperId', 'segmentId', 'voiceId', 'createdAt']);
+      allow delete: if isDocOwner();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
