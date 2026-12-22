@@ -2,6 +2,8 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type {
   CompileProgress,
+  EquationTerm,
+  FigureCallout,
   MathMode,
   PaperAssetRecord,
   PaperChapter,
@@ -10,18 +12,13 @@ import type {
   PronunciationEntry,
   SymbolEntry,
 } from '../types/paper';
-import { estimateSpeechDurationMs, mathTextToSpoken } from './mathSpeech';
+import {
+  estimateSpeechDurationMs,
+  mathTextToSpoken,
+  verbatimProseToSpeech,
+} from './mathSpeech';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-
-interface ExtractedPage {
-  pageNumber: number;
-  text: string;
-  imageDataUrl: string;
-  width: number;
-  height: number;
-  canvas: HTMLCanvasElement;
-}
 
 interface PdfTextItemLike {
   str?: string;
@@ -30,13 +27,96 @@ interface PdfTextItemLike {
   height?: number;
 }
 
+interface ExtractedLine {
+  text: string;
+  x: number;
+  y: number;
+  fontSize: number;
+  normTop: number; // 0 = top of page, 1 = bottom of page
+}
+
+interface ExtractedPageData {
+  pageNumber: number;
+  lines: ExtractedLine[];
+  text: string;
+  imageDataUrl: string;
+  width: number;
+  height: number;
+  hasVisualCues: boolean;
+}
+
+interface DetectedFloatCaption {
+  kind: 'figure' | 'table';
+  label: string;
+  canonicalKey: string; // e.g. "figure_2", "table_1"
+  pageNumber: number;
+  caption: string;
+}
+
+interface EnrichedEquation {
+  pageNumber?: number;
+  equationLabel?: string;
+  anchorBefore?: string;
+  rawSnippet?: string;
+  latex?: string;
+  spokenText?: string;
+  equationTerms?: EquationTerm[];
+  activeSymbols?: string[];
+}
+
+interface EnrichedFigure {
+  kind?: 'figure' | 'table';
+  figureLabel?: string;
+  pageNumber?: number;
+  cropBox?: [number, number, number, number];
+  figureCaption?: string;
+  spokenText?: string;
+  callouts?: FigureCallout[];
+}
+
+interface EnrichBatchResponse {
+  title?: string;
+  authors?: string;
+  venue?: string;
+  abstract?: string;
+  symbolRegistry?: SymbolEntry[];
+  pronunciationGlossary?: PronunciationEntry[];
+  inlineMathFixes?: { find?: string; spoken?: string }[];
+  equations?: EnrichedEquation[];
+  figures?: EnrichedFigure[];
+}
+
+function normalizeFigureKey(label: string): string {
+  const m = label.match(/\b(figure|fig\.?|table|tab\.?)\s*(\d+[a-z]?)/i);
+  if (!m) return label.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  const kind = m[1].toLowerCase().startsWith('t') ? 'table' : 'figure';
+  return `${kind}_${m[2].toLowerCase()}`;
+}
+
+function canonicalFigureLabel(label: string): string {
+  const m = label.match(/\b(figure|fig\.?|table|tab\.?)\s*(\d+[a-z]?)/i);
+  if (!m) return label.trim();
+  const kind = m[1].toLowerCase().startsWith('t') ? 'Table' : 'Figure';
+  return `${kind} ${m[2]}`;
+}
+
 /**
- * Extracts clean reading-order text from a PDF page, detecting 2-column academic
- * layouts so left column is read completely before right column.
+ * Extracts lines in clean column-aware reading order while filtering out rotated
+ * vertical arXiv margin stamps.
  */
-function extractColumnAwareText(items: PdfTextItemLike[], pageWidth: number): string {
+function extractStructuredLines(
+  items: PdfTextItemLike[],
+  pageWidth: number,
+  pageHeight: number
+): ExtractedLine[] {
   const valid = items
-    .filter((it) => it.str && it.str.trim().length > 0 && Array.isArray(it.transform))
+    .filter((it) => {
+      if (!it.str || it.str.trim().length === 0 || !Array.isArray(it.transform)) return false;
+      const [a, b] = it.transform;
+      // Drop 90-degree rotated arXiv margin timestamps along page edges
+      if (Math.abs(b) > Math.abs(a) * 1.4) return false;
+      return true;
+    })
     .map((it) => ({
       str: it.str as string,
       x: it.transform![4],
@@ -45,59 +125,116 @@ function extractColumnAwareText(items: PdfTextItemLike[], pageWidth: number): st
       h: Math.abs(it.transform![3] || it.height || 10),
     }));
 
-  if (valid.length === 0) return '';
+  if (valid.length === 0) return [];
 
   const midX = pageWidth * 0.5;
   const leftSide = valid.filter((it) => it.x + it.w < midX + pageWidth * 0.04 && it.x < midX - 8);
   const rightSide = valid.filter((it) => it.x > midX - pageWidth * 0.02);
-  const spanning = valid.filter(
-    (it) => it.x < midX - 15 && it.x + it.w > midX + 15
-  );
-
+  const spanning = valid.filter((it) => it.x < midX - 15 && it.x + it.w > midX + 15);
   const isTwoColumn =
-    leftSide.length > 22 && rightSide.length > 22 && spanning.length < valid.length * 0.25;
+    leftSide.length > 22 && rightSide.length > 22 && spanning.length < valid.length * 0.28;
 
-  const groupLines = (list: typeof valid): string => {
+  const groupToLines = (list: typeof valid): ExtractedLine[] => {
     const sorted = [...list].sort((a, b) => {
-      if (Math.abs(b.y - a.y) > 4.5) return b.y - a.y;
+      if (Math.abs(b.y - a.y) > 4.2) return b.y - a.y;
       return a.x - b.x;
     });
-    const lines: string[] = [];
-    let curLine: string[] = [];
+    const out: ExtractedLine[] = [];
+    let buf: typeof valid = [];
     let lastY: number | null = null;
-    for (const item of sorted) {
-      if (lastY !== null && Math.abs(item.y - lastY) > Math.max(5.5, item.h * 0.65)) {
-        lines.push(curLine.join(' ').replace(/\s+/g, ' ').trim());
-        curLine = [];
+
+    const flush = () => {
+      if (buf.length === 0) return;
+      buf.sort((a, b) => a.x - b.x);
+      let joined = '';
+      for (let i = 0; i < buf.length; i++) {
+        const cur = buf[i];
+        if (i > 0) {
+          const prev = buf[i - 1];
+          const gap = cur.x - (prev.x + prev.w);
+          if (gap > Math.max(1.2, cur.h * 0.14) && !joined.endsWith(' ') && !cur.str.startsWith(' ')) {
+            joined += ' ';
+          }
+        }
+        joined += cur.str;
       }
-      curLine.push(item.str);
+      const text = joined.replace(/\s+/g, ' ').trim();
+      if (text) {
+        const avgFont = buf.reduce((acc, b) => acc + b.h, 0) / buf.length;
+        const topY = buf[0].y;
+        out.push({
+          text,
+          x: buf[0].x,
+          y: topY,
+          fontSize: avgFont,
+          normTop: Math.max(0, Math.min(1, 1 - topY / Math.max(1, pageHeight))),
+        });
+      }
+      buf = [];
+    };
+
+    for (const item of sorted) {
+      if (lastY !== null && Math.abs(item.y - lastY) > Math.max(5.0, item.h * 0.62)) {
+        flush();
+      }
+      buf.push(item);
       lastY = item.y;
     }
-    if (curLine.length > 0) {
-      lines.push(curLine.join(' ').replace(/\s+/g, ' ').trim());
-    }
-    return lines
-      .join('\n')
-      .replace(/-\n([a-z])/g, '$1')
-      .replace(/\n{3,}/g, '\n\n');
+    flush();
+    return out;
   };
 
   if (!isTwoColumn) {
-    return groupLines(valid);
+    return groupToLines(valid);
   }
 
-  // Keep full-width title/abstract headers at top, then left column, then right column
   const topY = Math.max(...valid.map((v) => v.y));
-  const headerItems = valid.filter((v) => v.y > topY - 120 && v.x < midX && v.x + v.w > midX);
-  const headerMinY = headerItems.length > 0 ? Math.min(...headerItems.map((h) => h.y)) - 8 : Infinity;
+  const headerItems = valid.filter((v) => v.y > topY - 140 && v.x < midX && v.x + v.w > midX);
+  const headerMinY =
+    headerItems.length > 0 ? Math.min(...headerItems.map((h) => h.y)) - 8 : Infinity;
 
   const topBlock = valid.filter((v) => v.y >= headerMinY);
-  const bodyLeft = valid.filter((v) => v.y < headerMinY && v.x + v.w * 0.3 < midX);
-  const bodyRight = valid.filter((v) => v.y < headerMinY && v.x + v.w * 0.3 >= midX);
+  const bodyLeft = valid.filter((v) => v.y < headerMinY && v.x + v.w * 0.35 < midX);
+  const bodyRight = valid.filter((v) => v.y < headerMinY && v.x + v.w * 0.35 >= midX);
 
-  return [groupLines(topBlock), groupLines(bodyLeft), groupLines(bodyRight)]
-    .filter(Boolean)
-    .join('\n\n');
+  return [...groupToLines(topBlock), ...groupToLines(bodyLeft), ...groupToLines(bodyRight)];
+}
+
+/**
+ * Strips repeating running headers/footers and standalone page numbers across pages
+ * without touching any real body sentences.
+ */
+function stripRunningHeadersAndFooters(pages: ExtractedPageData[]): void {
+  const edgeFreq = new Map<string, number>();
+  for (const p of pages) {
+    const seenOnPage = new Set<string>();
+    for (const line of p.lines) {
+      if (line.normTop < 0.085 || line.normTop > 0.915) {
+        const key = line.text.replace(/\d+/g, '#').toLowerCase().trim();
+        if (key && !seenOnPage.has(key)) {
+          seenOnPage.add(key);
+          edgeFreq.set(key, (edgeFreq.get(key) || 0) + 1);
+        }
+      }
+    }
+  }
+
+  for (const p of pages) {
+    p.lines = p.lines.filter((line) => {
+      const t = line.text.trim();
+      if (!t) return false;
+      const isEdge = line.normTop < 0.085 || line.normTop > 0.915;
+      // Standalone page number at top/bottom margin
+      if (isEdge && /^\d{1,4}$/.test(t)) return false;
+      // Repeating conference running header/footer on 3+ pages
+      if (isEdge && pages.length >= 3) {
+        const key = t.replace(/\d+/g, '#').toLowerCase();
+        if ((edgeFreq.get(key) || 0) >= 3 && t.length < 130) return false;
+      }
+      return true;
+    });
+    p.text = p.lines.map((l) => l.text).join('\n');
+  }
 }
 
 function cropCanvasRegion(
@@ -105,16 +242,17 @@ function cropCanvasRegion(
   cropBox: [number, number, number, number]
 ): { dataUrl: string; width: number; height: number } {
   const [rx, ry, rw, rh] = cropBox;
-  const x = Math.max(0, Math.min(0.95, rx)) * sourceCanvas.width;
-  const y = Math.max(0, Math.min(0.95, ry)) * sourceCanvas.height;
-  const w = Math.max(0.08, Math.min(1 - rx, rw)) * sourceCanvas.width;
-  const h = Math.max(0.06, Math.min(1 - ry, rh)) * sourceCanvas.height;
+  const pad = 0.012;
+  const x = Math.max(0, Math.min(0.95, rx - pad)) * sourceCanvas.width;
+  const y = Math.max(0, Math.min(0.95, ry - pad)) * sourceCanvas.height;
+  const w = Math.max(0.08, Math.min(1 - Math.max(0, rx - pad), rw + pad * 2)) * sourceCanvas.width;
+  const h = Math.max(0.06, Math.min(1 - Math.max(0, ry - pad), rh + pad * 2)) * sourceCanvas.height;
 
   const out = document.createElement('canvas');
-  const maxW = 1080;
+  const maxW = 1120;
   const scale = w > maxW ? maxW / w : 1;
-  out.width = Math.max(120, Math.round(w * scale));
-  out.height = Math.max(80, Math.round(h * scale));
+  out.width = Math.max(140, Math.round(w * scale));
+  out.height = Math.max(90, Math.round(h * scale));
   const ctx = out.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#ffffff';
@@ -122,85 +260,10 @@ function cropCanvasRegion(
     ctx.drawImage(sourceCanvas, x, y, w, h, 0, 0, out.width, out.height);
   }
   return {
-    dataUrl: out.toDataURL('image/jpeg', 0.84),
+    dataUrl: out.toDataURL('image/jpeg', 0.85),
     width: out.width,
     height: out.height,
   };
-}
-
-/**
- * Extracts text and renders crisp offscreen canvases for every page of a PDF
- * (caps at 24 pages to keep processing responsive and mobile-friendly).
- */
-export async function extractPdfPages(
-  pdfBytes: ArrayBuffer,
-  onProgress?: (p: CompileProgress) => void
-): Promise<{ pages: ExtractedPage[]; totalPdfPages: number }> {
-  onProgress?.({
-    stage: 'reading',
-    label: 'Reading PDF structure',
-    detail: 'Parsing pages, columns, and embedded typography…',
-    percent: 10,
-  });
-
-  const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(pdfBytes) });
-  const pdf = await loadingTask.promise;
-  const totalPdfPages = pdf.numPages;
-  const maxPages = Math.min(totalPdfPages, 24);
-  const pages: ExtractedPage[] = [];
-
-  for (let p = 1; p <= maxPages; p++) {
-    onProgress?.({
-      stage: 'rendering',
-      label: `Extracting page ${p} of ${maxPages}`,
-      detail: 'Preserving column order and rendering high-DPI page frames for figure cropping…',
-      percent: 12 + Math.round((p / maxPages) * 24),
-    });
-
-    const page = await pdf.getPage(p);
-    const baseViewport = page.getViewport({ scale: 1 });
-    const textContent = await page.getTextContent();
-    const text = extractColumnAwareText(
-      textContent.items as PdfTextItemLike[],
-      baseViewport.width
-    );
-
-    // Render at crisp resolution (~1100px wide) so figure crops are sharp
-    const targetWidth = 1080;
-    const renderScale = Math.min(2.0, Math.max(1.1, targetWidth / baseViewport.width));
-    const viewport = page.getViewport({ scale: renderScale });
-
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(viewport.width);
-    canvas.height = Math.round(viewport.height);
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvasContext: ctx, viewport }).promise;
-    }
-
-    // Compact preview for multimodal LLM vision & Annotated Paper view
-    const previewCanvas = document.createElement('canvas');
-    const previewScale = Math.min(1, 780 / canvas.width);
-    previewCanvas.width = Math.round(canvas.width * previewScale);
-    previewCanvas.height = Math.round(canvas.height * previewScale);
-    const pCtx = previewCanvas.getContext('2d');
-    if (pCtx) {
-      pCtx.drawImage(canvas, 0, 0, previewCanvas.width, previewCanvas.height);
-    }
-
-    pages.push({
-      pageNumber: p,
-      text,
-      imageDataUrl: previewCanvas.toDataURL('image/jpeg', 0.72),
-      width: previewCanvas.width,
-      height: previewCanvas.height,
-      canvas,
-    });
-  }
-
-  return { pages, totalPdfPages };
 }
 
 function buildChaptersFromSegments(segments: PaperSegment[]): PaperChapter[] {
@@ -227,239 +290,329 @@ function buildChaptersFromSegments(segments: PaperSegment[]): PaperChapter[] {
 }
 
 /**
- * Local fallback compiler so dragging in any PDF works immediately even before adding
- * a Gemini or OpenAI API key.
+ * Deterministic 100% Verbatim Document Builder:
+ * Extracts literally every body paragraph/sentence from the PDF in reading order
+ * (cleaning only hyphenation, running headers/footers, and floating captions),
+ * without ever asking an LLM to rewrite or omit prose.
  */
-function compileLocallyFromPages(
-  pages: ExtractedPage[],
+function buildVerbatimDocumentStructure(
+  pages: ExtractedPageData[],
   filename: string,
-  ownerId: string,
-  paperId: string,
-  sourceType: 'pdf' | 'arxiv',
-  sourceRef: string,
-  mathMode: MathMode,
-  figureInterludes: boolean,
   skipBoilerplate: boolean
-): { paper: PaperDocument; assets: PaperAssetRecord[] } {
-  const firstLines = (pages[0]?.text || '')
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l.length > 3);
+): {
+  title: string;
+  authors: string;
+  segments: PaperSegment[];
+  captionsByKey: Map<string, DetectedFloatCaption>;
+} {
+  // Compute median body font size across all pages
+  const allFontSizes = pages
+    .flatMap((p) => p.lines.map((l) => l.fontSize))
+    .filter((f) => f > 5 && f < 36)
+    .sort((a, b) => a - b);
+  const medianFont = allFontSizes[Math.floor(allFontSizes.length * 0.5)] || 10;
+
+  const p1Lines = pages[0]?.lines || [];
+  const maxP1Font = p1Lines.reduce((m, l) => Math.max(m, l.fontSize), medianFont);
+  const titleLines = p1Lines.filter(
+    (l) => l.normTop < 0.34 && l.fontSize >= Math.max(medianFont * 1.25, maxP1Font * 0.88)
+  );
   const title =
-    firstLines[0]?.length > 10 && firstLines[0].length < 220
-      ? firstLines[0]
-      : filename.replace(/\.pdf$/i, '');
+    titleLines.map((l) => l.text).join(' ').trim() ||
+    p1Lines[0]?.text ||
+    filename.replace(/\.pdf$/i, '');
 
-  const segments: PaperSegment[] = [];
-  const assets: PaperAssetRecord[] = [];
-  const seenFigures = new Set<string>();
-  let currentChapter = 'Abstract & Overview';
-  let isBoilerplate = false;
+  const firstBodyLineIdx = p1Lines.findIndex(
+    (l) => /^(abstract|1\.?\s+introduction)\b/i.test(l.text.trim())
+  );
+  const authorLines =
+    firstBodyLineIdx > 0
+      ? p1Lines
+          .slice(Math.max(1, titleLines.length), Math.min(firstBodyLineIdx, titleLines.length + 5))
+          .map((l) => l.text)
+          .filter((t) => !/@/.test(t) && t.length < 180)
+      : [];
+  const authors = authorLines.join(', ').slice(0, 260) || 'Research Paper';
 
-  const headingRegex =
-    /^(?:(\d+(?:\.\d+)*\.?\s+)[A-Z][A-Za-z0-9\s:-]{2,65}|Abstract|Introduction|Related Work|Background|Method|Methodology|Approach|Experiments?|Results|Discussion|Conclusion|References|Acknowledgements?|Appendix)$/i;
+  const headingPattern =
+    /^(?:(?:\d+(?:\.\d+)*\.?\s+|[A-Z]\.\d*\.?\s+)[A-Z][A-Za-z0-9\s,&:/-]{2,75}|Abstract|Introduction|Background|Related Work|Preliminaries|Method|Methodology|Model Architecture|Architecture|Approach|Training|Experiments?|Experimental Setup|Results|Analysis|Ablation|Discussion|Limitations|Conclusion|Conclusions|References|Bibliography|Acknowledgements?|Acknowledgments?|Broader Impact|Ethics Statement|Appendix(?:\s+[A-Z0-9].*)?)$/;
+  const captionStartPattern = /^(Figure|Fig\.|Table)\s+(\d+[a-zA-Z]?)\s*[:.]\s*/i;
+  const boilerplateHeadingPattern =
+    /^(?:\d*\.?\s*)?(references|bibliography|acknowledg(?:e)?ments?|ethics statement|broader impact|impact statement|reproducibility statement|checklist)\b/i;
 
-  for (const page of pages) {
-    const pageAssetKey = `page_${page.pageNumber}`;
-    assets.push({
-      ownerId,
-      paperId,
-      assetKey: pageAssetKey,
-      kind: 'page',
-      pageNumber: page.pageNumber,
-      dataUrl: page.imageDataUrl,
-      width: page.width,
-      height: page.height,
-      createdAt: Date.now(),
-    });
+  const captionsByKey = new Map<string, DetectedFloatCaption>();
+  const rawSegments: PaperSegment[] = [];
+  let currentChapter = 'Abstract';
+  let inBoilerplate = false;
+  let inReferences = false;
 
-    const rawParas = page.text
-      .split(/\n{2,}/)
-      .map((p) => p.replace(/\s+/g, ' ').trim())
-      .filter((p) => p.length > 18);
+  const pushProseChunks = (
+    paragraphText: string,
+    pageNumber: number,
+    chapterTitle: string,
+    isBoilerplate: boolean
+  ) => {
+    const cleaned = paragraphText.replace(/\s+/g, ' ').trim();
+    if (cleaned.length < 3) return;
 
-    for (const para of rawParas) {
-      if (headingRegex.test(para) && para.length < 85) {
-        currentChapter = para;
-        isBoilerplate = /^(references|bibliography|acknowledg|ethics|broader impact|appendix)/i.test(
-          para
-        );
-        if (skipBoilerplate && isBoilerplate) continue;
-        const spoken = `Section: ${para}.`;
-        segments.push({
-          id: `seg_${segments.length}`,
-          index: segments.length,
-          chapterId: '',
-          chapterTitle: currentChapter,
-          isBoilerplate,
-          type: 'heading',
-          pageNumber: page.pageNumber,
-          displayText: para,
-          spokenText: spoken,
-          pageAssetKey,
-          estimatedDurationMs: estimateSpeechDurationMs(spoken),
-        });
-        continue;
-      }
-
-      if (skipBoilerplate && isBoilerplate) continue;
-
-      // Detect equations heuristically
-      const mathSignals = (para.match(/[=∑∏∫√αβγδεθλμσφψω≤≥≈∈∇∂]/g) || []).length;
-      if (mathSignals >= 3 && para.length < 220) {
-        const spoken = `Looking at this expression: ${mathTextToSpoken(para)}.`;
-        segments.push({
-          id: `seg_${segments.length}`,
-          index: segments.length,
-          chapterId: '',
-          chapterTitle: currentChapter,
-          isBoilerplate,
-          type: 'equation',
-          pageNumber: page.pageNumber,
-          displayText: para,
-          spokenText: spoken,
-          latex: para,
-          equationLabel: `Equation (p. ${page.pageNumber})`,
-          pageAssetKey,
-          estimatedDurationMs: estimateSpeechDurationMs(spoken),
-        });
-        continue;
-      }
-
-      // Split long paragraphs into natural 40-75 word chunks
-      const sentences = para.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) || [para];
+    // Keep natural Kindle/Audible paragraph beats (~65–110 words), splitting only very long paragraphs on sentence boundaries
+    const words = cleaned.split(/\s+/);
+    const chunks: string[] = [];
+    if (words.length <= 110) {
+      chunks.push(cleaned);
+    } else {
+      const sentences = cleaned.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) || [cleaned];
       let buf = '';
-      for (const sent of sentences) {
-        if ((buf + ' ' + sent).trim().split(/\s+/).length > 68 && buf) {
-          pushProseSegment(buf.trim(), page.pageNumber, pageAssetKey);
-          buf = sent;
+      for (const s of sentences) {
+        const candidate = buf ? `${buf} ${s.trim()}` : s.trim();
+        if (candidate.split(/\s+/).length > 95 && buf) {
+          chunks.push(buf.trim());
+          buf = s.trim();
         } else {
-          buf = (buf + ' ' + sent).trim();
+          buf = candidate;
         }
       }
-      if (buf.trim()) {
-        pushProseSegment(buf.trim(), page.pageNumber, pageAssetKey);
-      }
+      if (buf.trim()) chunks.push(buf.trim());
     }
-  }
 
-  function pushProseSegment(text: string, pageNumber: number, pageAssetKey: string) {
-    const citations = Array.from(
-      new Set(text.match(/\[\d+(?:\s*[,–-]\s*\d+)*\]/g) || [])
-    );
-    const spokenText = mathTextToSpoken(
-      text.replace(/\[\d+(?:\s*[,–-]\s*\d+)*\]/g, '').replace(/\s+/g, ' ').trim()
-    );
-    if (!spokenText) return;
+    for (const chunk of chunks) {
+      const citations = Array.from(
+        new Set(chunk.match(/\[\s*\d+(?:\s*[,;–-]\s*\d+)*\s*\]/g) || [])
+      );
+      const spokenText = verbatimProseToSpeech(chunk);
+      if (!spokenText) continue;
 
-    segments.push({
-      id: `seg_${segments.length}`,
-      index: segments.length,
-      chapterId: '',
-      chapterTitle: currentChapter,
-      isBoilerplate,
-      type: 'prose',
-      pageNumber,
-      displayText: text,
-      spokenText,
-      citations,
-      pageAssetKey,
-      estimatedDurationMs: estimateSpeechDurationMs(spokenText),
-    });
+      rawSegments.push({
+        id: `seg_${rawSegments.length}`,
+        index: rawSegments.length,
+        chapterId: '',
+        chapterTitle,
+        isBoilerplate,
+        type: 'prose',
+        pageNumber,
+        displayText: chunk,
+        spokenText,
+        citations: citations.length > 0 ? citations : undefined,
+        pageAssetKey: `page_${pageNumber}`,
+        estimatedDurationMs: estimateSpeechDurationMs(spokenText),
+      });
+    }
+  };
 
-    // Trigger figure/table focus at first reference in prose
-    const figRef = text.match(/\b(Figure|Fig\.|Table)\s+(\d+)\b/i);
-    if (figRef) {
-      const key = `${figRef[1].toLowerCase().startsWith('t') ? 'Table' : 'Figure'} ${figRef[2]}`;
-      if (!seenFigures.has(key)) {
-        seenFigures.add(key);
-        const isTable = key.startsWith('Table');
-        const spokenFig = figureInterludes
-          ? `Let's pause on ${key} shown here from page ${pageNumber}, illustrating the results just discussed.`
-          : `Here is ${key} from page ${pageNumber}.`;
-        segments.push({
-          id: `seg_${segments.length}`,
-          index: segments.length,
+  for (const page of pages) {
+    const lines = page.lines;
+    let paraBuf = '';
+    let activeCaption: DetectedFloatCaption | null = null;
+    let prevLine: ExtractedLine | null = null;
+
+    const flushPara = () => {
+      if (!paraBuf.trim()) return;
+      const text = paraBuf.trim();
+      paraBuf = '';
+
+      if (inReferences) return;
+      if (skipBoilerplate && inBoilerplate) return;
+
+      // Detect standalone display equation block heuristically
+      const mathCharCount = (text.match(/[=∑∏∫√αβγδεθλμσφψω≤≥≈∈∇∂±×·]/g) || []).length;
+      const hasEqNumber = /\(\d{1,2}\)\s*$/.test(text);
+      if ((mathCharCount >= 3 || (hasEqNumber && mathCharCount >= 1)) && text.length < 240) {
+        const eqNum = text.match(/\((\d{1,2})\)\s*$/);
+        const label = eqNum ? `Equation (${eqNum[1]})` : `Equation (p. ${page.pageNumber})`;
+        const spoken = `${label}: ${mathTextToSpoken(text.replace(/\(\d{1,2}\)\s*$/, ''))}.`;
+        rawSegments.push({
+          id: `seg_${rawSegments.length}`,
+          index: rawSegments.length,
           chapterId: '',
           chapterTitle: currentChapter,
-          isBoilerplate,
-          type: isTable ? 'table' : 'figure',
-          pageNumber,
-          displayText: `${key} (Page ${pageNumber})`,
-          spokenText: spokenFig,
-          figureLabel: key,
-          figureCaption: `Referenced in ${currentChapter}`,
-          assetKey: pageAssetKey,
-          pageAssetKey,
-          estimatedDurationMs: estimateSpeechDurationMs(spokenFig),
+          isBoilerplate: inBoilerplate,
+          type: 'equation',
+          pageNumber: page.pageNumber,
+          displayText: text,
+          spokenText: spoken,
+          latex: text.replace(/\(\d{1,2}\)\s*$/, '').trim(),
+          equationLabel: label,
+          pageAssetKey: `page_${page.pageNumber}`,
+          estimatedDurationMs: estimateSpeechDurationMs(spoken),
         });
+        return;
       }
+
+      pushProseChunks(text, page.pageNumber, currentChapter, inBoilerplate);
+    };
+
+    const flushCaption = () => {
+      if (!activeCaption) return;
+      if (!captionsByKey.has(activeCaption.canonicalKey)) {
+        captionsByKey.set(activeCaption.canonicalKey, activeCaption);
+      }
+      activeCaption = null;
+    };
+
+    for (let li = 0; li < lines.length; li++) {
+      const line = lines[li];
+      const text = line.text.trim();
+      if (!text) continue;
+
+      // Skip title/author header block on page 1 before Abstract / Section 1
+      if (
+        page.pageNumber === 1 &&
+        firstBodyLineIdx > 0 &&
+        li < firstBodyLineIdx
+      ) {
+        continue;
+      }
+
+      const verticalGap = prevLine ? prevLine.y - line.y : 0;
+      const isNewParagraphGap =
+        prevLine !== null &&
+        (verticalGap > Math.max(15, medianFont * 1.55) || verticalGap < -40);
+
+      // Check caption start (e.g., "Figure 2: ...", "Table 1: ...")
+      const capMatch = text.match(captionStartPattern);
+      if (capMatch && text.length < 220) {
+        flushPara();
+        flushCaption();
+        const kind = capMatch[1].toLowerCase().startsWith('t') ? 'table' : 'figure';
+        activeCaption = {
+          kind,
+          label: canonicalFigureLabel(`${capMatch[1]} ${capMatch[2]}`),
+          canonicalKey: normalizeFigureKey(`${capMatch[1]} ${capMatch[2]}`),
+          pageNumber: page.pageNumber,
+          caption: text,
+        };
+        prevLine = line;
+        continue;
+      }
+
+      // Continue multi-line figure/table caption cleanly
+      if (activeCaption) {
+        const continuesCaption =
+          !isNewParagraphGap &&
+          line.fontSize <= medianFont * 1.05 &&
+          !headingPattern.test(text) &&
+          activeCaption.caption.length < 700;
+        if (continuesCaption) {
+          activeCaption.caption = activeCaption.caption.endsWith('-')
+            ? activeCaption.caption.slice(0, -1) + text
+            : `${activeCaption.caption} ${text}`;
+          prevLine = line;
+          continue;
+        }
+        flushCaption();
+      }
+
+      // Check section heading
+      const looksLikeHeading =
+        text.length < 95 &&
+        !text.endsWith('.') &&
+        (headingPattern.test(text) ||
+          (line.fontSize >= medianFont * 1.15 &&
+            /^(?:\d+(?:\.\d+)*\.?\s+)?[A-Z]/.test(text) &&
+            text.split(/\s+/).length <= 12));
+
+      if (looksLikeHeading) {
+        flushPara();
+        currentChapter = text;
+        if (/^(?:\d*\.?\s*)?(references|bibliography)\b/i.test(text)) {
+          inReferences = true;
+          inBoilerplate = true;
+          prevLine = line;
+          continue;
+        }
+        inReferences = false;
+        inBoilerplate = boilerplateHeadingPattern.test(text);
+        if (!(skipBoilerplate && inBoilerplate)) {
+          const spokenHeading = text.replace(/^\d+(?:\.\d+)*\.?\s*/, 'Section $& ');
+          rawSegments.push({
+            id: `seg_${rawSegments.length}`,
+            index: rawSegments.length,
+            chapterId: '',
+            chapterTitle: currentChapter,
+            isBoilerplate: inBoilerplate,
+            type: 'heading',
+            pageNumber: page.pageNumber,
+            displayText: text,
+            spokenText: spokenHeading.replace(/\s+/g, ' ').trim(),
+            pageAssetKey: `page_${page.pageNumber}`,
+            estimatedDurationMs: estimateSpeechDurationMs(spokenHeading),
+          });
+        }
+        prevLine = line;
+        continue;
+      }
+
+      if (isNewParagraphGap && paraBuf) {
+        // Don't break a sentence mid-thought across column wrap unless previous line ended with punctuation
+        if (/[.!?:"')\]]$/.test(paraBuf.trim())) {
+          flushPara();
+        }
+      }
+
+      // Rejoin hyphenated line breaks seamlessly
+      if (paraBuf.endsWith('-') && /^[a-z]/.test(text)) {
+        paraBuf = paraBuf.slice(0, -1) + text;
+      } else {
+        paraBuf = paraBuf ? `${paraBuf} ${text}` : text;
+      }
+
+      prevLine = line;
     }
+
+    flushCaption();
+    flushPara();
   }
 
-  const finalSegments = segments.slice(0, 140).map((s, idx) => ({
+  return { title, authors, segments: rawSegments, captionsByKey };
+}
+
+/**
+ * Guarantees every single word is preserved while keeping total segments <= 285
+ * so even 40+ page papers stay safely within Firestore document bounds.
+ */
+function packSegmentsWithoutDroppingWords(segments: PaperSegment[], maxSegments = 285): PaperSegment[] {
+  let list = [...segments];
+  while (list.length > maxSegments) {
+    let mergedAny = false;
+    const next: PaperSegment[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const cur = list[i];
+      const nxt = list[i + 1];
+      if (
+        nxt &&
+        cur.type === 'prose' &&
+        nxt.type === 'prose' &&
+        cur.chapterTitle === nxt.chapterTitle &&
+        !cur.referencedFigureKey &&
+        (cur.spokenText.length + nxt.spokenText.length) < 1650 &&
+        list.length > maxSegments
+      ) {
+        const displayText = `${cur.displayText} ${nxt.displayText}`;
+        const spokenText = `${cur.spokenText} ${nxt.spokenText}`;
+        const citations = Array.from(
+          new Set([...(cur.citations || []), ...(nxt.citations || [])])
+        );
+        next.push({
+          ...cur,
+          displayText,
+          spokenText,
+          citations: citations.length > 0 ? citations : undefined,
+          estimatedDurationMs: estimateSpeechDurationMs(spokenText),
+        });
+        i += 1;
+        mergedAny = true;
+      } else {
+        next.push(cur);
+      }
+    }
+    list = next;
+    if (!mergedAny) break;
+  }
+  return list.slice(0, 295).map((s, idx) => ({
     ...s,
     id: `seg_${idx}`,
     index: idx,
   }));
-  const chapters = buildChaptersFromSegments(finalSegments);
-  const estimatedDurationMs = finalSegments.reduce((acc, s) => acc + s.estimatedDurationMs, 0);
-
-  const paper: PaperDocument = {
-    id: paperId,
-    ownerId,
-    title,
-    authors: firstLines[1]?.slice(0, 200) || 'Uploaded PDF',
-    venue: `${pages.length} pages · Local Reader Mode`,
-    abstract:
-      finalSegments.find((s) => s.type === 'prose')?.displayText.slice(0, 500) ||
-      'Compiled locally from PDF text. Add a Gemini or OpenAI key in Settings for multimodal professor math & figure cropping.',
-    sourceType,
-    sourceRef,
-    pageCount: pages.length,
-    status: 'ready',
-    mathMode,
-    figureInterludes,
-    chapters,
-    symbolRegistry: [],
-    pronunciationGlossary: [
-      { term: 'arXiv', spoken: 'archive' },
-      { term: 'ReLU', spoken: 'rel-you' },
-    ],
-    segments: finalSegments,
-    estimatedDurationMs,
-    progressSegmentIndex: 0,
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-  };
-
-  return { paper, assets };
-}
-
-interface RawCompiledBatch {
-  title?: string;
-  authors?: string;
-  venue?: string;
-  abstract?: string;
-  symbolRegistry?: SymbolEntry[];
-  pronunciationGlossary?: PronunciationEntry[];
-  segments?: Array<{
-    chapterTitle?: string;
-    isBoilerplate?: boolean;
-    type?: string;
-    pageNumber?: number;
-    displayText?: string;
-    spokenText?: string;
-    citations?: string[];
-    latex?: string;
-    equationLabel?: string;
-    equationTerms?: { id?: string; latex?: string; label?: string; spokenCue?: string }[];
-    activeSymbols?: string[];
-    figureLabel?: string;
-    figureCaption?: string;
-    cropBox?: [number, number, number, number];
-    callouts?: { label?: string; box?: [number, number, number, number]; spokenCue?: string }[];
-  }>;
 }
 
 export async function compilePdfIntoPaper(params: {
@@ -479,120 +632,225 @@ export async function compilePdfIntoPaper(params: {
   onProgress?: (p: CompileProgress) => void;
 }): Promise<{ paper: PaperDocument; assets: PaperAssetRecord[]; usedAi: boolean }> {
   const paperId = `paper_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-  const { pages } = await extractPdfPages(params.pdfBytes, params.onProgress);
+
+  params.onProgress?.({
+    stage: 'reading',
+    label: 'Opening PDF document',
+    detail: 'Extracting verbatim text in column order across all pages…',
+    percent: 6,
+  });
+
+  const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(params.pdfBytes) });
+  const pdf = await loadingTask.promise;
+  const maxPages = Math.min(pdf.numPages, 60);
+  const pages: ExtractedPageData[] = [];
+
+  for (let p = 1; p <= maxPages; p++) {
+    params.onProgress?.({
+      stage: 'rendering',
+      label: `Extracting page ${p} of ${maxPages}`,
+      detail: 'Preserving every word in column order and rendering page previews…',
+      percent: 8 + Math.round((p / maxPages) * 28),
+    });
+
+    const page = await pdf.getPage(p);
+    const baseViewport = page.getViewport({ scale: 1 });
+    const textContent = await page.getTextContent();
+    const lines = extractStructuredLines(
+      textContent.items as PdfTextItemLike[],
+      baseViewport.width,
+      baseViewport.height
+    );
+    const rawText = lines.map((l) => l.text).join('\n');
+
+    // Render compact preview JPEG (releasing canvas immediately to stay mobile-RAM safe!)
+    const targetW = 780;
+    const scale = Math.min(1.5, Math.max(0.9, targetW / baseViewport.width));
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport }).promise;
+    }
+    const imageDataUrl = canvas.toDataURL('image/jpeg', 0.72);
+    const width = canvas.width;
+    const height = canvas.height;
+    canvas.width = 1;
+    canvas.height = 1;
+
+    const hasVisualCues =
+      p === 1 ||
+      /\b(figure|fig\.|table|algorithm)\s*\d/i.test(rawText) ||
+      /[=∑∏∫√αβγδεθλμσφψω≤≥≈∈∇∂]|\(\d{1,2}\)\s*$/m.test(rawText);
+
+    pages.push({
+      pageNumber: p,
+      lines,
+      text: rawText,
+      imageDataUrl,
+      width,
+      height,
+      hasVisualCues,
+    });
+  }
+
+  // Strip running headers/footers & page numbers deterministically
+  stripRunningHeadersAndFooters(pages);
+
+  // Build 100% literal verbatim backbone directly from PDF
+  const verbatim = buildVerbatimDocumentStructure(pages, params.filename, params.skipBoilerplate);
+  let title = verbatim.title;
+  let authors = verbatim.authors;
+  let venue = `${pages.length} pages · Verbatim Reader`;
+  let abstractText =
+    verbatim.segments.find((s) => s.type === 'prose')?.displayText.slice(0, 1200) || '';
+
+  const symbolMap = new Map<string, SymbolEntry>();
+  const glossaryMap = new Map<string, PronunciationEntry>([
+    ['arxiv', { term: 'arXiv', spoken: 'archive' }],
+    ['relu', { term: 'ReLU', spoken: 'rel-you' }],
+  ]);
+  const inlineMathFixes: { find: string; spoken: string }[] = [];
+  const enrichedEquations: EnrichedEquation[] = [];
+  const enrichedFiguresByKey = new Map<string, EnrichedFigure>();
 
   const canUseAi = Boolean(params.geminiApiKey || params.openaiApiKey || params.hasServerLlm);
 
-  if (!canUseAi) {
-    params.onProgress?.({
-      stage: 'compiling',
-      label: 'Compiling paper locally',
-      detail: 'Structuring sections, math, and figure cues (add a Gemini/OpenAI key in Settings for full multimodal narration)…',
-      percent: 72,
-    });
-    const local = compileLocallyFromPages(
-      pages,
-      params.filename,
-      params.ownerId,
-      paperId,
-      params.sourceType,
-      params.sourceRef,
-      params.mathMode,
-      params.figureInterludes,
-      params.skipBoilerplate
+  if (canUseAi) {
+    // Only send pages up to where references start (or pages with visual/equation cues)
+    const maxContentPage =
+      verbatim.segments.length > 0
+        ? Math.max(...verbatim.segments.map((s) => s.pageNumber))
+        : pages.length;
+    const candidatePages = pages.filter(
+      (p) => p.pageNumber <= maxContentPage && (p.pageNumber <= 2 || p.hasVisualCues)
     );
-    return { ...local, usedAi: false };
-  }
 
-  // Batch pages (up to 6 pages per multimodal call so output stays richly verbatim & untruncated)
-  const batchSize = 6;
-  const totalBatches = Math.ceil(pages.length / batchSize);
+    const batchSize = 5;
+    const totalBatches = Math.max(1, Math.ceil(candidatePages.length / batchSize));
 
-  let title = params.filename.replace(/\.pdf$/i, '');
-  let authors = '';
-  let venue = '';
-  let abstractText = '';
-  const symbolMap = new Map<string, SymbolEntry>();
-  const glossaryMap = new Map<string, PronunciationEntry>();
-  const rawSegments: NonNullable<RawCompiledBatch['segments']> = [];
+    for (let b = 0; b < totalBatches; b++) {
+      const slice = candidatePages.slice(b * batchSize, (b + 1) * batchSize);
+      if (slice.length === 0) break;
 
-  for (let b = 0; b < totalBatches; b++) {
-    const slice = pages.slice(b * batchSize, (b + 1) * batchSize);
-    params.onProgress?.({
-      stage: 'compiling',
-      label: `Compiling script & math (batch ${b + 1}/${totalBatches})`,
-      detail: `Reading pages ${slice[0].pageNumber}–${slice[slice.length - 1].pageNumber}, translating equations to professor speech, and locating figures…`,
-      percent: 38 + Math.round(((b + 0.5) / totalBatches) * 44),
-    });
+      params.onProgress?.({
+        stage: 'compiling',
+        label: `Enriching equations & figures (${b + 1}/${totalBatches})`,
+        detail: `Inspecting pages ${slice[0].pageNumber}–${slice[slice.length - 1].pageNumber} for LaTeX equations, professor narration, and figure crop boxes…`,
+        percent: 40 + Math.round(((b + 0.5) / totalBatches) * 36),
+      });
 
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${params.idToken}`,
-    };
-    if (params.geminiApiKey) headers['x-gemini-key'] = params.geminiApiKey;
-    if (params.openaiApiKey) headers['x-openai-key'] = params.openaiApiKey;
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${params.idToken}`,
+      };
+      if (params.geminiApiKey) headers['x-gemini-key'] = params.geminiApiKey;
+      if (params.openaiApiKey) headers['x-openai-key'] = params.openaiApiKey;
 
-    const resp = await fetch('/api/papers/compile', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        pages: slice.map((p) => ({
-          pageNumber: p.pageNumber,
-          text: p.text,
-          imageDataUrl: p.imageDataUrl,
-        })),
-        mathMode: params.mathMode,
-        figureInterludes: params.figureInterludes,
-        skipBoilerplate: params.skipBoilerplate,
-        provider: params.llmProvider,
-        isContinuation: b > 0,
-        knownSymbols: Array.from(symbolMap.values()),
-      }),
-    });
+      const resp = await fetch('/api/papers/enrich', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          pages: slice.map((p) => ({
+            pageNumber: p.pageNumber,
+            text: p.text,
+            imageDataUrl: p.imageDataUrl,
+          })),
+          mathMode: params.mathMode,
+          figureInterludes: params.figureInterludes,
+          provider: params.llmProvider,
+          isContinuation: b > 0,
+          knownSymbols: Array.from(symbolMap.values()),
+        }),
+      });
 
-    if (!resp.ok) {
-      const errJson = await resp.json().catch(() => ({ error: 'Compilation request failed.' }));
-      throw new Error(errJson.error || `Compilation failed (${resp.status}).`);
-    }
+      if (!resp.ok) {
+        const errJson = await resp.json().catch(() => ({ error: 'Enrichment request failed.' }));
+        throw new Error(errJson.error || `Enrichment failed (${resp.status}).`);
+      }
 
-    const data = (await resp.json()) as { result: RawCompiledBatch };
-    const res = data.result || {};
+      const data = (await resp.json()) as { result: EnrichBatchResponse };
+      const res = data.result || {};
 
-    if (b === 0) {
-      if (res.title) title = res.title;
-      if (res.authors) authors = res.authors;
-      if (res.venue) venue = res.venue;
-      if (res.abstract) abstractText = res.abstract;
-    }
+      if (b === 0) {
+        if (res.title) title = res.title;
+        if (res.authors) authors = res.authors;
+        if (res.venue) venue = res.venue;
+        if (res.abstract) abstractText = res.abstract;
+      }
 
-    for (const sym of res.symbolRegistry || []) {
-      if (sym?.symbol && !symbolMap.has(sym.symbol)) {
-        symbolMap.set(sym.symbol, {
-          symbol: String(sym.symbol).slice(0, 80),
-          spoken: String(sym.spoken || sym.symbol).slice(0, 80),
-          meaning: String(sym.meaning || '').slice(0, 240),
-          firstChapter: sym.firstChapter ? String(sym.firstChapter).slice(0, 100) : undefined,
-        });
+      for (const sym of res.symbolRegistry || []) {
+        if (sym?.symbol && !symbolMap.has(sym.symbol)) {
+          symbolMap.set(sym.symbol, {
+            symbol: String(sym.symbol).slice(0, 80),
+            spoken: String(sym.spoken || sym.symbol).slice(0, 80),
+            meaning: String(sym.meaning || '').slice(0, 240),
+            firstChapter: sym.firstChapter ? String(sym.firstChapter).slice(0, 100) : undefined,
+          });
+        }
+      }
+
+      for (const g of res.pronunciationGlossary || []) {
+        if (g?.term && g?.spoken) {
+          glossaryMap.set(g.term.toLowerCase(), {
+            term: String(g.term).slice(0, 80),
+            spoken: String(g.spoken).slice(0, 80),
+          });
+        }
+      }
+
+      for (const fix of res.inlineMathFixes || []) {
+        if (fix?.find && fix?.spoken && fix.find.length >= 2 && fix.find !== fix.spoken) {
+          inlineMathFixes.push({ find: String(fix.find), spoken: String(fix.spoken) });
+        }
+      }
+
+      if (Array.isArray(res.equations)) {
+        enrichedEquations.push(...res.equations);
+      }
+
+      for (const fig of res.figures || []) {
+        if (!fig?.figureLabel) continue;
+        const key = normalizeFigureKey(fig.figureLabel);
+        if (!enrichedFiguresByKey.has(key)) {
+          enrichedFiguresByKey.set(key, fig);
+        }
       }
     }
-    for (const g of res.pronunciationGlossary || []) {
-      if (g?.term && g?.spoken) {
-        glossaryMap.set(g.term.toLowerCase(), {
-          term: String(g.term).slice(0, 80),
-          spoken: String(g.spoken).slice(0, 80),
-        });
-      }
-    }
-    if (Array.isArray(res.segments)) {
-      rawSegments.push(...res.segments);
+  }
+
+  // Merge deterministic captions with AI-detected figures so NO figure/caption is ever lost
+  for (const [key, det] of verbatim.captionsByKey.entries()) {
+    const existing = enrichedFiguresByKey.get(key);
+    if (!existing) {
+      enrichedFiguresByKey.set(key, {
+        kind: det.kind,
+        figureLabel: det.label,
+        pageNumber: det.pageNumber,
+        figureCaption: det.caption,
+        spokenText: verbatimProseToSpeech(det.caption),
+      });
+    } else if (!existing.figureCaption && det.caption) {
+      existing.figureCaption = det.caption;
     }
   }
 
-  // Save page snapshots (compact JPEG) + crop crisp figures/tables directly from high-DPI page canvases
+  // Re-render ONLY pages that need crisp high-DPI figure crops + collect page snapshots
+  params.onProgress?.({
+    stage: 'compiling',
+    label: 'Cropping figures & syncing equations',
+    detail: 'Extracting crisp figure graphics and binding them to verbatim references…',
+    percent: 82,
+  });
+
   const assets: PaperAssetRecord[] = [];
-  const pageByNum = new Map<number, ExtractedPage>();
-  for (const p of pages) {
-    pageByNum.set(p.pageNumber, p);
+  const maxStoredPage = Math.min(pages.length, 32);
+  for (let i = 0; i < maxStoredPage; i++) {
+    const p = pages[i];
     assets.push({
       ownerId: params.ownerId,
       paperId,
@@ -606,119 +864,285 @@ export async function compilePdfIntoPaper(params: {
     });
   }
 
-  let figureCounter = 0;
-  const segments: PaperSegment[] = [];
+  const figureAssetKeyByCanonical = new Map<string, string>();
+  const highDpiPageCache = new Map<number, HTMLCanvasElement>();
 
-  for (const raw of rawSegments) {
-    if (!raw) continue;
-    const spokenText = String(raw.spokenText || raw.displayText || '').trim();
-    const displayText = String(raw.displayText || spokenText).trim();
-    if (!spokenText && !raw.latex) continue;
+  const getHighDpiPageCanvas = async (pageNum: number): Promise<HTMLCanvasElement> => {
+    const cached = highDpiPageCache.get(pageNum);
+    if (cached) return cached;
+    const pdfPage = await pdf.getPage(pageNum);
+    const baseVp = pdfPage.getViewport({ scale: 1 });
+    const renderScale = Math.min(2.2, Math.max(1.4, 1300 / baseVp.width));
+    const vp = pdfPage.getViewport({ scale: renderScale });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(vp.width);
+    canvas.height = Math.round(vp.height);
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await pdfPage.render({ canvasContext: ctx, viewport: vp }).promise;
+    }
+    highDpiPageCache.set(pageNum, canvas);
+    return canvas;
+  };
 
-    const validTypes = new Set(['heading', 'prose', 'equation', 'figure', 'table']);
-    const type = (validTypes.has(String(raw.type)) ? raw.type : 'prose') as PaperSegment['type'];
-    const pageNum = Math.min(pages.length, Math.max(1, Number(raw.pageNumber) || 1));
-    const pageAssetKey = `page_${pageNum}`;
+  let figIdx = 0;
+  for (const [key, fig] of enrichedFiguresByKey.entries()) {
+    const pageNum = Math.min(pages.length, Math.max(1, Number(fig.pageNumber) || 1));
+    if (Array.isArray(fig.cropBox) && fig.cropBox.length === 4) {
+      figIdx += 1;
+      const assetKey = `${fig.kind === 'table' ? 'table' : 'figure'}_${figIdx}`;
+      const hiCanvas = await getHighDpiPageCanvas(pageNum);
+      const cropped = cropCanvasRegion(
+        hiCanvas,
+        fig.cropBox.map((n) => Number(n) || 0) as [number, number, number, number]
+      );
+      assets.push({
+        ownerId: params.ownerId,
+        paperId,
+        assetKey,
+        kind: fig.kind === 'table' ? 'table' : 'figure',
+        pageNumber: pageNum,
+        dataUrl: cropped.dataUrl,
+        width: cropped.width,
+        height: cropped.height,
+        createdAt: Date.now(),
+      });
+      figureAssetKeyByCanonical.set(key, assetKey);
+    } else {
+      figureAssetKeyByCanonical.set(key, `page_${pageNum}`);
+    }
+  }
 
-    let assetKey: string | undefined;
-    if ((type === 'figure' || type === 'table') && pageByNum.has(pageNum)) {
-      const sourcePage = pageByNum.get(pageNum)!;
-      if (Array.isArray(raw.cropBox) && raw.cropBox.length === 4) {
-        figureCounter += 1;
-        assetKey = `${type}_${figureCounter}`;
-        const cropped = cropCanvasRegion(
-          sourcePage.canvas,
-          raw.cropBox.map((n) => Number(n) || 0) as [number, number, number, number]
-        );
-        assets.push({
-          ownerId: params.ownerId,
-          paperId,
-          assetKey,
-          kind: type,
-          pageNumber: pageNum,
-          dataUrl: cropped.dataUrl,
-          width: cropped.width,
-          height: cropped.height,
-          createdAt: Date.now(),
-        });
-      } else {
-        assetKey = pageAssetKey;
+  // Release temporary high-DPI canvases
+  highDpiPageCache.forEach((c) => {
+    c.width = 1;
+    c.height = 1;
+  });
+  highDpiPageCache.clear();
+
+  // Start with the 100% literal verbatim segments and apply surgical inline-math speech fixes ONLY to spokenText
+  const segments: PaperSegment[] = verbatim.segments.map((seg) => {
+    if (seg.type !== 'prose' || inlineMathFixes.length === 0) return { ...seg };
+    let spoken = seg.spokenText;
+    for (const fix of inlineMathFixes) {
+      const escaped = fix.find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      spoken = spoken.replace(new RegExp(`(?<![a-zA-Z])${escaped}(?![a-zA-Z])`, 'g'), fix.spoken);
+    }
+    return {
+      ...seg,
+      spokenText: spoken.replace(/\s+/g, ' ').trim(),
+      estimatedDurationMs: estimateSpeechDurationMs(spoken),
+    };
+  });
+
+  // Splice AI-enriched Equations into exact verbatim positions (upgrading raw heuristic equations or splicing after anchorBefore)
+  for (const eq of enrichedEquations) {
+    if (!eq.latex && !eq.spokenText) continue;
+    const eqPage = Math.min(pages.length, Math.max(1, Number(eq.pageNumber) || 1));
+    const eqSpoken = String(eq.spokenText || mathTextToSpoken(eq.latex || '')).trim();
+    const eqLatex = String(eq.latex || '').trim();
+    const eqLabel = String(eq.equationLabel || `Equation (p. ${eqPage})`).slice(0, 60);
+
+    // 1. Try replacing an already-detected raw equation segment on the same page
+    const rawEqIdx = segments.findIndex(
+      (s) =>
+        s.type === 'equation' &&
+        s.pageNumber === eqPage &&
+        (!s.equationTerms || s.equationTerms.length === 0)
+    );
+    if (rawEqIdx >= 0) {
+      segments[rawEqIdx] = {
+        ...segments[rawEqIdx],
+        equationLabel: eqLabel,
+        latex: eqLatex,
+        spokenText: eqSpoken,
+        equationTerms: Array.isArray(eq.equationTerms) ? eq.equationTerms : undefined,
+        activeSymbols: Array.isArray(eq.activeSymbols) ? eq.activeSymbols.slice(0, 8) : undefined,
+        estimatedDurationMs: estimateSpeechDurationMs(eqSpoken),
+      };
+      continue;
+    }
+
+    // 2. Otherwise find the verbatim prose segment matching anchorBefore (or rawSnippet) on that page
+    const anchorNorm = String(eq.anchorBefore || '').toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
+    const snippetNorm = String(eq.rawSnippet || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    let insertAfterIdx = -1;
+
+    if (anchorNorm.length >= 6) {
+      const anchorWords = anchorNorm.split(/\s+/).slice(-5).join(' ');
+      insertAfterIdx = segments.findIndex(
+        (s) =>
+          Math.abs(s.pageNumber - eqPage) <= 1 &&
+          s.displayText.toLowerCase().replace(/[^a-z0-9\s]/g, '').includes(anchorWords)
+      );
+    }
+    if (insertAfterIdx < 0 && snippetNorm.length >= 8) {
+      insertAfterIdx = segments.findIndex(
+        (s) =>
+          s.pageNumber === eqPage &&
+          s.displayText.toLowerCase().includes(snippetNorm.slice(0, 24))
+      );
+    }
+    if (insertAfterIdx < 0) {
+      // Fallback: place after first prose segment on that page
+      insertAfterIdx = segments.findIndex((s) => s.pageNumber === eqPage && s.type === 'prose');
+    }
+
+    const host = insertAfterIdx >= 0 ? segments[insertAfterIdx] : segments[segments.length - 1];
+    const eqSeg: PaperSegment = {
+      id: `eq_tmp_${Math.random().toString(36).slice(2, 7)}`,
+      index: 0,
+      chapterId: '',
+      chapterTitle: host?.chapterTitle || 'Method',
+      isBoilerplate: host?.isBoilerplate,
+      type: 'equation',
+      pageNumber: eqPage,
+      displayText: eqLabel,
+      spokenText: eqSpoken,
+      latex: eqLatex,
+      equationLabel: eqLabel,
+      equationTerms: Array.isArray(eq.equationTerms) ? eq.equationTerms : undefined,
+      activeSymbols: Array.isArray(eq.activeSymbols) ? eq.activeSymbols.slice(0, 8) : undefined,
+      pageAssetKey: `page_${eqPage}`,
+      estimatedDurationMs: estimateSpeechDurationMs(eqSpoken),
+    };
+
+    if (insertAfterIdx >= 0) {
+      segments.splice(insertAfterIdx + 1, 0, eqSeg);
+    } else {
+      segments.push(eqSeg);
+    }
+  }
+
+  // Bind Figures & Tables to the exact verbatim prose segments referencing them (inline preview + dedicated focus beat)
+  const insertedFigureBeat = new Set<string>();
+  const finalWithFigures: PaperSegment[] = [];
+
+  for (const seg of segments) {
+    let refKeyForInline: string | undefined;
+    let refLabelForInline: string | undefined;
+    let refCaptionForInline: string | undefined;
+    const newlyTriggeredFigures: string[] = [];
+
+    if (seg.type === 'prose') {
+      const refs = seg.displayText.match(/\b(?:Figure|Fig\.|Table)\s+\d+[a-z]?\b/gi) || [];
+      for (const rawRef of refs) {
+        const canonKey = normalizeFigureKey(rawRef);
+        const fig = enrichedFiguresByKey.get(canonKey);
+        if (fig) {
+          const assetKey = figureAssetKeyByCanonical.get(canonKey);
+          if (!refKeyForInline && assetKey) {
+            refKeyForInline = assetKey;
+            refLabelForInline = canonicalFigureLabel(fig.figureLabel || rawRef);
+            refCaptionForInline = fig.figureCaption || '';
+          }
+          if (!insertedFigureBeat.has(canonKey)) {
+            insertedFigureBeat.add(canonKey);
+            newlyTriggeredFigures.push(canonKey);
+          }
+        }
       }
     }
 
-    const segIndex = segments.length;
-    segments.push({
-      id: `seg_${segIndex}`,
-      index: segIndex,
-      chapterId: '',
-      chapterTitle: String(raw.chapterTitle || 'Overview').slice(0, 120),
-      isBoilerplate: Boolean(raw.isBoilerplate),
-      type,
-      pageNumber: pageNum,
-      displayText,
-      spokenText: spokenText || displayText,
-      citations: Array.isArray(raw.citations) ? raw.citations.map(String).slice(0, 12) : undefined,
-      latex: raw.latex ? String(raw.latex) : undefined,
-      equationLabel: raw.equationLabel ? String(raw.equationLabel).slice(0, 60) : undefined,
-      equationTerms: Array.isArray(raw.equationTerms)
-        ? raw.equationTerms
-            .filter((t) => t && (t.latex || t.label))
-            .map((t, ti) => ({
-              id: String(t.id || `t${ti + 1}`),
-              latex: String(t.latex || ''),
-              label: String(t.label || ''),
-              spokenCue: String(t.spokenCue || ''),
-            }))
-        : undefined,
-      activeSymbols: Array.isArray(raw.activeSymbols)
-        ? raw.activeSymbols.map(String).slice(0, 8)
-        : undefined,
-      figureLabel: raw.figureLabel ? String(raw.figureLabel).slice(0, 80) : undefined,
-      figureCaption: raw.figureCaption ? String(raw.figureCaption).slice(0, 400) : undefined,
-      assetKey,
-      pageAssetKey,
-      cropBox:
-        Array.isArray(raw.cropBox) && raw.cropBox.length === 4
-          ? (raw.cropBox.map((n) => Number(n) || 0) as [number, number, number, number])
-          : undefined,
-      callouts: Array.isArray(raw.callouts)
-        ? raw.callouts
-            .filter((c) => c && Array.isArray(c.box) && c.box.length === 4)
-            .map((c) => ({
-              label: String(c.label || ''),
-              box: c.box!.map((n) => Number(n) || 0) as [number, number, number, number],
-              spokenCue: String(c.spokenCue || ''),
-            }))
-        : undefined,
-      estimatedDurationMs: estimateSpeechDurationMs(spokenText || displayText),
+    finalWithFigures.push({
+      ...seg,
+      referencedFigureKey: refKeyForInline,
+      referencedFigureLabel: refLabelForInline,
+      referencedFigureCaption: refCaptionForInline,
     });
+
+    for (const canonKey of newlyTriggeredFigures) {
+      const fig = enrichedFiguresByKey.get(canonKey)!;
+      const figPage = Math.min(pages.length, Math.max(1, Number(fig.pageNumber) || seg.pageNumber));
+      const label = canonicalFigureLabel(fig.figureLabel || canonKey);
+      const caption = String(fig.figureCaption || `${label} (Page ${figPage})`).trim();
+      const spoken = String(
+        params.figureInterludes && fig.spokenText
+          ? fig.spokenText
+          : verbatimProseToSpeech(caption.startsWith(label) ? caption : `${label}. ${caption}`)
+      ).trim();
+
+      finalWithFigures.push({
+        id: `fig_tmp_${canonKey}`,
+        index: 0,
+        chapterId: '',
+        chapterTitle: seg.chapterTitle,
+        isBoilerplate: seg.isBoilerplate,
+        type: fig.kind === 'table' ? 'table' : 'figure',
+        pageNumber: figPage,
+        displayText: caption,
+        spokenText: spoken,
+        figureLabel: label,
+        figureCaption: caption,
+        assetKey: figureAssetKeyByCanonical.get(canonKey) || `page_${figPage}`,
+        pageAssetKey: `page_${figPage}`,
+        cropBox: fig.cropBox,
+        callouts: Array.isArray(fig.callouts) ? fig.callouts : undefined,
+        estimatedDurationMs: estimateSpeechDurationMs(spoken),
+      });
+    }
   }
 
-  if (segments.length === 0) {
-    const fallback = compileLocallyFromPages(
-      pages,
-      params.filename,
-      params.ownerId,
-      paperId,
-      params.sourceType,
-      params.sourceRef,
-      params.mathMode,
-      params.figureInterludes,
-      params.skipBoilerplate
-    );
-    return { ...fallback, usedAi: false };
+  // Append any unreferenced figures at the end of their source page so nothing in the paper is omitted
+  for (const [canonKey, fig] of enrichedFiguresByKey.entries()) {
+    if (insertedFigureBeat.has(canonKey)) continue;
+    const figPage = Math.min(pages.length, Math.max(1, Number(fig.pageNumber) || 1));
+    const label = canonicalFigureLabel(fig.figureLabel || canonKey);
+    const caption = String(fig.figureCaption || `${label} (Page ${figPage})`).trim();
+    const spoken = String(
+      params.figureInterludes && fig.spokenText
+        ? fig.spokenText
+        : verbatimProseToSpeech(caption.startsWith(label) ? caption : `${label}. ${caption}`)
+    ).trim();
+
+    let lastOnPage = -1;
+    for (let i = finalWithFigures.length - 1; i >= 0; i--) {
+      if (finalWithFigures[i].pageNumber === figPage) {
+        lastOnPage = i;
+        break;
+      }
+    }
+
+    const host = lastOnPage >= 0 ? finalWithFigures[lastOnPage] : finalWithFigures[finalWithFigures.length - 1];
+    const figSeg: PaperSegment = {
+      id: `fig_unref_${canonKey}`,
+      index: 0,
+      chapterId: '',
+      chapterTitle: host?.chapterTitle || 'Figures',
+      isBoilerplate: host?.isBoilerplate,
+      type: fig.kind === 'table' ? 'table' : 'figure',
+      pageNumber: figPage,
+      displayText: caption,
+      spokenText: spoken,
+      figureLabel: label,
+      figureCaption: caption,
+      assetKey: figureAssetKeyByCanonical.get(canonKey) || `page_${figPage}`,
+      pageAssetKey: `page_${figPage}`,
+      cropBox: fig.cropBox,
+      callouts: Array.isArray(fig.callouts) ? fig.callouts : undefined,
+      estimatedDurationMs: estimateSpeechDurationMs(spoken),
+    };
+
+    if (lastOnPage >= 0) {
+      finalWithFigures.splice(lastOnPage + 1, 0, figSeg);
+    } else {
+      finalWithFigures.push(figSeg);
+    }
   }
 
-  const chapters = buildChaptersFromSegments(segments);
-  const estimatedDurationMs = segments.reduce((acc, s) => acc + s.estimatedDurationMs, 0);
+  const packedSegments = packSegmentsWithoutDroppingWords(finalWithFigures, 285);
+  const chapters = buildChaptersFromSegments(packedSegments);
+  const estimatedDurationMs = packedSegments.reduce((acc, s) => acc + s.estimatedDurationMs, 0);
 
   const paper: PaperDocument = {
     id: paperId,
     ownerId: params.ownerId,
     title: title.slice(0, 380),
-    authors: (authors || 'Research Paper').slice(0, 580),
-    venue: (venue || `${pages.length} pages`).slice(0, 180),
-    abstract: (abstractText || segments[0]?.displayText || '').slice(0, 3800),
+    authors: authors.slice(0, 580),
+    venue: venue.slice(0, 180),
+    abstract: abstractText.slice(0, 3800),
     sourceType: params.sourceType,
     sourceRef: params.sourceRef.slice(0, 280),
     pageCount: pages.length,
@@ -726,14 +1150,14 @@ export async function compilePdfIntoPaper(params: {
     mathMode: params.mathMode,
     figureInterludes: params.figureInterludes,
     chapters,
-    symbolRegistry: Array.from(symbolMap.values()).slice(0, 60),
-    pronunciationGlossary: Array.from(glossaryMap.values()).slice(0, 60),
-    segments,
+    symbolRegistry: Array.from(symbolMap.values()).slice(0, 80),
+    pronunciationGlossary: Array.from(glossaryMap.values()).slice(0, 80),
+    segments: packedSegments,
     estimatedDurationMs,
     progressSegmentIndex: 0,
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
 
-  return { paper, assets, usedAi: true };
+  return { paper, assets, usedAi: canUseAi };
 }

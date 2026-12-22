@@ -483,6 +483,7 @@ export function App() {
           />
           <CompanionDrawer
             paper={activePaper}
+            assets={activeAssets}
             activeIndex={activeIndex}
             highlightedSymbol={highlightedSymbol}
             onJumpSegment={(idx) => {

@@ -192,10 +192,13 @@ export const SAMPLE_PAPER: PaperDocument = {
       pageNumber: 4,
       pageAssetKey: 'page_1',
       displayText:
-        'We call our particular attention "Scaled Dot-Product Attention". The input consists of queries and keys of dimension $d_k$, and values of dimension $d_v$. We compute the dot products of the query with all keys, divide each by $\\sqrt{d_k}$, and apply a softmax function to obtain the weights on the values.',
+        'We call our particular attention "Scaled Dot-Product Attention" (Figure 2, left). The input consists of queries and keys of dimension $d_k$, and values of dimension $d_v$. We compute the dot products of the query with all keys, divide each by $\\sqrt{d_k}$, and apply a softmax function to obtain the weights on the values.',
       spokenText:
-        'We call our particular attention Scaled Dot-Product Attention. The input consists of queries and keys of dimension d sub k, and values of dimension d sub v. We compute the dot products of the query with all keys, divide each by the square root of d sub k, and apply a softmax function to obtain the weights on the values.',
+        'We call our particular attention Scaled Dot-Product Attention, shown on the left of Figure 2. The input consists of queries and keys of dimension d sub k, and values of dimension d sub v. We compute the dot products of the query with all keys, divide each by the square root of d sub k, and apply a softmax function to obtain the weights on the values.',
       activeSymbols: ['Q', 'K', 'V', 'd_k'],
+      referencedFigureKey: 'fig_2',
+      referencedFigureLabel: 'Figure 2',
+      referencedFigureCaption: '(left) Scaled Dot-Product Attention. (right) Multi-Head Attention consisting of several attention layers running in parallel.',
       estimatedDurationMs: 19500,
     },
     {

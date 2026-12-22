@@ -44,7 +44,9 @@ export interface PaperSegment {
   isBoilerplate?: boolean;
   type: SegmentType;
   pageNumber: number;
+  /** Literal author prose (for prose/heading) or equation/figure description */
   displayText: string;
+  /** Exact audio narration script (verbatim prose w/ spoken hygiene, or professor math/caption) */
   spokenText: string;
   citations?: string[];
   latex?: string;
@@ -55,6 +57,10 @@ export interface PaperSegment {
   figureCaption?: string;
   assetKey?: string;
   pageAssetKey?: string;
+  /** Inline docked figure preview when a prose beat mentions Figure N / Table N */
+  referencedFigureKey?: string;
+  referencedFigureLabel?: string;
+  referencedFigureCaption?: string;
   /** Normalized [x, y, w, h] on the PDF page */
   cropBox?: [number, number, number, number];
   callouts?: FigureCallout[];
@@ -161,7 +167,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   elevenLabsVoiceId: 'JBFqnCBsd6RMkjVDRZzb',
   elevenLabsModelId: 'eleven_flash_v2_5',
   mathMode: 'professor',
-  figureInterludes: true,
+  figureInterludes: false,
   skipBoilerplate: true,
   playbackRate: 1.0,
 };

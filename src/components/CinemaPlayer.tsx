@@ -647,67 +647,97 @@ export function CinemaPlayer({
                     );
                   })()}
               </div>
-              {segment.figureCaption && (
-                <p className="figure-caption">
-                  <strong style={{ color: 'var(--text-primary)' }}>
-                    {segment.figureLabel}:{' '}
-                  </strong>
-                  {segment.figureCaption}
-                </p>
-              )}
-            </div>
-          ) : (
-            <div className="stage-prose-wrap">
-              {hasInlineLatex ? (
-                <p
-                  className="stage-prose-text"
-                  dangerouslySetInnerHTML={{
-                    __html: renderProseWithInlineMath(segment.displayText),
-                  }}
-                />
-              ) : (
-                <p className="stage-prose-text">
-                  {spokenWords.map((word, idx) => (
-                    <span
-                      key={`${segment.id}_w_${idx}`}
-                      className={`word-token ${
-                        isPlaying && idx === activeWordIdx
-                          ? 'active'
-                          : isPlaying && idx < activeWordIdx
-                            ? 'spoken'
-                            : ''
-                      }`}
-                    >
-                      {word}{' '}
-                    </span>
-                  ))}
-                </p>
-              )}
-
-              {(segment.citations?.length || activeSymbols.length > 0) && (
-                <div className="citation-strip">
-                  {segment.citations?.map((cit) => (
-                    <span key={cit} className="chip">
-                      Ref {cit}
-                    </span>
-                  ))}
-                  {activeSymbols.map((sym) => (
-                    <button
-                      key={sym.symbol}
-                      type="button"
-                      className="symbol-chip"
-                      onClick={() => onSelectSymbol(sym.symbol)}
-                    >
-                      <span
-                        dangerouslySetInnerHTML={{ __html: renderInlineSymbolHtml(sym.symbol) }}
-                      />
-                      <span>{sym.meaning.slice(0, 42)}</span>
-                    </button>
-                  ))}
+              <div className="figure-caption-card">
+                <div className="figure-caption-header">
+                  <span className="chip chip-sage">{segment.figureLabel || (segment.type === 'table' ? 'Table' : 'Figure')}</span>
+                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                    Page {segment.pageNumber} · Verbatim Caption
+                  </span>
                 </div>
-              )}
+                <p className="figure-caption-body">
+                  {segment.figureCaption || segment.displayText}
+                </p>
+              </div>
             </div>
-          )}
+          ) : (() => {
+            const dockedFigureAsset =
+              segment.referencedFigureKey && assets[segment.referencedFigureKey]
+                ? assets[segment.referencedFigureKey]
+                : null;
+            return (
+              <div className={dockedFigureAsset ? 'prose-with-figure' : 'stage-prose-wrap'}>
+                <div className="stage-prose-wrap" style={dockedFigureAsset ? { maxWidth: 'none' } : undefined}>
+                  {hasInlineLatex ? (
+                    <p
+                      className="stage-prose-text"
+                      dangerouslySetInnerHTML={{
+                        __html: renderProseWithInlineMath(segment.displayText),
+                      }}
+                    />
+                  ) : (
+                    <p className="stage-prose-text">
+                      {spokenWords.map((word, idx) => (
+                        <span
+                          key={`${segment.id}_w_${idx}`}
+                          className={`word-token ${
+                            isPlaying && idx === activeWordIdx
+                              ? 'active'
+                              : isPlaying && idx < activeWordIdx
+                                ? 'spoken'
+                                : ''
+                          }`}
+                        >
+                          {word}{' '}
+                        </span>
+                      ))}
+                    </p>
+                  )}
+
+                  {(segment.citations?.length || activeSymbols.length > 0) && (
+                    <div className="citation-strip">
+                      {segment.citations?.map((cit) => (
+                        <span key={cit} className="chip">
+                          Ref {cit}
+                        </span>
+                      ))}
+                      {activeSymbols.map((sym) => (
+                        <button
+                          key={sym.symbol}
+                          type="button"
+                          className="symbol-chip"
+                          onClick={() => onSelectSymbol(sym.symbol)}
+                        >
+                          <span
+                            dangerouslySetInnerHTML={{ __html: renderInlineSymbolHtml(sym.symbol) }}
+                          />
+                          <span>{sym.meaning.slice(0, 42)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {dockedFigureAsset && (
+                  <div className="docked-figure-card">
+                    <div className="docked-figure-img-wrap">
+                      <img
+                        src={dockedFigureAsset.dataUrl}
+                        alt={segment.referencedFigureLabel || 'Referenced figure'}
+                      />
+                    </div>
+                    <div className="docked-figure-meta">
+                      <span className="chip chip-sage" style={{ alignSelf: 'flex-start' }}>
+                        {segment.referencedFigureLabel || 'Referenced Figure'}
+                      </span>
+                      {segment.referencedFigureCaption && (
+                        <p className="docked-figure-caption">{segment.referencedFigureCaption}</p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Synchronized Narration Subtitles */}

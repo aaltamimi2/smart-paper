@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookText, MessageSquare, Send, Sigma } from 'lucide-react';
-import type { PaperDocument } from '../types/paper';
-import { formatTimeMs, renderInlineSymbolHtml } from '../lib/mathSpeech';
+import type { PaperAssetRecord, PaperDocument } from '../types/paper';
+import {
+  formatTimeMs,
+  renderDisplayEquationHtml,
+  renderInlineSymbolHtml,
+} from '../lib/mathSpeech';
 
 interface CompanionDrawerProps {
   paper: PaperDocument;
+  assets: Record<string, PaperAssetRecord>;
   activeIndex: number;
   highlightedSymbol: string | null;
   onJumpSegment: (index: number) => void;
@@ -13,6 +18,7 @@ interface CompanionDrawerProps {
 }
 
 type DrawerTab = 'script' | 'symbols' | 'ask';
+type ScriptFilter = 'all' | 'equations' | 'figures';
 
 interface QaMessage {
   id: string;
@@ -22,6 +28,7 @@ interface QaMessage {
 
 export function CompanionDrawer({
   paper,
+  assets,
   activeIndex,
   highlightedSymbol,
   onJumpSegment,
@@ -29,6 +36,7 @@ export function CompanionDrawer({
   onPauseForQuestion,
 }: CompanionDrawerProps) {
   const [tab, setTab] = useState<DrawerTab>('script');
+  const [filter, setFilter] = useState<ScriptFilter>('all');
   const [question, setQuestion] = useState('');
   const [asking, setAsking] = useState(false);
   const [messages, setMessages] = useState<QaMessage[]>([]);
@@ -41,10 +49,30 @@ export function CompanionDrawer({
   }, [highlightedSymbol]);
 
   useEffect(() => {
-    if (tab === 'script' && activeRowRef.current) {
+    if (tab === 'script' && filter === 'all' && activeRowRef.current) {
       activeRowRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
-  }, [activeIndex, tab]);
+  }, [activeIndex, filter, tab]);
+
+  const counts = useMemo(() => {
+    let equations = 0;
+    let figures = 0;
+    for (const s of paper.segments) {
+      if (s.type === 'equation') equations += 1;
+      if (s.type === 'figure' || s.type === 'table') figures += 1;
+    }
+    return { equations, figures };
+  }, [paper.segments]);
+
+  const segmentTimestamps = useMemo(() => {
+    const out: string[] = [];
+    let ms = 0;
+    for (const s of paper.segments) {
+      out.push(formatTimeMs(ms));
+      ms += s.estimatedDurationMs;
+    }
+    return out;
+  }, [paper.segments]);
 
   const handleAsk = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,11 +102,17 @@ export function CompanionDrawer({
     }
   };
 
-  let runningMs = 0;
   let lastChapter = '';
+  const visibleSegments = paper.segments
+    .map((seg, idx) => ({ seg, idx }))
+    .filter(({ seg }) => {
+      if (filter === 'equations') return seg.type === 'equation';
+      if (filter === 'figures') return seg.type === 'figure' || seg.type === 'table';
+      return true;
+    });
 
   return (
-    <aside className="companion-panel" aria-label="Paper chapters, symbols, and Q&A">
+    <aside className="companion-panel" aria-label="Paper read-along, symbols, and Q&A">
       <div className="companion-tabs" role="tablist">
         <button
           type="button"
@@ -88,7 +122,7 @@ export function CompanionDrawer({
           onClick={() => setTab('script')}
         >
           <BookText size={15} />
-          <span>Script</span>
+          <span>Read Along</span>
         </button>
         <button
           type="button"
@@ -113,52 +147,109 @@ export function CompanionDrawer({
       </div>
 
       {tab === 'script' && (
-        <div className="companion-scroll">
-          {paper.segments.map((seg, idx) => {
-            const stamp = formatTimeMs(runningMs);
-            runningMs += seg.estimatedDurationMs;
-            const showHeader = seg.chapterTitle !== lastChapter;
-            lastChapter = seg.chapterTitle;
-            return (
-              <div key={seg.id}>
-                {showHeader && <div className="chapter-divider">{seg.chapterTitle}</div>}
-                <button
-                  ref={idx === activeIndex ? activeRowRef : null}
-                  type="button"
-                  className={`segment-row ${idx === activeIndex ? 'active' : ''}`}
-                  onClick={() => onJumpSegment(idx)}
-                >
-                  <div className="segment-row-head">
-                    <span>
-                      {stamp} · p.{seg.pageNumber}
-                    </span>
-                    <span
-                      className={`chip ${
-                        seg.type === 'equation'
-                          ? 'chip-amber'
-                          : seg.type === 'figure' || seg.type === 'table'
-                            ? 'chip-sage'
-                            : ''
-                      }`}
-                      style={{ padding: '1px 6px', fontSize: '0.68rem' }}
+        <>
+          <div className="drawer-filter-bar" role="group" aria-label="Filter paper beats">
+            <button
+              type="button"
+              className={`filter-pill ${filter === 'all' ? 'active' : ''}`}
+              onClick={() => setFilter('all')}
+            >
+              All ({paper.segments.length})
+            </button>
+            <button
+              type="button"
+              className={`filter-pill ${filter === 'equations' ? 'active' : ''}`}
+              onClick={() => setFilter('equations')}
+            >
+              Equations ({counts.equations})
+            </button>
+            <button
+              type="button"
+              className={`filter-pill ${filter === 'figures' ? 'active' : ''}`}
+              onClick={() => setFilter('figures')}
+            >
+              Figures ({counts.figures})
+            </button>
+          </div>
+
+          <div className="companion-scroll">
+            {visibleSegments.length === 0 ? (
+              <p style={{ padding: 14, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                No {filter} detected in this paper yet.
+              </p>
+            ) : (
+              visibleSegments.map(({ seg, idx }) => {
+                const showHeader = filter === 'all' && seg.chapterTitle !== lastChapter;
+                lastChapter = seg.chapterTitle;
+                const figAsset =
+                  (seg.type === 'figure' || seg.type === 'table') && seg.assetKey
+                    ? assets[seg.assetKey]
+                    : null;
+
+                return (
+                  <div key={seg.id}>
+                    {showHeader && <div className="chapter-divider">{seg.chapterTitle}</div>}
+                    <button
+                      ref={idx === activeIndex ? activeRowRef : null}
+                      type="button"
+                      className={`segment-row ${idx === activeIndex ? 'active' : ''}`}
+                      onClick={() => onJumpSegment(idx)}
                     >
-                      {seg.type === 'equation'
-                        ? seg.equationLabel || 'Eq'
-                        : seg.type === 'figure'
-                          ? seg.figureLabel || 'Fig'
-                          : seg.type === 'table'
-                            ? seg.figureLabel || 'Table'
-                            : 'Text'}
-                    </span>
+                      <div className="segment-row-head">
+                        <span>
+                          {segmentTimestamps[idx]} · p.{seg.pageNumber}
+                        </span>
+                        <span
+                          className={`chip ${
+                            seg.type === 'equation'
+                              ? 'chip-amber'
+                              : seg.type === 'figure' || seg.type === 'table'
+                                ? 'chip-sage'
+                                : ''
+                          }`}
+                          style={{ padding: '1px 6px', fontSize: '0.68rem' }}
+                        >
+                          {seg.type === 'equation'
+                            ? seg.equationLabel || 'Eq'
+                            : seg.type === 'figure'
+                              ? seg.figureLabel || 'Fig'
+                              : seg.type === 'table'
+                                ? seg.figureLabel || 'Table'
+                                : seg.type === 'heading'
+                                  ? 'Section'
+                                  : 'Verbatim'}
+                        </span>
+                      </div>
+
+                      {figAsset && (
+                        <div className="drawer-fig-thumb">
+                          <img src={figAsset.dataUrl} alt={seg.figureLabel || 'Figure'} />
+                        </div>
+                      )}
+
+                      {seg.type === 'equation' && seg.latex && filter === 'equations' && (
+                        <div
+                          className="drawer-eq-preview"
+                          dangerouslySetInnerHTML={{
+                            __html: renderDisplayEquationHtml(seg.latex, null),
+                          }}
+                        />
+                      )}
+
+                      <div className="segment-row-text">
+                        {seg.type === 'figure' || seg.type === 'table'
+                          ? seg.figureCaption || seg.displayText
+                          : seg.type === 'equation'
+                            ? seg.spokenText
+                            : seg.displayText}
+                      </div>
+                    </button>
                   </div>
-                  <div className="segment-row-text">
-                    {seg.type === 'equation' ? seg.spokenText : seg.displayText}
-                  </div>
-                </button>
-              </div>
-            );
-          })}
-        </div>
+                );
+              })
+            )}
+          </div>
+        </>
       )}
 
       {tab === 'symbols' && (
@@ -187,7 +278,13 @@ export function CompanionDrawer({
                       className="symbol-math"
                       dangerouslySetInnerHTML={{ __html: renderInlineSymbolHtml(sym.symbol) }}
                     />
-                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                    <span
+                      style={{
+                        fontFamily: 'var(--font-mono)',
+                        fontSize: '0.74rem',
+                        color: 'var(--text-muted)',
+                      }}
+                    >
                       “{sym.spoken}”
                     </span>
                   </div>
@@ -213,14 +310,21 @@ export function CompanionDrawer({
         <div className="qa-wrap">
           <div className="qa-messages">
             {messages.length === 0 ? (
-              <div style={{ padding: 10, color: 'var(--text-secondary)', fontSize: '0.86rem', lineHeight: 1.55 }}>
-                Pause anytime to ask a question about the current equation, figure, or claim on
+              <div
+                style={{
+                  padding: 10,
+                  color: 'var(--text-secondary)',
+                  fontSize: '0.86rem',
+                  lineHeight: 1.55,
+                }}
+              >
+                Pause anytime to ask a question about the current equation, figure, or paragraph on
                 screen—for example:
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
                   {[
                     'Break down this equation one step slower.',
                     'Why did the authors make this design choice?',
-                    'What is the takeaway from this figure?',
+                    'What is the key takeaway from this figure?',
                   ].map((prompt) => (
                     <button
                       key={prompt}

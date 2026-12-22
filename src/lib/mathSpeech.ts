@@ -37,7 +37,7 @@ export function renderProseWithInlineMath(text: string): string {
 
 /**
  * Renders a display equation with KaTeX. When `activeTermLatex` matches a sub-expression,
- * wraps that portion in `\textcolor{#E8924C}{...}` so the exact term lights up in lockstep
+ * wraps that portion in `\textcolor{#F09B4F}{...}` so the exact term lights up in lockstep
  * with the narrator's voice.
  */
 export function renderDisplayEquationHtml(latex: string, activeTermLatex?: string | null): string {
@@ -152,8 +152,37 @@ export function resolveActiveWordIndex(
 }
 
 /**
- * Deterministic math-to-natural-professor-speech helper used when compiling locally
- * without a cloud LLM key.
+ * Deterministic Audible-style spoken hygiene for verbatim prose:
+ * Preserves 100% of the authors' sentences while muting numeric citation brackets [12, 14]
+ * (shown visually as chips), expanding scholarly abbreviations cleanly, and pronouncing
+ * Unicode math symbols naturally instead of garbling them.
+ */
+export function verbatimProseToSpeech(raw: string): string {
+  let out = raw
+    // Mute bare numeric citations like [12], [1, 4–7], [2,3] from audio (displayed visually as chips)
+    .replace(/\s*\[\s*\d+(?:\s*[,;–-]\s*\d+)*\s*\]/g, '')
+    // Natural spoken expansions for common academic abbreviations
+    .replace(/\bet al\./gi, 'and colleagues')
+    .replace(/\be\.g\.,?/gi, 'for example,')
+    .replace(/\bi\.e\.,?/gi, 'that is,')
+    .replace(/\bFig\.\s*(\d)/g, 'Figure $1')
+    .replace(/\bFigs\.\s*(\d)/g, 'Figures $1')
+    .replace(/\bEq\.\s*\(?(\d+)\)?/g, 'Equation $1')
+    .replace(/\bEqs\.\s*\(?(\d+)\)?/g, 'Equations $1')
+    .replace(/\bSec\.\s*(\d)/g, 'Section $1')
+    .replace(/\bTab\.\s*(\d)/g, 'Table $1')
+    .replace(/\bw\.r\.t\./gi, 'with respect to')
+    .replace(/\bs\.t\./gi, 'such that')
+    // Strip URLs from speech cleanly
+    .replace(/https?:\/\/\S+/g, 'the linked URL');
+
+  out = mathTextToSpoken(out);
+  return out.replace(/\s+([.,;:!?])/g, '$1').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Deterministic math-to-natural-professor-speech helper used for inline math tokens
+ * and offline fallback compilation.
  */
 export function mathTextToSpoken(raw: string): string {
   const greek: Record<string, string> = {
@@ -168,6 +197,7 @@ export function mathTextToSpoken(raw: string): string {
     '∈': 'in', '∉': 'not in', '⊂': 'subset of', '∀': 'for all',
     '∃': 'there exists', '→': 'maps to', '↦': 'maps to', '×': 'times',
     '·': 'dot', '∇': 'the gradient of', '∂': 'partial derivative of',
+    '±': 'plus or minus', '⊤': 'transpose',
   };
   let out = raw;
   for (const [sym, word] of Object.entries(greek)) {
@@ -183,7 +213,6 @@ export function mathTextToSpoken(raw: string): string {
     .replace(/\\(theta|alpha|beta|gamma|lambda|sigma|tau|mu|phi|psi|omega|delta|epsilon)/g, ' $1 ')
     .replace(/\\[a-zA-Z]+/g, ' ')
     .replace(/[{}_^]/g, ' ')
-    .replace(/\[\d+(?:\s*[,–-]\s*\d+)*\]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
   return out;
@@ -191,7 +220,7 @@ export function mathTextToSpoken(raw: string): string {
 
 export function estimateSpeechDurationMs(spokenText: string): number {
   const words = spokenText.trim().split(/\s+/).filter(Boolean).length;
-  return Math.max(2800, Math.round((words / 2.55) * 1000));
+  return Math.max(2600, Math.round((words / 2.55) * 1000));
 }
 
 export function formatTimeMs(ms: number): string {

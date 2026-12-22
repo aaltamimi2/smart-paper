@@ -85,11 +85,11 @@ export function UploadStudio({
   return (
     <main className="studio-main">
       <section className="hero-intro">
-        <h1>Read research papers like a lecture video.</h1>
+        <h1>Audible &amp; Kindle, built for scientific papers.</h1>
         <p>
-          Drop in a PDF or arXiv link to get a verbatim-first walkthrough—equations spoken the way
-          a researcher actually says them, spotlighted term by term alongside synchronized figures,
-          synced across your desktop and phone.
+          Drop in any PDF or arXiv link to read and listen word-for-word—with equations translated
+          into natural professor speech, term-by-term math spotlighting, and crisp figures with
+          their full captions synchronized right as they&apos;re cited.
         </p>
       </section>
 
@@ -124,8 +124,8 @@ export function UploadStudio({
           </span>
           <p className="dropzone-title">Drop a research PDF here, or tap to choose from device</p>
           <p className="dropzone-sub">
-            Works on desktop and mobile. Preserves multi-column reading order, crops figures
-            directly from your PDF, and starts playing within moments.
+            100% literal body prose extracted in column order—never summarized into a podcast.
+            Equations and figures are enriched surgically and synced across desktop and phone.
           </p>
           <button
             type="button"
@@ -179,13 +179,13 @@ export function UploadStudio({
           </div>
 
           <div className="toggle-group">
-            <label className="toggle-label">
+            <label className="toggle-label" title="Off: reads exact figure captions verbatim. On: adds a brief visual walkthrough.">
               <input
                 type="checkbox"
                 checked={settings.figureInterludes}
                 onChange={(e) => onUpdateSettings({ figureInterludes: e.target.checked })}
               />
-              <span>Figure walkthroughs</span>
+              <span>Extra figure commentary</span>
             </label>
             <label className="toggle-label">
               <input
@@ -220,10 +220,10 @@ export function UploadStudio({
                 style={{ verticalAlign: '-2px', marginRight: 6, color: 'var(--accent-bright)' }}
               />
               {!hasAiKey && !hasVoiceKey
-                ? 'Works immediately with built-in parsing & voice. Add Gemini/OpenAI + ElevenLabs keys for studio-grade professor math and narration.'
+                ? 'Works immediately with literal PDF extraction & built-in voice. Add Gemini/OpenAI + ElevenLabs keys for professor-spoken equations, cropped figures, and studio audio.'
                 : !hasVoiceKey
                   ? 'Add your ElevenLabs API key in Settings for studio narration with word-level spotlighting.'
-                  : 'Add a Gemini or OpenAI API key in Settings for multimodal figure cropping and professor-style equation narration.'}
+                  : 'Add a Gemini or OpenAI API key in Settings for crisp KaTeX equations, professor math speech, and figure cropping.'}
             </span>
             <button type="button" className="btn btn-sm" onClick={onOpenSettings}>
               <SlidersHorizontal size={14} />
@@ -297,7 +297,7 @@ export function UploadStudio({
                       onClick={() => onOpenPaper(paper)}
                     >
                       <Play size={14} fill="currentColor" />
-                      <span>{watchedPct > 0 ? 'Resume' : 'Watch'}</span>
+                      <span>{watchedPct > 0 ? 'Resume' : 'Read & Watch'}</span>
                     </button>
                     <button
                       type="button"
@@ -317,16 +317,16 @@ export function UploadStudio({
 
       <section aria-label="Featured sample paper">
         <div className="section-head">
-          <h2>Try an Interactive Walkthrough</h2>
-          <span className="section-sub">Instant playback · zero setup required</span>
+          <h2>Try It Right Now</h2>
+          <span className="section-sub">2m 40s excerpt preview, or import the full 15-page paper verbatim</span>
         </div>
 
         <article className="paper-card paper-card-featured">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div className="paper-meta-row">
-              <span className="chip chip-amber">Sample Lecture</span>
+              <span className="chip chip-amber">Excerpt Preview</span>
               <span className="chip">3 Equations</span>
-              <span className="chip">Synced Figure Callouts</span>
+              <span className="chip">Docked Figure + Caption</span>
               <span className="chip">
                 <Clock size={12} />
                 {formatTimeMs(SAMPLE_PAPER.estimatedDurationMs)}
@@ -337,10 +337,11 @@ export function UploadStudio({
             </h3>
             <p className="paper-card-authors">{SAMPLE_PAPER.authors}</p>
             <p style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.55, color: 'var(--text-secondary)' }}>
-              Experience verbatim narration paired with term-by-term spotlighted Scaled Dot-Product
-              Attention equations, interactive Symbol X-Ray, and animated callouts on Figure 2.
+              Preview verbatim reading with live word tracking, professor-spoken equations, and
+              Figure 2 docked alongside the prose—or import the complete 15-page PDF from arXiv for
+              every word.
             </p>
-            <div style={{ paddingTop: 4 }}>
+            <div style={{ paddingTop: 4, display: 'flex', flexWrap: 'wrap', gap: 10 }}>
               <button
                 type="button"
                 id="watch-sample-btn"
@@ -348,7 +349,17 @@ export function UploadStudio({
                 onClick={() => onOpenPaper(SAMPLE_PAPER)}
               >
                 <Play size={16} fill="currentColor" />
-                <span>Watch Sample Paper</span>
+                <span>Watch 2m Excerpt</span>
+              </button>
+              <button
+                type="button"
+                id="import-full-sample-btn"
+                className="btn"
+                disabled={isBusy}
+                onClick={() => onSubmitArxiv('1706.03762')}
+              >
+                <Link2 size={16} />
+                <span>Read Full 15-Page Paper (1706.03762)</span>
               </button>
             </div>
           </div>
