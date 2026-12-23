@@ -6,7 +6,7 @@ rules_version = '2';
 //   sourceType: string ('pdf'|'arxiv', immutable), sourceRef: string (<=300, immutable), pageCount: number (1..500),
 //   status: string ('compiling'|'ready'|'error'), mathMode: string ('professor'|'guided'|'strict'),
 //   figureInterludes: bool, chapters: list (<=100), symbolRegistry: list (<=100), pronunciationGlossary: list (<=100),
-//   segments: list (<=300), estimatedDurationMs: number (0..36000000), progressSegmentIndex: number (0..300),
+//   segments: list (<=1000), unread: list (optional, <=2000), estimatedDurationMs: number (0..36000000), progressSegmentIndex: number (0..1000),
 //   createdAt: number (>0, immutable), updatedAt: number (>0).
 // - Collection paper_assets (ID: paperId__assetKey) -> ownerId: string (immutable, <=128), paperId: string (immutable, <=128),
 //   assetKey: string (immutable, 1..128), kind: string ('page'|'figure'|'table'), pageNumber: number (1..500),
@@ -61,7 +61,7 @@ service cloud.firestore {
           'ownerId', 'title', 'authors', 'venue', 'abstract',
           'sourceType', 'sourceRef', 'pageCount', 'status', 'mathMode',
           'figureInterludes', 'chapters', 'symbolRegistry', 'pronunciationGlossary',
-          'segments', 'estimatedDurationMs', 'progressSegmentIndex', 'createdAt', 'updatedAt'
+          'segments', 'unread', 'estimatedDurationMs', 'progressSegmentIndex', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
         && data.title is string && data.title.size() > 0 && data.title.size() <= 400
@@ -77,9 +77,10 @@ service cloud.firestore {
         && data.chapters is list && data.chapters.size() <= 100
         && data.symbolRegistry is list && data.symbolRegistry.size() <= 100
         && data.pronunciationGlossary is list && data.pronunciationGlossary.size() <= 100
-        && data.segments is list && data.segments.size() <= 300
+        && data.segments is list && data.segments.size() <= 1000
+        && data.get('unread', []) is list && data.get('unread', []).size() <= 2000
         && data.estimatedDurationMs is number && data.estimatedDurationMs >= 0 && data.estimatedDurationMs <= 36000000
-        && data.progressSegmentIndex is number && data.progressSegmentIndex >= 0 && data.progressSegmentIndex <= 300
+        && data.progressSegmentIndex is number && data.progressSegmentIndex >= 0 && data.progressSegmentIndex <= 1000
         && data.createdAt is number && data.createdAt > 0
         && data.updatedAt is number && data.updatedAt >= data.createdAt;
     }

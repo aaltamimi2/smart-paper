@@ -240,24 +240,11 @@ export function App() {
           sourceRef,
           ownerId: signedUser.uid,
           idToken,
-          llmProvider: settings.llmProvider,
-          geminiApiKey: settings.geminiApiKey,
-          openaiApiKey: settings.openaiApiKey,
-          hasServerLlm: serverKeys.gemini || serverKeys.openai,
           mathMode: settings.mathMode,
           figureInterludes: settings.figureInterludes,
           skipBoilerplate: settings.skipBoilerplate,
           onProgress: setCompileProgress,
         });
-
-        setCompileProgress({
-          stage: 'saving',
-          label: 'Syncing to your library',
-          detail: 'Saving storyboard and cropped figures so you can resume on phone or desktop…',
-          percent: 90,
-        });
-
-        await saveCompiledPaper(paper, assets);
 
         const assetMap: Record<string, PaperAssetRecord> = {};
         for (const a of assets) assetMap[a.assetKey] = a;
@@ -265,7 +252,7 @@ export function App() {
         setCompileProgress({
           stage: 'done',
           label: 'Paper ready',
-          detail: `${paper.segments.length} synchronized segments prepared.`,
+          detail: 'Saving it to your library in the background.',
           percent: 100,
         });
 
@@ -278,13 +265,21 @@ export function App() {
           () => setCompileProgress({ stage: 'idle', label: '', detail: '', percent: 0 }),
           600
         );
+
+        // The paper is already open; a failed save must never take it away
+        void saveCompiledPaper(paper, assets).catch((err) => {
+          console.error('Saving the paper failed', err);
+          setErrorMessage(
+            'This paper is open, but it could not be saved to your library. You can keep listening; import it again later to find it on your other devices.'
+          );
+        });
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to compile PDF.';
         setErrorMessage(msg);
-        setCompileProgress({ stage: 'error', label: 'Compilation failed', detail: msg, percent: 0 });
+        setCompileProgress({ stage: 'error', label: 'This paper could not be opened', detail: msg, percent: 0 });
       }
     },
-    [ensureSignedInUser, serverKeys.gemini, serverKeys.openai, settings]
+    [ensureSignedInUser, settings]
   );
 
   const handleUploadPdfFile = useCallback(

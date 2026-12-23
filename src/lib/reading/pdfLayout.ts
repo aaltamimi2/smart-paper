@@ -244,7 +244,7 @@ export function readPdfLayout(pages: PdfPageText[]): ReadingDocument {
   const { pageLines, ordered, floats, pageColumns, bodySize, title, authors } = analyse(pages);
   const vocabulary = buildVocabulary(pageLines.flat());
   const blocks = toBlocks(ordered, floats, pages, pageColumns, bodySize, vocabulary);
-  return { title, authors, blocks, audit: audit(pages, pageLines, ordered) };
+  return { title, authors, blocks, references: readReferences(ordered, vocabulary), audit: audit(pages, pageLines, ordered) };
 }
 
 function analyse(pages: PdfPageText[]) {
@@ -976,6 +976,24 @@ function equationBlock(l: Line, page: PdfPageText, isBackMatter: boolean): Readi
     box: toBox(page, l.x0 - pad, l.top + pad, l.x1 + pad, l.bottom - pad),
     isBackMatter,
   };
+}
+
+/** The reference list, one string per entry. */
+function readReferences(pages: Line[][], vocabulary: Vocabulary): string[] {
+  const entries: string[] = [];
+  const lines = pages.flat().filter((l) => l.role === 'references' && !REFERENCES.test(l.text));
+  const numbered = lines.filter((l) => /^(?:\[[^\]]{1,12}\]|\d{1,3}\.)\s/.test(l.text)).length > 2;
+  let left = Infinity;
+  for (const l of lines) {
+    const starts = numbered ? /^(?:\[[^\]]{1,12}\]|\d{1,3}\.)\s/.test(l.text) : l.x0 < left + 2 && /[.\d]$/.test(entries[entries.length - 1] ?? '.');
+    if (starts || !entries.length) entries.push(l.text);
+    else {
+      const last = entries[entries.length - 1];
+      entries[entries.length - 1] = /[\p{L}\d]-$/u.test(last) ? joinHyphen(last, l.text, vocabulary) : `${last} ${l.text}`;
+    }
+    left = l.x0;
+  }
+  return entries;
 }
 
 /** Puts each float after the paragraph that first mentions it, else at the end of its own page. */

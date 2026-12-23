@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
+import { registerArxivSourceRoute } from './server/arxivSource.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -112,6 +113,8 @@ app.get('/api/auth/check', requireAuth, (req, res) => {
 });
 
 // Safe arXiv PDF fetcher (avoids browser CORS issues when pasting an arXiv URL or ID)
+registerArxivSourceRoute(app, requireAuth);
+
 app.post('/api/fetch-arxiv', requireAuth, apiComputeLimiter, async (req, res) => {
   try {
     const raw = String(req.body?.input || '').trim();

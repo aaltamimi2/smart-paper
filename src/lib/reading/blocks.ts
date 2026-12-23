@@ -41,5 +41,7 @@ export interface ReadingDocument {
   title: string;
   authors: string;
   blocks: ReadingBlock[];
+  /** The entries of the reference list: shown, not read */
+  references: string[];
   audit: ReadingAudit;
 }

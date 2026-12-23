@@ -768,7 +768,7 @@ export function parseArxivHtml(html: string, parse?: (html: string) => Document)
   const root = doc.documentElement as Node;
   const article = find(root, (n) => has(n, 'ltx_document'))[0];
   if (!article) {
-    return { title: '', authors: '', blocks: [], audit: { source: 'arxiv-html', totalWords: 0, readWords: 0, leftOut: {}, unaccounted: 0 } };
+    return { title: '', authors: '', blocks: [], references: [], audit: { source: 'arxiv-html', totalWords: 0, readWords: 0, leftOut: {}, unaccounted: 0 } };
   }
   const reader = new PageReader();
   const blocks = reader.read(article);
@@ -785,8 +785,11 @@ export function parseArxivHtml(html: string, parse?: (html: string) => Document)
     else audit.unaccounted += words;
     if (role && role !== READ && role !== 'references' && !isMath(leaf)) aside.push(leaf.textContent || '');
   });
+  const references = find(article, (n) => has(n, 'ltx_bibitem'))
+    .map((n) => (n.textContent || '').replace(/\s+/g, ' ').replace(/^(\[[^\]]*\])\s*/, '$1 ').trim())
+    .filter(Boolean);
   const pageTitle = find(root, (n) => tag(n) === 'title')[0]?.textContent?.replace(/^\s*\[[^\]]*\]\s*/, '').replace(/\s+/g, ' ').trim() ?? '';
-  const result: ReadingDocument = { title: reader.title || pageTitle, authors: reader.authors.join(', '), blocks, audit };
+  const result: ReadingDocument = { title: reader.title || pageTitle, authors: reader.authors.join(', '), blocks, references, audit };
   setAside.set(result, aside.join(' '));
   return result;
 }
