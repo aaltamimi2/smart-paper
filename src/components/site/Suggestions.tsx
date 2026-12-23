@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Loader2, Plus } from 'lucide-react';
 import { renderProseWithInlineMath } from '../../lib/mathSpeech';
 import { plural, shortAuthors } from '../../lib/paperView';
@@ -25,7 +26,13 @@ function factsLine(p: Recommendation): string {
 /** Recent open-access papers picked from the reader's shelves, each with a button that adds it. */
 export function Suggestions({ onAdd, addingIds }: SuggestionsProps) {
   const { papers } = useReading();
-  const { status, picks, retry } = useRecommendations(papers, true);
+  // Every paper added changes the library. Choosing from the library as it was when the list opened
+  // keeps the rows in place, so that the next tap lands on the paper it was meant for.
+  const [library, setLibrary] = useState(papers);
+  if (library.length === 0 && papers.length > 0) setLibrary(papers);
+  const { status, picks: chosen, retry } = useRecommendations(library, true);
+  const added = new Set(papers.map((p) => p.sourceRef.replace(/v\d+$/, '')));
+  const picks = chosen.filter((p) => !added.has(p.ref));
 
   if (status === 'loading') {
     return (
@@ -44,6 +51,7 @@ export function Suggestions({ onAdd, addingIds }: SuggestionsProps) {
       </div>
     );
   }
+  if (chosen.length > 0 && picks.length === 0) return <p className="quiet suggestions-note">You added them all.</p>;
   if (picks.length === 0) return <p className="quiet suggestions-note">No new papers match your shelves today.</p>;
 
   return (
