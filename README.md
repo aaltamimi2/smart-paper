@@ -4,7 +4,7 @@ Watch any academic paper (PDF upload or arXiv link) like a YouTube-style lecture
 
 ## Features
 
-- **Drag & drop PDF or paste an arXiv URL** — column-aware PDF parsing and high-DPI figure cropping right from the source pages.
+- **Drag & drop a PDF or Word file, or paste an arXiv URL** — column-aware PDF parsing and high-DPI figure cropping right from the source pages.
 - **Professor-style equation narration** — translates LaTeX formulas into natural spoken research language while highlighting each sub-expression in lockstep with the voice, plus a live Symbol X-Ray glossary.
 - **Synchronized figures & tables** — pulls figures into focus when referenced in prose, with animated callout spotlights.
 - **ElevenLabs narration with millisecond word sync** — progressive streaming synthesis (`with-timestamps`), custom pronunciation glossary, and built-in browser voice fallback when no key is set.

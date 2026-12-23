@@ -6,7 +6,7 @@ import { pickCover } from '../../lib/covers';
 import { renderProseWithInlineMath } from '../../lib/mathSpeech';
 import { loadPaperAssets } from '../../lib/paperStore';
 import { createOrRotatePreviewLink, fetchPreviewPaperAssets } from '../../lib/previewClient';
-import { countKinds, durationBetween, formatListenTime, plural } from '../../lib/paperView';
+import { countKinds, durationBetween, formatListenTime, hasPages, plural } from '../../lib/paperView';
 import { go, goBack } from '../../lib/route';
 import { datesLine, shelfLabel, shelfOf } from '../../lib/shelves';
 import { SAMPLE_PAPER_ASSETS } from '../../lib/samplePaper';
@@ -221,7 +221,7 @@ function PaperOverview({
               {plural(counts.figures, 'figure')}
               {counts.tables > 0 && `, ${plural(counts.tables, 'table')}`}
             </li>
-            <li>{plural(paper.pageCount, 'page')}</li>
+            {hasPages(paper) && <li>{plural(paper.pageCount, 'page')}</li>}
           </ul>
           <div className="paper-actions">
             <button type="button" className="btn btn-primary btn-lg" onClick={listen}>

@@ -28,6 +28,7 @@ import {
 } from '../lib/videoExporter';
 import type { PaperPlayer } from '../lib/playback/PaperPlayer';
 import { usePlaybackPosition } from '../lib/playback/usePaperPlayer';
+import { hasPages } from '../lib/paperView';
 
 interface CinemaPlayerProps {
   paper: PaperDocument;
@@ -224,7 +225,9 @@ export function CinemaPlayer({
                   ? segment.figureLabel || 'Figure'
                   : segment.type === 'table'
                     ? segment.figureLabel || 'Table'
-                    : `p. ${segment.pageNumber}`}
+                    : hasPages(paper)
+                      ? `p. ${segment.pageNumber}`
+                      : 'Text'}
             </span>
             <strong>{segment.chapterTitle}</strong>
           </div>
@@ -282,7 +285,8 @@ export function CinemaPlayer({
               <div className="stage-heading-rule" />
               <h2>{segment.displayText}</h2>
               <p style={{ color: 'var(--text-secondary)', marginTop: 10, fontSize: '0.92rem' }}>
-                Page {segment.pageNumber} · {paper.title}
+                {hasPages(paper) && `Page ${segment.pageNumber} · `}
+                {paper.title}
               </p>
             </div>
           ) : segment.type === 'equation' ? (
@@ -364,7 +368,7 @@ export function CinemaPlayer({
                 <div className="figure-caption-header">
                   <span className="chip chip-sage">{segment.figureLabel || (segment.type === 'table' ? 'Table' : 'Figure')}</span>
                   <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                    Page {segment.pageNumber} · Verbatim Caption
+                    {hasPages(paper) && `Page ${segment.pageNumber} · `}Verbatim Caption
                   </span>
                 </div>
                 <p className="figure-caption-body">
@@ -552,7 +556,7 @@ export function CinemaPlayer({
         <div>
           <h1>{paper.title}</h1>
           <p className="video-info-authors">
-            {paper.authors} · {paper.venue}
+            {[paper.authors, paper.venue].filter(Boolean).join(' · ')}
           </p>
         </div>
         <div className="paper-meta-row">

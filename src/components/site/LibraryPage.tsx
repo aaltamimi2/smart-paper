@@ -53,7 +53,7 @@ export function LibraryPage(props: LibraryPageProps) {
           <h2>{user ? 'No papers yet' : 'Your papers live here'}</h2>
           <p className="quiet">
             {user
-              ? 'Add an arXiv link or a PDF, and it stays here on all your devices.'
+              ? 'Add an arXiv link, a PDF or a Word file, and it stays here on all your devices.'
               : 'Sign in to see them on your phone and your computer.'}
           </p>
           <button type="button" className="btn btn-primary btn-lg" onClick={user ? onAdd : onSignIn}>

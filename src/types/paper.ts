@@ -104,6 +104,7 @@ export interface PaperDocument extends PaperReading {
   authors: string;
   venue: string;
   abstract: string;
+  /** 'pdf' is any uploaded file, Word documents included; `sourceRef` is its name */
   sourceType: 'pdf' | 'arxiv';
   sourceRef: string;
   pageCount: number;
