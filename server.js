@@ -32,7 +32,7 @@ const app = express();
 // Who may use the API comes only from the server's configuration. With nothing configured, nobody can.
 const ALLOWED_EMAILS = new Set(
   (process.env.ALLOWED_EMAILS || '')
-    .split(',')
+    .split(/[,;]+/)
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean)
 );

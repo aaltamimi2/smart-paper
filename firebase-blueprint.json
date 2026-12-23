@@ -74,6 +74,10 @@
           "type": "array",
           "description": "Ordered narration and visual choreography segments."
         },
+        "unread": {
+          "type": "array",
+          "description": "Optional non-spoken print elements (e.g. footnotes, references) kept for visual reading."
+        },
         "estimatedDurationMs": {
           "type": "number",
           "description": "Total estimated playback duration in milliseconds."

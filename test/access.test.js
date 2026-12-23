@@ -146,3 +146,13 @@ test('unsigned tokens fail without the emulator', async () => {
   const real = await startServer({ FIREBASE_AUTH_EMULATOR_HOST: '', ALLOWED_EMAILS: OWNER });
   assert.equal((await call(real, 'GET', '/api/auth/check', tokenFor(OWNER))).status, 401);
 });
+
+test('semicolon-separated ALLOWED_EMAILS allows each configured account', async () => {
+  const multi = await startServer({
+    ...emulated,
+    ALLOWED_EMAILS: `${OWNER}; second@wisc.edu`,
+  });
+  assert.equal((await call(multi, 'GET', '/api/auth/check', tokenFor(OWNER))).status, 200);
+  assert.equal((await call(multi, 'GET', '/api/auth/check', tokenFor('second@wisc.edu'))).status, 200);
+  assert.equal((await call(multi, 'GET', '/api/auth/check', tokenFor('stranger@example.com'))).status, 403);
+});
