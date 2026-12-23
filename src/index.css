@@ -1,30 +1,5 @@
 @import 'katex/dist/katex.min.css';
-
-:root {
-  --bg-cinema: #101114;
-  --bg-surface: #17191e;
-  --bg-surface-2: #1f2229;
-  --bg-surface-hover: #252932;
-  --bg-paper: #faf7f0;
-  --border-subtle: rgba(245, 241, 232, 0.09);
-  --border-strong: rgba(245, 241, 232, 0.18);
-  --text-primary: #f5f1e8;
-  --text-secondary: #b4aea3;
-  --text-muted: #7d786f;
-  --accent: #d97736;
-  --accent-bright: #ee9352;
-  --accent-soft: rgba(217, 119, 54, 0.16);
-  --accent-sage: #4c9c8e;
-  --accent-sage-soft: rgba(76, 156, 142, 0.15);
-  --danger: #d95b5b;
-  --font-serif: 'Newsreader', Georgia, 'Times New Roman', serif;
-  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 18px;
-  --shadow-stage: 0 24px 64px rgba(0, 0, 0, 0.55);
-}
+@import './styles/theme.css';
 
 *,
 *::before,
@@ -115,7 +90,7 @@ a:hover {
   height: 30px;
   border-radius: 8px;
   background: var(--accent);
-  color: #14110e;
+  color: var(--on-accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -172,7 +147,7 @@ a:hover {
 .btn-primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #14110e;
+  color: var(--on-accent);
   font-weight: 600;
 }
 
@@ -249,7 +224,7 @@ a:hover {
 
 .auth-banner {
   background: #231a13;
-  border-bottom: 1px solid rgba(217, 119, 54, 0.35);
+  border-bottom: 1px solid var(--accent-line);
   padding: 10px 20px;
   display: flex;
   flex-wrap: wrap;
@@ -566,14 +541,14 @@ a:hover {
 
 .chip-amber {
   background: var(--accent-soft);
-  border-color: rgba(217, 119, 54, 0.3);
+  border-color: var(--accent-line);
   color: var(--accent-bright);
 }
 
 .chip-sage {
   background: var(--accent-sage-soft);
   border-color: rgba(76, 156, 142, 0.3);
-  color: #7cc9bb;
+  color: var(--accent-sage);
 }
 
 .paper-card-title {
@@ -751,8 +726,8 @@ a:hover {
 }
 
 .word-token.active {
-  color: #fff6ec;
-  background: rgba(217, 119, 54, 0.36);
+  color: var(--text-primary);
+  background: var(--accent-soft);
 }
 
 .citation-strip {
@@ -867,7 +842,7 @@ a:hover {
 .figure-callout-box {
   position: absolute;
   border: 2.5px solid var(--accent);
-  background: rgba(217, 119, 54, 0.14);
+  background: var(--accent-soft);
   border-radius: 6px;
   pointer-events: none;
   transition: all 320ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -879,7 +854,7 @@ a:hover {
   top: -26px;
   left: 0;
   background: var(--accent);
-  color: #14110e;
+  color: var(--on-accent);
   font-size: 0.72rem;
   font-weight: 700;
   padding: 3px 8px;
@@ -978,7 +953,7 @@ a:hover {
   gap: 6px;
   padding: 9px 12px;
   border-bottom: 1px solid var(--border-subtle);
-  background: rgba(16, 17, 20, 0.35);
+  background: var(--bg-surface);
 }
 
 .filter-pill {
@@ -994,7 +969,7 @@ a:hover {
 
 .filter-pill.active {
   background: var(--accent-soft);
-  border-color: rgba(217, 119, 54, 0.45);
+  border-color: var(--accent-line);
   color: var(--accent-bright);
 }
 
@@ -1073,7 +1048,7 @@ a:hover {
 
 /* Player Transport Controls */
 .transport-bar {
-  background: #14161b;
+  background: var(--bg-surface);
   border-top: 1px solid var(--border-subtle);
   padding: 10px 16px 12px;
   display: flex;
@@ -1094,7 +1069,7 @@ a:hover {
 .scrubber-seg {
   height: 5px;
   border-radius: 3px;
-  background: rgba(245, 241, 232, 0.14);
+  background: var(--border-strong);
   overflow: hidden;
   transition: height 120ms ease;
   position: relative;
@@ -1130,7 +1105,7 @@ a:hover {
   border-radius: 50%;
   background: var(--accent);
   border: none;
-  color: #14110e;
+  color: var(--on-accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1201,7 +1176,7 @@ a:hover {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   border-bottom: 1px solid var(--border-subtle);
-  background: rgba(16, 17, 20, 0.5);
+  background: var(--bg-surface);
 }
 
 .companion-tab {
@@ -1261,7 +1236,7 @@ a:hover {
 
 .segment-row.active {
   background: var(--accent-soft);
-  border-color: rgba(217, 119, 54, 0.42);
+  border-color: var(--accent-line);
 }
 
 .segment-row-head {
@@ -1373,7 +1348,7 @@ a:hover {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   padding: 6px;
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--shadow-float);
   z-index: 30;
   display: flex;
   flex-direction: column;
@@ -1402,7 +1377,7 @@ a:hover {
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgba(8, 9, 12, 0.76);
+  background: rgba(20, 30, 28, 0.32);
   backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
