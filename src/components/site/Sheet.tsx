@@ -4,11 +4,13 @@ import { X } from 'lucide-react';
 interface SheetProps {
   title: string;
   onClose: () => void;
+  /** A button beside the close button */
+  action?: ReactNode;
   children: ReactNode;
 }
 
 /** A sheet that rises from the bottom on phones and sits in the centre on wider screens. */
-export function Sheet({ title, onClose, children }: SheetProps) {
+export function Sheet({ title, onClose, action, children }: SheetProps) {
   const ref = useRef<HTMLDialogElement | null>(null);
 
   useEffect(() => {
@@ -35,9 +37,12 @@ export function Sheet({ title, onClose, children }: SheetProps) {
       <div className="sheet-body">
         <header className="sheet-head">
           <h2>{title}</h2>
-          <button type="button" className="round-btn" onClick={onClose} aria-label="Close">
-            <X size={20} />
-          </button>
+          <span className="sheet-actions">
+            {action}
+            <button type="button" className="round-btn" onClick={onClose} aria-label="Close">
+              <X size={20} />
+            </button>
+          </span>
         </header>
         {children}
       </div>

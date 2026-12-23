@@ -15,7 +15,8 @@ interface UsePaperPlayerOptions {
   voiceKey: string;
   loadAudio: (index: number) => Promise<PaperAudioRecord>;
   onSegmentChange: (index: number) => void;
-  onFinish: () => void;
+  /** Returns true when another paper starts right after this one */
+  onFinish: () => boolean;
 }
 
 /**
@@ -23,21 +24,33 @@ interface UsePaperPlayerOptions {
  * views does not interrupt the voice.
  */
 export function usePaperPlayer(options: UsePaperPlayerOptions): PaperPlayer | null {
-  const [player, setPlayer] = useState<PaperPlayer | null>(null);
+  const [made, setMade] = useState<{ paperId: string; player: PaperPlayer } | null>(null);
   const latest = useRef(options);
   latest.current = options;
   const { paper, audioMap, rate, recorded, voiceKey } = options;
   const paperId = paper?.id;
   const appliedVoice = useRef('');
+  // Until the effect below has run, the player still belongs to the previous paper.
+  const player = made && made.paperId === paperId ? made.player : null;
+
+  // One element for every paper: a locked phone lets an element that is playing carry on with another
+  // file, but does not let a new element start.
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  useEffect(
+    () => () => {
+      audioRef.current?.remove();
+      audioRef.current = null;
+    },
+    []
+  );
 
   useEffect(() => {
     const opts = latest.current;
-    if (!opts.paper) return;
-    const audio = document.createElement('audio');
-    audio.preload = 'auto';
-    audio.setAttribute('playsinline', '');
-    audio.hidden = true;
-    document.body.appendChild(audio);
+    if (!opts.paper) {
+      audioRef.current?.pause();
+      return;
+    }
+    const audio = (audioRef.current ??= createAudio());
 
     // Keeps iPhones playing through the lock screen and the silent switch.
     const nav = navigator as Navigator & { audioSession?: { type: string } };
@@ -54,12 +67,11 @@ export function usePaperPlayer(options: UsePaperPlayerOptions): PaperPlayer | nu
     });
     appliedVoice.current = `${opts.voiceKey}|${opts.recorded}`;
     const unbind = bindMediaSession(next, audio, opts.paper);
-    setPlayer(next);
+    setMade({ paperId: opts.paper.id, player: next });
     return () => {
       unbind();
       next.destroy();
-      audio.remove();
-      setPlayer(null);
+      setMade(null);
     };
   }, [paperId]);
 
@@ -80,6 +92,15 @@ export function usePaperPlayer(options: UsePaperPlayerOptions): PaperPlayer | nu
 
   useKeepScreenOn(player);
   return player;
+}
+
+function createAudio(): HTMLAudioElement {
+  const audio = document.createElement('audio');
+  audio.preload = 'auto';
+  audio.setAttribute('playsinline', '');
+  audio.hidden = true;
+  document.body.appendChild(audio);
+  return audio;
 }
 
 const noSubscription = () => () => {};

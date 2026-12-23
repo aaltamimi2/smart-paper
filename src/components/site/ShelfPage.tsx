@@ -8,6 +8,7 @@ import { Cover } from './Cover';
 import { usePaperPlayback } from './nowPlaying';
 import { ErrorNote } from './PageHead';
 import { PlayIcon } from './PaperCard';
+import { QueueToggle } from './queue';
 import { Stars } from './Stars';
 
 interface ShelfPageProps {
@@ -118,6 +119,7 @@ function ShelfRow({ paper }: { paper: PaperDocument }) {
         <PlayIcon playing={playback.isPlaying} size={16} />
         {time}
       </button>
+      <QueueToggle paper={paper} />
     </li>
   );
 }

@@ -47,8 +47,8 @@ export interface PlayerOptions {
    */
   loadAudio: (index: number) => Promise<PaperAudioRecord>;
   onSegmentChange?: (index: number) => void;
-  /** The last passage was played to its end */
-  onFinish?: () => void;
+  /** The last passage was played to its end. Returns true when another paper starts right after it. */
+  onFinish?: () => boolean;
 }
 
 interface PartEntry {
@@ -74,6 +74,17 @@ const RETRY_AFTER_FAILURE_MS = 60_000;
 const RETRY_EVERY_MS = 4000;
 const MAX_TRIES = 30;
 
+let silenceUrl: string | null = null;
+
+/** Shared by every player, so that a silence can carry on from one paper into the next. */
+function getSilenceUrl(): string {
+  if (!silenceUrl) {
+    const { frames } = silenceLike(DEFAULT_SILENCE, 10_000);
+    silenceUrl = URL.createObjectURL(new Blob([frames as BlobPart], { type: 'audio/mpeg' }));
+  }
+  return silenceUrl;
+}
+
 /**
  * Plays a paper from start to finish through a single <audio> element.
  *
@@ -82,6 +93,9 @@ const MAX_TRIES = 30;
  * every file is followed by silence, the next file is swapped in during that silence, and a silent
  * loop plays while audio is still being prepared. It works from media events only, because React
  * renders, animation frames and timers are delayed or stopped while the screen is locked.
+ *
+ * The same goes for the step to the next paper: the element is handed from one player to the next with
+ * the silent loop still playing.
  */
 export class PaperPlayer {
   private segments: PaperSegment[];
@@ -95,8 +109,7 @@ export class PaperPlayer {
   private durations = new Map<string, number>();
 
   private part: Part | null = null;
-  private silenceUrl: string | null = null;
-  private mode: 'idle' | 'part' | 'waiting' | 'speech' = 'idle';
+  private mode: 'idle' | 'part' | 'waiting' | 'speech' | 'handover' = 'idle';
   /** Raised on every start, stop or seek, so late callbacks can tell they are out of date */
   private turn = 0;
   private blockedUntil = 0;
@@ -290,16 +303,19 @@ export class PaperPlayer {
 
   dismissNotice = (): void => this.update({ notice: null });
 
+  /** Lets go of the audio element. It keeps playing silence when another paper is about to start. */
   destroy(): void {
+    const handingOver = this.mode === 'handover';
     this.turn += 1;
     this.stopSpeech();
     cancelAnimationFrame(this.raf);
     this.detach.forEach((fn) => fn());
-    this.audio.pause();
-    this.audio.removeAttribute('src');
-    this.audio.load();
+    if (!handingOver) {
+      this.audio.pause();
+      this.audio.removeAttribute('src');
+      this.audio.load();
+    }
     if (this.part) URL.revokeObjectURL(this.part.url);
-    if (this.silenceUrl) URL.revokeObjectURL(this.silenceUrl);
     this.listeners.clear();
   }
 
@@ -378,15 +394,10 @@ export class PaperPlayer {
 
   /** Keeps the audio session open while the next passage is prepared. */
   private playSilence(): void {
-    if (!this.silenceUrl) {
-      const { frames } = silenceLike(DEFAULT_SILENCE, 10_000);
-      this.silenceUrl = URL.createObjectURL(
-        new Blob([frames as BlobPart], { type: 'audio/mpeg' })
-      );
-    }
+    const url = getSilenceUrl();
     this.mode = 'waiting';
     this.audio.loop = true;
-    if (this.audio.src !== this.silenceUrl) this.audio.src = this.silenceUrl;
+    if (this.audio.src !== url) this.audio.src = url;
     this.startElement();
   }
 
@@ -459,9 +470,15 @@ export class PaperPlayer {
     this.stopSpeech();
     this.mode = 'idle';
     this.setPosition(fromIndex, this.durationOf(fromIndex));
+    if (this.opts.onFinish?.()) {
+      // The device voice needs no audio element to be kept awake.
+      if (this.opts.recorded) this.playSilence();
+      this.mode = 'handover';
+      this.update({ isBuffering: true });
+      return;
+    }
     this.update({ isPlaying: false, isBuffering: false });
     this.audio.pause();
-    this.opts.onFinish?.();
   }
 
   private handleEnded(): void {

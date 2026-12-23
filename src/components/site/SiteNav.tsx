@@ -1,6 +1,7 @@
 import type { User } from 'firebase/auth';
 import { AudioLines, House, Library, Plus, Settings2 } from 'lucide-react';
 import { go, type Route } from '../../lib/route';
+import { QueueButton } from './queue';
 
 interface SiteNavProps {
   route: Route;
@@ -50,6 +51,7 @@ export function SiteNav({ route, user, onAdd, onOpenSettings, onSignIn }: SiteNa
             <Plus size={18} />
             Add a paper
           </button>
+          <QueueButton />
           <button
             type="button"
             id="open-settings-btn"

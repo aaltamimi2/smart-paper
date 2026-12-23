@@ -12,6 +12,7 @@ Watch any academic paper (PDF upload or arXiv link) like a YouTube-style lecture
 - **Video view** — the same narration on a **Lecture Stage** (16:9 presentation view) or **Annotated Paper** (source page alongside notes & equations).
 - **Interactive Raise Hand Q&A** — pause at any timestamp to ask questions grounded in the active equation, figure, and surrounding paper context.
 - **Shelves and reading challenge** — papers move from Want to read to Reading to Read as you listen, or by hand. Rate them in half stars, keep the dates and tags, and set a yearly goal that shows whether you are on pace.
+- **Queue** — line papers up, drag them into order, and the next one starts when one ends, also with the phone locked. The queue is the same on every device.
 - **Cross-device sync & export** — resume papers across desktop and phone, download 16:9 `.webm` videos, `.srt` captions, and YouTube chapters.
 
 ## Listening on a phone

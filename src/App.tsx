@@ -22,7 +22,9 @@ import {
   updatePaperReading,
 } from './lib/paperStore';
 import { forgetAllCovers, forgetCover } from './lib/covers';
+import { dequeue, enqueue, queuedPapers, reorder, resumeIndex } from './lib/queue';
 import { moveToShelf, toDay } from './lib/shelves';
+import { useQueueIds } from './lib/useQueueIds';
 import {
   clearPreviewToken,
   fetchPreviewPaperAssets,
@@ -54,6 +56,8 @@ import { LibraryPage } from './components/site/LibraryPage';
 import { MiniPlayer } from './components/site/MiniPlayer';
 import { NowPlayingContext } from './components/site/nowPlaying';
 import { PaperPage } from './components/site/PaperPage';
+import { QueueContext, type AddingPaper } from './components/site/queue';
+import { QueueSheet } from './components/site/QueueSheet';
 import { ReadingContext } from './components/site/reading';
 import { ShelfPage } from './components/site/ShelfPage';
 import { SiteNav } from './components/site/SiteNav';
@@ -86,6 +90,44 @@ function describeVoiceFailure(status: number, detail: string): AudioUnavailableE
   if (status >= 500) return new AudioUnavailableError('The studio voice is not responding.', true);
   return new AudioUnavailableError('The studio voice could not read this passage.', false);
 }
+
+interface DownloadedPaper {
+  pdfBytes: ArrayBuffer;
+  filename: string;
+  sourceType: 'pdf' | 'arxiv';
+  sourceRef: string;
+}
+
+/** Fetches an open-access PDF by its arXiv link or ID, or its PubMed Central ID, such as PMC1234567. */
+async function downloadPaper(user: User, ref: string): Promise<DownloadedPaper> {
+  const isPmc = /^PMC\d+$/i.test(ref);
+  const resp = await fetch(isPmc ? '/api/fetch-open-paper' : '/api/fetch-arxiv', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${await user.getIdToken()}`,
+    },
+    body: JSON.stringify(isPmc ? { ref } : { input: ref }),
+  });
+  if (!resp.ok) {
+    const errJson = await resp.json().catch(() => ({}));
+    throw new Error(errJson.error || `The paper could not be downloaded (${resp.status}).`);
+  }
+  const pdfBytes = await resp.arrayBuffer();
+  if (isPmc) return { pdfBytes, filename: `${ref}.pdf`, sourceType: 'pdf', sourceRef: ref };
+  const arxivId = resp.headers.get('X-Arxiv-Id') || ref;
+  return { pdfBytes, filename: `arXiv-${arxivId}.pdf`, sourceType: 'arxiv', sourceRef: arxivId };
+}
+
+const audioCacheKey = (paperId: string, segmentId: string, voiceId: string) =>
+  `${paperId}__${segmentId}__${voiceId}`;
+
+/** An arXiv ID without its version. Other references are left as they are. */
+const withoutVersion = (ref: string) => ref.replace(/(\d)v\d+$/, '$1');
+
+/** The next paper's opening is prepared when this much of the current one is left. */
+const PREPARE_NEXT_MS = 4 * 60_000;
+const PREPARE_LENGTH_MS = 60_000;
 
 export function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -324,6 +366,21 @@ export function App() {
   const papersRef = useRef(papers);
   papersRef.current = papers;
 
+  const [queue, changeQueue] = useQueueIds(user?.uid ?? null, () =>
+    setErrorMessage('Your queue could not be saved. It will last until you close this page.')
+  );
+  const queued = useMemo(() => queuedPapers(queue, papers), [papers, queue]);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [adding, setAdding] = useState<AddingPaper[]>([]);
+
+  const startPaper = useCallback(
+    (paper: PaperDocument, segmentIndex = resumeIndex(paper)) => {
+      setPlayWhenReady(true);
+      void handleOpenPaper(paper, segmentIndex);
+    },
+    [handleOpenPaper]
+  );
+
   const handleChangeReading = useCallback((paper: PaperDocument, patch: ReadingPatch) => {
     setErrorMessage(null);
     updatePaperReading(paper.id, patch).catch(() =>
@@ -341,18 +398,28 @@ export function App() {
 
   const handleStarted = useCallback((paperId: string) => {
     if (!auth.currentUser) return;
+    changeQueue((q) => dequeue(q, paperId));
     const paper = papersRef.current.find((p) => p.id === paperId);
     if (!paper || (paper.shelf && paper.shelf !== 'want')) return;
     void updatePaperReading(paperId, moveToShelf(paper, 'reading', toDay(new Date()))).catch(() => {});
-  }, []);
+  }, [changeQueue]);
 
-  const handleFinished = useCallback(() => {
-    if (!auth.currentUser) return;
-    const paper = papersRef.current.find((p) => p.id === activePaper?.id);
-    if (!paper || paper.shelf === 'read') return;
-    handleChangeReading(paper, moveToShelf(paper, 'read', toDay(new Date())));
-    setFinishedId(paper.id);
-  }, [activePaper?.id, handleChangeReading]);
+  const handleFinished = useCallback((): boolean => {
+    if (!auth.currentUser) return false;
+    const finishedPaperId = activePaper?.id;
+    const paper = papersRef.current.find((p) => p.id === finishedPaperId);
+    if (paper && paper.shelf !== 'read') {
+      handleChangeReading(paper, moveToShelf(paper, 'read', toDay(new Date())));
+      setFinishedId(paper.id);
+    }
+    const next = queued.find((p) => p.id !== finishedPaperId);
+    if (!next) return false;
+    startPaper(next);
+    if (route.screen === 'read' && route.paperId === finishedPaperId) {
+      go({ screen: 'read', paperId: next.id }, { replace: true });
+    }
+    return true;
+  }, [activePaper?.id, handleChangeReading, queued, route, startPaper]);
 
   // Save watch progress across desktop & phone
   const handleChangeIndex = useCallback(
@@ -365,6 +432,24 @@ export function App() {
     [activePaper]
   );
 
+  const compilePaper = useCallback(
+    async (
+      signedUser: User,
+      source: DownloadedPaper,
+      onProgress: (progress: CompileProgress) => void
+    ) =>
+      compilePdfIntoPaper({
+        ...source,
+        ownerId: signedUser.uid,
+        idToken: await signedUser.getIdToken(),
+        mathMode: settings.mathMode,
+        figureInterludes: settings.figureInterludes,
+        skipBoilerplate: settings.skipBoilerplate,
+        onProgress,
+      }),
+    [settings.figureInterludes, settings.mathMode, settings.skipBoilerplate]
+  );
+
   const runCompilationPipeline = useCallback(
     async (pdfBytes: ArrayBuffer, filename: string, sourceType: 'pdf' | 'arxiv', sourceRef: string) => {
       setErrorMessage(null);
@@ -372,19 +457,11 @@ export function App() {
       if (!signedUser) return;
 
       try {
-        const idToken = await signedUser.getIdToken();
-        const { paper, assets } = await compilePdfIntoPaper({
-          pdfBytes,
-          filename,
-          sourceType,
-          sourceRef,
-          ownerId: signedUser.uid,
-          idToken,
-          mathMode: settings.mathMode,
-          figureInterludes: settings.figureInterludes,
-          skipBoilerplate: settings.skipBoilerplate,
-          onProgress: setCompileProgress,
-        });
+        const { paper, assets } = await compilePaper(
+          signedUser,
+          { pdfBytes, filename, sourceType, sourceRef },
+          setCompileProgress
+        );
 
         const assetMap: Record<string, PaperAssetRecord> = {};
         for (const a of assets) assetMap[a.assetKey] = a;
@@ -419,7 +496,7 @@ export function App() {
         setCompileProgress({ stage: 'error', label: 'This paper could not be opened', detail: msg, percent: 0 });
       }
     },
-    [ensureSignedInUser, settings]
+    [compilePaper, ensureSignedInUser]
   );
 
   const handleUploadPdfFile = useCallback(
@@ -442,22 +519,8 @@ export function App() {
           detail: `Fetching ${input}…`,
           percent: 6,
         });
-        const idToken = await signedUser.getIdToken();
-        const resp = await fetch('/api/fetch-arxiv', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-          },
-          body: JSON.stringify({ input }),
-        });
-        if (!resp.ok) {
-          const errJson = await resp.json().catch(() => ({ error: 'Could not download arXiv paper.' }));
-          throw new Error(errJson.error || `arXiv download failed (${resp.status}).`);
-        }
-        const arxivId = resp.headers.get('X-Arxiv-Id') || input;
-        const pdfBytes = await resp.arrayBuffer();
-        await runCompilationPipeline(pdfBytes, `arXiv-${arxivId}.pdf`, 'arxiv', arxivId);
+        const file = await downloadPaper(signedUser, input);
+        await runCompilationPipeline(file.pdfBytes, file.filename, file.sourceType, file.sourceRef);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to import arXiv paper.';
         setErrorMessage(msg);
@@ -467,25 +530,64 @@ export function App() {
     [ensureSignedInUser, runCompilationPipeline]
   );
 
+  // Imports one suggested paper at a time, leaving the open paper and what is playing alone.
+  const addingNow = useRef<Promise<void>>(Promise.resolve());
+  const requested = useRef(new Set<string>());
+  const handleQueueByRef = useCallback(
+    ({ ref, title }: { ref: string; title: string }) => {
+      const id = withoutVersion(ref);
+      const owned = papersRef.current.find((p) => withoutVersion(p.sourceRef) === id);
+      if (owned) {
+        changeQueue((q) => enqueue(q, owned.id));
+        return;
+      }
+      const signedUser = auth.currentUser;
+      if (!signedUser || requested.current.has(id)) return;
+      requested.current.add(id);
+      const show = (label: string) =>
+        setAdding((list) => list.map((p) => (p.ref === ref ? { ...p, label } : p)));
+      const leave = () => setAdding((list) => list.filter((p) => p.ref !== ref));
+      leave();
+      setAdding((list) => [...list, { ref, title, label: 'Waiting to be added' }]);
+      addingNow.current = addingNow.current.then(async () => {
+        try {
+          show('Downloading');
+          const { paper, assets } = await compilePaper(
+            signedUser,
+            await downloadPaper(signedUser, ref),
+            (progress) => show(progress.label)
+          );
+          show('Saving to your library');
+          await saveCompiledPaper(paper, assets);
+          changeQueue((q) => enqueue(q, paper.id));
+          leave();
+        } catch (err) {
+          console.error('Queueing a suggested paper failed', err);
+          setErrorMessage(`“${title}” could not be added to your queue. Try again in a moment.`);
+          setAdding((list) =>
+            list.map((p) => (p.ref === ref ? { ...p, label: 'Could not be added', failed: true } : p))
+          );
+        } finally {
+          requested.current.delete(id);
+        }
+      });
+    },
+    [changeQueue, compilePaper]
+  );
+
   // Recorded audio for one passage: the sample's own files, this browser's cache, or ElevenLabs
-  const handleLoadAudio = useCallback(
-    async (segmentIndex: number): Promise<PaperAudioRecord> => {
-      const seg = activePaper?.segments[segmentIndex];
-      if (!activePaper || !seg) throw new AudioUnavailableError('This passage does not exist.', false);
-
-      const keep = (record: PaperAudioRecord) => {
-        setActiveAudioMap((prev) => ({ ...prev, [seg.id]: record }));
-        return record;
-      };
-
-      if (activePaper.isSample) return keep(await loadSampleAudio(activePaper.id, seg));
+  const loadPassageAudio = useCallback(
+    async (paper: PaperDocument, segmentIndex: number): Promise<PaperAudioRecord> => {
+      const seg = paper.segments[segmentIndex];
+      if (!seg) throw new AudioUnavailableError('This passage does not exist.', false);
+      if (paper.isSample) return loadSampleAudio(paper.id, seg);
 
       const user = auth.currentUser;
       if (!user) throw new AudioUnavailableError('Sign in to use the studio voice.', false);
 
-      const key = `${activePaper.id}__${seg.id}__${settings.elevenLabsVoiceId}`;
+      const key = audioCacheKey(paper.id, seg.id, settings.elevenLabsVoiceId);
       const localCached = await getCachedAudioLocal(key);
-      if (localCached?.audioBase64) return keep(localCached);
+      if (localCached?.audioBase64) return localCached;
 
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (settings.elevenLabsApiKey) headers['x-elevenlabs-key'] = settings.elevenLabsApiKey;
@@ -500,9 +602,9 @@ export function App() {
             text: seg.spokenText,
             voiceId: settings.elevenLabsVoiceId,
             modelId: settings.elevenLabsModelId,
-            previousText: activePaper.segments[segmentIndex - 1]?.spokenText || '',
-            nextText: activePaper.segments[segmentIndex + 1]?.spokenText || '',
-            glossary: activePaper.pronunciationGlossary || [],
+            previousText: paper.segments[segmentIndex - 1]?.spokenText || '',
+            nextText: paper.segments[segmentIndex + 1]?.spokenText || '',
+            glossary: paper.pronunciationGlossary || [],
           }),
         });
       } catch {
@@ -516,7 +618,7 @@ export function App() {
       const data = await resp.json();
       const record: PaperAudioRecord = {
         ownerId: user.uid,
-        paperId: activePaper.id,
+        paperId: paper.id,
         segmentId: seg.id,
         voiceId: settings.elevenLabsVoiceId,
         modelId: settings.elevenLabsModelId,
@@ -528,26 +630,39 @@ export function App() {
       };
       void setCachedAudioLocal(key, record);
       void savePaperAudioChunk(record).catch(() => {});
-      return keep(record);
+      return record;
     },
     [
-      activePaper,
       settings.elevenLabsApiKey,
       settings.elevenLabsModelId,
       settings.elevenLabsVoiceId,
     ]
   );
 
+  const activePaperId = useRef<string | null>(null);
+  activePaperId.current = activePaper?.id ?? null;
+  const handleLoadAudio = useCallback(
+    async (segmentIndex: number): Promise<PaperAudioRecord> => {
+      if (!activePaper) throw new AudioUnavailableError('No paper is open.', false);
+      const record = await loadPassageAudio(activePaper, segmentIndex);
+      // Passages are numbered alike in every paper, so late audio must not reach the next one.
+      if (activePaperId.current === activePaper.id) {
+        setActiveAudioMap((prev) => ({ ...prev, [record.segmentId]: record }));
+      }
+      return record;
+    },
+    [activePaper, loadPassageAudio]
+  );
+
   const isPreview = Boolean(previewToken && !user);
 
+  const hasStudioVoice = !isPreview && Boolean(settings.elevenLabsApiKey || serverKeys.elevenlabs);
   const player = usePaperPlayer({
     paper: activePaper,
     startIndex: activeIndex,
     audioMap: activeAudioMap,
     rate: settings.playbackRate,
-    recorded: Boolean(
-      activePaper?.isSample || (!isPreview && (settings.elevenLabsApiKey || serverKeys.elevenlabs))
-    ),
+    recorded: Boolean(activePaper?.isSample || hasStudioVoice),
     voiceKey: activePaper?.isSample
       ? 'sample'
       : isPreview
@@ -569,6 +684,41 @@ export function App() {
       wasPlaying = isPlaying;
     });
   }, [activeId, handleStarted, player]);
+
+  // Has the next paper's opening on the device before it is needed, so a weak signal can't stop the queue.
+  const nextPaper = queued.find((p) => p.id !== activeId);
+  const nextStart = nextPaper ? resumeIndex(nextPaper) : 0;
+  const latestNext = useRef(nextPaper);
+  latestNext.current = nextPaper;
+  useEffect(() => {
+    if (!player || !nextPaper?.id || !hasStudioVoice) return;
+    let done = false;
+    let cancelled = false;
+    const prepare = async (paper: PaperDocument) => {
+      const saved = await loadPaperAudioMap(paper.ownerId, paper.id, settings.elevenLabsVoiceId);
+      let ready = 0;
+      for (let i = nextStart; i < paper.segments.length && ready < PREPARE_LENGTH_MS && !cancelled; i++) {
+        const seg = paper.segments[i];
+        const record = saved[seg.id];
+        if (record) await setCachedAudioLocal(audioCacheKey(paper.id, seg.id, record.voiceId), record);
+        ready += (record ?? (await loadPassageAudio(paper, i))).durationMs;
+      }
+    };
+    const check = () => {
+      if (done || !player.getSnapshot().isPlaying || !latestNext.current) return;
+      const { currentMs, totalMs } = player.getTimeline();
+      if (totalMs - currentMs > PREPARE_NEXT_MS) return;
+      done = true;
+      // When this fails, the passages are fetched again once their turn comes.
+      prepare(latestNext.current).catch(() => {});
+    };
+    check();
+    const unsubscribe = player.subscribe(check);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [hasStudioVoice, loadPassageAudio, nextPaper?.id, nextStart, player, settings.elevenLabsVoiceId]);
 
   const handleAskQuestion = useCallback(
     async (questionText: string): Promise<string> => {
@@ -621,6 +771,7 @@ export function App() {
       try {
         await deletePaperCascade(auth.currentUser.uid, paper.id);
         forgetCover(paper.id);
+        changeQueue((q) => dequeue(q, paper.id));
         if (activePaper?.id === paper.id) {
           setActivePaper(null);
         }
@@ -629,7 +780,7 @@ export function App() {
         setErrorMessage(err instanceof Error ? err.message : 'Failed to delete paper.');
       }
     },
-    [activePaper?.id]
+    [activePaper?.id, changeQueue]
   );
 
   // The paper named in the address: one from the library, the open one while it is being saved, or the sample.
@@ -663,10 +814,9 @@ export function App() {
         }
         return;
       }
-      setPlayWhenReady(true);
-      void handleOpenPaper(paper, segmentIndex);
+      startPaper(paper, segmentIndex);
     },
-    [activePaper, handleOpenPaper, player]
+    [activePaper, player, startPaper]
   );
 
   const nowPlaying = useMemo(
@@ -677,6 +827,22 @@ export function App() {
   const reading = useMemo(
     () => ({ papers, goals, onChange: handleChangeReading, onSetGoal: handleSetGoal }),
     [goals, handleChangeReading, handleSetGoal, papers]
+  );
+  const queueValue = useMemo(
+    () => ({
+      enabled: Boolean(user),
+      papers: queued,
+      adding,
+      has: (paperId: string) => queue.includes(paperId),
+      toggle: (paper: PaperDocument) =>
+        changeQueue((q) => (q.includes(paper.id) ? dequeue(q, paper.id) : enqueue(q, paper.id))),
+      addByRef: handleQueueByRef,
+      // Rows are counted without deleted papers, so the queue is saved without them too.
+      move: (from: number, to: number) => changeQueue(() => reorder(queued.map((p) => p.id), from, to)),
+      clear: () => changeQueue(() => []),
+      openSheet: () => setQueueOpen(true),
+    }),
+    [adding, changeQueue, handleQueueByRef, queue, queued, user]
   );
   const finishedPaper = papers.find((p) => p.id === finishedId);
 
@@ -722,6 +888,7 @@ export function App() {
   return (
     <ReadingContext.Provider value={reading}>
       <NowPlayingContext.Provider value={nowPlaying}>
+        <QueueContext.Provider value={queueValue}>
         <div className="app-shell">
           {isPreview && (
             <div className="preview-banner" role="status">
@@ -843,7 +1010,22 @@ export function App() {
           )}
           {!isReading && !isPreview && <DropAnywhere disabled={isAdding} onUploadPdf={uploadPdf} />}
 
-          {finishedPaper && <FinishSheet paper={finishedPaper} onClose={() => setFinishedId(null)} />}
+          {finishedPaper && (
+            <FinishSheet
+              paper={finishedPaper}
+              next={activePaper && activePaper.id !== finishedPaper.id ? activePaper : null}
+              onClose={() => setFinishedId(null)}
+            />
+          )}
+          {queueOpen && (
+            <QueueSheet
+              current={activePaper}
+              onClose={() => {
+                setQueueOpen(false);
+                setAdding((list) => list.filter((p) => !p.failed));
+              }}
+            />
+          )}
           {addOpen && (
             <AddSheet
               settings={settings}
@@ -867,6 +1049,7 @@ export function App() {
             />
           )}
         </div>
+        </QueueContext.Provider>
       </NowPlayingContext.Provider>
     </ReadingContext.Provider>
   );

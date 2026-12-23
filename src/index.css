@@ -799,8 +799,14 @@ a:hover {
   font-family: var(--font-mono);
 }
 
-.transport-voice {
+.transport-end {
   justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.transport-voice {
   text-align: right;
   font-size: 0.74rem;
   color: var(--text-muted);
@@ -1214,16 +1220,17 @@ a:hover {
   .transport-main {
     gap: 2px;
   }
-}
 
-@media (max-width: 370px) {
   .transport-voice {
     display: none;
   }
+}
 
-  .transport-controls {
-    grid-template-columns: auto 1fr;
-    justify-items: center;
+/* No room for every control: sentences can still be tapped to move by passage. */
+@media (max-width: 385px) {
+  .transport-main > :first-child,
+  .transport-main > :last-child {
+    display: none;
   }
 
   .transport-speed {
