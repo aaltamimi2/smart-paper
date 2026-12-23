@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
+import { ChevronLeft } from 'lucide-react';
 import {
   auth,
   ensureLocalhostOrigin,
@@ -18,6 +19,8 @@ import {
   subscribeUserPapers,
   updatePaperProgress,
 } from './lib/paperStore';
+import { forgetAllCovers, forgetCover } from './lib/covers';
+import { go, goBack, useRoute } from './lib/route';
 import { compilePdfIntoPaper } from './lib/pdfProcessor';
 import { SAMPLE_PAPER, SAMPLE_PAPER_ASSETS } from './lib/samplePaper';
 import {
@@ -29,11 +32,17 @@ import {
   type ServerKeyStatus,
   type UserSettings,
 } from './types/paper';
-import { Header } from './components/Header';
-import { UploadStudio } from './components/UploadStudio';
 import { CinemaPlayer } from './components/CinemaPlayer';
 import { CompanionDrawer } from './components/CompanionDrawer';
 import { SettingsModal } from './components/SettingsModal';
+import { AddSheet } from './components/site/AddSheet';
+import { AuthNotice, DropAnywhere } from './components/site/Overlays';
+import { HomePage } from './components/site/HomePage';
+import { LibraryPage } from './components/site/LibraryPage';
+import { MiniPlayer } from './components/site/MiniPlayer';
+import { NowPlayingContext } from './components/site/nowPlaying';
+import { PaperPage } from './components/site/PaperPage';
+import { SiteNav } from './components/site/SiteNav';
 import { TransportBar } from './components/TransportBar';
 import { AudioUnavailableError } from './lib/playback/PaperPlayer';
 import { loadSampleAudio } from './lib/playback/sampleAudio';
@@ -66,6 +75,10 @@ function describeVoiceFailure(status: number, detail: string): AudioUnavailableE
 
 export function App() {
   const [user, setUser] = useState<User | null>(null);
+  const route = useRoute();
+  const [libraryReady, setLibraryReady] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [playWhenReady, setPlayWhenReady] = useState(false);
   const [papers, setPapers] = useState<PaperDocument[]>([]);
   const [activePaper, setActivePaper] = useState<PaperDocument | null>(null);
   const [activeAssets, setActiveAssets] = useState<Record<string, PaperAssetRecord>>({});
@@ -136,17 +149,28 @@ export function App() {
       if (!nextUser) {
         setUser(null);
         setPapers([]);
+        setLibraryReady(true);
         return;
       }
       void (async () => {
         const ok = await verifyOwnerAccess(nextUser);
-        if (cancelled || !ok) return;
+        if (cancelled) return;
+        if (!ok) {
+          setLibraryReady(true);
+          return;
+        }
         setUser(nextUser);
         setAuthNotice(null);
         unsubPapers = subscribeUserPapers(
           nextUser.uid,
-          (list) => setPapers(list),
-          (msg) => setErrorMessage(`Could not sync library: ${msg}`)
+          (list) => {
+            setPapers(list);
+            setLibraryReady(true);
+          },
+          (msg) => {
+            setErrorMessage(`Could not sync library: ${msg}`);
+            setLibraryReady(true);
+          }
         );
       })();
     });
@@ -196,27 +220,31 @@ export function App() {
     return null;
   }, [verifyOwnerAccess]);
 
+  // The paper whose figures are loading, so a slower earlier one can't replace them.
+  const openRequest = useRef('');
   const handleOpenPaper = useCallback(
-    async (paper: PaperDocument) => {
+    async (paper: PaperDocument, startIndex = paper.progressSegmentIndex || 0) => {
       setErrorMessage(null);
       setActivePaper(paper);
-      setActiveIndex(
-        Math.min(Math.max(0, paper.progressSegmentIndex || 0), Math.max(0, paper.segments.length - 1))
-      );
+      setActiveIndex(Math.min(Math.max(0, startIndex), Math.max(0, paper.segments.length - 1)));
       setHighlightedSymbol(null);
 
+      setActiveAudioMap({});
       if (paper.isSample) {
+        openRequest.current = paper.id;
         setActiveAssets(SAMPLE_PAPER_ASSETS);
-        setActiveAudioMap({});
         return;
       }
+      setActiveAssets({});
 
       if (!auth.currentUser) return;
       try {
+        openRequest.current = paper.id;
         const [assetsMap, audioMap] = await Promise.all([
           loadPaperAssets(auth.currentUser.uid, paper.id),
           loadPaperAudioMap(auth.currentUser.uid, paper.id, settings.elevenLabsVoiceId),
         ]);
+        if (openRequest.current !== paper.id) return;
         setActiveAssets(assetsMap);
         setActiveAudioMap(audioMap);
       } catch (err) {
@@ -285,6 +313,7 @@ export function App() {
         setActiveAssets(assetMap);
         setActiveAudioMap({});
         setActiveIndex(0);
+        go({ screen: 'paper', paperId: paper.id });
         setTimeout(
           () => setCompileProgress({ stage: 'idle', label: '', detail: '', percent: 0 }),
           600
@@ -478,9 +507,11 @@ export function App() {
       if (!window.confirm(`Delete "${paper.title}" from your library?`)) return;
       try {
         await deletePaperCascade(auth.currentUser.uid, paper.id);
+        forgetCover(paper.id);
         if (activePaper?.id === paper.id) {
           setActivePaper(null);
         }
+        go({ screen: 'library' }, { replace: true });
       } catch (err) {
         setErrorMessage(err instanceof Error ? err.message : 'Failed to delete paper.');
       }
@@ -488,75 +519,185 @@ export function App() {
     [activePaper?.id]
   );
 
-  return (
-    <div className="app-shell">
-      <Header
-        user={user}
-        isWatching={Boolean(activePaper)}
-        onBackToStudio={() => {
-          setActivePaper(null);
-        }}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onSignIn={() => void ensureSignedInUser()}
-        onSignOut={() => void signOutUser()}
-        authNotice={authNotice}
-        onDismissAuthNotice={() => setAuthNotice(null)}
-        settings={settings}
-        serverKeys={serverKeys}
-      />
+  // The paper named in the address: the open one, one from the library, or the sample.
+  const routePaperId = 'paperId' in route ? route.paperId : null;
+  const routePaper = useMemo(() => {
+    if (!routePaperId) return null;
+    if (activePaper?.id === routePaperId) return activePaper;
+    return [...papers, SAMPLE_PAPER].find((p) => p.id === routePaperId) ?? null;
+  }, [activePaper, papers, routePaperId]);
 
-      {activePaper ? (
-        player && (
-          <div className="watch-workspace">
-            <div className="watch-layout">
-              <CinemaPlayer
-                paper={activePaper}
-                player={player}
-                assets={activeAssets}
-                audioMap={activeAudioMap}
-                onSelectSymbol={(sym) => setHighlightedSymbol(sym)}
-              />
-              <CompanionDrawer
-                paper={activePaper}
-                assets={activeAssets}
-                activeIndex={activeIndex}
-                highlightedSymbol={highlightedSymbol}
-                onJumpSegment={(idx) => {
-                  player.seekTo(idx);
-                  player.play();
-                }}
-                onAskQuestion={handleAskQuestion}
-                onPauseForQuestion={player.pause}
-              />
-            </div>
-            <TransportBar
-              player={player}
+  // Opening the reading screen by its address opens the paper too.
+  const mustOpen = route.screen === 'read' && routePaper && routePaper.id !== activePaper?.id;
+  useEffect(() => {
+    if (mustOpen) void handleOpenPaper(routePaper);
+  }, [handleOpenPaper, mustOpen, routePaper]);
+
+  // A new paper has no player until the next render, so the tap that asked for sound waits here.
+  useEffect(() => {
+    if (!player || !playWhenReady) return;
+    setPlayWhenReady(false);
+    player.play();
+  }, [player, playWhenReady]);
+
+  const handleListen = useCallback(
+    (paper: PaperDocument, segmentIndex?: number) => {
+      if (player && activePaper?.id === paper.id) {
+        if (segmentIndex === undefined) player.toggle();
+        else {
+          player.seekTo(segmentIndex);
+          player.play();
+        }
+        return;
+      }
+      setPlayWhenReady(true);
+      void handleOpenPaper(paper, segmentIndex);
+    },
+    [activePaper, handleOpenPaper, player]
+  );
+
+  const nowPlaying = useMemo(
+    () => ({ paperId: activePaper?.id ?? null, player, onListen: handleListen }),
+    [activePaper, handleListen, player]
+  );
+
+  const handleSignOut = useCallback(() => {
+    setSettingsOpen(false);
+    setActivePaper(null);
+    forgetAllCovers();
+    go({ screen: 'home' });
+    void signOutUser();
+  }, []);
+
+  const importArxiv = useCallback(
+    (input: string) => {
+      go({ screen: 'home' });
+      void handleSubmitArxiv(input);
+    },
+    [handleSubmitArxiv]
+  );
+  const uploadPdf = useCallback(
+    (file: File) => {
+      go({ screen: 'home' });
+      void handleUploadPdfFile(file);
+    },
+    [handleUploadPdfFile]
+  );
+
+  const isAdding = !['idle', 'done', 'error'].includes(compileProgress.stage);
+  const isReading = route.screen === 'read';
+
+  return (
+    <NowPlayingContext.Provider value={nowPlaying}>
+    <div className="app-shell">
+      {(route.screen === 'home' || route.screen === 'library') && (
+        <SiteNav
+          route={route}
+          user={user}
+          onAdd={() => setAddOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onSignIn={() => void ensureSignedInUser()}
+        />
+      )}
+      {authNotice && <AuthNotice notice={authNotice} onDismiss={() => setAuthNotice(null)} />}
+
+      {isReading && activePaper && activePaper.id === route.paperId && player && (
+        <div className="watch-workspace">
+          <button
+            type="button"
+            className="round-btn floating-back"
+            onClick={() => goBack({ screen: 'paper', paperId: activePaper.id })}
+            aria-label="Back"
+          >
+            <ChevronLeft size={24} />
+          </button>
+          <div className="watch-layout">
+            <CinemaPlayer
               paper={activePaper}
-              playbackRate={settings.playbackRate}
-              onChangePlaybackRate={(rate) => updateSettings({ playbackRate: rate })}
-              onOpenSettings={() => setSettingsOpen(true)}
+              player={player}
+              assets={activeAssets}
+              audioMap={activeAudioMap}
+              onSelectSymbol={(sym) => setHighlightedSymbol(sym)}
+            />
+            <CompanionDrawer
+              paper={activePaper}
+              assets={activeAssets}
+              activeIndex={activeIndex}
+              highlightedSymbol={highlightedSymbol}
+              onJumpSegment={(idx) => {
+                player.seekTo(idx);
+                player.play();
+              }}
+              onAskQuestion={handleAskQuestion}
+              onPauseForQuestion={player.pause}
             />
           </div>
-        )
-      ) : (
-        <UploadStudio
+          <TransportBar
+            player={player}
+            paper={activePaper}
+            playbackRate={settings.playbackRate}
+            onChangePlaybackRate={(rate) => updateSettings({ playbackRate: rate })}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
+        </div>
+        
+      )}
+
+      {route.screen === 'home' && (
+        <HomePage
           papers={papers}
-          settings={settings}
-          serverKeys={serverKeys}
+          ready={libraryReady}
+          user={user}
           compileProgress={compileProgress}
+          isAdding={isAdding}
           errorMessage={errorMessage}
           onDismissError={() => setErrorMessage(null)}
-          onUpdateSettings={updateSettings}
+          onImportArxiv={importArxiv}
+          onAdd={() => setAddOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
-          onUploadPdfFile={handleUploadPdfFile}
-          onSubmitArxiv={handleSubmitArxiv}
-          onOpenPaper={handleOpenPaper}
-          onDeletePaper={handleDeletePaper}
+          onSignIn={() => void ensureSignedInUser()}
+        />
+      )}
+      {route.screen === 'library' && (
+        <LibraryPage
+          papers={papers}
+          ready={libraryReady}
+          user={user}
+          errorMessage={errorMessage}
+          onDismissError={() => setErrorMessage(null)}
+          onImportArxiv={importArxiv}
+          onAdd={() => setAddOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onSignIn={() => void ensureSignedInUser()}
+        />
+      )}
+      {(route.screen === 'paper' || (isReading && !routePaper)) && (
+        <PaperPage
+          paper={routePaper}
+          ready={libraryReady}
+          assets={routePaper?.id === activePaper?.id ? activeAssets : null}
+          onDelete={handleDeletePaper}
         />
       )}
 
+      {!isReading && activePaper && player && routePaper?.id !== activePaper.id && (
+        <MiniPlayer paper={activePaper} overTabs={route.screen !== 'paper'} />
+      )}
+      {!isReading && <DropAnywhere disabled={isAdding} onUploadPdf={uploadPdf} />}
+
+      {addOpen && (
+        <AddSheet
+          settings={settings}
+          onUpdateSettings={updateSettings}
+          onUploadPdf={uploadPdf}
+          onImportArxiv={importArxiv}
+          onClose={() => setAddOpen(false)}
+        />
+      )}
       {settingsOpen && (
         <SettingsModal
+          user={user}
+          onSignOut={handleSignOut}
           settings={settings}
           serverKeys={serverKeys}
           onSave={(next) => {
@@ -567,6 +708,7 @@ export function App() {
         />
       )}
     </div>
+    </NowPlayingContext.Provider>
   );
 }
 export default App;

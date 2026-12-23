@@ -121,3 +121,13 @@ export function buildTrack(paper: PaperDocument, count: number): TrackBar[] {
 function rank(segment: PaperSegment): number {
   return { words: 0, equation: 1, figure: 2 }[trackKind(segment)];
 }
+
+/** Papers whose title, authors or venue hold every word typed, or null when nothing was typed. */
+export function searchPapers(papers: PaperDocument[], query: string): PaperDocument[] | null {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0 || readArxivId(query)) return null;
+  return papers.filter((paper) => {
+    const text = `${paper.title} ${paper.authors} ${paper.venue}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}

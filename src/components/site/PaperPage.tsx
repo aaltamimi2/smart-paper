@@ -1,0 +1,285 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ExternalLink, Trash2 } from 'lucide-react';
+import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
+import { auth } from '../../lib/firebase';
+import { pickCover } from '../../lib/covers';
+import { renderProseWithInlineMath } from '../../lib/mathSpeech';
+import { loadPaperAssets } from '../../lib/paperStore';
+import { countKinds, durationBetween, formatListenTime, plural } from '../../lib/paperView';
+import { go, goBack } from '../../lib/route';
+import { SAMPLE_PAPER_ASSETS } from '../../lib/samplePaper';
+import { CoverImage, FitMath } from './Cover';
+import { usePaperPlayback } from './nowPlaying';
+import { PlayIcon } from './PaperCard';
+import { PaperTrack } from './PaperTrack';
+
+interface PaperPageProps {
+  paper: PaperDocument | null;
+  ready: boolean;
+  /** The figures, when this paper is already open */
+  assets: Record<string, PaperAssetRecord> | null;
+  onDelete: (paper: PaperDocument) => void;
+}
+
+function sourceLine(paper: PaperDocument): string {
+  if (paper.isSample) return paper.venue;
+  return paper.sourceType === 'arxiv' ? `arXiv ${paper.sourceRef}` : paper.sourceRef;
+}
+
+const back = () => goBack({ screen: 'home' });
+
+export function PaperPage({ paper, ready, assets, onDelete }: PaperPageProps) {
+  if (paper) return <PaperOverview key={paper.id} paper={paper} openAssets={assets} onDelete={onDelete} />;
+  return (
+    <main className="page">
+      <div className="float-bar">
+        <button type="button" className="round-btn" onClick={back} aria-label="Back">
+          <ChevronLeft size={24} />
+        </button>
+      </div>
+      {ready ? (
+        <div className="empty">
+          <h2>This paper isn’t in your library</h2>
+          <p className="quiet">It may have been deleted, or you may need to sign in.</p>
+          <button type="button" className="btn btn-primary btn-lg" onClick={() => go({ screen: 'home' })}>
+            Go to Home
+          </button>
+        </div>
+      ) : (
+        <div className="card featured skeleton" aria-label="Loading the paper" />
+      )}
+    </main>
+  );
+}
+
+function useAssets(paper: PaperDocument, openAssets: Record<string, PaperAssetRecord> | null) {
+  const [loaded, setLoaded] = useState<Record<string, PaperAssetRecord>>({});
+  const open = openAssets && Object.keys(openAssets).length > 0 ? openAssets : null;
+  const needed = !open && !paper.isSample;
+  useEffect(() => {
+    const ownerId = auth.currentUser?.uid;
+    if (!needed || !ownerId) return;
+    let current = true;
+    loadPaperAssets(ownerId, paper.id).then(
+      (found) => current && setLoaded(found),
+      () => {} // The page still works without its pictures.
+    );
+    return () => {
+      current = false;
+    };
+  }, [needed, paper.id]);
+  if (paper.isSample) return SAMPLE_PAPER_ASSETS;
+  return open ?? loaded;
+}
+
+function PaperOverview({
+  paper,
+  openAssets,
+  onDelete,
+}: {
+  paper: PaperDocument;
+  openAssets: Record<string, PaperAssetRecord> | null;
+  onDelete: (paper: PaperDocument) => void;
+}) {
+  const playback = usePaperPlayback(paper);
+  const assets = useAssets(paper, openAssets);
+  const [fullAbstract, setFullAbstract] = useState(false);
+  const counts = countKinds(paper);
+  const equations = useMemo(() => paper.segments.filter((s) => s.type === 'equation' && s.latex), [paper]);
+  const figures = useMemo(
+    () => paper.segments.filter((s) => s.type === 'figure' || s.type === 'table'),
+    [paper]
+  );
+
+  const read = () => go({ screen: 'read', paperId: paper.id });
+  const listen = () => {
+    playback.onListen(paper);
+    if (!playback.isPlaying) read();
+  };
+  const listenFrom = (segmentIndex: number) => {
+    playback.onListen(paper, segmentIndex);
+    read();
+  };
+
+  return (
+    <main className="page paper-page">
+      <div className="float-bar">
+        <button type="button" className="round-btn" onClick={back} aria-label="Back">
+          <ChevronLeft size={24} />
+        </button>
+        <span className="float-bar-end">
+          {paper.sourceType === 'arxiv' && (
+            <a
+              className="round-btn"
+              href={`https://arxiv.org/abs/${paper.sourceRef}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open on arXiv"
+            >
+              <ExternalLink size={20} />
+            </a>
+          )}
+          {!paper.isSample && (
+            <button type="button" className="round-btn" onClick={() => onDelete(paper)} aria-label="Delete paper">
+              <Trash2 size={20} />
+            </button>
+          )}
+        </span>
+      </div>
+
+      <div className="paper-hero">
+        <CoverImage paper={paper} cover={pickCover(paper, assets)} />
+        <div className="paper-hero-text">
+          <p className="quiet">{sourceLine(paper)}</p>
+          <h1>{paper.title}</h1>
+          <p className="paper-authors">{paper.authors}</p>
+          <PaperTrack
+            paper={paper}
+            fraction={playback.fraction}
+            bars={96}
+            size="large"
+            onSeek={listenFrom}
+          />
+          <ul className="track-key">
+            <li className="equation">{plural(counts.equations, 'equation')}</li>
+            <li className="figure">
+              {plural(counts.figures, 'figure')}
+              {counts.tables > 0 && `, ${plural(counts.tables, 'table')}`}
+            </li>
+            <li>{plural(paper.pageCount, 'page')}</li>
+          </ul>
+          <div className="paper-actions">
+            <button type="button" className="btn btn-primary btn-lg" onClick={listen}>
+              <PlayIcon playing={playback.isPlaying} size={20} />
+              {playback.isPlaying
+                ? 'Pause'
+                : playback.state === 'started'
+                  ? `Resume, ${formatListenTime(playback.leftMs)} left`
+                  : `Listen, ${formatListenTime(playback.totalMs)}`}
+            </button>
+            <button type="button" className="btn btn-lg" onClick={read}>
+              {playback.isPlaying ? 'Read along' : 'Read'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="paper-columns">
+        <div className="paper-main">
+          {paper.abstract && (
+            <section>
+              <h2>Abstract</h2>
+              <p
+                className={`abstract ${fullAbstract ? '' : 'clamped'}`}
+                dangerouslySetInnerHTML={{ __html: renderProseWithInlineMath(paper.abstract) }}
+              />
+              {paper.abstract.length > 320 && (
+                <button type="button" className="text-btn" onClick={() => setFullAbstract(!fullAbstract)}>
+                  {fullAbstract ? 'Show less' : 'Show more'}
+                </button>
+              )}
+            </section>
+          )}
+
+          {figures.length > 0 && (
+            <section>
+              <h2>Figures</h2>
+              <div className="strip">
+                {figures.map((s) => (
+                  <FigureCard key={s.id} segment={s} assets={assets} onPlay={() => listenFrom(s.index)} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {equations.length > 0 && (
+            <section>
+              <h2>Equations, out loud</h2>
+              <div className="strip">
+                {equations.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className="card strip-card eq-card"
+                    onClick={() => listenFrom(s.index)}
+                  >
+                    <FitMath className="eq-math" latex={s.latex as string} />
+                    <span className="eq-said">{s.spokenText}</span>
+                    <span className="strip-foot">
+                      <PlayIcon playing={false} size={14} />
+                      {s.equationLabel || 'Equation'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+
+        <section className="contents">
+          <h2>Contents</h2>
+          <ol>
+            {paper.chapters.map((chapter) => {
+              const inside = paper.segments.slice(chapter.startSegmentIndex, chapter.endSegmentIndex + 1);
+              const here =
+                playback.state !== 'new' &&
+                playback.index >= chapter.startSegmentIndex &&
+                playback.index <= chapter.endSegmentIndex;
+              return (
+                <li key={chapter.id}>
+                  <button
+                    type="button"
+                    aria-current={here ? 'true' : undefined}
+                    onClick={() => listenFrom(chapter.startSegmentIndex)}
+                  >
+                    <span className="contents-title">{chapter.title}</span>
+                    <span className="contents-marks" aria-hidden="true">
+                      {inside
+                        .filter((s) => s.type === 'equation' || s.type === 'figure' || s.type === 'table')
+                        .slice(0, 8)
+                        .map((s) => (
+                          <i key={s.id} className={s.type === 'equation' ? 'equation' : 'figure'} />
+                        ))}
+                    </span>
+                    <span className="quiet">
+                      {formatListenTime(
+                        durationBetween(paper, chapter.startSegmentIndex, chapter.endSegmentIndex + 1)
+                      )}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      </div>
+    </main>
+  );
+}
+
+function FigureCard({
+  segment,
+  assets,
+  onPlay,
+}: {
+  segment: PaperSegment;
+  assets: Record<string, PaperAssetRecord>;
+  onPlay: () => void;
+}) {
+  const asset = segment.assetKey ? assets[segment.assetKey] : undefined;
+  return (
+    <button type="button" className="card strip-card fig-card" onClick={onPlay}>
+      <span className="fig-img">
+        {asset && <img src={asset.dataUrl} alt="" width={asset.width} height={asset.height} loading="lazy" />}
+      </span>
+      <span
+        className="fig-caption"
+        dangerouslySetInnerHTML={{ __html: renderProseWithInlineMath(segment.figureCaption || segment.displayText) }}
+      />
+      <span className="strip-foot">
+        <PlayIcon playing={false} size={14} />
+        {segment.figureLabel || 'Figure'}
+      </span>
+    </button>
+  );
+}

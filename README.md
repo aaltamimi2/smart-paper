@@ -21,4 +21,4 @@ npm run build
 npm start
 ```
 
-Open `http://localhost:8080`. You can also enter your Gemini, OpenAI, and ElevenLabs API keys directly in the in-app **Voice & Keys** settings drawer (stored only in your browser).
+Open `http://localhost:8080`. You can also enter your Gemini, OpenAI, and ElevenLabs API keys directly in the in-app **Settings** screen (stored only in your browser).

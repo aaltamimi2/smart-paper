@@ -14,6 +14,7 @@ export function Sheet({ title, onClose, children }: SheetProps) {
   useEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
+    dialog?.focus();
     return () => dialog?.close();
   }, []);
 
@@ -21,6 +22,7 @@ export function Sheet({ title, onClose, children }: SheetProps) {
     <dialog
       ref={ref}
       className="sheet"
+      tabIndex={-1}
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault();
