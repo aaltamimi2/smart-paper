@@ -25,6 +25,7 @@ test('text around a repeated word does not jump ahead', () => {
 
 test('a formula with spaces inside is one token, and money is not a formula', () => {
   assert.equal(tokenizeDisplay('let $a + b$ be').length, 3);
+  assert.deepEqual(tokenizeDisplay('a 3$\\times$3 layer, $32$ wide')[1].parts.map((p) => p.math), [false, true, false]);
   assert.ok(tokenizeDisplay('costs $5 and $10 each').every((t) => t.parts.every((p) => !p.math)));
 });
 
