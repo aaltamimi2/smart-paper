@@ -261,7 +261,7 @@ function readRows(atoms: Atom[], base?: { size: number; y: number }): string {
       if (own.length) l.y = mainBaseline(own, size);
     }
   }
-  if (lines.length === 1) return readRow(atoms, lines[0].y, size);
+  if (lines.length === 1) return readRow(atoms, lines[0].y, size, base !== undefined);
 
   // One brace followed by several rows: a definition by cases
   const brace = atoms.find((a) => a.kind === 'big' && a.tex === '\\{');
@@ -302,7 +302,8 @@ function readRowsApart(atoms: Atom[], size: number): string[] {
   });
 }
 
-function readRow(input: Atom[], y: number, size: number): string {
+/** `inText`: a script may come first, because the letter it belongs to can be set as text. */
+function readRow(input: Atom[], y: number, size: number, inText = false): string {
   let atoms = [...input].sort((a, b) => a.x0 - b.x0);
 
   // Limits over and under large operators, and under "max" or "lim"
@@ -359,7 +360,8 @@ function readRow(input: Atom[], y: number, size: number): string {
       }
       if (down.some((d) => d.size > top * 0.9 && y - d.y < -size * 0.02) || up.some((u) => u.y - y > size * 1.1)) throw new Unreadable('script position');
       // Scripts need something to stand on; without it a piece has been misplaced
-      if (/(?:^|[+\-(])$/.test(tex)) throw new Unreadable('script without a base');
+      if (inText && !tex) tex = '{}';
+      else if (/(?:^|[+\-(])$/.test(tex)) throw new Unreadable('script without a base');
       if (down.length) tex += `_{${readRows(down)}}`;
       if (up.length) {
         const s = readRows(up);

@@ -192,7 +192,7 @@ function makeLine(raw: PdfTextItem[], sheet: PdfPageText): Line {
     text,
     col: 0,
     role: 'body',
-    bold: items.filter((it) => BOLD_FONT.test(it.font)).reduce((n, it) => n + chars(it), 0) / total > 0.7,
+    bold: smallCaps || items.filter((it) => BOLD_FONT.test(it.font)).reduce((n, it) => n + chars(it), 0) / total > 0.7,
     math: items.filter(isMathItem).reduce((n, it) => n + chars(it), 0) / total,
     words: (wordy.match(/(?<![\p{L}(])\p{Ll}{3,}(?![\p{L}(])|\b\p{Lu}\p{Ll}{2,}(?=[\s,.])/gu) || []).length,
   };
@@ -487,7 +487,8 @@ function findFloats(lines: Line[], page: PdfPageText, columns: Column[], bodySiz
       f.lines = [...inside, ...loose];
       const text = f.lines.length ? extent(f.lines) : art;
       const beside = drawings.some((d) => !own.includes(d) && d.y0 < art.y1 && d.y1 > art.y0 && (Math.abs(d.x0 - art.x1) < 40 || Math.abs(art.x0 - d.x1) < 40));
-      const over = beside ? 2 : 60;
+      const over = beside ? 0 : 60;
+      const side = !ruled ? 5 : beside ? -1.2 : 3;
       // The rules of a table are its edges; a figure's labels may stick out of the drawing
       const all = ruled ? { ...art, x0: Math.max(art.x0 - over, Math.min(art.x0, text.x0)), x1: Math.min(art.x1 + over, Math.max(art.x1, text.x1)) } : union(art, text);
       const yTop = f.up ? all.y1 : Math.min(all.y1, cap.y0 - (ruled ? 1.5 : 3));
@@ -496,7 +497,7 @@ function findFloats(lines: Line[], page: PdfPageText, columns: Column[], bodySiz
       const spill = (over: number) => f.col !== 0 && over > 0 && over < 60;
       const x0 = spill(c.x0 - all.x0) ? c.x0 : all.x0;
       const x1 = spill(all.x1 - c.x1) ? c.x1 : all.x1;
-      f.box = toBox(page, x0 - (ruled ? 3 : 5), yTop + (ruled ? 1.5 : 4), x1 + (ruled ? 3 : 5), yBottom - (ruled ? 1.5 : f.up ? 1 : 4));
+      f.box = toBox(page, x0 - side, yTop + (ruled ? 1.5 : 4), x1 + side, yBottom - (ruled ? 1.5 : f.up ? 1 : 4));
     } else {
       const above = neighbours(f, true);
       const below = neighbours(f, false);
@@ -1162,7 +1163,11 @@ function lineText(l: Line): { display: string } {
       }
       const tex = layoutTex(ink, bars, { size: l.size, y: l.y });
       const base = word ? (word.length > 1 ? `\\text{${word}}` : word) : '';
-      out += `${lead}$${base}${tex === null ? `\\text{${core.replace(/[\\{}$_^%#&\u0000-\u001f]/g, ' ').trim()}}` : base ? tex.replace(/^\{\}/, '') : tex}$${trail}`;
+      if (tex === null) {
+        // The layout can't be read safely: keep the characters, as plain text where KaTeX has no text form for them
+        const chars = core.replace(/[\\{}$_^%#&\u0000-\u001f]/g, ' ').trim();
+        out += /[∑∏∫√⋃⋂\u0300-\u036f]/.test(chars) ? `${lead}${word}${chars}${trail}` : `${lead}$${base}\\text{${chars}}$${trail}`;
+      } else out += `${lead}$${base}${base ? tex.replace(/^\{\}/, '') : tex}$${trail}`;
     }
   }
   return { display: tidy(out) };
