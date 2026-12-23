@@ -8,11 +8,14 @@ import { usePaperPlayback } from './nowPlaying';
 import { PlayIcon } from './PaperCard';
 import { useQueue } from './queue';
 import { Sheet } from './Sheet';
+import { Suggestions } from './Suggestions';
 
 /** What is playing and what plays after it, in an order the reader can change. */
 export function QueueSheet({ current, onClose }: { current: PaperDocument | null; onClose: () => void }) {
   const { papers, adding, addByRef, clear } = useQueue();
   const [editing, setEditing] = useState(false);
+  // Suggestions stay while the sheet is open, so that several can be added in a row.
+  const [openedEmpty] = useState(papers.length === 0);
   const totalMs = papers.reduce((sum, p) => sum + listenMs(p), 0);
   const isEmpty = papers.length === 0 && adding.length === 0;
 
@@ -64,7 +67,14 @@ export function QueueSheet({ current, onClose }: { current: PaperDocument | null
       {isEmpty && (
         <p className="quiet">Papers you queue play here one after another. Add them from Home, your library or a paper’s page.</p>
       )}
-      {/* Suggested papers go here while the queue is empty. */}
+      {(openedEmpty || papers.length === 0) && (
+        <>
+          <div className="queue-label">
+            <h3>Suggested for you</h3>
+          </div>
+          <Suggestions onAdd={addByRef} addingIds={adding.filter((p) => !p.failed).map((p) => p.ref)} />
+        </>
+      )}
 
       {editing && papers.length > 0 && (
         <button

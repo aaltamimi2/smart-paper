@@ -23,6 +23,7 @@ import {
 } from './lib/paperStore';
 import { forgetAllCovers, forgetCover } from './lib/covers';
 import { dequeue, enqueue, queuedPapers, reorder, resumeIndex } from './lib/queue';
+import { forgetSuggestions } from './lib/recommend/useRecommendations';
 import { moveToShelf, toDay } from './lib/shelves';
 import { useQueueIds } from './lib/useQueueIds';
 import {
@@ -850,6 +851,7 @@ export function App() {
     setSettingsOpen(false);
     setActivePaper(null);
     forgetAllCovers();
+    forgetSuggestions();
     go({ screen: 'home' });
     void signOutUser();
   }, []);
