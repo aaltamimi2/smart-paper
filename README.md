@@ -23,9 +23,11 @@ The sample recording in `public/sample-audio` was made with the open Kokoro-82M 
 
 ```bash
 npm install
-cp .env.example .env   # optional server-side GEMINI_API_KEY / OPENAI_API_KEY / ELEVENLABS_API_KEY
+cp .env.example .env   # set ALLOWED_EMAILS to your Google account; API keys are optional
 npm run build
 npm start
 ```
+
+Only the Google accounts in `ALLOWED_EMAILS` can use the server. If it is empty, the server refuses every API request, so set it on the hosted service before deploying. Run `npm test` to check the access rules.
 
 Open `http://localhost:8080`. You can also enter your Gemini, OpenAI, and ElevenLabs API keys directly in the in-app **Settings** screen (stored only in your browser).

@@ -90,8 +90,8 @@ async function fetchArxivHtml(id) {
 }
 
 /** GET /api/arxiv-html?id=1706.03762v7 returns the page's source as plain text, never as a page */
-export function registerArxivSourceRoute(app, requireAuth) {
-  app.get('/api/arxiv-html', requireAuth, async (req, res) => {
+export function registerArxivSourceRoute(app, ...guards) {
+  app.get('/api/arxiv-html', ...guards, async (req, res) => {
     const id = typeof req.query.id === 'string' ? req.query.id.trim() : '';
     if (!ARXIV_ID.test(id)) {
       return res.status(400).json({ error: 'Invalid arXiv ID (example: 1706.03762v7).' });
