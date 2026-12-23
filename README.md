@@ -8,7 +8,8 @@ Watch any academic paper (PDF upload or arXiv link) like a YouTube-style lecture
 - **Professor-style equation narration** — translates LaTeX formulas into natural spoken research language while highlighting each sub-expression in lockstep with the voice, plus a live Symbol X-Ray glossary.
 - **Synchronized figures & tables** — pulls figures into focus when referenced in prose, with animated callout spotlights.
 - **ElevenLabs narration with millisecond word sync** — progressive streaming synthesis (`with-timestamps`), custom pronunciation glossary, and built-in browser voice fallback when no key is set.
-- **Two visual modes** — switch anytime between **Lecture Stage** (16:9 presentation view) and **Annotated Paper** (source page alongside notes & equations).
+- **Read view** — the whole paper as one scrolling page, set like an arXiv paper. The sentence being read is highlighted and its current word is bold, in the text, the captions and the equations. Tap any sentence to play from there.
+- **Video view** — the same narration on a **Lecture Stage** (16:9 presentation view) or **Annotated Paper** (source page alongside notes & equations).
 - **Interactive Raise Hand Q&A** — pause at any timestamp to ask questions grounded in the active equation, figure, and surrounding paper context.
 - **Cross-device sync & export** — resume papers across desktop and phone, download 16:9 `.webm` videos, `.srt` captions, and YouTube chapters.
 

@@ -32,7 +32,7 @@ import {
 import { Header } from './components/Header';
 import { UploadStudio } from './components/UploadStudio';
 import { CinemaPlayer } from './components/CinemaPlayer';
-import { CompanionDrawer } from './components/CompanionDrawer';
+import { PaperScreen } from './components/reader/PaperScreen';
 import { SettingsModal } from './components/SettingsModal';
 import { TransportBar } from './components/TransportBar';
 import { AudioUnavailableError } from './lib/playback/PaperPlayer';
@@ -490,45 +490,49 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <Header
-        user={user}
-        isWatching={Boolean(activePaper)}
-        onBackToStudio={() => {
-          setActivePaper(null);
-        }}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onSignIn={() => void ensureSignedInUser()}
-        onSignOut={() => void signOutUser()}
-        authNotice={authNotice}
-        onDismissAuthNotice={() => setAuthNotice(null)}
-        settings={settings}
-        serverKeys={serverKeys}
-      />
+      {!activePaper && (
+        <Header
+          user={user}
+          isWatching={false}
+          onBackToStudio={() => setActivePaper(null)}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onSignIn={() => void ensureSignedInUser()}
+          onSignOut={() => void signOutUser()}
+          authNotice={authNotice}
+          onDismissAuthNotice={() => setAuthNotice(null)}
+          settings={settings}
+          serverKeys={serverKeys}
+        />
+      )}
 
       {activePaper ? (
         player && (
           <div className="watch-workspace">
-            <div className="watch-layout">
-              <CinemaPlayer
-                paper={activePaper}
-                player={player}
-                assets={activeAssets}
-                audioMap={activeAudioMap}
-                onSelectSymbol={(sym) => setHighlightedSymbol(sym)}
-              />
-              <CompanionDrawer
-                paper={activePaper}
-                assets={activeAssets}
-                activeIndex={activeIndex}
-                highlightedSymbol={highlightedSymbol}
-                onJumpSegment={(idx) => {
+            <PaperScreen
+              paper={activePaper}
+              assets={activeAssets}
+              player={player}
+              onBack={() => setActivePaper(null)}
+              renderVideo={() => (
+                <CinemaPlayer
+                  paper={activePaper}
+                  player={player}
+                  assets={activeAssets}
+                  audioMap={activeAudioMap}
+                  onSelectSymbol={(sym) => setHighlightedSymbol(sym)}
+                />
+              )}
+              panel={{
+                activeIndex,
+                highlightedSymbol,
+                onJumpSegment: (idx) => {
                   player.seekTo(idx);
                   player.play();
-                }}
-                onAskQuestion={handleAskQuestion}
-                onPauseForQuestion={player.pause}
-              />
-            </div>
+                },
+                onAskQuestion: handleAskQuestion,
+                onPauseForQuestion: player.pause,
+              }}
+            />
             <TransportBar
               player={player}
               paper={activePaper}
