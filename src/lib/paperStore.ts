@@ -136,18 +136,19 @@ export async function saveCompiledPaper(
   }
 
   const saveAsset = async (asset: PaperAssetRecord) => {
+    if (!asset.dataUrl || asset.dataUrl.length > 740_000) return;
     const assetDocId = `${paper.id}__${asset.assetKey}`.replace(/[^a-zA-Z0-9_-]/g, '_');
-    const payload: Omit<PaperAssetRecord, 'id'> = {
+    const payload = withoutUndefined<Omit<PaperAssetRecord, 'id'>>({
       ownerId: paper.ownerId,
       paperId: paper.id,
       assetKey: asset.assetKey,
       kind: asset.kind,
       pageNumber: asset.pageNumber,
       dataUrl: asset.dataUrl,
-      width: asset.width,
-      height: asset.height,
+      width: Math.min(4096, Math.max(1, Math.round(asset.width || 1))),
+      height: Math.min(4096, Math.max(1, Math.round(asset.height || 1))),
       createdAt: asset.createdAt || Date.now(),
-    };
+    });
     try {
       await setDoc(doc(db, ASSETS_COL, assetDocId), payload);
     } catch (err) {
@@ -221,7 +222,7 @@ export async function savePaperAudioChunk(record: PaperAudioRecord): Promise<voi
     await setCachedAudioLocal(safeId, record);
     return;
   }
-  const { id: _id, ...payload } = record;
+  const { id: _id, ...payload } = withoutUndefined(record);
   try {
     await setDoc(doc(db, AUDIO_COL, safeId), payload);
     await setCachedAudioLocal(safeId, record);
