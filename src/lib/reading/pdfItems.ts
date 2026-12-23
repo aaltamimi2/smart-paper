@@ -41,10 +41,12 @@ export async function readPageItems(page: PdfPageLike, OPS: Record<string, numbe
     return names.get(id) as string;
   };
   const items = content.items
-    .filter((it) => typeof it.str === 'string')
+    // The round "S" and "sı" badges that ACS sets before "Supporting Information"
+    .filter((it) => typeof it.str === 'string' && it.str !== 'sı' && !/PI_chars/.test(fontName(it.fontName)))
     .map((it) => {
       const [a, b, c, d, e, f] = it.transform as Matrix;
-      return { str: it.str as string, x: e - ox, y: f - oy, width: it.width as number, size: Math.hypot(c, d), font: fontName(it.fontName), rotated: Math.abs(b) > Math.abs(a) };
+      // A dash that the font names but doesn't map to a character
+      return { str: (it.str as string).replace(/\ufffd/g, '—'), x: e - ox, y: f - oy, width: it.width as number, size: Math.hypot(c, d), font: fontName(it.fontName), rotated: Math.abs(b) > Math.abs(a) };
     });
   return { pageNumber: page.pageNumber, width: viewport.width, height: viewport.height, items, graphics: readGraphics(operators, OPS, viewport, ox, oy) };
 }

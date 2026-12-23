@@ -51,3 +51,8 @@ test('a cue starts when its phrase is reached', () => {
   const cues = [{ spokenCue: 'dot product' }, { spokenCue: 'square root' }];
   assert.deepEqual([0, 1, 5, 6].map((w) => activeCue(spoken, cues, w)), [-1, 0, 0, 1]);
 });
+
+test('a raised citation number does not keep a word from being matched', () => {
+  const spoken = spokenWords('Water moves inwards, as shown before.');
+  assert.deepEqual(mapSpokenToDisplay(spoken, tokenizeDisplay('Water moves inwards,^12,13 as shown before.^4')).tokenOf, [0, 1, 2, 3, 4, 5]);
+});

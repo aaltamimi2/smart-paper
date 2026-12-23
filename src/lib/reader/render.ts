@@ -21,8 +21,11 @@ function katexHtml(tex: string, displayMode: boolean): string | null {
   return html;
 }
 
+/** Citation numbers printed as superscripts reach the text as "word.^12,13". */
+const raised = (html: string) => html.replace(/\^(\d+(?:[,−–-]\d+)*|[*†‡])/g, '<sup>$1</sup>');
+
 const partHtml = (part: { math: boolean; text: string }) =>
-  part.math ? (katexHtml(part.text, false) ?? `<code>${escapeHtml(part.text)}</code>`) : escapeHtml(part.text);
+  part.math ? (katexHtml(part.text, false) ?? `<code>${escapeHtml(part.text)}</code>`) : raised(escapeHtml(part.text));
 
 export const textHtml = (text: string) => splitMath(text).map(partHtml).join('');
 
