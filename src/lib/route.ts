@@ -1,17 +1,34 @@
 import { useSyncExternalStore } from 'react';
+import type { Shelf } from '../types/paper';
 
 /** Screens live in the URL hash, so the phone's back gesture moves between them. */
 export type Route =
   | { screen: 'home' }
   | { screen: 'library' }
+  | { screen: 'shelf'; shelf: Shelf }
+  | { screen: 'tag'; tag: string }
+  | { screen: 'challenge' }
   | { screen: 'paper'; paperId: string }
   | { screen: 'read'; paperId: string };
+
+const SHELF_IDS: readonly string[] = ['want', 'reading', 'read', 'dropped'] satisfies Shelf[];
 
 const CHANGE = 'smart-paper-route';
 
 export function parseRoute(hash: string): Route {
   const [first, id, last] = hash.replace(/^#\/?/, '').split('/');
-  if (first === 'library') return { screen: 'library' };
+  if (first === 'challenge') return { screen: 'challenge' };
+  if (first === 'library') {
+    if (SHELF_IDS.includes(id)) return { screen: 'shelf', shelf: id as Shelf };
+    if (id === 'tag' && last) {
+      try {
+        return { screen: 'tag', tag: decodeURIComponent(last) };
+      } catch {
+        return { screen: 'library' };
+      }
+    }
+    return { screen: 'library' };
+  }
   if (first === 'paper' && id) {
     try {
       const paperId = decodeURIComponent(id);
@@ -25,6 +42,9 @@ export function parseRoute(hash: string): Route {
 
 export function routeHash(route: Route): string {
   if (route.screen === 'library') return '#/library';
+  if (route.screen === 'shelf') return `#/library/${route.shelf}`;
+  if (route.screen === 'tag') return `#/library/tag/${encodeURIComponent(route.tag)}`;
+  if (route.screen === 'challenge') return '#/challenge';
   if (route.screen === 'paper') return `#/paper/${encodeURIComponent(route.paperId)}`;
   if (route.screen === 'read') return `#/paper/${encodeURIComponent(route.paperId)}/read`;
   return '#/';

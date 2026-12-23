@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import type { User } from 'firebase/auth';
 import { Plus } from 'lucide-react';
-import type { CompileProgress, PaperDocument } from '../../types/paper';
-import { paperProgress, searchPapers } from '../../lib/paperView';
+import type { CompileProgress, PaperDocument, Shelf } from '../../types/paper';
+import { searchPapers } from '../../lib/paperView';
 import { go } from '../../lib/route';
+import { shelfOf } from '../../lib/shelves';
 import { SAMPLE_PAPER } from '../../lib/samplePaper';
+import { ChallengeCard } from './Challenge';
 import { ErrorNote, PageHead } from './PageHead';
 import { FeaturedPaper, PaperGrid } from './PaperCard';
 
@@ -24,11 +26,18 @@ interface HomePageProps {
 
 const RECENT = 6;
 
+const EYEBROWS: Record<Shelf, string> = {
+  reading: 'Continue listening',
+  want: 'Up next',
+  read: 'Listen again',
+  dropped: 'Try again',
+};
+
 export function HomePage(props: HomePageProps) {
-  const { papers, ready, compileProgress, isAdding, errorMessage, onDismissError, onImportArxiv, onAdd } = props;
+  const { papers, ready, user, compileProgress, isAdding, errorMessage, onDismissError, onImportArxiv, onAdd } = props;
   const [query, setQuery] = useState('');
   const found = searchPapers(papers, query);
-  const featured = papers.find((p) => paperProgress(p).state === 'started') ?? papers[0];
+  const featured = papers.find((p) => shelfOf(p) === 'reading') ?? papers.find((p) => shelfOf(p) === 'want') ?? papers[0];
   const rest = papers.filter((p) => p !== featured).slice(0, RECENT);
 
   return (
@@ -45,8 +54,9 @@ export function HomePage(props: HomePageProps) {
         <>
           <FeaturedPaper
             paper={featured}
-            eyebrow={paperProgress(featured).state === 'started' ? 'Continue listening' : 'Newest in your library'}
+            eyebrow={EYEBROWS[shelfOf(featured)]}
           />
+          {user && <ChallengeCard />}
           {rest.length > 0 && (
             <section className="shelf">
               <div className="shelf-head">

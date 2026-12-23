@@ -19,6 +19,11 @@ function createMemoryPreviewStore() {
       {
         id: 'paper_old',
         ownerId: 'owner-1',
+        shelf: 'read',
+        rating: 4.5,
+        startedOn: '2026-12-19',
+        finishedOn: '2026-12-22',
+        tags: ['private tag'],
         title: 'Older Paper',
         authors: 'Author A',
         updatedAt: 1000,
@@ -153,6 +158,9 @@ test('library preview link serves latest uploads read-only without leaking owner
     ['paper_newest', 'paper_old']
   );
   assert.equal(listData.papers[0].ownerId, 'preview');
+  for (const personal of ['shelf', 'rating', 'startedOn', 'finishedOn', 'tags']) {
+    assert.ok(listData.papers.every((p) => !(personal in p)), `${personal} must stay private`);
+  }
 
   // Latest shortcut returns newest upload + asset URLs
   const latestResp = await fetch(`${baseUrl}/preview-api/${link.token}/latest`);

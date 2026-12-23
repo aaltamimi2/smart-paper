@@ -1,0 +1,52 @@
+import type { PaperDocument } from '../../types/paper';
+import { challengeStatus, readInYear } from '../../lib/challenge';
+import { plural } from '../../lib/paperView';
+import { moveToShelf, toDay } from '../../lib/shelves';
+import { GoalTrack } from './Challenge';
+import { useReading } from './reading';
+import { Sheet } from './Sheet';
+import { StarInput } from './Stars';
+
+/** Shown when a paper has been heard to its end and moved to the Read shelf. */
+export function FinishSheet({ paper, onClose }: { paper: PaperDocument; onClose: () => void }) {
+  const { papers, goals, onChange } = useReading();
+  const today = new Date();
+  const year = today.getFullYear();
+  const target = goals[year];
+  const read = readInYear(papers, year).length;
+  const status = target ? challengeStatus(target, read, today) : null;
+  return (
+    <Sheet title="You finished this paper" onClose={onClose}>
+      <div className="finish">
+        <p className="finish-title">{paper.title}</p>
+        <StarInput value={paper.rating} onRate={(rating) => onChange(paper, { rating })} size={40} />
+        {status ? (
+          <div className="finish-goal">
+            <GoalTrack read={read} target={target} />
+            <p>
+              <strong>
+                {read} of {plural(target, 'paper')} in {year}.
+              </strong>{' '}
+              <span className="quiet">{status.ahead < 0 ? status.hint : status.headline}</span>
+            </p>
+          </div>
+        ) : (
+          <p className="quiet">It’s on your Read shelf.</p>
+        )}
+        <button type="button" className="btn btn-primary btn-lg" onClick={onClose}>
+          Done
+        </button>
+        <button
+          type="button"
+          className="text-btn"
+          onClick={() => {
+            onChange(paper, moveToShelf(paper, 'reading', toDay(today)));
+            onClose();
+          }}
+        >
+          I haven’t finished it yet
+        </button>
+      </div>
+    </Sheet>
+  );
+}

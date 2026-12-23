@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDocs,
   onSnapshot,
@@ -15,11 +16,13 @@ import type {
   PaperAssetRecord,
   PaperAudioRecord,
   PaperDocument,
+  ReadingPatch,
 } from '../types/paper';
 
 const PAPERS_COL = 'papers';
 const ASSETS_COL = 'paper_assets';
 const AUDIO_COL = 'paper_audio';
+const GOALS_COL = 'reading_goals';
 
 // Light browser IndexedDB cache for instant offline/mobile audio replay
 const IDB_NAME = 'smart_paper_audio_cache_v1';
@@ -244,6 +247,40 @@ export async function updatePaperProgress(
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+/** Changes a paper's shelf, rating, dates or tags. */
+export async function updatePaperReading(paperId: string, patch: ReadingPatch): Promise<void> {
+  const fields = Object.fromEntries(
+    Object.entries(patch).map(([key, value]) => [key, value === null ? deleteField() : value])
+  );
+  try {
+    await updateDoc(doc(db, PAPERS_COL, paperId), fields);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `${PAPERS_COL}/${paperId}`);
+  }
+}
+
+/** The number of papers the reader aims for, by year. */
+export function subscribeReadingGoals(
+  ownerId: string,
+  onChange: (goals: Record<number, number>) => void
+): Unsubscribe {
+  const q = query(collection(db, GOALS_COL), where('ownerId', '==', ownerId));
+  return onSnapshot(
+    q,
+    (snap) => onChange(Object.fromEntries(snap.docs.map((d) => [d.data().year, d.data().target]))),
+    (err) => console.error('Reading goals could not be loaded', err)
+  );
+}
+
+export async function saveReadingGoal(ownerId: string, year: number, target: number): Promise<void> {
+  const goalId = `${ownerId}_${year}`;
+  try {
+    await setDoc(doc(db, GOALS_COL, goalId), { ownerId, year, target, updatedAt: Date.now() });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `${GOALS_COL}/${goalId}`);
   }
 }
 

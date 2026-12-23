@@ -15,6 +15,7 @@ interface UsePaperPlayerOptions {
   voiceKey: string;
   loadAudio: (index: number) => Promise<PaperAudioRecord>;
   onSegmentChange: (index: number) => void;
+  onFinish: () => void;
 }
 
 /**
@@ -49,6 +50,7 @@ export function usePaperPlayer(options: UsePaperPlayerOptions): PaperPlayer | nu
       recorded: opts.recorded,
       loadAudio: (i) => latest.current.loadAudio(i),
       onSegmentChange: (i) => latest.current.onSegmentChange(i),
+      onFinish: () => latest.current.onFinish(),
     });
     appliedVoice.current = `${opts.voiceKey}|${opts.recorded}`;
     const unbind = bindMediaSession(next, audio, opts.paper);

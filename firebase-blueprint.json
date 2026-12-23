@@ -93,6 +93,29 @@
         "updatedAt": {
           "type": "number",
           "description": "Epoch timestamp in ms when updated."
+        },
+        "shelf": {
+          "type": "string",
+          "description": "Shelf the reader put the paper on.",
+          "pattern": "^(want|reading|read|dropped)$"
+        },
+        "rating": {
+          "type": "number",
+          "description": "Reader's rating, 0.5 to 5 in halves."
+        },
+        "startedOn": {
+          "type": "string",
+          "description": "Local day the reader started, YYYY-MM-DD.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "finishedOn": {
+          "type": "string",
+          "description": "Local day the reader finished, YYYY-MM-DD.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "tags": {
+          "type": "array",
+          "description": "Reader's own tags."
         }
       },
       "required": ["ownerId", "title", "sourceType", "status", "pageCount", "segments", "createdAt", "updatedAt"]
@@ -231,6 +254,31 @@
         }
       },
       "required": ["ownerId", "scope", "active", "createdAt"]
+    },
+    "ReadingGoal": {
+      "title": "ReadingGoal",
+      "description": "How many papers the reader aims to finish in one year.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128
+        },
+        "year": {
+          "type": "number",
+          "description": "Calendar year."
+        },
+        "target": {
+          "type": "number",
+          "description": "Papers to finish, 1 to 1000."
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Epoch timestamp in ms."
+        }
+      },
+      "required": ["ownerId", "year", "target", "updatedAt"]
     }
   },
   "firestore": {
@@ -249,6 +297,10 @@
     "/preview_tokens/{tokenId}": {
       "schema": "PreviewToken",
       "description": "Server-only revocable read-only preview tokens (denied to all client SDK access)."
+    },
+    "/reading_goals/{goalId}": {
+      "schema": "ReadingGoal",
+      "description": "Owner-scoped yearly reading goals."
     }
   }
 }

@@ -81,7 +81,23 @@ export interface UnreadText {
   text: string;
 }
 
-export interface PaperDocument {
+export type Shelf = 'want' | 'reading' | 'read' | 'dropped';
+
+/** What the reader keeps about a paper. Days are local calendar days, as YYYY-MM-DD. */
+export interface PaperReading {
+  /** Missing until the paper is first started or shelved; see shelfOf */
+  shelf?: Shelf;
+  /** 0.5 to 5, in halves */
+  rating?: number;
+  startedOn?: string;
+  finishedOn?: string;
+  tags?: string[];
+}
+
+/** Fields to change. Null removes one. */
+export type ReadingPatch = { [K in keyof PaperReading]?: PaperReading[K] | null };
+
+export interface PaperDocument extends PaperReading {
   id: string;
   ownerId: string;
   title: string;

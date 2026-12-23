@@ -2,9 +2,10 @@ import { useState } from 'react';
 import type { User } from 'firebase/auth';
 import { Library } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
-import { paperProgress, searchPapers, type PaperProgress } from '../../lib/paperView';
+import { searchPapers } from '../../lib/paperView';
 import { ErrorNote, PageHead } from './PageHead';
 import { PaperGrid } from './PaperCard';
+import { Shelves, TagLinks } from './Shelves';
 
 interface LibraryPageProps {
   papers: PaperDocument[];
@@ -18,24 +19,10 @@ interface LibraryPageProps {
   onSignIn: () => void;
 }
 
-type Filter = 'all' | PaperProgress['state'];
-
-const FILTERS: { id: Filter; label: string; empty: string }[] = [
-  { id: 'all', label: 'All', empty: '' },
-  { id: 'new', label: 'New', empty: 'You have started every paper in your library.' },
-  { id: 'started', label: 'Started', empty: 'Papers you are part-way through show up here.' },
-  { id: 'finished', label: 'Finished', empty: 'Papers you have heard to the end show up here.' },
-];
-
 export function LibraryPage(props: LibraryPageProps) {
   const { papers, ready, user, errorMessage, onDismissError, onAdd, onSignIn } = props;
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<Filter>('all');
-  const searched = searchPapers(papers, query);
-  const shown = (searched ?? papers).filter((p) => filter === 'all' || paperProgress(p).state === filter);
-  const empty = searched
-    ? `No papers match “${query.trim()}”.`
-    : (FILTERS.find((f) => f.id === filter)?.empty ?? '');
+  const found = searchPapers(papers, query);
 
   return (
     <main className="page">
@@ -43,16 +30,18 @@ export function LibraryPage(props: LibraryPageProps) {
       {errorMessage && <ErrorNote message={errorMessage} onDismiss={onDismissError} />}
       {!ready && <div className="card featured skeleton" aria-label="Loading your papers" />}
 
-      {ready && papers.length > 0 && (
+      {ready && found && papers.length > 0 && (
+        <PaperGrid papers={found} empty={`No papers match “${query.trim()}”.`} />
+      )}
+
+      {ready && !found && papers.length > 0 && (
         <>
-          <div className="pill-switch" role="group" aria-label="Show">
-            {FILTERS.map((f) => (
-              <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
-                {f.label}
-              </button>
-            ))}
-          </div>
-          <PaperGrid papers={shown} empty={empty} />
+          {user && <Shelves papers={papers} />}
+          {user && <TagLinks papers={papers} />}
+          <section className="shelf">
+            <h2>All papers</h2>
+            <PaperGrid papers={papers} />
+          </section>
         </>
       )}
 

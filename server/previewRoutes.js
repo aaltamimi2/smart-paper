@@ -120,7 +120,16 @@ function formatLinkResponse(req, record) {
 }
 
 function sanitizePaperForPreview(paper) {
-  const { ownerId: _omitOwner, ...rest } = paper;
+  // The owner's shelf, rating, dates and tags are personal, so a shared link leaves them out.
+  const {
+    ownerId: _omitOwner,
+    shelf: _shelf,
+    rating: _rating,
+    startedOn: _startedOn,
+    finishedOn: _finishedOn,
+    tags: _tags,
+    ...rest
+  } = paper;
   return { ...rest, ownerId: 'preview' };
 }
 
