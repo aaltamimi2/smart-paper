@@ -116,7 +116,7 @@ const Block = memo(function Block({ block, active, assets, player, onPlayFrom, o
   );
 
   if (block.kind === 'paragraph') {
-    const cls = `rd-p${block.isAbstract ? ' rd-abstract' : ''}${block.continues ? ' rd-continues' : ''}`;
+    const cls = `rd-p${block.isAbstract ? ' rd-abstract' : ''}${block.isFootnote ? ' rd-footnote' : ''}${block.continues ? ' rd-continues' : ''}`;
     return <p className={cls}>{block.segments.map((s) => run(s, s.segment.displayText))}</p>;
   }
   if (block.kind === 'heading') {

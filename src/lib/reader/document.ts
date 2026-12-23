@@ -8,7 +8,7 @@ export interface PlacedSegment {
 
 /** One block on the page. A paragraph can hold several segments. */
 export type ReaderBlock =
-  | { kind: 'paragraph'; key: string; segments: PlacedSegment[]; isAbstract: boolean; continues: boolean }
+  | { kind: 'paragraph'; key: string; segments: PlacedSegment[]; isAbstract: boolean; isFootnote: boolean; continues: boolean }
   | { kind: 'heading'; key: string; placed: PlacedSegment; level: 1 | 2 | 3; isTitle: boolean }
   | { kind: 'equation' | 'figure' | 'table'; key: string; placed: PlacedSegment }
   | { kind: 'unread'; key: string; block: UnreadText };
@@ -50,6 +50,7 @@ export function buildReaderBlocks(paper: PaperDocument): ReaderBlock[] {
           key: segment.id,
           segments: [placed],
           isAbstract: /^abstract$/i.test(segment.chapterTitle.trim()),
+          isFootnote: Boolean(segment.isFootnote),
           continues: Boolean(segment.continuesBlock),
         });
       }
