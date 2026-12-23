@@ -38,12 +38,16 @@ export function TransportBar({
     const bar = barRef.current;
     if (!bar) return;
     const root = document.documentElement;
-    const observer = new ResizeObserver(() =>
-      root.style.setProperty('--transport-height', `${bar.offsetHeight}px`)
-    );
+    const measure = () => {
+      const covered = window.innerHeight - bar.getBoundingClientRect().top;
+      root.style.setProperty('--transport-height', `${Math.ceil(covered) + 8}px`);
+    };
+    const observer = new ResizeObserver(measure);
     observer.observe(bar);
+    window.addEventListener('resize', measure);
     return () => {
       observer.disconnect();
+      window.removeEventListener('resize', measure);
       root.style.removeProperty('--transport-height');
     };
   }, []);

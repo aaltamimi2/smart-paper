@@ -12,6 +12,12 @@ Watch any academic paper (PDF upload or arXiv link) like a YouTube-style lecture
 - **Interactive Raise Hand Q&A** — pause at any timestamp to ask questions grounded in the active equation, figure, and surrounding paper context.
 - **Cross-device sync & export** — resume papers across desktop and phone, download 16:9 `.webm` videos, `.srt` captions, and YouTube chapters.
 
+## Listening on a phone
+
+Recorded audio (ElevenLabs, or the sample paper's own recording) keeps playing with the screen locked and can be controlled from the lock screen and headphones. The device's built-in voice stops when the phone locks, so the app keeps the screen on while that voice is reading.
+
+The sample recording in `public/sample-audio` was made with the open Kokoro-82M voice model (Apache 2.0).
+
 ## Local Development
 
 ```bash

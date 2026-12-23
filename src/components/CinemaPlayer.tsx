@@ -46,6 +46,7 @@ export function CinemaPlayer({
 }: CinemaPlayerProps) {
   const frameRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const captionsRef = useRef<HTMLDivElement | null>(null);
 
   const [visualMode, setVisualMode] = useState<VisualMode>('lecture');
   const [showCaptions, setShowCaptions] = useState(true);
@@ -70,21 +71,23 @@ export function CinemaPlayer({
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
 
-  // Keep the spoken word visible when a passage is taller than the stage
+  // Keep the spoken word visible when the text is taller than its box
   useEffect(() => {
-    const stage = stageRef.current;
-    if (!stage || !isPlaying) return;
-    const word = stage.querySelector('.word-token.active');
-    if (!word) return;
-    const box = stage.getBoundingClientRect();
-    const at = word.getBoundingClientRect();
-    if (at.top < box.top + 8 || at.bottom > box.bottom - 24) {
-      stage.scrollBy({ top: at.top - box.top - box.height / 3, behavior: 'smooth' });
+    if (!isPlaying) return;
+    for (const pane of [stageRef.current, captionsRef.current]) {
+      const word = pane?.querySelector('.word-token.active');
+      if (!pane || !word) continue;
+      const box = pane.getBoundingClientRect();
+      const at = word.getBoundingClientRect();
+      if (at.top < box.top || at.bottom > box.bottom - 8) {
+        pane.scrollBy({ top: at.top - box.top - box.height / 3, behavior: 'smooth' });
+      }
     }
   }, [activeIndex, activeWordIdx, isPlaying]);
 
   useEffect(() => {
     stageRef.current?.scrollTo({ top: 0 });
+    captionsRef.current?.scrollTo({ top: 0 });
   }, [activeIndex]);
 
   // Keyboard shortcuts on desktop. Playback keys live in TransportBar.
@@ -452,7 +455,7 @@ export function CinemaPlayer({
 
         {/* Synchronized Narration Subtitles */}
         {showCaptions && (segment.type === 'equation' || segment.type === 'figure' || segment.type === 'table' || visualMode === 'paper' || hasInlineLatex) && (
-          <div className="captions-strip" aria-live="off">
+          <div ref={captionsRef} className="captions-strip" aria-live="off">
             {spokenWords.map((word, idx) => (
               <span
                 key={`cap_${segment.id}_${idx}`}
