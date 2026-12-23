@@ -1,6 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
+import { Check, Copy, Link2, RefreshCw, Trash2 } from 'lucide-react';
 import { Sheet } from './site/Sheet';
+import {
+  createOrRotatePreviewLink,
+  listPreviewLinks,
+  revokePreviewLink,
+  type PreviewLinkInfo,
+} from '../lib/previewClient';
 import {
   ELEVENLABS_VOICES,
   type ServerKeyStatus,
@@ -25,6 +32,68 @@ export function SettingsModal({
   onClose,
 }: SettingsModalProps) {
   const [draft, setDraft] = useState<UserSettings>(settings);
+  const [libraryLink, setLibraryLink] = useState<PreviewLinkInfo | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [copiedField, setCopiedField] = useState<'live' | 'latest' | null>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    void (async () => {
+      try {
+        const idToken = await user.getIdToken();
+        const links = await listPreviewLinks(idToken);
+        if (!active) return;
+        setLibraryLink(links.find((l) => l.scope === 'library') ?? null);
+      } catch {
+        // Non-blocking: user can still generate a link
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  const handleCreateOrRotate = async (rotate: boolean) => {
+    if (!user || previewBusy) return;
+    setPreviewBusy(true);
+    setPreviewError(null);
+    try {
+      const idToken = await user.getIdToken();
+      const link = await createOrRotatePreviewLink(idToken, { scope: 'library', rotate });
+      setLibraryLink(link);
+    } catch (err) {
+      setPreviewError(err instanceof Error ? err.message : 'Could not update preview link.');
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
+  const handleRevoke = async () => {
+    if (!user || !libraryLink || previewBusy) return;
+    setPreviewBusy(true);
+    setPreviewError(null);
+    try {
+      const idToken = await user.getIdToken();
+      await revokePreviewLink(idToken, libraryLink.token);
+      setLibraryLink(null);
+    } catch (err) {
+      setPreviewError(err instanceof Error ? err.message : 'Could not revoke preview link.');
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
+  const copyText = async (value: string, field: 'live' | 'latest') => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(field);
+      setTimeout(() => setCopiedField(null), 2200);
+    } catch {
+      // Fallback: user can copy directly from the readonly input
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,6 +112,104 @@ export function SettingsModal({
             </button>
           </div>
         )}
+
+        {user && (
+          <>
+            <h3>Agent &amp; live preview</h3>
+            <div className="preview-box">
+              <p className="field-hint">
+                Generate a read-only link so another agent or browser can view your latest uploads
+                and click through the live reader without signing in. Read-only links can never edit
+                papers or spend your API keys.
+              </p>
+
+              {previewError && (
+                <p className="field-hint" style={{ color: 'var(--danger)' }}>
+                  {previewError}
+                </p>
+              )}
+
+              {libraryLink ? (
+                <>
+                  <div className="field-group">
+                    <label htmlFor="preview-live-url">Live site preview link (click around)</label>
+                    <input
+                      id="preview-live-url"
+                      type="text"
+                      readOnly
+                      className="text-input preview-url-input"
+                      value={libraryLink.url}
+                      onFocus={(e) => e.currentTarget.select()}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label htmlFor="preview-latest-url">Latest upload JSON endpoint</label>
+                    <input
+                      id="preview-latest-url"
+                      type="text"
+                      readOnly
+                      className="text-input preview-url-input"
+                      value={libraryLink.latestApiUrl}
+                      onFocus={(e) => e.currentTarget.select()}
+                    />
+                  </div>
+                  <div className="preview-btn-row">
+                    <button
+                      type="button"
+                      id="copy-preview-live-btn"
+                      className="btn btn-sm btn-primary"
+                      onClick={() => void copyText(libraryLink.url, 'live')}
+                    >
+                      {copiedField === 'live' ? <Check size={14} /> : <Copy size={14} />}
+                      <span>{copiedField === 'live' ? 'Copied' : 'Copy live link'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      id="copy-preview-latest-btn"
+                      className="btn btn-sm"
+                      onClick={() => void copyText(libraryLink.latestApiUrl, 'latest')}
+                    >
+                      {copiedField === 'latest' ? <Check size={14} /> : <Copy size={14} />}
+                      <span>{copiedField === 'latest' ? 'Copied' : 'Copy latest JSON'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={previewBusy}
+                      onClick={() => void handleCreateOrRotate(true)}
+                      title="Generate a new link and invalidate the old one"
+                    >
+                      <RefreshCw size={14} />
+                      <span>Rotate</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={previewBusy}
+                      onClick={() => void handleRevoke()}
+                      title="Revoke read-only preview link"
+                    >
+                      <Trash2 size={14} />
+                      <span>Revoke</span>
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  id="create-preview-link-btn"
+                  className="btn btn-sm"
+                  disabled={previewBusy}
+                  onClick={() => void handleCreateOrRotate(false)}
+                >
+                  <Link2 size={15} />
+                  <span>{previewBusy ? 'Creating…' : 'Create read-only preview link'}</span>
+                </button>
+              )}
+            </div>
+          </>
+        )}
+
         <h3>Voice</h3>
         <div className="field-group">
           <label htmlFor="elevenlabs-key">

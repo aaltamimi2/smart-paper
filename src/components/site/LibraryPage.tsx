@@ -36,8 +36,8 @@ export function LibraryPage(props: LibraryPageProps) {
 
       {ready && !found && papers.length > 0 && (
         <>
-          <Shelves papers={papers} />
-          <TagLinks papers={papers} />
+          {user && <Shelves papers={papers} />}
+          {user && <TagLinks papers={papers} />}
           <section className="shelf">
             <h2>All papers</h2>
             <PaperGrid papers={papers} />

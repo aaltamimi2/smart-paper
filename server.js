@@ -5,7 +5,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
 import { registerArxivSourceRoute } from './server/arxivSource.js';
+import {
+  createFirestorePreviewStore,
+  registerOwnerPreviewManagementRoutes,
+  registerPublicPreviewRoutes,
+} from './server/previewRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -26,6 +32,10 @@ const adminApp =
     ? getApps()[0]
     : initializeApp({ projectId: firebaseConfig.projectId || undefined });
 const adminAuth = getAuth(adminApp);
+const adminDb = firebaseConfig.firestoreDatabaseId
+  ? getFirestore(adminApp, firebaseConfig.firestoreDatabaseId)
+  : getFirestore(adminApp);
+const previewStore = createFirestorePreviewStore(adminDb);
 
 const app = express();
 
@@ -72,6 +82,7 @@ function createRateLimiter({ name, maxPerMinute, maxPerDay }) {
 
 const apiComputeLimiter = createRateLimiter({ name: 'compile-ask', maxPerMinute: 30, maxPerDay: 250 });
 const apiTtsLimiter = createRateLimiter({ name: 'tts', maxPerMinute: 60, maxPerDay: 600 });
+const previewReadLimiter = createRateLimiter({ name: 'preview-read', maxPerMinute: 120, maxPerDay: 3000 });
 
 // Verify Firebase Auth ID tokens cryptographically AND restrict to allowlisted verified owner email(s)
 async function requireAuth(req, res, next) {
@@ -116,6 +127,9 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+// Strictly read-only revocable preview endpoints for headless browsers & coding agents
+registerPublicPreviewRoutes(app, previewStore, previewReadLimiter);
+
 // Every API route below this line needs the owner account. The check runs before the body is
 // parsed, so that strangers can't make the server buffer large uploads.
 app.use('/api', requireAuth);
@@ -124,6 +138,8 @@ app.use(express.json({ limit: '35mb' }));
 app.get('/api/auth/check', (req, res) => {
   res.json({ authorized: true, uid: req.user.uid });
 });
+
+registerOwnerPreviewManagementRoutes(app, previewStore, apiComputeLimiter);
 
 // arXiv's own HTML of a paper, which carries the exact text and equations
 registerArxivSourceRoute(app, apiComputeLimiter);
@@ -669,7 +685,7 @@ const distDir = path.join(__dirname, 'dist');
 if (fs.existsSync(distDir)) {
   app.use(express.static(distDir, { maxAge: '1h' }));
   app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/api/')) return next();
+    if (req.path.startsWith('/api/') || req.path.startsWith('/preview-api/')) return next();
     res.sendFile(path.join(distDir, 'index.html'));
   });
 }

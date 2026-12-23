@@ -34,7 +34,7 @@ const EYEBROWS: Record<Shelf, string> = {
 };
 
 export function HomePage(props: HomePageProps) {
-  const { papers, ready, compileProgress, isAdding, errorMessage, onDismissError, onImportArxiv, onAdd } = props;
+  const { papers, ready, user, compileProgress, isAdding, errorMessage, onDismissError, onImportArxiv, onAdd } = props;
   const [query, setQuery] = useState('');
   const found = searchPapers(papers, query);
   const featured = papers.find((p) => shelfOf(p) === 'reading') ?? papers.find((p) => shelfOf(p) === 'want') ?? papers[0];
@@ -56,7 +56,7 @@ export function HomePage(props: HomePageProps) {
             paper={featured}
             eyebrow={EYEBROWS[shelfOf(featured)]}
           />
-          <ChallengeCard />
+          {user && <ChallengeCard />}
           {rest.length > 0 && (
             <section className="shelf">
               <div className="shelf-head">

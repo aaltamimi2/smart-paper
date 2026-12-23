@@ -16,28 +16,30 @@ rules_version = '2';
 //   assetKey: string (immutable, 1..128), kind: string ('page'|'figure'|'table'), pageNumber: number (1..500),
 //   dataUrl: string (1..750000, data:image/...), width: number (1..4096), height: number (1..4096), createdAt: number (>0, immutable).
 // - Collection paper_audio (ID: paperId__segmentId__voiceId__modelId) -> ownerId: string (immutable, <=128), paperId: string (immutable, <=128),
-//   segmentId: string (immutable, 1..128), voiceId: string (immutable, 1..128), modelId: string (1..128),
+//   segmentId: string (immutable, 1..128), voiceId: string (immutable, 1..128), modelId: string (immutable, 1..128),
 //   mimeType: string ('audio/mpeg'|'audio/mp3'|'audio/wav'|'audio/ogg'), audioBase64: string (1..800000),
 //   durationMs: number (100..600000), wordTimings: list (<=1500), createdAt: number (>0, immutable).
+// - Collection preview_tokens (ID: random 192-bit token) -> server-only revocable read-only preview tokens managed exclusively via Firebase Admin SDK.
 //
 // Access Matrix (Private Owner-Allowlisted Instance):
-// - Allowed principals: verified Google accounts ['altamimialim1@gmail.com', 'aaltamimi2@wisc.edu'] (email_verified == true),
+// - Allowed principals: verified Google accounts ['altamimialim1@gmail.com', 'aaltamimi2@wisc.edu'] (email_verified == true, case-insensitive),
 //   each strictly isolated to their own documents via ownerId == request.auth.uid (no cross-account reads or writes).
 // - papers: get/list/delete -> allowlisted owner only (resource.data.ownerId == request.auth.uid);
 //   create -> allowlisted owner (ownerId == request.auth.uid, progressSegmentIndex == 0);
 //   update -> allowlisted owner only (immutable: ownerId, createdAt, sourceType, sourceRef).
 // - paper_assets: get/list/delete -> allowlisted owner only; create -> allowlisted owner of parent paper; update -> denied (immutable).
-// - paper_audio: get/list/delete -> allowlisted owner only; create -> allowlisted owner of parent paper;
-//   update -> allowlisted owner only (immutable: ownerId, paperId, segmentId, voiceId, createdAt).
+// - paper_audio: get/list/delete -> allowlisted owner only; create -> allowlisted owner of parent paper; update -> denied (write-once cache).
 // - reading_goals: get/list -> allowlisted owner only; create/update -> allowlisted owner, at the ID ownerId_year; delete -> denied.
+// - preview_tokens: read/write -> denied to all clients (managed exclusively by server via Admin SDK).
 // - All other accounts and all other paths -> denied by default.
 
 service cloud.firestore {
   match /databases/{database}/documents {
     function isAllowedOwner() {
       return request.auth != null
-        && request.auth.token.email_verified == true
-        && request.auth.token.email in ['altamimialim1@gmail.com', 'aaltamimi2@wisc.edu'];
+        && request.auth.token.get('email_verified', false) == true
+        && request.auth.token.get('email', '') is string
+        && request.auth.token.get('email', '').lower() in ['altamimialim1@gmail.com', 'aaltamimi2@wisc.edu'];
     }
 
     function isDocOwner() {
@@ -185,9 +187,7 @@ service cloud.firestore {
         && request.resource.data.ownerId == request.auth.uid
         && isValidPaperAudio(request.resource.data)
         && ownsParentPaper(request.resource.data.paperId);
-      allow update: if isDocOwner()
-        && isValidPaperAudio(request.resource.data)
-        && areImmutableFieldsUnchanged(['ownerId', 'paperId', 'segmentId', 'voiceId', 'createdAt']);
+      allow update: if false;
       allow delete: if isDocOwner();
     }
 
@@ -201,6 +201,10 @@ service cloud.firestore {
         && isValidReadingGoal(request.resource.data)
         && areImmutableFieldsUnchanged(['ownerId', 'year']);
       allow delete: if false;
+    }
+
+    match /preview_tokens/{tokenId} {
+      allow read, write: if false;
     }
 
     match /{document=**} {
