@@ -628,13 +628,6 @@ a:hover {
   box-shadow: var(--shadow-stage);
 }
 
-.cinema-frame:fullscreen {
-  border-radius: 0;
-  border: none;
-  aspect-ratio: auto;
-  height: 100vh;
-}
-
 .stage-topbar {
   display: flex;
   align-items: center;
@@ -670,7 +663,7 @@ a:hover {
   padding: 24px 32px;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: safe center;
   align-items: center;
   gap: 18px;
 }
@@ -1046,62 +1039,174 @@ a:hover {
   color: #eae4d9;
 }
 
-/* Player Transport Controls */
-.transport-bar {
-  background: var(--bg-surface);
-  border-top: 1px solid var(--border-subtle);
-  padding: 10px 16px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  z-index: 5;
-}
-
-.scrubber-wrap {
+/* View options under the stage */
+.stage-tools {
   display: flex;
   align-items: center;
-  gap: 4px;
-  width: 100%;
-  height: 18px;
-  cursor: pointer;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 6px 12px;
+  background: #14161b;
+  border-top: 1px solid var(--border-subtle);
 }
 
-.scrubber-seg {
+/* Playback bar, fixed under every view of a paper */
+.watch-workspace {
+  flex: 1;
+  background: var(--bg-cinema);
+  padding-bottom: var(--transport-height, 120px);
+}
+
+.transport-bar {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 45;
+  background: #14161b;
+  border-top: 1px solid var(--border-subtle);
+  padding: 4px max(20px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom))
+    max(20px, env(safe-area-inset-left));
+}
+
+.transport-bar > * {
+  max-width: 1460px;
+  margin-inline: auto;
+}
+
+.transport-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0 2px;
+  font-size: 0.84rem;
+  line-height: 1.4;
+  color: #f4d6bd;
+}
+
+.transport-notice > span {
+  flex: 1;
+}
+
+.timeline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.timeline-track {
+  position: relative;
+  flex: 1;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.timeline-rail {
+  position: relative;
+  width: 100%;
   height: 5px;
   border-radius: 3px;
-  background: var(--border-strong);
+  background: rgba(245, 241, 232, 0.16);
   overflow: hidden;
-  transition: height 120ms ease;
-  position: relative;
 }
 
-.scrubber-wrap:hover .scrubber-seg {
-  height: 8px;
-}
-
-.scrubber-seg-fill {
+.timeline-fill {
   height: 100%;
   background: var(--accent);
-  border-radius: 3px;
+}
+
+.timeline-tick {
+  position: absolute;
+  top: 0;
+  width: 2px;
+  height: 100%;
+  background: #14161b;
+}
+
+.timeline-thumb {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  border-radius: 50%;
+  background: var(--accent-bright);
+  pointer-events: none;
+}
+
+.timeline-track.dragging .timeline-thumb {
+  transform: scale(1.4);
+}
+
+.timeline-label {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-strong);
+  font-size: 0.82rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
 }
 
 .transport-controls {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
 }
 
-.transport-group {
+.transport-main {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+}
+
+.transport-bar .btn-icon {
+  width: 44px;
+  height: 44px;
+}
+
+.transport-speed {
+  justify-self: start;
+  min-width: 56px;
+  min-height: 44px;
+  padding: 0 8px;
+  font-family: var(--font-mono);
+}
+
+.transport-voice {
+  justify-self: end;
+  text-align: right;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.skip-btn {
+  position: relative;
+}
+
+.skip-btn span {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 1px;
+  font-size: 0.6rem;
+  font-weight: 700;
 }
 
 .play-btn {
-  width: 42px;
-  height: 42px;
+  width: 54px;
+  height: 54px;
   border-radius: 50%;
   background: var(--accent);
   border: none;
@@ -1122,19 +1227,30 @@ a:hover {
 
 .time-readout {
   font-family: var(--font-mono);
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   color: var(--text-secondary);
-  padding: 0 6px;
   white-space: nowrap;
 }
 
-.audio-engine-pill {
-  font-size: 0.74rem;
-  font-family: var(--font-mono);
-  color: var(--text-muted);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+/* Fullscreen shows only the stage and the playback bar */
+.watch-workspace:fullscreen .companion-panel,
+.watch-workspace:fullscreen .video-info-bar {
+  display: none;
+}
+
+.watch-workspace:fullscreen .watch-layout {
+  display: block;
+  max-width: none;
+  height: 100%;
+  padding: 0;
+}
+
+.watch-workspace:fullscreen .cinema-column,
+.watch-workspace:fullscreen .cinema-frame {
+  height: 100%;
+  aspect-ratio: auto;
+  border: none;
+  border-radius: 0;
 }
 
 /* Video metadata bar underneath cinema frame */
@@ -1168,7 +1284,7 @@ a:hover {
   border-radius: var(--radius-lg);
   display: flex;
   flex-direction: column;
-  height: min(740px, calc(100dvh - 110px));
+  height: min(740px, calc(100dvh - 110px - var(--transport-height, 0px)));
   overflow: hidden;
 }
 
@@ -1510,7 +1626,9 @@ a:hover {
 
   .cinema-frame {
     aspect-ratio: auto;
-    min-height: 440px;
+    /* Fills the space between the header and the playback bar, so nothing moves between passages */
+    height: calc(100dvh - 59px - var(--transport-height, 120px));
+    min-height: 300px;
     border-radius: 0;
     border-left: none;
     border-right: none;
@@ -1518,7 +1636,6 @@ a:hover {
 
   .stage-body {
     padding: 18px 16px;
-    min-height: 290px;
   }
 
   .paper-split,
@@ -1535,7 +1652,44 @@ a:hover {
     height: 440px;
   }
 
-  .play-btn {
+  .transport-bar {
+    padding-inline: 14px;
+  }
+
+  .transport-main {
+    gap: 2px;
+  }
+}
+
+/* A phone held sideways */
+@media (max-height: 500px) and (orientation: landscape) {
+  .top-header {
+    padding-block: 4px;
+  }
+
+  .watch-layout {
+    padding-top: 0;
+  }
+
+  .cinema-frame {
+    aspect-ratio: auto;
+    height: calc(100dvh - 47px - var(--transport-height, 100px));
+    min-height: 200px;
+  }
+
+  .stage-topbar {
+    padding-block: 5px;
+  }
+
+  .stage-body {
+    padding-block: 10px;
+  }
+
+  .timeline-track {
+    height: 28px;
+  }
+
+  .transport-bar .play-btn {
     width: 44px;
     height: 44px;
   }

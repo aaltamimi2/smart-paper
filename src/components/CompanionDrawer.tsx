@@ -41,6 +41,7 @@ export function CompanionDrawer({
   const [asking, setAsking] = useState(false);
   const [messages, setMessages] = useState<QaMessage[]>([]);
   const activeRowRef = useRef<HTMLButtonElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (highlightedSymbol) {
@@ -49,8 +50,16 @@ export function CompanionDrawer({
   }, [highlightedSymbol]);
 
   useEffect(() => {
-    if (tab === 'script' && filter === 'all' && activeRowRef.current) {
-      activeRowRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const row = activeRowRef.current;
+    const list = scrollRef.current;
+    if (tab !== 'script' || filter !== 'all' || !row || !list) return;
+    // Scroll only this list. scrollIntoView would also scroll the page, hiding the player on phones.
+    const rowBox = row.getBoundingClientRect();
+    const listBox = list.getBoundingClientRect();
+    if (rowBox.top < listBox.top) {
+      list.scrollBy({ top: rowBox.top - listBox.top - 8, behavior: 'smooth' });
+    } else if (rowBox.bottom > listBox.bottom) {
+      list.scrollBy({ top: rowBox.bottom - listBox.bottom + 8, behavior: 'smooth' });
     }
   }, [activeIndex, filter, tab]);
 
@@ -172,7 +181,7 @@ export function CompanionDrawer({
             </button>
           </div>
 
-          <div className="companion-scroll">
+          <div ref={scrollRef} className="companion-scroll">
             {visibleSegments.length === 0 ? (
               <p style={{ padding: 14, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                 No {filter} detected in this paper yet.
