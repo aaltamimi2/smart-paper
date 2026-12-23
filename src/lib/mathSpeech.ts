@@ -30,7 +30,7 @@ export function renderProseWithInlineMath(text: string): string {
           return `<code>${escapeHtml(expr)}</code>`;
         }
       }
-      return escapeHtml(part);
+      return escapeHtml(part).replace(/\^(\d+(?:[,−–-]\d+)*|[*†‡])/g, '<sup>$1</sup>');
     })
     .join('');
 }

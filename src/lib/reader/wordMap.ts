@@ -63,7 +63,7 @@ export function mapSpokenToDisplay(spoken: string[], tokens: DisplayToken[]): Wo
   if (!n || !m) return { tokenOf: spoken.map(() => 0), isReading: false };
 
   const said = spoken.map(normalize);
-  const shown = tokens.map((t) => (t.parts.some((p) => p.math) ? '' : normalize(t.parts[0].text)));
+  const shown = tokens.map((t) => (t.parts.some((p) => p.math) ? '' : normalize(t.parts[0].text.replace(/\^\d+(?:[,−–-]\d+)*/, ''))));
   const pairs = matchWords(said, shown);
 
   // Words that match hold the rest in place. What lies between two of them is shared out.
