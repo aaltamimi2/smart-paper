@@ -14,8 +14,10 @@ type Node =
   | { t: 'frac'; a: Node[]; b: Node[]; binom?: boolean }
   | { t: 'sqrt'; a: Node[]; n?: Node[] }
   | { t: 'accent'; v: string; a: Node[] }
+  /** `close` is empty when the bracket was never closed. */
   | { t: 'fence'; open: string; close: string; items: Node[] }
   | { t: 'script'; base: Node | null; sub?: Node[]; sup?: Node[] }
+  | { t: 'label'; a: Node[] }
   | { t: 'rows'; env: string; rows: Node[][][] }
   | { t: 'break' };
 
@@ -43,7 +45,7 @@ const RELATIONS: Record<string, string> = {
   '≤': 'is at most', leq: 'is at most', le: 'is at most', leqslant: 'is at most',
   '≥': 'is at least', geq: 'is at least', ge: 'is at least', geqslant: 'is at least',
   '≪': 'is much less than', ll: 'is much less than', '≫': 'is much greater than', gg: 'is much greater than',
-  '∼': 'is distributed as', sim: 'is distributed as', '~': 'is distributed as',
+  '∼': 'is drawn from', sim: 'is drawn from',
   '∝': 'is proportional to', propto: 'is proportional to',
   '∈': 'in', in: 'in', '∉': 'not in', notin: 'not in', '⊂': 'a subset of', subset: 'a subset of',
   '⊆': 'a subset of', subseteq: 'a subset of', supset: 'a superset of',
@@ -53,7 +55,9 @@ const RELATIONS: Record<string, string> = {
   '⟹': 'which implies', '⇔': 'if and only if', iff: 'if and only if', Leftrightarrow: 'if and only if',
   '≻': 'is preferred to', succ: 'is preferred to', '⪰': 'is at least as good as', succeq: 'is at least as good as',
   '≺': 'precedes', prec: 'precedes', perp: 'is independent of', '⊥': 'is independent of',
-  lesssim: 'is roughly at most', gtrsim: 'is roughly at least',
+  lesssim: 'is roughly at most', '≲': 'is roughly at most', gtrsim: 'is roughly at least', '≳': 'is roughly at least',
+  '=:': 'which defines', eqqcolon: 'which defines', doteq: 'is defined as', leftrightarrow: 'corresponds to', '↔': 'corresponds to',
+  supseteq: 'a superset of', '⟶': 'goes to', hookrightarrow: 'goes to', asymp: 'is on the order of', vdash: 'proves', models: 'models',
 };
 const BINARY: Record<string, string> = {
   '+': 'plus', '±': 'plus or minus', pm: 'plus or minus', mp: 'minus or plus',
@@ -62,12 +66,15 @@ const BINARY: Record<string, string> = {
   '⊗': 'tensor', otimes: 'tensor', '⊕': 'direct sum', oplus: 'direct sum', '÷': 'divided by', div: 'divided by',
   '∪': 'union', cup: 'union', '∩': 'intersect', cap: 'intersect', setminus: 'without', '∖': 'without',
   '∧': 'and', wedge: 'and', land: 'and', '∨': 'or', vee: 'or', lor: 'or', '/': 'over',
+  mod: 'mod', bmod: 'mod', pmod: 'mod',
 };
 const WORDS: Record<string, string> = {
   infty: 'infinity', '∞': 'infinity', forall: 'for all', '∀': 'for all', exists: 'there exists', '∃': 'there exists',
   emptyset: 'the empty set', '∅': 'the empty set', hbar: 'h bar', '%': 'percent', '°': 'degrees', degree: 'degrees',
   neg: 'not', '¬': 'not', Re: 'the real part of', Im: 'the imaginary part of', prime: 'prime', top: 'T', '⊤': 'T',
   therefore: 'therefore', dagger: 'dagger', '#': 'the number of', '&': 'and', '$': 'dollars', bot: 'bottom', checkmark: 'yes',
+  ddagger: 'double dagger', '†': 'dagger', '‡': 'double dagger', star: 'star', '⋆': 'star', aleph: 'aleph', angle: 'the angle', '′': 'prime',
+  uparrow: 'up arrow', '↑': 'up arrow', downarrow: 'down arrow', '↓': 'down arrow', because: 'because', nexists: 'there does not exist',
 };
 const BIG: Record<string, string> = {
   sum: 'the sum', '∑': 'the sum', prod: 'the product', '∏': 'the product', int: 'the integral', '∫': 'the integral',
@@ -75,36 +82,165 @@ const BIG: Record<string, string> = {
 };
 const OPERATORS: Record<string, string> = {
   min: 'the minimum', max: 'the maximum', argmin: 'the arg min', argmax: 'the arg max', sup: 'the supremum',
-  inf: 'the infimum', lim: 'the limit',
+  inf: 'the infimum', lim: 'the limit', limsup: 'the limit superior', liminf: 'the limit inferior',
 };
 const FUNCTIONS: Record<string, string> = {
   log: 'log', ln: 'natural log', exp: 'the exponential', sin: 'sine', cos: 'cosine', tan: 'tangent', tanh: 'tanh',
-  sinh: 'sinh', cosh: 'cosh', det: 'the determinant', dim: 'the dimension', Pr: 'the probability', deg: 'degree',
-  ker: 'the kernel', gcd: 'the greatest common divisor', arctan: 'arc tangent',
+  sinh: 'sinh', cosh: 'cosh', det: 'the determinant', dim: 'the dimension', Pr: 'the probability', deg: 'the degree',
+  ker: 'the kernel', gcd: 'the greatest common divisor', arcsin: 'arc sine', arccos: 'arc cosine', arctan: 'arc tangent',
+  Var: 'the variance', Cov: 'the covariance', mean: 'the mean', std: 'the standard deviation', sign: 'the sign', sgn: 'the sign',
+  tr: 'the trace', Tr: 'the trace', rank: 'the rank', softmax: 'softmax',
 };
 const ACCENTS: Record<string, string> = {
   hat: 'hat', widehat: 'hat', bar: 'bar', overline: 'bar', tilde: 'tilde', widetilde: 'tilde', dot: 'dot',
-  ddot: 'double dot', vec: '', check: 'check', breve: 'breve', acute: '', grave: '', underline: '',
+  ddot: 'double dot', mathring: 'ring', overrightarrow: '', underbar: '', vec: '', check: 'check', breve: 'breve', acute: '', grave: '', underline: '',
 };
 const STYLE_WITH_ARG = new Set([
   'mathbf', 'mathrm', 'mathit', 'mathsf', 'mathtt', 'mathcal', 'mathscr', 'mathfrak', 'mathbb', 'boldsymbol', 'bm',
-  'pmb', 'mathnormal', 'operatorname', 'operatorname*', 'mathop', 'mathbin', 'mathrel', 'mathord', 'boxed', 'mbox',
-  'overbrace', 'underbrace', 'smash', 'phantom', 'textcolor', 'color', 'ensuremath', 'emph', 'hbox',
+  'pmb', 'mathnormal', 'mathds', 'mathbbm', 'operatorname', 'operatorname*', 'mathop', 'mathbin', 'mathrel', 'mathord', 'boxed', 'mbox',
+  'smash', 'ensuremath', 'cancel', 'bcancel', 'xcancel', 'mathclap', 'mathstrut',
 ]);
-const TEXT_CMDS = new Set(['text', 'textrm', 'textbf', 'textit', 'texttt', 'textsc', 'textsf', 'textnormal', 'textup', 'textsl', 'textmd', 'mbox', 'hbox']);
-const SPACES = new Set([',', ';', ':', '!', ' ', 'quad', 'qquad', 'hspace', 'vspace', 'hskip', 'kern', 'thinspace', 'enspace', 'nobreakspace', 'space', 'mskip']);
+/** Styles that set several letters as one word, where bold or script letters are usually separate variables. */
+const ROMAN = new Set(['mathrm', 'mathsf', 'mathtt', 'mathit', 'mathop', 'operatorname', 'operatorname*']);
+const ROMAN_SWITCH = new Set(['\\rm', '\\sf', '\\tt']);
+/** Paper macros that TeX itself does not define but that often survive in source. */
+const MACROS: Record<string, string> = { R: 'bbR', E: 'bbE', N: 'bbN', Z: 'bbZ', C: 'bbC', argmax: 'argmax', argmin: 'argmin', softmax: 'softmax', Var: 'Var', Cov: 'Cov' };
+const TEXT_CMDS = new Set(['text', 'textrm', 'textbf', 'textit', 'texttt', 'textsc', 'textsf', 'textnormal', 'textup', 'textsl', 'textmd', 'emph', 'mbox', 'hbox']);
+const SPACES = new Set([',', ';', ':', '!', ' ', 'quad', 'qquad', 'hspace', 'vspace', 'hskip', 'kern', 'thinspace', 'enspace', 'nobreakspace', 'space', 'mskip', 'mkern', 'penalty', 'medspace', 'thickspace', 'negthinspace']);
 const IGNORED = new Set([
   'displaystyle', 'textstyle', 'scriptstyle', 'scriptscriptstyle', 'limits', 'nolimits', 'nonumber', 'notag', 'big', 'Big',
   'bigg', 'Bigg', 'bigl', 'bigr', 'Bigl', 'Bigr', 'biggl', 'biggr', 'Biggl', 'Biggr', 'bigm', 'Bigm', 'left', 'right',
-  'middle', 'bf', 'rm', 'it', 'cal', 'sf', 'tt', 'em', 'normalfont', 'small', 'footnotesize', 'scriptsize', 'tiny', 'normalsize', 'large', 'strut', 'hfill', 'centering', 'bfseries', 'itshape', 'boldmath', 'relax', 'protect', 'hline', 'allowbreak', 'break', 'unboldmath', 'par', 'noindent',
+  'middle', 'bf', 'it', 'cal', 'em', 'normalfont', 'small', 'footnotesize', 'scriptsize', 'tiny', 'normalsize', 'large', 'strut', 'hfill', 'centering', 'bfseries', 'itshape', 'boldmath', 'relax', 'protect', 'hline', 'allowbreak', 'break', 'unboldmath', 'par', 'noindent',
 ]);
 
+const DIMENSION = '-?[\\d.]+\\s*(?:pt|em|ex|mu|cm|mm|in|sp|bp)';
+
 function tokenize(src: string): string[] {
-  return src.replace(/(^|[^\\])%[^\n]*\n/g, '$1').match(/\\[a-zA-Z]+\*?|\\[^a-zA-Z]|\d+(?:[.,]\d+)*|:=|\s+|[\s\S]/gu) || [];
+  const clean = src
+    .replace(/(^|[^\\])%[^\n]*\n/g, '$1')
+    .replace(new RegExp(`\\\\(?:hskip|kern|mskip|mkern)\\s*${DIMENSION}`, 'g'), ' ')
+    .replace(new RegExp(`\\\\\\\\\\s*\\[${DIMENSION}\\]`, 'g'), '\\\\ ')
+    .replace(/(\d)\{,\}(\d)/g, '$1,$2')
+    .replace(/(?:\\arg|\\(?:mathrm|operatorname|text)\{arg\})(?:\s|\\,|~)*\\(min|max)(?![a-zA-Z])/g, '\\arg$1')
+    // 1e-9 is how code and tables write a power of ten
+    .replace(/(^|[^\w.])(\d+(?:\.\d+)?)[eE]([-−]\d+)(?![\w.])/g, '$1$2\\times 10^{$3}')
+    .replace(/\\mid\s*\\mid|\|\s*\|/g, '\\|');
+  const raw = clean.match(/\\[a-zA-Z]+\*?|\\[^a-zA-Z]|(?<!\d)\.\d+|\d+(?:[.,]\d+)*|:=|=:|\s+|[\s\S]/gu) || [];
+  const out: string[] = [];
+  let depth = 0;
+  for (const tok of raw) {
+    if (/^(\(|\[|\\\{|\\lbrace)$/.test(tok)) depth++;
+    else if (/^(\)|\]|\\\}|\\rbrace)$/.test(tok)) depth = Math.max(0, depth - 1);
+    // "1,024" is one number, "6,3,2,1" and "\{200,400\}" are lists
+    if (/^\d.*,/.test(tok) && !(depth === 0 ? /^[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/ : /^[1-9]\d{0,2}(,\d{3})*,000$/).test(tok)) {
+      out.push(...tok.split(/(,)/));
+    } else out.push(tok);
+  }
+  return splitDoubleBars(out);
 }
 
-const OPEN: Record<string, string> = { '(': ')', '[': ']', '\\{': '\\}', '\\lbrace': '\\}', '\\langle': '\\rangle', '⟨': '⟩', '\\lfloor': '\\rfloor', '\\lceil': '\\rceil', '⌊': '⌋', '⌈': '⌉' };
-const CLOSE = new Set([')', ']', '\\}', '\\rbrace', '\\rangle', '⟩', '\\rfloor', '\\rceil', '⌋', '⌉']);
+/** How far to look for a closing bar, so that hostile input cannot make the search quadratic. */
+const LOOKAHEAD = 400;
+
+/** `|x||y|` was read as `|x‖y|` above; take the pair apart again when single bars at the same depth surround it. */
+function splitDoubleBars(toks: string[]): string[] {
+  if (!toks.includes('|') || !toks.includes('\\|')) return toks;
+  const out: string[] = [];
+  const open = [0];
+  toks.forEach((tok, i) => {
+    if (/^(\(|\[|\{|\\\{)$/.test(tok)) open.push(0);
+    else if (/^(\)|\]|\}|\\\})$/.test(tok) && open.length > 1) open.pop();
+    if (tok === '|') open[open.length - 1]++;
+    let closesLater = false;
+    if (tok === '\\|' && open[open.length - 1] % 2 === 1) {
+      let depth = 0;
+      for (let j = i + 1; j < Math.min(toks.length, i + LOOKAHEAD) && depth >= 0; j++) {
+        if (/^(\(|\[|\{|\\\{)$/.test(toks[j])) depth++;
+        else if (/^(\)|\]|\}|\\\})$/.test(toks[j])) depth--;
+        else if (depth === 0 && toks[j] === '|') closesLater = true;
+      }
+    }
+    if (closesLater) out.push('|', '|');
+    else out.push(tok);
+  });
+  return out;
+}
+
+const LETTER = /^[a-zA-Z]$/;
+const COMMON_WORDS = new Set(['all', 'arg', 'avg', 'cls', 'end', 'exp', 'inf', 'key', 'lin', 'loss', 'max', 'min', 'new', 'old', 'opt', 'out', 'std', 'sup', 'val', 'step', 'true', 'attn', 'argmax', 'argmin']);
+
+/** Whether a run of single italic letters was typed as a word (pos, lrate) and not as a product (xy, abc). */
+function isWord(run: string): boolean {
+  const w = run.toLowerCase();
+  if (FUNCTIONS[run] && run.length > 2) return true;
+  if (!/^[A-Za-z][a-z]{2,}$/.test(run)) return false;
+  if (run.length > 12) return true;
+  if (COMMON_WORDS.has(w)) return true;
+  if ('abcdefghijklmnopqrstuvwxyz'.includes(w)) return false;
+  if (w.length === 3) return /^[bcdfghklmnprstvw][aeiou][bcdfgklmnprstvwx]$/.test(w);
+  return /[aeiou]/.test(w) && !/[^aeiouy]{4}/.test(w) && (w.match(/[xyz]/g) || []).length < 2;
+}
+
+function wordNode(word: string): Node {
+  return FUNCTIONS[word] || OPERATORS[word] ? { t: 'cmd', v: word } : { t: 'text', v: word };
+}
+
+/** Joins consecutive letters that spell a word. `roman` joins every run, because \\mathrm{ctx} is always one word. */
+function joinWords(items: Node[], roman = false): Node[] {
+  const out: Node[] = [];
+  const isUnderscore = (n: Node | undefined) => n?.t === 'cmd' && n.v === '_';
+  const letters = (n: Node | undefined): string => {
+    if (!n) return '';
+    if (n.t === 'text') return /^\S+$/.test(n.v) ? n.v : '';
+    return n.t === 'sym' && LETTER.test(n.v) ? n.v : '';
+  };
+  for (let i = 0; i < items.length; i++) {
+    let j = i;
+    let word = '';
+    let snake = false;
+    let script: Extract<Node, { t: 'script' }> | null = null;
+    for (; j < items.length; j++) {
+      const n = items[j];
+      if (isUnderscore(n) && word && (letters(items[j + 1]) || (items[j + 1]?.t === 'script' && letters((items[j + 1] as { base: Node }).base)))) {
+        snake = true;
+        word += '_';
+        continue;
+      }
+      if (n.t === 'text' && word && !word.endsWith('_')) break;
+      const own = letters(n);
+      if (own) {
+        word += own;
+        if (n.t === 'text' && !isUnderscore(items[j + 1])) {
+          j++;
+          break;
+        }
+        continue;
+      }
+      if (n.t === 'script' && n.base && letters(n.base) && word && (n.base.t !== 'text' || word.endsWith('_'))) {
+        script = n;
+        word += letters(n.base);
+        j++;
+      }
+      break;
+    }
+    const count = j - i;
+    if (count > 1 && (snake || roman || isWord(word))) {
+      const base = snake ? { t: 'text' as const, v: word } : wordNode(word);
+      out.push(script ? { ...script, base } : base);
+      i = j - 1;
+    } else if (count > 1 && script && isWord(word.slice(0, -1))) {
+      out.push(wordNode(word.slice(0, -1)), script);
+      i = j - 1;
+    } else if (count > 1 && !script) {
+      out.push(...items.slice(i, j));
+      i = j - 1;
+    } else out.push(items[i]);
+  }
+  return out;
+}
+
+const OPEN: Record<string, string> = { '(': ')', '[': ']', '\\{': '\\}', '\\lbrace': '\\}', '\\langle': '\\rangle', '⟨': '⟩', '\\lfloor': '\\rfloor', '\\lceil': '\\rceil', '⌊': '⌋', '⌈': '⌉', '\\lbrack': ']' };
+const CLOSE = new Set([')', ']', '\\}', '\\rbrace', '\\rangle', '⟩', '\\rfloor', '\\rceil', '⌋', '⌉', '\\rbrack']);
 const NORM = new Set(['\\|', '\\Vert', '‖', '∥', '\\lVert', '\\rVert', '\\parallel']);
 const BAR = new Set(['|', '\\vert', '\\mid', '∣', '\\lvert', '\\rvert']);
 
@@ -124,11 +260,24 @@ class Parser {
   }
 
   list(stop: (tok: string) => boolean): Node[] {
+    return joinWords(this.rawList(stop));
+  }
+
+  private rawList(stop: (tok: string) => boolean): Node[] {
     const out: Node[] = [];
     for (;;) {
       const tok = this.peek();
       if (tok === undefined || stop(tok)) break;
       const before = this.p;
+      if (ROMAN_SWITCH.has(tok)) {
+        this.p++;
+        out.push(...joinWords(this.rawList(stop), true));
+        break;
+      }
+      if (tok === '\\choose') {
+        this.p++;
+        return [{ t: 'frac', a: joinWords(out), b: this.list(stop), binom: true }];
+      }
       if (tok === '^' || tok === '_') {
         this.p++;
         const arg = this.arg();
@@ -144,7 +293,10 @@ class Parser {
       if (tok === "'" || tok === '′') {
         this.p++;
         const last = out.pop() ?? null;
-        out.push({ t: 'script', base: last, sup: [{ t: 'cmd', v: 'prime' }] });
+        const prime: Node = { t: 'cmd', v: 'prime' };
+        if (last?.t === 'script' && last.sup?.every((x) => val(x) === 'prime')) out.push({ ...last, sup: [...last.sup, prime] });
+        else if (last?.t === 'script' && !last.sup) out.push({ ...last, sup: [prime] });
+        else out.push({ t: 'script', base: last, sup: [prime] });
         continue;
       }
       const n = this.atom();
@@ -194,20 +346,22 @@ class Parser {
     return l;
   }
 
-  private fence(open: string, close: string, sized: boolean): Node {
+  private fence(open: string, sized: boolean): Node {
     const isBar = BAR.has(open) || NORM.has(open);
-    let items: Node[];
     if (sized) {
-      items = this.list((x) => x === '\\right');
+      const items = this.list((x) => x === '\\right' || x === '\\end' || x === '}');
+      if (this.peek() !== '\\right') return { t: 'fence', open, close: '', items };
       this.p++;
       const c = this.peek();
       this.p++;
-      return { t: 'fence', open, close: c ?? '', items };
+      return { t: 'fence', open, close: c ?? '.', items };
     }
-    items = this.list((x) => (isBar ? BAR.has(x) || NORM.has(x) : CLOSE.has(x)) || x === '}' || x === '\\right' || x === '&' || x === '\\\\' || x === '\\end');
+    const closes = (x: string) => (isBar ? BAR.has(x) || NORM.has(x) : CLOSE.has(x));
+    const items = this.list((x) => closes(x) || x === '}' || x === '\\right' || x === '&' || x === '\\\\' || x === '\\end');
     const c = this.peek();
-    if (c !== undefined && (isBar ? BAR.has(c) || NORM.has(c) : CLOSE.has(c))) this.p++;
-    return { t: 'fence', open, close: c ?? close, items };
+    if (c === undefined || !closes(c)) return { t: 'fence', open, close: '', items };
+    this.p++;
+    return { t: 'fence', open, close: c, items };
   }
 
   /** `|a|` opens a pair only when a matching bar follows in the same group; `p(y|x)` has none. */
@@ -215,7 +369,7 @@ class Parser {
     const set = NORM.has(tok) ? NORM : BAR;
     if (tok === '\\mid') return false;
     let depth = 0;
-    for (let i = this.p + 1; i < this.k.length; i++) {
+    for (let i = this.p + 1; i < Math.min(this.k.length, this.p + LOOKAHEAD); i++) {
       const x = this.k[i];
       if (x === '{' || x === '(' || x === '[' || x === '\\{') depth++;
       else if (x === '}' || CLOSE.has(x)) {
@@ -226,7 +380,10 @@ class Parser {
   }
 
   private environment(env: string): Node {
-    if (/^(array|tabular)/.test(env)) this.rawArg();
+    if (/^(array|tabular)/.test(env)) {
+      if (this.peek() === '[') this.optArg();
+      this.rawArg();
+    }
     const rows: Node[][][] = [[]];
     for (;;) {
       const cell = this.list((x) => x === '&' || x === '\\\\' || x === '\\end' || x === '\\cr');
@@ -253,15 +410,15 @@ class Parser {
       this.p++;
       return items.length === 1 ? items[0] : { t: 'group', items };
     }
-    if (/^\d/.test(tok)) return { t: 'num', v: tok };
+    if (/^\.?\d/.test(tok)) return { t: 'num', v: tok };
     if (NORM.has(tok) || BAR.has(tok)) {
       this.p--;
       const opens = this.barOpens(tok);
       this.p++;
-      return opens ? this.fence(tok, tok, false) : { t: 'sym', v: NORM.has(tok) ? '‖' : '|' };
+      return opens ? this.fence(tok, false) : { t: 'sym', v: NORM.has(tok) ? '‖' : '|' };
     }
-    if (OPEN[tok]) return this.fence(tok, OPEN[tok], false);
-    if (tok[0] !== '\\') return tok === '~' ? null : tok === '&' ? null : { t: 'sym', v: tok };
+    if (OPEN[tok]) return this.fence(tok, false);
+    if (tok[0] !== '\\') return tok === '~' || tok === '&' ? null : { t: 'sym', v: tok };
     const name = tok.slice(1);
     if (name === '\\' || name === 'newline') return { t: 'break' };
     if (SPACES.has(name)) {
@@ -271,7 +428,7 @@ class Parser {
     if (name === 'left') {
       const open = this.peek();
       this.p++;
-      return this.fence(open ?? '', '', true);
+      return this.fence(open ?? '', true);
     }
     if (IGNORED.has(name)) return null;
     if (name === 'frac' || name === 'dfrac' || name === 'tfrac' || name === 'cfrac' || name === 'nicefrac' || name === 'sfrac')
@@ -284,44 +441,67 @@ class Parser {
     if (name in ACCENTS) return { t: 'accent', v: name, a: this.arg() };
     if (name === 'not') {
       const n = this.arg()[0];
-      const v = n && 'v' in n ? n.v : '';
-      return { t: 'cmd', v: v === '=' ? 'neq' : v === 'in' || v === '∈' ? 'notin' : 'neg' };
+      return { t: 'cmd', v: `not ${val(n)}` };
     }
-    if (TEXT_CMDS.has(name)) return { t: 'text', v: this.rawArg().replace(/\$/g, '').replace(/\\[a-zA-Z]+/g, ' ').replace(/[{}~\\]/g, ' ') };
+    if (TEXT_CMDS.has(name)) return this.text(this.rawArg());
     if (name === 'begin') return this.environment(this.rawArg());
     if (name === 'stackrel' || name === 'overset' || name === 'underset') {
       const over = this.arg();
       const base = this.arg();
-      return { t: 'script', base: { t: 'group', items: base }, ...(name === 'underset' ? { sub: over } : {}) };
+      const defines = val(base[0]) === '=' && name !== 'underset' && /^(def|Delta|triangle|△|)$/.test(plain(over));
+      if (defines) return { t: 'cmd', v: 'coloneqq' };
+      return name === 'underset' ? { t: 'script', base: group(base), sub: over } : base;
     }
     if (name === 'substack') return this.arg();
+    if (name === 'underbrace' || name === 'overbrace') {
+      const body = this.arg();
+      const mark = this.peek();
+      if (mark !== '_' && mark !== '^') return group(body);
+      this.p++;
+      return [group(body), { t: 'label', a: this.arg() }];
+    }
     if (name === 'label' || name === 'tag' || name === 'tag*' || name === 'ref' || name === 'eqref' || name === 'cite' || name === 'color' || name === 'phantom' || name === 'hphantom' || name === 'vphantom') {
+      if (name === 'color') this.optArg();
       this.rawArg();
       return null;
     }
     if (name === 'textcolor') {
+      this.optArg();
       this.rawArg();
       return this.arg();
     }
     if (STYLE_WITH_ARG.has(name)) {
       let a = this.arg();
-      // \mathrm{head_{1}}: the letters before a script belong to one word
-      const lead = a.findIndex((n) => n.t === 'script');
-      const scripted = lead > 0 ? (a[lead] as Extract<Node, { t: 'script' }>) : null;
-      if (scripted?.base && a.slice(0, lead).concat(scripted.base).every((n) => n.t === 'sym' && /[a-zA-Z]/.test(n.v))) {
-        const word = a.slice(0, lead).concat(scripted.base).map((n) => ('v' in n ? n.v : '')).join('');
-        a = [{ ...scripted, base: { t: 'text', v: word } }, ...a.slice(lead + 1)];
+      if (ROMAN.has(name)) a = joinWords(a, true);
+      // conv1d, 1SS: digits belong to the name
+      const isName = a.length > 1 && a.some((n) => n.t === 'text') && a.every((n) => n.t === 'text' || n.t === 'num' || (n.t === 'sym' && LETTER.test(n.v)));
+      if (ROMAN.has(name) && isName) a = [{ t: 'text', v: plain(a) }];
+      if (a.length === 1 && a[0].t === 'text' && (FUNCTIONS[a[0].v] || OPERATORS[a[0].v])) a = [wordNode(a[0].v)];
+      if (/^operatorname|^mathop$/.test(name) && a.length > 1 && a.every((n) => n.t === 'text' || n.t === 'sym' || (n.t === 'cmd' && !!OPERATORS[n.v]))) {
+        a = [wordNode(a.map((n) => ('v' in n ? n.v : '')).join(''))];
       }
-      if (/^operatorname|^mathop$/.test(name) || (a.length > 1 && a.every((n) => n.t === 'sym' && /[a-zA-Z*-]/.test(n.v)))) {
-        const word = a.map((n) => ('v' in n ? n.v : '')).join('').replace(/\*$/, '');
-        if (a.every((n) => 'v' in n)) return FUNCTIONS[word] || OPERATORS[word] ? { t: 'cmd', v: word } : { t: 'text', v: word };
-      }
-      if (name === 'mathbb' && a.length === 1 && a[0].t === 'sym') return { t: 'cmd', v: `bb${a[0].v}` };
-      return a.length === 1 ? a[0] : { t: 'group', items: a };
+      const only = a.length === 1 && (a[0].t === 'sym' || a[0].t === 'num') ? a[0].v : '';
+      if (only && /^math(bb|ds|bbm)$/.test(name)) return { t: 'cmd', v: `bb${only}` };
+      if (/^[NU]$/.test(only) && /^math(cal|scr)$/.test(name)) return { t: 'cmd', v: `cal${only}` };
+      return group(a);
     }
     if (name === '{' || name === '}') return { t: 'sym', v: name };
-    return { t: 'cmd', v: name };
+    return { t: 'cmd', v: MACROS[name] ?? name };
   }
+
+  /** \\text{…} may switch back to maths with $…$. */
+  private text(raw: string): Node {
+    const parts = raw.replace(/(\d)\s*\$\s*\\times\s*\$\s*(?=\d)/g, '$1×').replace(/\\(ref|eqref|cite|label)\s*\{[^}]*\}/g, '').split('$');
+    const items = parts.map((part, i): Node =>
+      i % 2 === 1 && parts.length > 2
+        ? group(new Parser(tokenize(part)).list(() => false))
+        : { t: 'text', v: part.replace(/\\_/g, '_').replace(/\\[a-zA-Z]+/g, ' ').replace(/[{}~\\]/g, ' ') });
+    return group(items.filter((n) => n.t !== 'text' || n.v !== ''));
+  }
+}
+
+function group(items: Node[]): Node {
+  return items.length === 1 ? items[0] : { t: 'group', items };
 }
 
 const BB: Record<string, string> = {
@@ -329,268 +509,719 @@ const BB: Record<string, string> = {
   bbE: 'the expected value', bbP: 'the probability', bb1: 'the indicator', bbI: 'the indicator', bbV: 'the variance',
 };
 
-type Kind = 'rel' | 'bin' | 'atom' | 'punct' | 'start';
-
 function val(n: Node | undefined): string {
-  return n && 'v' in n && (n.t === 'sym' || n.t === 'cmd') ? n.v : '';
+  return n && (n.t === 'sym' || n.t === 'cmd') ? n.v : '';
 }
 
-/** Splits a camel-case or hyphenated operator name so a voice reads it as words. */
+/** The letters of a label such as KL, whichever way it was typeset. */
+function plain(items: Node[] | undefined): string {
+  return (items ?? []).map((n) => ('v' in n ? n.v.trim() : n.t === 'group' ? plain(n.items) : '?')).join('');
+}
+
+const ABBREVIATIONS: Record<string, string> = { ctx: 'context', attn: 'attention', embd: 'embedding' };
+const UNITS = /\/(?=(tokens?|s|sec|seconds?|steps?|days?|hours?|layers?|samples?|examples?|params?|parameters?)\b)/g;
+
+/** Splits a camel-case, hyphenated or snake-case name so a voice reads it as words. */
 export function speakWord(word: string): string {
-  return word
-    .replace(/_/g, ' ')
+  const said = word
+    .replace(/\bs\.\s?t\.(?=\s|$)/g, 'such that')
+    .replace(/^\s*-/, '')
+    .replace(UNITS, ' per ')
+    .replace(/[_/]/g, ' ')
     .replace(/([a-z])([A-Z][a-z])/g, '$1 $2')
+    .replace(/([A-Z]{2,})([A-Z][a-z]{2,})/g, '$1 $2')
+    .replace(/[()[\]:]/g, ',')
+    .replace(/%/g, ' percent ')
+    .replace(/=/g, ' equals ')
+    .replace(/\+/g, ' plus ')
+    .replace(/&/g, ' and ')
+    .replace(/×/g, ' by ')
+    .replace(/’/g, "'")
+    .replace(/[–—]/g, '-')
+    .replace(/[^\x00-\x7f]/gu, (c) => (GREEK[c] ? ` ${GREEK[c]} ` : /[\p{Lu}\p{Ll}\p{Lo}\p{N}]/u.test(c) ? c : ' '))
+    .replace(/[^\p{L}\p{N}\s,.;'?-]/gu, ' ')
+    .replace(/(^|\s)-+(?=\s|$)/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+  if (ABBREVIATIONS[said]) return ABBREVIATIONS[said];
+  return /^[^aeiouy\s\d.,A-Z]{2,3}$/.test(said) ? said.split('').join(' ') : said;
 }
 
-function isSimple(items: Node[]): boolean {
-  const real = items.filter((n) => n.t !== 'break');
-  if (real.length === 1) {
-    const n = real[0];
-    if (n.t === 'group') return isSimple(n.items);
-    if (n.t === 'script') return !n.base || isSimple([n.base]);
-    return n.t !== 'frac' && n.t !== 'rows' && n.t !== 'fence';
+function wordCount(s: string): number {
+  return s ? s.split(' ').length : 0;
+}
+
+const isDots = (n: Node | undefined) => /^(ldots|cdots|dots|dotsc|dotsb|dotsm|dotsi|dotso|vdots|ddots|…|⋯)$/.test(val(n));
+const isSign = (n: Node | undefined) => /^([+\-−±]|pm|mp)$/.test(val(n));
+const isTimes = (n: Node | undefined) => /^(×|times)$/.test(val(n));
+const isTilde = (n: Node | undefined) => /^(sim|∼)$/.test(val(n));
+const isDot = (n: Node | undefined) => /^(cdot|·|⋅)$/.test(val(n));
+const isLetter = (n: Node | undefined) => (n?.t === 'sym' && /^\p{L}$/u.test(n.v)) || (n?.t === 'cmd' && GREEK_CMDS.has(n.v));
+const isInteger = (n: Node | undefined) => n?.t === 'num' && /^\d+$/.test(n.v);
+const hasRelation = (items: Node[]) => items.some((n) => !!RELATIONS[val(n)] && !/^(in|∈)$/.test(val(n)));
+
+/** A sum or difference at the top level, which needs "the quantity" when something acts on all of it. */
+function isAdditive(items: Node[]): boolean {
+  if (items.length === 1 && items[0].t === 'group') return isAdditive(items[0].items);
+  return items.some((n, i) => i > 0 && isSign(n));
+}
+
+function splitAt(items: Node[], separators: string[]): Node[][] {
+  const parts: Node[][] = [[]];
+  for (const n of items) {
+    if (separators.includes(val(n))) parts.push([]);
+    else parts[parts.length - 1].push(n);
   }
-  // 2x, pos, 2i: short products read fine without brackets
-  return real.length <= 3 && real.every((n) => n.t === 'num' || (n.t === 'sym' && /[\p{L}]/u.test(n.v)) || (n.t === 'cmd' && GREEK_CMDS.has(n.v)) || n.t === 'text') || real.every((n) => n.t === 'sym' && /[a-z_]/.test(n.v));
+  return parts;
 }
 
-function speakSub(items: Node[], base = ''): string {
-  if (items.length > 0 && items.every((n) => n.t === 'text' || (n.t === 'sym' && /[a-z]/i.test(n.v)))) {
-    const word = items.map((n) => ('v' in n ? n.v : '')).join('').trim();
-    const isWord = items.some((n) => n.t === 'text') || (word.length >= 4 && /[aeiou]/i.test(word));
-    if (isWord) return /^[A-Z]{2,4}$/.test(word) ? word : speakWord(word);
-    if (word.length > 1) return `sub ${word.split('').join(' ')}`;
+/** Joins "a" and "b" as "a and b", with a comma when the first part is long enough to need one. */
+function joinAnd(a: string, b: string): string {
+  return `${a}${/,| (plus|minus|over) /.test(a) || wordCount(a) > 6 ? ',' : ''} and ${b}`;
+}
+
+const NAMED_FRACTIONS: Record<string, string> = { '1/2': 'one half', '1/3': 'one third', '2/3': 'two thirds', '1/4': 'one quarter', '3/4': 'three quarters' };
+
+function speakSub(items: Node[], base: string): string {
+  if (/^(log)$/.test(base)) return `base ${speakList(items)}`;
+  if (items.length === 1 && items[0].t === 'group') return speakSub(items[0].items, base);
+  const only = items.length === 1 ? items[0] : undefined;
+  if (/^(\*|∗|ast|star|⋆)$/.test(val(only))) return 'star';
+  if (only?.t === 'text' && only.v.trim().length > 1) return speakWord(only.v);
+  if (only?.t === 'cmd' && (OPERATORS[only.v] || FUNCTIONS[only.v])) return only.v;
+  // Labels such as D_{KL}, but not index pairs such as M_{ij}
+  if (items.length > 1 && items.every((n) => n.t === 'sym' && /^[A-Z]$/.test(n.v))) return `sub ${plain(items).split('').join(' ')}`;
+  const list = only?.t === 'fence' && only.open === '(' ? only.items : items;
+  const parts = splitAt(list, [',']).filter((p) => p.length > 0);
+  if (parts.length > 1 && !list.some(isDots)) {
+    const indices = parts.every((p) => p.length === 1 && (isLetter(p[0]) || p[0].t === 'num')) && !parts.every((p) => p[0].t === 'num');
+    // "sub i j", "sub t comma n sub h"; from three entries on, plain commas are easier to follow
+    if (parts.length === 2 || indices) return `sub ${parts.map((p) => speakList(p, true)).join(indices && parts.length < 4 ? ' ' : parts.length === 2 ? ' comma ' : ', ')}`;
   }
-  return base === 'log' ? `base ${speakList(items)}` : `sub ${speakList(items)}`;
+  return `sub ${speakList(list, true)}`;
 }
 
-function speakSup(items: Node[]): string {
+function rootLetter(n: Node | null | undefined): Node | undefined {
+  if (!n) return undefined;
+  if (n.t === 'script') return rootLetter(n.base);
+  if (n.t === 'accent') return rootLetter(n.a[0]);
+  return n;
+}
+
+function speakSup(items: Node[], base: Node | null, hasSub = false): string {
+  if (items.length === 1 && items[0].t === 'group') return speakSup(items[0].items, base, hasSub);
   const one = items.length === 1 ? items[0] : undefined;
-  const v = val(one) || (one?.t === 'num' || one?.t === 'text' ? one.v : '');
-  if (v === '2') return 'squared';
-  if (v === '3') return 'cubed';
-  if (v === 'T' || v === 'top' || v === '⊤' || v === 'intercal' || v === '⊺') return 'transpose';
-  if (v === 'prime' || v === '′' || v === '∗' || v === '*' || v === 'ast' || v === 'star') return v === 'prime' || v === '′' ? 'prime' : 'star';
-  if (v === 'dagger' || v === '†') return 'dagger';
-  if (v === 'circ') return 'degrees';
-  if (v === '+' || v === '-' || v === '−') return v === '+' ? 'plus' : 'minus';
-  if (items.every((n) => val(n) === 'prime')) return items.length === 2 ? 'double prime' : 'prime';
+  const v = one && 'v' in one ? one.v.trim() : '';
+  const primes = items.findIndex((n) => !/^(prime|′)$/.test(val(n)));
+  if (primes !== 0) {
+    const said = ['prime', 'double prime', 'triple prime'][(primes === -1 ? items.length : primes) - 1] ?? 'prime';
+    return primes === -1 ? said : `${said} ${speakSup(items.slice(primes), base, hasSub)}`;
+  }
+  const root = rootLetter(base);
+  const powerOfTen = root?.t === 'num' && root.v === '10';
+  if (v === '2' && !powerOfTen) return 'squared';
+  if (v === '3' && !powerOfTen) return 'cubed';
+  if (/^(top|⊤|intercal|⊺)$/.test(v)) return 'transpose';
+  // Capitals and matrices are transposed; numbers, Greek scalars and roots are raised to a power
+  const isPower = root?.t === 'num' || root?.t === 'sqrt' || root?.t === 'frac' || (root?.t === 'cmd' && /^(bbR|[a-z]+)$/.test(root.v) && !FUNCTIONS[root.v]);
+  if (v === 'T' && !isPower) return 'transpose';
+  if (/^(∗|\*|ast|star|⋆)$/.test(v)) return 'star';
+  if (/^(dagger|†)$/.test(v)) return 'dagger';
+  if (/^(circ|∘|°)$/.test(v)) return root?.t === 'num' ? 'degrees' : 'circle';
+  if (/^[+]$/.test(v)) return 'plus';
+  if (/^[-−]$/.test(v)) return 'minus';
+  if (/^(times|×)$/.test(v)) return 'superscript times';
+  if (one?.t === 'cmd' && (OPERATORS[v] || FUNCTIONS[v])) return `superscript ${v}`;
+  const inverse = items.length === 2 && /^[-−]$/.test(val(items[0])) && items[1].t === 'num' && items[1].v === '1';
+  if (inverse && root?.t !== 'num') return 'inverse';
   if (one?.t === 'fence') return `superscript ${speakList(one.items)}`;
-  if (one?.t === 'text') return `superscript ${speakWord(one.v)}`;
-  if (items.length === 2 && /^[-−]$/.test(val(items[0])) && items[1].t === 'num' && items[1].v === '1') return 'inverse';
-  if (one?.t === 'sym' && /^[A-Z]$/.test(one.v)) return `superscript ${one.v}`;
+  if (one?.t === 'text' && v.length > 1) return `superscript ${speakWord(v)}`;
+  const capitals = items.every((n) => (n.t === 'sym' && /^[A-Z]$/.test(n.v)) || (n.t === 'text' && /^[A-Z]$/.test(n.v)));
+  // x^N is a power, but in q_t^C the capital is a label
+  if (capitals && !hasSub && items.length === 1 && base?.t === 'sym' && /^[a-z]$/.test(base.v)) return `to the ${v}`;
+  if (capitals && !isPower) return `superscript ${plain(items).split('').join(' ')}`;
   return `to the ${speakList(items)}`;
 }
 
-function speakScript(n: Extract<Node, { t: 'script' }>): string {
-  const bv = val(n.base ?? undefined);
-  if (BIG[bv]) return speakBig(BIG[bv], n.sub, n.sup);
-  if (OPERATORS[bv]) return bv === 'lim' ? `the limit as ${speakList(n.sub ?? [])} of` : `${OPERATORS[bv]}${n.sub ? ` over ${speakList(n.sub)}` : ''} of`;
-  if (bv === 'nabla' || bv === '∇') return n.sub ? `the gradient with respect to ${speakList(n.sub)} of` : 'the squared gradient of';
-  if (bv === 'bbE' || bv === 'E') {
-    if (n.sub && (bv === 'bbE' || n.sub.some((x) => /^(sim|∼)$/.test(val(x))))) return `the expected value over ${speakList(n.sub).replace(/is distributed as/g, 'drawn from')} of`;
-  }
-  if (bv === 'bbR' && n.sup) return `R to the ${speakList(n.sup).replace(/\btimes\b/g, 'by')}`;
-  if (n.base?.t === 'fence' && NORM.has(n.base.open)) {
-    const kind = n.sub ? `${speakList(n.sub)} norm` : 'norm';
-    return `the ${n.sup ? (speakSup(n.sup) === 'squared' ? 'squared ' : '') : ''}${kind} of ${speakList(n.base.items)},`;
-  }
-  const fn = FUNCTIONS[bv];
-  const base = fn ?? (n.base ? speakList([n.base]) : '');
-  const complexBase = n.base && (n.base.t === 'frac' || (n.base.t === 'group' && !isSimple(n.base.items)));
-  let out = complexBase ? `the quantity ${base},` : base;
-  if (n.sub) out += ` ${speakSub(n.sub, bv)}`;
-  if (n.sup) out += ` ${speakSup(n.sup)}`;
-  return out.trim();
+/** "1 ≤ i ≤ n" is said "i from 1 to n". */
+function speakRange(items: Node[]): string {
+  const parts = splitAt(items, ['leq', 'le', '≤', 'leqslant']);
+  return parts.length === 3 && !hasRelation(parts.flat()) && !items.some((n) => val(n) === ',')
+    ? `${speakList(parts[1])} from ${speakList(parts[0])} to ${speakList(parts[2])}`
+    : '';
 }
 
-function speakBig(name: string, sub?: Node[], sup?: Node[]): string {
-  const low = sub ? speakList(sub).replace(/\bequals\b/, 'equals') : '';
-  if (sub && sup) {
-    const hasRel = sub.some((n) => val(n) === '=');
-    return hasRel ? `${name} from ${low} to ${speakList(sup)} of` : `${name} from ${low} to ${speakList(sup)} of`;
-  }
-  if (sub) return `${name} over ${low.replace(/ equals /, ' from ')} of`;
-  return `${name} of`;
+/** "from i equals 1 to n", "over x in S" */
+function speakLimits(sub: Node[] | undefined, sup: Node[] | undefined, isIntegral: boolean): string {
+  const low = sub ? speakList(sub, true) : '';
+  const high = sup ? speakList(sup) : '';
+  if (low && high) return ` ${isIntegral || hasRelation(sub ?? []) ? `from ${low} to` : `over ${low} up to`} ${high}`;
+  if (low) return / equals [^,]+$/.test(low) && !low.includes(',') && !isIntegral ? ` from ${low}` : ` over ${low}`;
+  return high ? ` up to ${high}` : '';
 }
+
+function speakNorm(n: Extract<Node, { t: 'fence' }>, sub?: Node[], sup?: Node[]): string {
+  const p = sub ? speakList(sub) : '';
+  const kind = !p ? 'norm' : /^\d+$/.test(p) ? `L${p} norm` : p === 'F' ? 'Frobenius norm' : `${p} norm`;
+  const power = sup ? speakSup(sup, null) : '';
+  const inner = n.items.length === 1 && isDot(n.items[0]) ? '' : ` of ${speakList(n.items)}`;
+  if (power === 'squared') return `the squared ${kind}${inner}`;
+  return `the ${kind}${inner}${power ? `, ${power}` : ''}`;
+}
+
+/** `D_{KL}`, `\mathbb{D}_{\text{KL}}` or a plain `KL`: which divergence it is, if any. */
+function divergenceName(n: Node | undefined): string {
+  if (n?.t === 'text' && /^(KL|JS)$/.test(n.v)) return n.v;
+  if (n?.t !== 'script' || n.sup || !/^(D|bbD)$/.test(plain(n.base ? [n.base] : []))) return '';
+  const name = plain(n.sub);
+  return /^(KL|JS)$/i.test(name) ? name.toUpperCase() : '';
+}
+
+const PROSE = /(^|\s)(if|for|where|and|or|with|when|otherwise|to|from|at|in|is|as|by|on|of|the|per|that|all)(\s|$)/i;
+const WITH_ARGUMENTS = /^bb[EPVI1D]$/;
 
 /** Whether `base ( … )` is a function call and not a product. */
 function looksLikeCall(base: Node | undefined, fence: Extract<Node, { t: 'fence' }>): boolean {
-  if (!base || !['(', '[', '\\{'].includes(fence.open)) return false;
-  let b: Node = base;
-  while (b.t === 'script' && b.base) b = b.base;
-  if (b.t === 'accent') b = b.a[0] ?? b;
-  if (b.t === 'text') return true;
+  if (!base || !['(', '[', '\\{', '\\lbrace', '\\lbrack'].includes(fence.open)) return false;
+  const b = rootLetter(base) as Node;
+  if (b.t === 'group' || b.t === 'fence') return false;
+  if (b.t === 'text') return !PROSE.test(b.v) && (!/\s/.test(b.v.trim()) || b.v === b.v.trim());
   const v = val(b);
-  if (/^bb[EPIV1]$/.test(v) || FUNCTIONS[v]) return true;
-  const isLetter = (b.t === 'sym' && /^\p{L}$/u.test(b.v)) || (b.t === 'cmd' && GREEK_CMDS.has(v));
-  if (!isLetter || fence.open !== '(') return false;
-  if (fence.items.some((n) => val(n) === ',' || val(n) === '|' || val(n) === ';' || val(n) === '‖')) return true;
-  const additive = fence.items.some((n, i) => i > 0 && /^[+\-−]$/.test(val(n)));
-  return !additive || /^[fghpqFGLHVσϕφπ]$/.test(v) || /^(sigma|phi|varphi|pi|psi)$/.test(v);
+  if (WITH_ARGUMENTS.test(v) || FUNCTIONS[v] || OPERATORS[v]) return true;
+  if (v === 'E' && fence.open === '[') return true;
+  if (!isLetter(b) || fence.open !== '(') return false;
+  // Q(K^T V) is a product of matrices, H(X) is a function of X
+  if (/^[A-Z]$/.test(v) && !/^[EFGHLOPV]$/.test(v) && fence.items.length > 1 && fence.items.every(isOperand)) return false;
+  if (fence.items.some((n) => /^([,|;‖:]|mid)$/.test(val(n)))) return true;
+  return !isAdditive(fence.items) || /^[fghpqFGLHOPVσϕφπ]$/.test(v) || /^(sigma|phi|varphi|pi|psi)$/.test(v);
 }
 
-function speakFence(n: Extract<Node, { t: 'fence' }>, prev: Kind, next: Node | undefined): string {
+function speakArguments(callee: string, items: Node[]): string {
+  if (/^(max|min|Cov)$/.test(callee)) {
+    const args = splitAt(items, [',']);
+    if (args.length === 2 && args.every((a) => a.length > 0)) return joinAnd(speakList(args[0]), speakList(args[1]));
+  }
+  return speakList(items, /^[pPq]$/.test(callee));
+}
+
+/** Bayesian and statistics notation: "a normal distribution over x with mean m and variance v". */
+function speakDistribution(kind: string, items: Node[]): string {
+  const [head, tail] = splitAt(items, [';', '|', 'mid']);
+  let args = splitAt(tail ?? head, [',']);
+  let over = tail ? head : null;
+  if (!tail && args.length === 3) {
+    over = args[0];
+    args = args.slice(1);
+  }
+  if (args.length !== 2 || args.some((a) => a.length === 0)) return '';
+  const of = over ? ` over ${speakList(over)}` : '';
+  if (kind === 'U') return `a uniform distribution${of} from ${speakList(args[0])} to ${speakList(args[1])}`;
+  const spread = speakList(args[1]);
+  const name = /\b(?!L\d)([A-Z]|Sigma|Lambda)\b/.test(spread) ? 'covariance' : 'variance';
+  return `a normal distribution${of} with mean ${joinAnd(speakList(args[0]), `${name} ${spread}`)}`;
+}
+
+const DERIVATIVE_ORDER: Record<string, string> = { '2': 'second ', '3': 'third ' };
+
+/** Reads ∂f/∂x and df/dx as derivatives; null when the fraction is not one. */
+function speakDerivative(a: Node[], b: Node[]): string | null {
+  const head = (n: Node | undefined) => (n?.t === 'script' && !n.sub ? n.base ?? undefined : n);
+  const mark = (n: Node | undefined) => {
+    const h = head(n);
+    return /^(partial|∂)$/.test(val(h)) ? 'partial ' : plain(h ? [h] : []) === 'd' ? 'd' : '';
+  };
+  const kind = mark(a[0]);
+  if (!kind || mark(b[0]) !== kind || b.length < 2 || b[0].t === 'script') return null;
+  if (kind === 'd' && b.length !== 2) return null;
+  const variables: string[] = [];
+  let current: Node[] = [];
+  for (const n of [...b.slice(1), b[0]]) {
+    if (mark(n) !== kind) {
+      current.push(n);
+      continue;
+    }
+    // ∂x² names the variable x; the order is already in the numerator
+    const last = current[current.length - 1];
+    if (a[0].t === 'script' && last?.t === 'script' && last.base) current[current.length - 1] = last.sub ? { ...last, sup: undefined } : last.base;
+    variables.push(speakList(current));
+    current = [];
+  }
+  const order = a[0].t === 'script' && a[0].sup ? DERIVATIVE_ORDER[plain(a[0].sup)] ?? '' : '';
+  const of = a.length > 1 ? ` of ${speakList(a.slice(1))}` : '';
+  return `the ${order}${kind === 'd' ? '' : kind}derivative${of} with respect to ${variables.join(' and ')}${of ? '' : ' of'}`;
+}
+
+/** `afterSign`: in "x − (1−a)/b" the numerator has to be marked off from the x before it. */
+function speakFraction(a: Node[], b: Node[], afterSign: boolean): string {
+  const top = speakList(a);
+  const bottom = speakList(b);
+  const named = NAMED_FRACTIONS[`${top}/${bottom}`];
+  if (named) return named;
+  let link = ' over';
+  if (isAdditive(a) && afterSign) return `the quantity ${top}, over ${isAdditive(b) ? 'the quantity ' : ''}${bottom}`;
+  if (isAdditive(a)) link = wordCount(top) > 8 ? ', all divided by' : ', all over';
+  else if (/,| (over|given) /.test(top) || wordCount(top) > 8) link = ', divided by';
+  else if (wordCount(top) > 6) link = ', over';
+  return `${top}${link} ${isAdditive(b) ? 'the quantity ' : ''}${bottom}`;
+}
+
+function speakSet(items: Node[]): string {
+  const bar = items.findIndex((n) => /^(\||mid|:)$/.test(val(n)));
+  if (bar > 0) return `the set of ${speakList(items.slice(0, bar))} such that ${speakList(items.slice(bar + 1))}`;
+  return `the set ${items.some((n) => val(n) === ',') ? '' : 'of '}${speakList(items)}`;
+}
+
+function isSignedNumber(items: Node[]): boolean {
+  const rest = items.length === 2 && isSign(items[0]) ? items.slice(1) : items;
+  return rest.length === 1 && (rest[0].t === 'num' || /^(infty|∞)$/.test(val(rest[0])));
+}
+
+/** `grouped` is set when a neighbour acts on the whole bracket, as in 2(a+b) or (a+b)^2. */
+function speakFence(n: Extract<Node, { t: 'fence' }>, grouped: boolean): string {
   const inner = speakList(n.items);
-  if (NORM.has(n.open)) return `the norm of ${inner},`;
-  if (BAR.has(n.open)) return `the absolute value of ${inner},`;
-  if (/floor|⌊/.test(n.open)) return `the floor of ${inner},`;
-  if (/ceil|⌈/.test(n.open)) return `the ceiling of ${inner},`;
-  if (/\{|lbrace/.test(n.open)) return n.items[0]?.t === 'rows' ? inner : `the set ${inner},`;
-  if (n.items.length === 1 && n.items[0].t === 'rows') return inner;
-  const sum = !n.items.some((x) => val(x) === ',') && n.items.some((x, i) => i > 0 && /^([+\-−]|pm)$/.test(val(x)));
-  const multiplied = prev === 'atom' || prev === 'bin' || (next !== undefined && (next.t !== 'sym' || /[\p{L}]/u.test(next.v)));
-  return sum && multiplied ? `the quantity ${inner},` : inner;
+  if (!inner) return '';
+  if (NORM.has(n.open)) return speakNorm(n);
+  if (BAR.has(n.open)) return `the ${/^(\\{|\\lbrace)$/.test(n.items[0]?.t === 'fence' ? n.items[0].open : '') ? 'size' : 'absolute value'} of ${inner}`;
+  if (/floor|⌊/.test(n.open)) return `the floor of ${inner}`;
+  if (/ceil|⌈/.test(n.open)) return `the ceiling of ${inner}`;
+  const choose = n.items.length === 1 ? n.items[0] : undefined;
+  if (choose?.t === 'script' && !choose.base && choose.sub && choose.sup) return `${speakList(choose.sup)} choose ${speakList(choose.sub)}`;
+  if (choose?.t === 'rows' && n.close === '.') return speakRows({ ...choose, env: 'cases' });
+  if (choose?.t === 'rows') return choose.env === 'array' ? speakRows({ ...choose, env: 'matrix' }) : inner;
+  if (n.close && /\{|lbrace/.test(n.open)) return speakSet(n.items);
+  if (n.close && n.open === '[') {
+    const range = splitAt(n.items, [',']);
+    if (range.length === 2 && range.every(isSignedNumber)) return `the interval from ${speakList(range[0])} to ${speakList(range[1])}`;
+    const joined = splitAt(n.items, [';']);
+    if (joined.length > 1 && joined.every((p) => p.length > 0)) return joined.length === 2 ? `the concatenation of ${joinAnd(speakList(joined[0]), speakList(joined[1]))}` : `the concatenation of ${inner}`;
+  }
+  const isList = n.items.some((x) => val(x) === ',');
+  return grouped && !isList && (isAdditive(n.items) || (wordCount(inner) > 3 && !inner.startsWith('the ') && / (over|times) /.test(inner))) ? `the quantity ${inner}` : inner;
 }
 
 function speakRows(n: Extract<Node, { t: 'rows' }>): string {
-  if (/^cases|^dcases/.test(n.env)) {
+  if (/^[dr]?cases/.test(n.env)) {
     return n.rows
       .map((r, i) => {
-        const cond = r.slice(1).map(speakList).join(' ').replace(/^(if|when|for|otherwise)\b/, (w) => w).trim();
-        const joined = cond ? (/^(if|when|for|otherwise|where)\b/.test(cond) ? `, ${cond}` : `, when ${cond}`) : '';
+        const cond = r.slice(1).map((c) => speakList(c)).join(' ').trim();
+        const joined = cond ? (/^(if|when|for|otherwise|where|else)\b/.test(cond) ? `, ${cond}` : `, when ${cond}`) : '';
         return `${i === 0 ? 'either ' : 'or '}${speakList(r[0] ?? [])}${joined}`;
       })
       .join('; ');
   }
-  if (/matrix|array/.test(n.env) && n.rows.some((r) => r.length > 1) && n.env !== 'array') {
-    return `a ${n.rows.length} by ${Math.max(...n.rows.map((r) => r.length))} matrix with rows ${n.rows.map((r) => r.map(speakList).join(', ')).join('; ')}`;
+  if (/matrix/.test(n.env)) {
+    // A row of only ⋮ and ⋱ stands for the rows left out
+    const rows = n.rows.map((r) => (r.every((c) => c.length === 0 || c.every(isDots)) ? 'and so on' : r.map((c) => speakList(c)).filter(Boolean).join(', ')));
+    const columns = Math.max(0, ...n.rows.map((r) => r.length));
+    if (columns < 2) return n.rows.every((r) => r[0]?.[0]?.t === 'text' || r[0]?.[0]?.t === 'group') ? rows.join('; ') : `the column vector ${rows.join('; ')}`;
+    if (n.rows.length === 1) return `the row vector ${rows[0]}`;
+    const size = rows.includes('and so on') ? 'a matrix' : `a ${n.rows.length} by ${columns} matrix`;
+    return `${size} with rows ${rows.join('; ')}`;
   }
   return n.rows
     .map((r) => speakList(r.flat()))
     .filter(Boolean)
-    .map((s, i) => (i > 0 && /^(equals|is )/.test(s) ? `which ${s}` : s))
-    .join('; ');
+    .reduce((text, row) => {
+      if (!text) return row;
+      if (/ (plus|minus|times|equals|of)$/.test(text) || /^(plus|minus|times) /.test(row)) return `${text}, ${row}`;
+      return `${text}; ${/^(equals|is )/.test(row) ? `which ${row}` : row}`;
+    }, '');
 }
 
-function speakList(items: Node[]): string {
-  const out: string[] = [];
-  let prev: Kind = 'start';
-  const push = (s: string, k: Kind) => {
-    if (s) out.push(s);
+/**
+ * How a spoken piece connects to the next one.
+ * `group`: its end is unclear by ear, so a pause (and "times" before a factor) must follow.
+ * `loose`: a pause is enough, as after "h sub t minus 1".
+ */
+type Tail = '' | 'group' | 'loose';
+type Kind = 'rel' | 'bin' | 'op' | 'atom' | 'prose' | 'punct' | 'start';
+
+/** Script nodes that read as an operator applied to what follows: sums, maxima, gradients, expectations. */
+function speakOperator(n: Extract<Node, { t: 'script' }>): string {
+  const v = val(n.base ?? undefined);
+  if (BIG[v]) return `${BIG[v]}${speakLimits(n.sub, n.sup, /int/.test(v) || v === '∫')} of`;
+  if (/^lim/.test(v) && n.sub) return `${OPERATORS[v]} as ${speakList(n.sub, true)} of`;
+  if (/^(partial|∂)$/.test(v) && n.sub && !n.sup) return `the partial derivative with respect to ${speakList(n.sub)} of`;
+  if (OPERATORS[v] && !n.sup) return `${OPERATORS[v]}${n.sub ? ` over ${speakList(n.sub, true)}` : ''} of`;
+  if (v === 'nabla' || v === '∇') {
+    if (!n.sup) return `the gradient with respect to ${speakList(n.sub ?? [])} of`;
+    return n.sub ? '' : 'the Laplacian of';
+  }
+  const expectation = v === 'bbE' || (v === 'E' && !!n.sub?.some((x) => isTilde(x)));
+  if (expectation && n.sub && !n.sup) return `the expected value over ${speakList(n.sub, true)} of`;
+  if (/^bb[PV]$/.test(v) && n.sub && !n.sup) return `${BB[v]} under ${speakList(n.sub, true)} of`;
+  return '';
+}
+
+function speakScript(n: Extract<Node, { t: 'script' }>): { text: string; tail: Tail } {
+  const v = val(n.base ?? undefined);
+  const { base } = n;
+  if (base?.t === 'fence') {
+    if (NORM.has(base.open)) return { text: speakNorm(base, n.sub, n.sup), tail: 'group' };
+    const isBar = BAR.has(base.close) && base.open === '.';
+    if (isBar) return { text: `${speakList(base.items)}, evaluated at ${speakList(n.sub ?? [])}`, tail: 'group' };
+    if (n.sub && hasRelation(n.sub)) {
+      return { text: `${/\{|lbrace/.test(base.open) ? '' : 'the sequence '}${speakFence(base, false)}, for ${speakList(n.sub)}${n.sup ? ` to ${speakList(n.sup)}` : ''}`, tail: 'group' };
+    }
+  }
+  if (v === '|' && n.sub) return { text: `, evaluated at ${speakList(n.sub)}`, tail: 'group' };
+  if (v === 'bbR') {
+    if (/^(\+|>0|\+\+)$/.test(plain(n.sub ?? n.sup))) return { text: 'the positive reals', tail: '' };
+    const shape = n.sup?.length === 1 && n.sup[0].t === 'fence' ? splitAt(n.sup[0].items, [',']) : [];
+    if (shape.length > 1) return { text: `R to the ${shape.map((p) => speakList(p)).join(' by ')}`, tail: '' };
+    if (n.sup) return { text: `R to the ${speakList(n.sup, false, true)}`, tail: '' };
+  }
+  if (/^bb[NZCQ]$/.test(v) && n.sup) return { text: `${v[2]} ${speakSup(n.sup, base)}`, tail: '' };
+
+  const isMatrix = base?.t === 'rows' || (base?.t === 'fence' && base.items.length === 1 && base.items[0].t === 'rows');
+  const action = isMatrix && n.sup && !n.sub ? speakSup(n.sup, base) : '';
+  if (action === 'transpose' || action === 'inverse') return { text: `the ${action} of ${speakList([base as Node])}`, tail: 'group' };
+
+  const ordinal = plain(n.sup);
+  let text = FUNCTIONS[v] ?? (base ? (base.t === 'fence' ? speakFence(base, isAdditive(base.items)) : /^(cal|bb)[A-Z\d]$/.test(v) ? v.slice(-1) : speakList([base])) : '');
+  if (/^(th|st|nd|rd)$/.test(ordinal) && text) return { text: /\d$/.test(text) ? text + ordinal : `${text}-${ordinal}`, tail: '' };
+  const isLong = base?.t === 'group' ? isAdditive(base.items) || wordCount(text) > 6 : base?.t === 'frac';
+  if (isLong) text = `the quantity ${text}`;
+  let tail: Tail = base?.t === 'fence' && n.sup ? 'group' : '';
+  if (n.sub) {
+    const said = speakSub(n.sub, v);
+    text += `${isLong ? ',' : ''} ${said}`;
+    if (/ (plus|minus|to|over|comma) |,/.test(said)) tail ||= 'loose';
+  }
+  if (n.sup) {
+    const said = speakSup(n.sup, base, !!n.sub);
+    const isGroup = base?.t === 'fence' && base.items.length > 0 && wordCount(text) > 3;
+    if (isGroup && (/,/.test(text) || !/^the /.test(text))) text += `, all ${said === 'transpose' ? 'transposed' : said}`;
+    else text += `${isGroup || isLong || (tail === 'loose' && /^to the/.test(said)) ? ',' : ''} ${said}`;
+    if (/^(to the|superscript) (?!negative [\d.]+$)\S+ \S/.test(said)) tail ||= 'loose';
+  }
+  return { text: text.trim(), tail };
+}
+
+/** Words for a relation. `terse` drops the verb, for "the sum over t greater than 1". */
+function speakRelation(v: string, next: Node | undefined, terse: boolean, first: boolean, chained: boolean): string {
+  const number = next?.t === 'num' || (next?.t === 'script' && next.base?.t === 'num');
+  if (isTilde({ t: 'cmd', v })) {
+    // "a ∝ b ∼ c" compares sizes, it does not sample
+    if (number || chained) return terse || first ? 'about' : 'is about';
+    return terse ? 'drawn from' : 'is drawn from';
+  }
+  const said = RELATIONS[v];
+  return terse || (first && number) ? said.replace(/^is /, '') : said;
+}
+
+/** Whether × reads "by" (512 by 512, n by d) and not "times" (5 times 10 to the 3). */
+function readsAsBy(items: Node[], at: number, dims: boolean): boolean {
+  if (dims) return true;
+  const chain: Node[] = [];
+  let i = at;
+  while (i > 1 && isTimes(items[i - 2])) i -= 2;
+  if (!items[i - 1]) return false;
+  const before = items[i - 2];
+  for (chain.push(items[i - 1]); isTimes(items[i]) && items[i + 1]; i += 2) chain.push(items[i + 1]);
+  const after = items[i];
+  if (chain.every((n) => isInteger(n))) return true;
+  const alone = (n: Node | undefined) => !n || n.t === 'text' || n.t === 'break' || val(n) === ',' || val(n) === '.';
+  return alone(before) && alone(after) && chain.every((n) => isInteger(n) || isLetter(n) || (n.t === 'script' && isLetter(n.base ?? undefined) && !n.sup) || (n.t === 'frac' && !isAdditive(n.a) && !isAdditive(n.b)));
+}
+
+function isOperand(n: Node): boolean {
+  if (n.t === 'text' || n.t === 'break' || n.t === 'label') return false;
+  if (n.t === 'sym' || n.t === 'cmd') return isLetter(n) || !!(BIG[n.v] || FUNCTIONS[n.v] || OPERATORS[n.v] || GREEK[n.v] || /^(bb|cal)./.test(n.v) || /^(nabla|partial)$/.test(n.v));
+  if (n.t === 'script') return !!n.base && (n.base.t === 'text' || isOperand(n.base));
+  if (n.t === 'group') return n.items.length > 0 && isOperand(n.items[0]);
+  return true;
+}
+
+/**
+ * @param terse inside a subscript or limit, where "t > 1" is "t greater than 1"
+ * @param dims inside an exponent of ℝ, where × is always "by"
+ */
+function speakList(items: Node[], terse = false, dims = false): string {
+  const range = terse ? speakRange(items) : '';
+  if (range) return range;
+  let out = '';
+  let prev = 'start' as Kind;
+  let tail: Tail = '';
+  let relations = 0;
+  const hasIntegral = items.some((n) => /^(int|iint|oint|∫)$/.test(val(n.t === 'script' ? n.base ?? undefined : n)));
+  const mapping = items.some((n) => /^(to|rightarrow|→|mapsto|↦)$/.test(val(n)));
+
+  const push = (s: string, k: Kind, nextTail: Tail = '', operand = false) => {
+    if (!s) return;
+    const last = out.slice(out.lastIndexOf(',') + 1);
+    const isFactor = operand && (k === 'atom' || (k === 'op' && s.startsWith('the ')));
+    if (tail && k === 'rel') out += !terse && (lastPhrase.includes(',') || wordCount(last) > 12) ? ',' : '';
+    else if (tail === 'group' && isFactor) {
+      const isLong = isCall || /,| (plus|minus|of) /.test(lastPhrase) || wordCount(lastPhrase) > 5;
+      out += `${isLong ? ',' : ''}${/ (over|divided by) .*,/.test(lastPhrase) && !isCall && !lastPhrase.startsWith('the quantity') ? ' all' : ''} times`;
+    } else if (tail && s !== 'by' && /^(bin|atom|op|prose)$/.test(k)) out += ',';
+    // "beta times the sum over i", "log of the sum over i"
+    else if (prev === 'atom' && isFactor && s.startsWith('the ')) out += ' times';
+    else if (prev === 'op' && operand && s.startsWith('the ') && !/ of$/.test(out)) out += ' of';
+    out += ` ${s}`;
     prev = k;
+    tail = nextTail;
+    lastPhrase = s;
+    isCall = false;
   };
+  let lastPhrase = '';
+  let isCall = false;
+
   for (let i = 0; i < items.length; i++) {
     const n = items[i];
     const next = items[i + 1];
+    const v = val(n);
+    const multiplies = isOperand(n);
     // "x_1, …, x_n" → "x sub 1 through x sub n"
-    if (val(n) === ',' && isDots(next) && val(items[i + 2]) === ',') {
-      push('through', 'bin');
-      i += 2;
+    if (/^[,;]$/.test(v) && isDots(next)) {
+      if (/^[,;]$/.test(val(items[i + 2])) && items[i + 3]) {
+        push('through', 'bin');
+        i += 2;
+      } else {
+        push(', and so on', 'punct');
+        i++;
+      }
       continue;
     }
+    const divergence = divergenceName(n);
+    if (divergence) {
+      if (next?.t === 'fence' && next.items.length > 0) {
+        const sides = splitAt(next.items, ['‖']);
+        const [from, to] = sides.length === 2 ? sides : splitAt(next.items, ['|', 'mid']);
+        push(to ? `the ${divergence} divergence from ${speakList(from)} to ${speakList(to)}` : `the ${divergence} divergence of ${speakList(next.items)}`, 'atom', 'group', true);
+        isCall = true;
+        i++;
+      } else push(`the ${divergence} divergence`, 'atom', '', true);
+      continue;
+    }
+    if (next?.t === 'fence' && next.open === '(' && (/^cal[NU]$/.test(v) || (v === 'N' && isTilde(items[i - 1])))) {
+      const said = speakDistribution(v.slice(-1), next.items);
+      if (said) {
+        push(said, 'atom', 'group', true);
+        i++;
+        continue;
+      }
+    }
+    if (plain([n]) === 'Uniform' && next?.t === 'fence') {
+      const range = splitAt(next.items, [',']);
+      push(range.length === 2 ? `a uniform distribution from ${speakList(range[0])} to ${speakList(range[1])}` : `a uniform distribution over ${speakList(next.items)}`, 'atom', 'group');
+      i++;
+      continue;
+    }
+
     switch (n.t) {
       case 'break':
-        push(',', 'punct');
-        break;
-      case 'num':
-        push(n.v, 'atom');
-        break;
-      case 'text':
-        push(speakWord(n.v), 'atom');
-        break;
-      case 'group':
-        push(speakList(n.items), 'atom');
-        break;
-      case 'accent': {
-        const a = speakList(n.a);
-        push(`${a} ${ACCENTS[n.v]}`.trim(), 'atom');
-        break;
+        // A wide space around "=" or "+" is layout, not a pause
+        if (!/^(rel|bin|op|prose)$/.test(prev) && !RELATIONS[val(next)]) push(',', 'punct');
+        relations = 0;
+        continue;
+      case 'num': {
+        const named = val(next) === '/' && items[i + 2]?.t === 'num' ? NAMED_FRACTIONS[`${n.v}/${(items[i + 2] as { v: string }).v}`] : '';
+        if (named) {
+          push(named, 'atom', '', true);
+          i += 2;
+          continue;
+        }
+        const scale = /^[MB]$/.test(val(next)) && (n.v.includes('.') || Number(n.v.replace(/,/g, '')) >= 10) && (!items[i + 2] || !isOperand(items[i + 2])) && !isSign(items[i - 1]);
+        push(scale ? `${n.v} ${val(next) === 'M' ? 'million' : 'billion'}` : n.v.replace(/^\./, '0.'), 'atom', '', true);
+        if (scale) i++;
+        continue;
       }
+      case 'text': {
+        if (next?.t === 'fence' && FUNCTIONS[n.v.trim()] && looksLikeCall(n, next)) {
+          push(FUNCTIONS[n.v.trim()], 'atom', '', true);
+          continue;
+        }
+        const isProse = /\S\s+\S|\s$|^(if|where|and|or|for|with|otherwise)$/.test(n.v);
+        if (isProse) relations = 0;
+        const said = speakWord(n.v);
+        push(/^\s*[([]/.test(n.v) && out ? `, ${said.replace(/^,\s*/, '')}` : said, isProse ? 'prose' : 'atom');
+        continue;
+      }
+      case 'group':
+        push(speakList(n.items, terse, dims), 'atom', isAdditive(n.items) ? 'group' : '', multiplies);
+        continue;
+      case 'label': {
+        const said = speakList(n.a);
+        push(!said ? '' : /^(equals|is )/.test(said) ? `, which ${said},` : `, labeled ${said},`, 'punct');
+        prev = 'atom';
+        continue;
+      }
+      case 'accent':
+        push(`${speakList(n.a)} ${ACCENTS[n.v]}`.trim(), 'atom', '', true);
+        continue;
       case 'sqrt': {
-        const root = n.n ? (speakList(n.n) === '3' ? 'the cube root of' : `the ${speakList(n.n)}th root of`) : 'the square root of';
-        push(`${root} ${speakList(n.a)}${isSimple(n.a) ? '' : ','}`, 'atom');
-        break;
+        const degree = n.n ? speakList(n.n) : '';
+        const root = !degree ? 'the square root of' : degree === '3' ? 'the cube root of' : `the ${degree}${/\d$/.test(degree) ? 'th' : '-th'} root of`;
+        push(`${root} ${speakList(n.a)}`, 'atom', 'group', true);
+        continue;
       }
       case 'frac': {
         if (n.binom) {
-          push(`${speakList(n.a)} choose ${speakList(n.b)}`, 'atom');
-          break;
+          push(`${speakList(n.a)} choose ${speakList(n.b)}`, 'atom', 'group', true);
+          continue;
         }
-        const top = val(n.a[0]) === 'partial' || val(n.a[0]) === '∂' ? n.a : null;
-        const bottom = val(n.b[0]) === 'partial' || val(n.b[0]) === '∂' ? n.b : null;
-        if (top && bottom) {
-          push(`the partial derivative of ${speakList(top.slice(1))} with respect to ${speakList(bottom.slice(1))}`.replace('derivative of  with', 'derivative with'), 'atom');
-        } else if (isSimple(n.a) && isSimple(n.b)) {
-          const f = `${speakList(n.a)} over ${speakList(n.b)}`;
-          push(f === '1 over 2' ? 'one half' : f, 'atom');
-        } else if (isSimple(n.b)) push(`${speakList(n.a)}, all over ${speakList(n.b)},`, 'atom');
-        else push(`${speakList(n.a)}, divided by ${speakList(n.b)},`, 'atom');
-        break;
+        const derivative = speakDerivative(n.a, n.b);
+        const said = derivative ?? speakFraction(n.a, n.b, isSign(items[i - 1]) && i > 1);
+        if (tail) tail = 'group';
+        else if (prev === 'atom' && !said.startsWith('the ')) out += ' times';
+        push(said, / of$/.test(said) ? 'op' : 'atom', / of$/.test(said) || /^(one|two|three) /.test(said) ? '' : 'group', true);
+        continue;
       }
-      case 'script':
-        push(speakScript(n), 'atom');
-        break;
+      case 'script': {
+        // The PDF reader turns \alpha_{C}^{min} into \alpha\min_{C}: with nothing to minimise, it is a label
+        if (prev === 'atom' && n.sub && !n.sup && /^(min|max)$/.test(val(n.base ?? undefined)) && (!next || next.t === 'break' || !!RELATIONS[val(next)] || /^[,;/]$/.test(val(next)))) {
+          tail = '';
+          push(`${speakSub(n.sub, '')} superscript ${val(n.base ?? undefined)}`, 'atom', 'loose');
+          continue;
+        }
+        const operator = speakOperator(n);
+        if (operator) {
+          push(operator, 'op', '', true);
+          continue;
+        }
+        // f(x)^2: the power belongs to the value, so the call is spoken first
+        if (n.base?.t === 'fence' && n.sup && !n.sub && looksLikeCall(items[i - 1], n.base)) {
+          tail = '';
+          push(`${/ of$/.test(out) ? '' : 'of '}${speakList(n.base.items)}, ${speakSup(n.sup, n.base)}`, 'atom', 'group');
+          isCall = true;
+          continue;
+        }
+        const said = speakScript(n);
+        if (FUNCTIONS[val(n.base ?? undefined)] && next && next.t !== 'fence' && isOperand(next)) {
+          push(`${said.text} of`, 'op', '', true);
+          continue;
+        }
+        push(said.text, /^, evaluated/.test(said.text) ? 'punct' : 'atom', said.tail, multiplies);
+        continue;
+      }
       case 'rows':
-        push(speakRows(n), 'atom');
-        break;
+        push(speakRows(n), 'atom', 'group', true);
+        continue;
       case 'fence': {
         const before = items[i - 1];
+        const callee = rootLetter(before);
         if (looksLikeCall(before, n)) {
-          const inner = speakList(n.items);
-          const said = out[out.length - 1] ?? '';
-          push(`${/ of$/.test(said) || !inner ? '' : 'of '}${inner}${n.items.length > 1 || (next && val(next) !== ',') ? ',' : ''}`, 'atom');
-        } else push(speakFence(n, prev, next), 'atom');
-        break;
-      }
-      default: {
-        const v = n.v;
-        if (isDots(n)) push('and so on', 'atom');
-        else if (v === '-' || v === '−') push(prev === 'atom' ? 'minus' : 'negative', prev === 'atom' ? 'bin' : 'bin');
-        else if (v === ':' && next && val(next) === '=') {
-          push('is defined as', 'rel');
-          i++;
-        } else if (v === '|') push('given', 'rel');
-        else if (v === '‖') push('relative to', 'rel');
-        else if (BIG[v]) push(`${BIG[v]} of`, 'bin');
-        else if (OPERATORS[v]) push(`${OPERATORS[v]} of`, 'bin');
-        else if (FUNCTIONS[v]) push(next?.t === 'fence' ? FUNCTIONS[v] : /^the /.test(FUNCTIONS[v]) ? `${FUNCTIONS[v]} of` : FUNCTIONS[v], 'atom');
-        else if (v === 'nabla' || v === '∇') push('the gradient of', 'bin');
-        else if (v === 'partial' || v === '∂') push('partial', 'bin');
-        else if (BB[v]) push(BB[v] + (/^bb[EPV]$/.test(v) && next?.t !== 'fence' ? ' of' : ''), 'atom');
-        else if (/^bb/.test(v)) push(v.slice(2), 'atom');
-        else if (RELATIONS[v]) push(RELATIONS[v], 'rel');
-        else if ((v === '×' || v === 'times') && items[i - 1]?.t === 'num' && next?.t === 'num' && !/^10$/.test(next.v)) push('by', 'bin');
-        else if (BINARY[v]) push(prev === 'start' || prev === 'rel' ? (v === '+' ? 'plus' : '') : BINARY[v], 'bin');
-        else if (WORDS[v]) push(WORDS[v], 'atom');
-        else if (GREEK[v]) push(GREEK[v], 'atom');
-        else if (GREEK_CMDS.has(v)) push(v.replace(/^var/, ''), 'atom');
-        else if (v === ',' || v === ';') push(',', 'punct');
-        else if (v === '.' || v === ':' || v === '!' || v === '?') push(v === '!' ? 'factorial' : v === ':' ? ',' : v, 'punct');
-        else if (n.t === 'sym' && /[\p{L}\p{N}]/u.test(v)) {
-          // Adjacent letters that TeX would set as a word: pos, lrate
-          let j = i;
-          let word = v;
-          while (items[j + 1]?.t === 'sym' && /^[a-zA-Z]$/.test((items[j + 1] as { v: string }).v) && /[a-z]/i.test(v)) word += (items[++j] as { v: string }).v;
-          if (word.length >= 3 && /[aeiou]/i.test(word) && /^[A-Za-z]?[a-z]+$/.test(word)) {
-            push(word, 'atom');
-            i = j;
-          } else push(v, 'atom');
+          if (n.items.length === 1 && isDot(n.items[0])) {
+            if (/^bb[1I]$/.test(val(callee))) out += ' function';
+            continue;
+          }
+          const name = callee?.t === 'text' ? callee.v : val(callee);
+          const inner = speakArguments(name, n.items);
+          if (!inner) continue;
+          const that = /^(Pr|bb[PI1])$/.test(name) && hasRelation(n.items) && !/ of$/.test(out);
+          const joiner = / of$/.test(out) ? '' : that ? 'that ' : 'of ';
+          tail = '';
+          const said = `${joiner}${inner}`;
+          push(said, 'atom', 'group');
+          isCall = true;
+          continue;
         }
+        // SSM(A, B, C)(x): the result of one call is applied to the next arguments
+        if (isCall && n.open === '(' && n.items.every((x) => val(x) === ',' || (x.t !== 'fence' && isLetter(rootLetter(x))))) {
+          push(`, applied to ${speakList(n.items)}`, 'atom', 'group');
+          continue;
+        }
+        if (n.open === '[' && before && isLetter(rootLetter(before)) && n.items.length === 1 && n.close) {
+          push(`at ${speakList(n.items)}`, 'atom', 'loose');
+          continue;
+        }
+        const acted = prev === 'atom' || prev === 'bin' || prev === 'op' || (!!next && (isOperand(next) || /^[/*]$|^(cdot|times|⋅|·|×)$/.test(val(next))));
+        const said = speakFence(n, acted);
+        push(said, 'atom', isAdditive(n.items) || /^the |, /.test(said) ? 'group' : '', true);
+        isCall = false;
+        continue;
       }
     }
+
+    if (isDots(n)) push(prev === 'start' || prev === 'punct' ? 'and so on' : 'dot dot dot', 'atom');
+    else if (/^[-−–]$/.test(v)) {
+      const range = items[i - 1]?.t === 'num' && next?.t === 'num' && (v === '–' || (i === 1 && items.length === 4 && /^(times|×|%)$/.test(val(items[3]))));
+      push(range ? 'to' : prev === 'atom' || prev === 'prose' ? 'minus' : 'negative', 'bin');
+    } else if (prev === 'atom' && /^(min|max)$/.test(v) && (!next || !isOperand(next))) push(v, 'atom');
+    else if (v === '|' || v === 'mid') push('given', 'rel');
+    else if (v === '‖') push('relative to', 'rel');
+    else if (v === ':' && val(next) === '=') {
+      push('is defined as', 'rel');
+      i++;
+    } else if (v === ':') {
+      if (mapping && relations === 0 && !terse) push('from', 'rel');
+      else if (terse || [items[i - 1], next].every((x) => x?.t === 'num' || isLetter(x))) push('to', 'bin');
+      else push(',', 'punct');
+    } else if (BIG[v] || OPERATORS[v]) push(`${BIG[v] ?? OPERATORS[v]} of`, 'op', '', true);
+    else if (FUNCTIONS[v]) push((/^the /.test(FUNCTIONS[v]) && next?.t !== 'fence') || next?.t === 'frac' ? `${FUNCTIONS[v]} of` : FUNCTIONS[v], next?.t === 'fence' ? 'atom' : 'op', '', true);
+    else if (v === 'nabla' || v === '∇') push('the gradient of', 'op', '', true);
+    else if (v === 'partial' || v === '∂') push('partial', 'op', '', true);
+    else if (v === 'E' && next?.t === 'fence' && next.open === '[') push(BB.bbE, 'atom', '', true);
+    else if (BB[v]) push(BB[v] + (/^bb[EPV]$/.test(v) && next && next.t !== 'fence' ? ' of' : ''), 'atom', '', true);
+    else if (/^(bb|cal)./.test(v)) push(v.replace(/^(bb|cal)/, ''), 'atom', '', true);
+    else if (/^not /.test(v)) {
+      const positive = RELATIONS[v.slice(4)] ?? '';
+      push(positive.startsWith('is ') ? positive.replace('is ', 'is not ') : `not ${positive === 'equals' ? 'equal to' : positive}`.trim(), 'rel');
+    } else if (RELATIONS[v]) {
+      if (mapping && /^(to|rightarrow|→)$/.test(v) && / from /.test(` ${out} `)) {
+        push('to', 'rel');
+        continue;
+      }
+      const said = speakRelation(v, next, terse, prev === 'start' || prev === 'prose', relations > 0);
+      // a ∝ b ≈ c: "a is proportional to b, which is approximately c"
+      push(relations > 0 && said.startsWith('is ') && !out.endsWith(',') ? `, which ${said}` : said, 'rel');
+      relations++;
+    } else if (isTimes(n) && next && prev === 'atom' && readsAsBy(items, i, dims)) push('by', 'bin');
+    else if (isDot(n) && (!next || val(next) === '|' || val(next) === 'mid' || val(next) === ',') && (prev === 'start' || prev === 'punct')) push('dot', 'atom');
+    else if (/^(circ|∘)$/.test(v) && [items[i - 1], next].some((x) => x?.t === 'fence' || (x?.t === 'script' && /^(T|top|⊤)$/.test(plain(x.sup))))) push('element-wise times', 'bin');
+    else if (BINARY[v]) push(BINARY[v], 'bin');
+    else if (WORDS[v]) push(WORDS[v], v === '&' ? 'bin' : /^(forall|exists|∀|∃|neg|¬|#)$/.test(v) ? 'op' : 'atom');
+    else if (GREEK[v]) push(GREEK[v], 'atom', '', true);
+    else if (GREEK_CMDS.has(v)) push(v.replace(/^var/, ''), 'atom', '', true);
+    else if (v === ',' || v === ';') {
+      push(',', 'punct');
+      relations = 0;
+    } else if (v === '!') push('factorial', 'atom');
+    else if (v === '.' || v === '?') push(v, 'punct');
+    else if (n.t === 'sym' && /[\p{L}\p{N}]/u.test(v)) {
+      const isDifferential = hasIntegral && v === 'd' && isLetter(rootLetter(next));
+      if (isDifferential && tail) tail = 'loose';
+      push(v, 'atom', '', multiplies && !isDifferential);
+    }
   }
-  return out
-    .join(' ')
+  return tidy(out);
+}
+
+function tidy(s: string): string {
+  return s
     .replace(/\bnegative the\b/g, 'minus the')
-    .replace(/\s+([,;.])/g, '$1')
+    .replace(/\bof of\b/g, 'of')
+    .replace(/ of(?=\s*(?:[,;.]|(?:equals|is|over|plus|times)\b|$))/g, '')
+    .replace(/\s+([,;.?])/g, '$1')
     .replace(/,(\s*,)+/g, ',')
     .replace(/,\s*([.;])/g, '$1')
-    .replace(/^[,;.\s]+/, '')
-    .replace(/,\s*$/, '')
+    .replace(/([.;?])\s*,/g, '$1')
+    .replace(/,(?=[^\s\d])/g, ', ')
+    .replace(/^[,;.\s]+(?!\d)/, '')
+    .replace(/[,;\s]+$/, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-function isDots(n: Node | undefined): boolean {
-  return /^(ldots|cdots|dots|dotsc|dotsb|dotsm|vdots|ddots|…|⋯)$/.test(val(n));
-}
+/** Symbols that authors put alone between dollar signs, mostly in captions and tables. */
+const ALONE: Record<string, string> = {
+  '\\sim': 'approximately', '\\approx': 'approximately', '-': 'minus', '+': 'plus', '*': 'star', '\\ast': 'star', '\\star': 'star',
+  '\\ell_2': 'L2', '\\ell_{2}': 'L2', '\\ell_1': 'L1', '\\ell_{1}': 'L1', '\\cdot': 'dot', '\\bullet': '', '|': 'bar', '/': 'slash', '\\circ': 'circle', '<': 'less than', '>': 'greater than',
+};
 
 /** Speaks a TeX expression. Returns an empty string when there is nothing to say. */
 export function texToSpeech(tex: string): string {
-  // Two or three single dots written by hand mean an ellipsis
-  const src = String(tex || '').replace(/(\.\s*){3}/g, '\\ldots ');
-  return speakList(new Parser(tokenize(src)).list(() => false));
+  const src = String(tex || '').trim().replace(/^\$+([\s\S]*?)(?<!\\)\$+$/, '$1');
+  const alone = ALONE[src.replace(/^\{(.*)\}$/, '$1')];
+  if (alone !== undefined) return alone;
+  // Three single dots written by hand mean an ellipsis
+  const tokens = tokenize(src.replace(/(?:\.\s*){3}|(?:\\cdot\s*){3}/g, '\\ldots '));
+  try {
+    return speakList(new Parser(tokens).list(() => false));
+  } catch {
+    // Only absurdly deep nesting gets here; the letters and numbers are still worth hearing
+    return tokens.filter((t) => /^[a-zA-Z\d][\d.,]*$/.test(t)).slice(0, 200).join(' ');
+  }
 }
