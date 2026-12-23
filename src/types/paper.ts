@@ -61,21 +61,19 @@ export interface PaperSegment {
   referencedFigureKey?: string;
   referencedFigureLabel?: string;
   referencedFigureCaption?: string;
-  /** Shared by the segments cut from one paragraph, so they are set as one */
-  blockId?: string;
-  /** The paragraph resumes here after a displayed equation, so it isn't indented */
-  continuesBlock?: boolean;
-  /** 1 for a section, 2 for a subsection, 3 for anything deeper */
-  headingLevel?: 1 | 2 | 3;
   /** Normalized [x, y, w, h] on the PDF page */
   cropBox?: [number, number, number, number];
   callouts?: FigureCallout[];
+  /** The same on every segment cut from one paragraph */
+  blockId?: string;
+  /** The paragraph resumes after a displayed equation */
+  continuesBlock?: boolean;
+  headingLevel?: 1 | 2 | 3;
   estimatedDurationMs: number;
 }
 
-/** Text that is shown in the paper but not read aloud, such as the references */
-export interface UnreadBlock {
-  /** Index of the segment it follows, or -1 to come first */
+/** Text that belongs to the paper and is shown, but not read aloud */
+export interface UnreadText {
   afterSegmentIndex: number;
   kind: 'heading' | 'prose' | 'reference' | 'footnote';
   text: string;
@@ -98,7 +96,7 @@ export interface PaperDocument {
   symbolRegistry: SymbolEntry[];
   pronunciationGlossary: PronunciationEntry[];
   segments: PaperSegment[];
-  unread?: UnreadBlock[];
+  unread?: UnreadText[];
   estimatedDurationMs: number;
   progressSegmentIndex: number;
   createdAt: number;

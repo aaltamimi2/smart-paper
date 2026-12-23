@@ -1,4 +1,4 @@
-import type { PaperDocument, PaperSegment, UnreadBlock } from '../../types/paper';
+import type { PaperDocument, PaperSegment, UnreadText } from '../../types/paper';
 
 /** A segment and its place in the script */
 export interface PlacedSegment {
@@ -11,7 +11,7 @@ export type ReaderBlock =
   | { kind: 'paragraph'; key: string; segments: PlacedSegment[]; isAbstract: boolean; continues: boolean }
   | { kind: 'heading'; key: string; placed: PlacedSegment; level: 1 | 2 | 3; isTitle: boolean }
   | { kind: 'equation' | 'figure' | 'table'; key: string; placed: PlacedSegment }
-  | { kind: 'unread'; key: string; block: UnreadBlock };
+  | { kind: 'unread'; key: string; block: UnreadText };
 
 const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
@@ -33,7 +33,7 @@ export function buildReaderBlocks(paper: PaperDocument): ReaderBlock[] {
     const placed = { segment, index };
     // Scripts that don't read the headings still name each passage's section
     if (!hasHeadings && segment.chapterTitle && segment.chapterTitle !== paper.segments[index - 1]?.chapterTitle) {
-      const block: UnreadBlock = { afterSegmentIndex: index - 1, kind: 'heading', text: segment.chapterTitle };
+      const block: UnreadText = { afterSegmentIndex: index - 1, kind: 'heading', text: segment.chapterTitle };
       blocks.push({ kind: 'unread', key: `section_${segment.id}`, block });
     }
     const last = blocks[blocks.length - 1];
