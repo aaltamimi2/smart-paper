@@ -2,12 +2,13 @@ import { Pause, Play } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
 import { countKinds, formatListenTime, plural, shortAuthors } from '../../lib/paperView';
 import { go } from '../../lib/route';
+import { shelfOf } from '../../lib/shelves';
 import { Cover } from './Cover';
 import { usePaperPlayback, type PaperPlayback } from './nowPlaying';
 import { PaperTrack } from './PaperTrack';
 
-function timeLabel(playback: PaperPlayback): string {
-  if (playback.state === 'finished') return 'Finished';
+function timeLabel(paper: PaperDocument, playback: PaperPlayback): string {
+  if (shelfOf(paper) === 'read' && !playback.isPlaying) return 'Read';
   if (playback.state === 'started') return `${formatListenTime(playback.leftMs)} left`;
   return formatListenTime(playback.totalMs);
 }
@@ -50,7 +51,7 @@ function PaperCard({ paper }: { paper: PaperDocument }) {
             aria-label={listenLabel(paper, playback)}
           >
             <PlayIcon playing={playback.isPlaying} size={16} />
-            {timeLabel(playback)}
+            {timeLabel(paper, playback)}
           </button>
           <span className="quiet one-line">
             {[counts.equations && plural(counts.equations, 'equation'), visuals && plural(visuals, 'figure')]
@@ -100,7 +101,7 @@ export function FeaturedPaper({ paper, eyebrow }: { paper: PaperDocument; eyebro
             <strong className="one-line">
               {playback.state === 'started' ? playback.chapterTitle : 'From the beginning'}
             </strong>
-            <span className="quiet">{timeLabel(playback)}</span>
+            <span className="quiet">{timeLabel(paper, playback)}</span>
           </span>
         </div>
       </div>

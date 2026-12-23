@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ExternalLink, Trash2 } from 'lucide-react';
+import { Bookmark, ChevronLeft, ExternalLink, Trash2 } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
 import { auth } from '../../lib/firebase';
 import { pickCover } from '../../lib/covers';
@@ -7,10 +7,15 @@ import { renderProseWithInlineMath } from '../../lib/mathSpeech';
 import { loadPaperAssets } from '../../lib/paperStore';
 import { countKinds, durationBetween, formatListenTime, plural } from '../../lib/paperView';
 import { go, goBack } from '../../lib/route';
+import { datesLine, shelfLabel, shelfOf } from '../../lib/shelves';
 import { SAMPLE_PAPER_ASSETS } from '../../lib/samplePaper';
 import { CoverImage, FitMath } from './Cover';
 import { usePaperPlayback } from './nowPlaying';
+import { ErrorNote } from './PageHead';
 import { PlayIcon } from './PaperCard';
+import { useReading } from './reading';
+import { ReadingSheet } from './ReadingSheet';
+import { StarInput } from './Stars';
 import { PaperTrack } from './PaperTrack';
 
 interface PaperPageProps {
@@ -19,6 +24,8 @@ interface PaperPageProps {
   /** The figures, when this paper is already open */
   assets: Record<string, PaperAssetRecord> | null;
   onDelete: (paper: PaperDocument) => void;
+  errorMessage: string | null;
+  onDismissError: () => void;
 }
 
 function sourceLine(paper: PaperDocument): string {
@@ -28,8 +35,8 @@ function sourceLine(paper: PaperDocument): string {
 
 const back = () => goBack({ screen: 'home' });
 
-export function PaperPage({ paper, ready, assets, onDelete }: PaperPageProps) {
-  if (paper) return <PaperOverview key={paper.id} paper={paper} openAssets={assets} onDelete={onDelete} />;
+export function PaperPage({ paper, ready, assets, ...rest }: PaperPageProps) {
+  if (paper) return <PaperOverview key={paper.id} paper={paper} openAssets={assets} {...rest} />;
   return (
     <main className="page">
       <div className="float-bar">
@@ -76,10 +83,11 @@ function PaperOverview({
   paper,
   openAssets,
   onDelete,
-}: {
+  errorMessage,
+  onDismissError,
+}: Omit<PaperPageProps, 'paper' | 'ready' | 'assets'> & {
   paper: PaperDocument;
   openAssets: Record<string, PaperAssetRecord> | null;
-  onDelete: (paper: PaperDocument) => void;
 }) {
   const playback = usePaperPlayback(paper);
   const assets = useAssets(paper, openAssets);
@@ -127,6 +135,8 @@ function PaperOverview({
         </span>
       </div>
 
+      {errorMessage && <ErrorNote message={errorMessage} onDismiss={onDismissError} />}
+
       <div className="paper-hero">
         <CoverImage paper={paper} cover={pickCover(paper, assets)} />
         <div className="paper-hero-text">
@@ -161,6 +171,7 @@ function PaperOverview({
               {playback.isPlaying ? 'Read along' : 'Read'}
             </button>
           </div>
+          {!paper.isSample && <YourReading paper={paper} />}
         </div>
       </div>
 
@@ -254,6 +265,24 @@ function PaperOverview({
         </section>
       </div>
     </main>
+  );
+}
+
+/** The paper's shelf, rating, dates and tags. */
+function YourReading({ paper }: { paper: PaperDocument }) {
+  const { onChange } = useReading();
+  const [editing, setEditing] = useState(false);
+  const details = [datesLine(paper), ...(paper.tags ?? [])].filter(Boolean);
+  return (
+    <div className="your-reading">
+      <button type="button" className="btn shelf-btn" onClick={() => setEditing(true)} aria-haspopup="dialog">
+        <Bookmark size={18} fill="currentColor" />
+        {shelfLabel(shelfOf(paper))}
+      </button>
+      <StarInput value={paper.rating} onRate={(rating) => onChange(paper, { rating })} />
+      {details.length > 0 && <p className="quiet">{details.join(' · ')}</p>}
+      {editing && <ReadingSheet paper={paper} onClose={() => setEditing(false)} />}
+    </div>
   );
 }
 

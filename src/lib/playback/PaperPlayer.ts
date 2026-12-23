@@ -47,6 +47,8 @@ export interface PlayerOptions {
    */
   loadAudio: (index: number) => Promise<PaperAudioRecord>;
   onSegmentChange?: (index: number) => void;
+  /** The last passage was played to its end */
+  onFinish?: () => void;
 }
 
 interface PartEntry {
@@ -459,6 +461,7 @@ export class PaperPlayer {
     this.setPosition(fromIndex, this.durationOf(fromIndex));
     this.update({ isPlaying: false, isBuffering: false });
     this.audio.pause();
+    this.opts.onFinish?.();
   }
 
   private handleEnded(): void {
