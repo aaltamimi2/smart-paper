@@ -247,6 +247,7 @@
 .rd-footnote {
   margin: 0.7em 0;
   font-size: 0.82em;
+  text-align: left;
   color: var(--rd-soft);
 }
 
