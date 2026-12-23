@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ExternalLink, Trash2 } from 'lucide-react';
+import { Check, ChevronLeft, ExternalLink, Share2, Trash2 } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
 import { auth } from '../../lib/firebase';
 import { pickCover } from '../../lib/covers';
 import { renderProseWithInlineMath } from '../../lib/mathSpeech';
 import { loadPaperAssets } from '../../lib/paperStore';
+import { createOrRotatePreviewLink, fetchPreviewPaperAssets } from '../../lib/previewClient';
 import { countKinds, durationBetween, formatListenTime, plural } from '../../lib/paperView';
 import { go, goBack } from '../../lib/route';
 import { SAMPLE_PAPER_ASSETS } from '../../lib/samplePaper';
@@ -18,6 +19,8 @@ interface PaperPageProps {
   ready: boolean;
   /** The figures, when this paper is already open */
   assets: Record<string, PaperAssetRecord> | null;
+  previewToken?: string | null;
+  isPreview?: boolean;
   onDelete: (paper: PaperDocument) => void;
 }
 
@@ -28,8 +31,19 @@ function sourceLine(paper: PaperDocument): string {
 
 const back = () => goBack({ screen: 'home' });
 
-export function PaperPage({ paper, ready, assets, onDelete }: PaperPageProps) {
-  if (paper) return <PaperOverview key={paper.id} paper={paper} openAssets={assets} onDelete={onDelete} />;
+export function PaperPage({ paper, ready, assets, previewToken, isPreview, onDelete }: PaperPageProps) {
+  if (paper) {
+    return (
+      <PaperOverview
+        key={paper.id}
+        paper={paper}
+        openAssets={assets}
+        previewToken={previewToken}
+        isPreview={Boolean(isPreview)}
+        onDelete={onDelete}
+      />
+    );
+  }
   return (
     <main className="page">
       <div className="float-bar">
@@ -52,22 +66,33 @@ export function PaperPage({ paper, ready, assets, onDelete }: PaperPageProps) {
   );
 }
 
-function useAssets(paper: PaperDocument, openAssets: Record<string, PaperAssetRecord> | null) {
+function useAssets(
+  paper: PaperDocument,
+  openAssets: Record<string, PaperAssetRecord> | null,
+  previewToken?: string | null
+) {
   const [loaded, setLoaded] = useState<Record<string, PaperAssetRecord>>({});
   const open = openAssets && Object.keys(openAssets).length > 0 ? openAssets : null;
   const needed = !open && !paper.isSample;
   useEffect(() => {
+    if (!needed) return;
     const ownerId = auth.currentUser?.uid;
-    if (!needed || !ownerId) return;
     let current = true;
-    loadPaperAssets(ownerId, paper.id).then(
-      (found) => current && setLoaded(found),
-      () => {} // The page still works without its pictures.
-    );
+    if (ownerId) {
+      loadPaperAssets(ownerId, paper.id).then(
+        (found) => current && setLoaded(found),
+        () => {} // The page still works without its pictures.
+      );
+    } else if (previewToken) {
+      fetchPreviewPaperAssets(previewToken, paper.id).then(
+        (found) => current && setLoaded(found),
+        () => {}
+      );
+    }
     return () => {
       current = false;
     };
-  }, [needed, paper.id]);
+  }, [needed, paper.id, previewToken]);
   if (paper.isSample) return SAMPLE_PAPER_ASSETS;
   return open ?? loaded;
 }
@@ -75,15 +100,21 @@ function useAssets(paper: PaperDocument, openAssets: Record<string, PaperAssetRe
 function PaperOverview({
   paper,
   openAssets,
+  previewToken,
+  isPreview,
   onDelete,
 }: {
   paper: PaperDocument;
   openAssets: Record<string, PaperAssetRecord> | null;
+  previewToken?: string | null;
+  isPreview: boolean;
   onDelete: (paper: PaperDocument) => void;
 }) {
   const playback = usePaperPlayback(paper);
-  const assets = useAssets(paper, openAssets);
+  const assets = useAssets(paper, openAssets, previewToken);
   const [fullAbstract, setFullAbstract] = useState(false);
+  const [shareState, setShareState] = useState<'idle' | 'working' | 'copied' | 'error'>('idle');
+  const [shareUrl, setShareUrl] = useState<string | null>(null);
   const counts = countKinds(paper);
   const equations = useMemo(() => paper.segments.filter((s) => s.type === 'equation' && s.latex), [paper]);
   const figures = useMemo(
@@ -99,6 +130,26 @@ function PaperOverview({
   const listenFrom = (segmentIndex: number) => {
     playback.onListen(paper, segmentIndex);
     read();
+  };
+
+  const handleSharePaper = async () => {
+    if (!auth.currentUser || shareState === 'working') return;
+    setShareState('working');
+    try {
+      const idToken = await auth.currentUser.getIdToken();
+      const link = await createOrRotatePreviewLink(idToken, { scope: 'paper', paperId: paper.id });
+      setShareUrl(link.readUrl);
+      try {
+        await navigator.clipboard.writeText(link.readUrl);
+      } catch {
+        // Fallback shown inline below
+      }
+      setShareState('copied');
+      setTimeout(() => setShareState('idle'), 3500);
+    } catch {
+      setShareState('error');
+      setTimeout(() => setShareState('idle'), 3500);
+    }
   };
 
   return (
@@ -119,13 +170,40 @@ function PaperOverview({
               <ExternalLink size={20} />
             </a>
           )}
-          {!paper.isSample && (
+          {!paper.isSample && !isPreview && auth.currentUser && (
+            <button
+              type="button"
+              id="share-paper-preview-btn"
+              className="round-btn"
+              onClick={() => void handleSharePaper()}
+              aria-label="Copy read-only preview link"
+              title="Copy read-only preview link for this paper"
+            >
+              {shareState === 'copied' ? <Check size={20} /> : <Share2 size={20} />}
+            </button>
+          )}
+          {!paper.isSample && !isPreview && (
             <button type="button" className="round-btn" onClick={() => onDelete(paper)} aria-label="Delete paper">
               <Trash2 size={20} />
             </button>
           )}
         </span>
       </div>
+
+      {shareUrl && (
+        <div className="preview-share-note" role="status">
+          <span>
+            {shareState === 'copied' ? 'Read-only preview link copied:' : 'Read-only preview link:'}
+          </span>
+          <input
+            type="text"
+            readOnly
+            className="text-input preview-url-input"
+            value={shareUrl}
+            onFocus={(e) => e.currentTarget.select()}
+          />
+        </div>
+      )}
 
       <div className="paper-hero">
         <CoverImage paper={paper} cover={pickCover(paper, assets)} />

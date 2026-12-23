@@ -19,6 +19,12 @@ import {
   updatePaperProgress,
 } from './lib/paperStore';
 import { forgetAllCovers, forgetCover } from './lib/covers';
+import {
+  clearPreviewToken,
+  fetchPreviewPaperAssets,
+  fetchPreviewPapers,
+  getActivePreviewToken,
+} from './lib/previewClient';
 import { go, goBack, useRoute } from './lib/route';
 import { compilePdfIntoPaper } from './lib/pdfProcessor';
 import { SAMPLE_PAPER, SAMPLE_PAPER_ASSETS } from './lib/samplePaper';
@@ -74,6 +80,7 @@ function describeVoiceFailure(status: number, detail: string): AudioUnavailableE
 
 export function App() {
   const [user, setUser] = useState<User | null>(null);
+  const [previewToken, setPreviewToken] = useState<string | null>(() => getActivePreviewToken());
   const route = useRoute();
   const [libraryReady, setLibraryReady] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -147,8 +154,10 @@ export function App() {
       unsubPapers = null;
       if (!nextUser) {
         setUser(null);
-        setPapers([]);
-        setLibraryReady(true);
+        if (!previewToken) {
+          setPapers([]);
+          setLibraryReady(true);
+        }
         return;
       }
       void (async () => {
@@ -178,7 +187,36 @@ export function App() {
       unsubPapers?.();
       unsubAuth();
     };
-  }, [verifyOwnerAccess]);
+  }, [previewToken, verifyOwnerAccess]);
+
+  // Read-only preview mode loader when visiting `?preview=<token>` without signing in
+  useEffect(() => {
+    if (!previewToken || user) return;
+    let cancelled = false;
+    setLibraryReady(false);
+    void (async () => {
+      try {
+        const result = await fetchPreviewPapers(previewToken);
+        if (cancelled) return;
+        setPapers(result.papers);
+        setErrorMessage(null);
+        setLibraryReady(true);
+        if (result.scope === 'paper' && result.paperId && location.hash === '') {
+          go({ screen: 'paper', paperId: result.paperId }, { replace: true });
+        }
+      } catch (err) {
+        if (cancelled) return;
+        setPapers([]);
+        setErrorMessage(
+          err instanceof Error ? err.message : 'Preview link is invalid or has been revoked.'
+        );
+        setLibraryReady(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [previewToken, user]);
 
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     setSettings((prev) => {
@@ -236,21 +274,34 @@ export function App() {
       }
       setActiveAssets({});
 
-      if (!auth.currentUser) return;
-      try {
-        openRequest.current = paper.id;
-        const [assetsMap, audioMap] = await Promise.all([
-          loadPaperAssets(auth.currentUser.uid, paper.id),
-          loadPaperAudioMap(auth.currentUser.uid, paper.id, settings.elevenLabsVoiceId),
-        ]);
-        if (openRequest.current !== paper.id) return;
-        setActiveAssets(assetsMap);
-        setActiveAudioMap(audioMap);
-      } catch (err) {
-        setErrorMessage(err instanceof Error ? err.message : 'Failed to load paper assets.');
+      if (auth.currentUser) {
+        try {
+          openRequest.current = paper.id;
+          const [assetsMap, audioMap] = await Promise.all([
+            loadPaperAssets(auth.currentUser.uid, paper.id),
+            loadPaperAudioMap(auth.currentUser.uid, paper.id, settings.elevenLabsVoiceId),
+          ]);
+          if (openRequest.current !== paper.id) return;
+          setActiveAssets(assetsMap);
+          setActiveAudioMap(audioMap);
+        } catch (err) {
+          setErrorMessage(err instanceof Error ? err.message : 'Failed to load paper assets.');
+        }
+        return;
+      }
+
+      if (previewToken) {
+        try {
+          openRequest.current = paper.id;
+          const assetsMap = await fetchPreviewPaperAssets(previewToken, paper.id);
+          if (openRequest.current !== paper.id) return;
+          setActiveAssets(assetsMap);
+        } catch (err) {
+          setErrorMessage(err instanceof Error ? err.message : 'Failed to load preview assets.');
+        }
       }
     },
-    [settings.elevenLabsVoiceId]
+    [previewToken, settings.elevenLabsVoiceId]
   );
 
   // Save watch progress across desktop & phone
@@ -437,17 +488,21 @@ export function App() {
     ]
   );
 
+  const isPreview = Boolean(previewToken && !user);
+
   const player = usePaperPlayer({
     paper: activePaper,
     startIndex: activeIndex,
     audioMap: activeAudioMap,
     rate: settings.playbackRate,
     recorded: Boolean(
-      activePaper?.isSample || settings.elevenLabsApiKey || serverKeys.elevenlabs
+      activePaper?.isSample || (!isPreview && (settings.elevenLabsApiKey || serverKeys.elevenlabs))
     ),
     voiceKey: activePaper?.isSample
       ? 'sample'
-      : `${settings.elevenLabsVoiceId}|${settings.elevenLabsModelId}|${settings.elevenLabsApiKey}`,
+      : isPreview
+        ? 'preview-speech'
+        : `${settings.elevenLabsVoiceId}|${settings.elevenLabsModelId}|${settings.elevenLabsApiKey}`,
     loadAudio: handleLoadAudio,
     onSegmentChange: handleChangeIndex,
   });
@@ -581,9 +636,27 @@ export function App() {
   const isAdding = !['idle', 'done', 'error'].includes(compileProgress.stage);
   const isReading = route.screen === 'read';
 
+  const exitPreview = useCallback(() => {
+    clearPreviewToken();
+    setPreviewToken(null);
+    setActivePaper(null);
+    setActiveAssets({});
+    setPapers([]);
+    forgetAllCovers();
+    go({ screen: 'home' }, { replace: true });
+  }, []);
+
   return (
     <NowPlayingContext.Provider value={nowPlaying}>
       <div className="app-shell">
+        {isPreview && (
+          <div className="preview-banner" role="status">
+            <span>Read-only preview · browsing shared uploads</span>
+            <button type="button" className="btn btn-sm" onClick={exitPreview}>
+              Exit preview
+            </button>
+          </div>
+        )}
         {(route.screen === 'home' || route.screen === 'library') && (
           <SiteNav
             route={route}
@@ -665,6 +738,8 @@ export function App() {
             paper={routePaper}
             ready={libraryReady}
             assets={routePaper?.id === activePaper?.id ? activeAssets : null}
+            previewToken={previewToken}
+            isPreview={isPreview}
             onDelete={handleDeletePaper}
           />
         )}
@@ -672,7 +747,7 @@ export function App() {
         {!isReading && activePaper && player && routePaper?.id !== activePaper.id && (
           <MiniPlayer paper={activePaper} overTabs={route.screen !== 'paper'} />
         )}
-        {!isReading && <DropAnywhere disabled={isAdding} onUploadPdf={uploadPdf} />}
+        {!isReading && !isPreview && <DropAnywhere disabled={isAdding} onUploadPdf={uploadPdf} />}
 
         {addOpen && (
           <AddSheet

@@ -200,6 +200,37 @@
         }
       },
       "required": ["ownerId", "paperId", "segmentId", "voiceId", "mimeType", "audioBase64", "durationMs", "wordTimings", "createdAt"]
+    },
+    "PreviewToken": {
+      "title": "PreviewToken",
+      "description": "Server-only revocable read-only preview token for viewing a library or single paper.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the token creator.",
+          "maxLength": 128
+        },
+        "scope": {
+          "type": "string",
+          "description": "Scope of read-only access: library or paper.",
+          "pattern": "^(library|paper)$"
+        },
+        "paperId": {
+          "type": "string",
+          "description": "Target paperId when scope is paper (null for library).",
+          "maxLength": 128
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether this preview token is active."
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Epoch timestamp in ms."
+        }
+      },
+      "required": ["ownerId", "scope", "active", "createdAt"]
     }
   },
   "firestore": {
@@ -214,6 +245,10 @@
     "/paper_audio/{chunkId}": {
       "schema": "PaperAudio",
       "description": "Owner-scoped synthesized segment audio and word-level timestamps."
+    },
+    "/preview_tokens/{tokenId}": {
+      "schema": "PreviewToken",
+      "description": "Server-only revocable read-only preview tokens (denied to all client SDK access)."
     }
   }
 }

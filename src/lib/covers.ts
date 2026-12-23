@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { collection, getDocs, limit, query, where } from 'firebase/firestore';
 import { auth, db } from './firebase';
+import { getActivePreviewToken, previewAssetImageUrl } from './previewClient';
 import { SAMPLE_PAPER_ASSETS } from './samplePaper';
 import type { PaperAssetRecord, PaperDocument } from '../types/paper';
 
@@ -67,7 +68,22 @@ async function withStore<T>(
 
 async function fetchCover(paper: PaperDocument): Promise<PaperCover | null> {
   const ownerId = auth.currentUser?.uid;
-  if (!ownerId) return null;
+  if (!ownerId) {
+    const token = getActivePreviewToken();
+    if (!token) return null;
+    for (const assetKey of coverKeys(paper)) {
+      const url = previewAssetImageUrl(token, paper.id, assetKey);
+      try {
+        const resp = await fetch(url, { method: 'HEAD' });
+        if (resp.ok) {
+          return { kind: assetKey === 'page_1' ? 'page' : 'figure', url };
+        }
+      } catch {
+        // try next fallback key
+      }
+    }
+    return null;
+  }
   const cached = await withStore<PaperCover>('readonly', (store) => store.get(paper.id));
   if (cached) return cached;
   for (const assetKey of coverKeys(paper)) {
