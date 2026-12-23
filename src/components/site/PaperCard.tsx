@@ -6,6 +6,7 @@ import { shelfOf } from '../../lib/shelves';
 import { Cover } from './Cover';
 import { usePaperPlayback, type PaperPlayback } from './nowPlaying';
 import { PaperTrack } from './PaperTrack';
+import { QueueToggle } from './queue';
 
 function timeLabel(paper: PaperDocument, playback: PaperPlayback): string {
   if (shelfOf(paper) === 'read' && !playback.isPlaying) return 'Read';
@@ -58,6 +59,7 @@ function PaperCard({ paper }: { paper: PaperDocument }) {
               .filter(Boolean)
               .join(', ')}
           </span>
+          <QueueToggle paper={paper} />
         </div>
       </div>
     </article>
@@ -103,6 +105,7 @@ export function FeaturedPaper({ paper, eyebrow }: { paper: PaperDocument; eyebro
             </strong>
             <span className="quiet">{timeLabel(paper, playback)}</span>
           </span>
+          <QueueToggle paper={paper} />
         </div>
       </div>
     </article>

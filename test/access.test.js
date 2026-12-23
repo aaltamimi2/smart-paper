@@ -15,6 +15,8 @@ const OWNER = 'owner@example.com';
 const PROTECTED = [
   ['GET', '/api/auth/check'],
   ['POST', '/api/fetch-arxiv'],
+  ['POST', '/api/fetch-open-paper'],
+  ['POST', '/api/suggestions'],
   ['POST', '/api/papers/enrich'],
   ['POST', '/api/papers/compile'],
   ['POST', '/api/tts/elevenlabs'],

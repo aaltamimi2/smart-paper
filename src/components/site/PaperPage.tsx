@@ -14,6 +14,7 @@ import { CoverImage, FitMath } from './Cover';
 import { usePaperPlayback } from './nowPlaying';
 import { ErrorNote } from './PageHead';
 import { PlayIcon } from './PaperCard';
+import { QueueToggle } from './queue';
 import { useReading } from './reading';
 import { ReadingSheet } from './ReadingSheet';
 import { StarInput } from './Stars';
@@ -234,6 +235,7 @@ function PaperOverview({
             <button type="button" className="btn btn-lg" onClick={read}>
               {playback.isPlaying ? 'Read along' : 'Read'}
             </button>
+            <QueueToggle paper={paper} />
           </div>
           {!paper.isSample && !isPreview && <YourReading paper={paper} />}
         </div>

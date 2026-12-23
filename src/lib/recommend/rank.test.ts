@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { PaperDocument } from '../../types/paper.ts';
+import { rankPapers, searchGroups, searchPhrases, type Candidate } from './rank.ts';
+
+const NOW = Date.parse('2026-06-01');
+
+function paper(title: string, abstract: string, extra: Partial<PaperDocument> = {}): PaperDocument {
+  return { id: title, title, abstract, sourceRef: `${title}.pdf`, sourceType: 'pdf', progressSegmentIndex: 0, createdAt: NOW, updatedAt: NOW, segments: [], ...extra } as unknown as PaperDocument;
+}
+
+function candidate(ref: string, title: string, abstract: string, extra: Partial<Candidate> = {}): Candidate {
+  return { ref, source: 'arxiv', title, abstract, authors: 'A. Author', publishedOn: '2026-05-20', venue: 'arXiv', ...extra };
+}
+
+const folding = paper('Protein folding with diffusion models', 'Protein folding is hard. We use diffusion to sample protein folding pathways.');
+const transformer = paper('Attention mechanisms for machine translation', 'Attention mechanisms improve machine translation and replace recurrence.');
+
+const foldingNew = candidate('2605.00001', 'Sampling protein folding pathways', 'Diffusion samples protein folding pathways faster.');
+const translationNew = candidate('2605.00002', 'Sparse attention for machine translation', 'Sparse attention mechanisms speed up machine translation.');
+const unrelated = candidate('2605.00003', 'Galaxy clusters at high redshift', 'We measure galaxy clusters with a telescope.', { votes: 900 });
+const pool = [unrelated, translationNew, foldingNew];
+const refs = (papers: PaperDocument[], from = pool) => rankPapers(from, papers, NOW).map((r) => r.ref);
+
+test('a single paper is enough to choose by', () => {
+  assert.deepEqual(refs([folding]), ['2605.00001']);
+  assert.equal(rankPapers(pool, [{ ...folding, shelf: 'reading' }], NOW)[0].reason, 'Because you’re reading Protein folding with diffusion models');
+});
+
+test('an empty library gets the most popular papers', () => {
+  const picks = rankPapers(pool, [], NOW);
+  assert.equal(picks[0].ref, '2605.00003');
+  assert.equal(picks[0].reason, 'Popular with AI researchers now');
+});
+
+test('a paper being read outweighs one that waits', () => {
+  assert.equal(refs([{ ...folding, shelf: 'want' }, { ...transformer, shelf: 'reading' }])[0], '2605.00002');
+  assert.equal(refs([{ ...folding, shelf: 'reading' }, { ...transformer, shelf: 'want' }])[0], '2605.00001');
+});
+
+test('papers given up on or rated low do not steer the search or bring in similar ones', () => {
+  const library = [folding, { ...transformer, shelf: 'dropped' as const }];
+  assert.deepEqual(refs(library), ['2605.00001']);
+  assert.deepEqual(refs([folding, { ...transformer, shelf: 'read', rating: 1 }]), ['2605.00001']);
+  assert.equal(searchGroups(library, NOW).length, 1);
+});
+
+test('votes decide between equally close papers', () => {
+  const twin = { ...foldingNew, ref: '2605.00009', title: 'Protein folding pathways, sampling', votes: 80 };
+  assert.equal(refs([folding], [foldingNew, twin])[0], '2605.00009');
+});
+
+test('papers already in the library are left out, by ID in any version or by title', () => {
+  assert.deepEqual(refs([{ ...folding, sourceRef: '2605.00001v2' }]), []);
+  assert.deepEqual(refs([folding, paper('Sampling Protein Folding Pathways.', '')]), []);
+});
+
+test('the same paper from two archives is listed once', () => {
+  assert.equal(refs([folding], [foldingNew, { ...foldingNew, ref: 'PMC1', source: 'pmc' }]).length, 1);
+});
+
+test('one shelf paper does not crowd out the others', () => {
+  const many = Array.from({ length: 12 }, (_, i) =>
+    candidate(`2605.1${i}`, `Sampling protein folding pathways ${'abcdefghijkl'[i]}x`, 'Diffusion samples protein folding pathways.')
+  );
+  assert.ok(refs([folding, transformer], [...many, translationNew]).includes('2605.00002'));
+});
+
+test('search phrases name the subject, not the filler', () => {
+  const phrases = searchPhrases(folding);
+  assert.ok(phrases.includes('protein folding'));
+  for (const phrase of phrases) assert.match(phrase, /^[a-z0-9][a-z0-9 -]*[a-z0-9]$/);
+});
+
+test('nothing from a Word file is searched for, but it still counts in the ranking', () => {
+  const draft = { ...folding, sourceRef: 'my draft.docx' };
+  assert.deepEqual(searchGroups([draft], NOW), []);
+  assert.deepEqual(refs([draft]), ['2605.00001']);
+});

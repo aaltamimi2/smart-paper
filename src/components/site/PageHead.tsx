@@ -1,6 +1,7 @@
 import type { User } from 'firebase/auth';
 import { ArrowRight, Search, X } from 'lucide-react';
 import { readArxivId } from '../../lib/paperView';
+import { QueueButton } from './queue';
 import { AccountButton } from './SiteNav';
 
 interface PageHeadProps {
@@ -28,7 +29,8 @@ export function PageHead({
     <div className="page-head">
       <div className="page-title">
         <h1>{title}</h1>
-        <span className="only-phone">
+        <span className="only-phone head-actions">
+          <QueueButton />
           <AccountButton user={user} onOpenSettings={onOpenSettings} onSignIn={onSignIn} />
         </span>
       </div>

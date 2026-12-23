@@ -5,6 +5,7 @@ import { formatTimeMs } from '../lib/mathSpeech';
 import { SKIP_MS } from '../lib/playback/mediaSession';
 import type { PaperPlayer } from '../lib/playback/PaperPlayer';
 import { usePlaybackPosition } from '../lib/playback/usePaperPlayer';
+import { QueueButton } from './site/queue';
 
 interface TransportBarProps {
   player: PaperPlayer;
@@ -57,6 +58,7 @@ export function TransportBar({
       const target = e.target as HTMLElement;
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable) return;
+      if (target.closest('dialog')) return;
       const step = { ArrowLeft: -1, ArrowRight: 1 }[e.code];
       if (e.code === 'Space') player.toggle();
       else if (step) player.seekTo(player.getSnapshot().segmentIndex + step);
@@ -164,15 +166,18 @@ export function TransportBar({
           </button>
         </div>
 
-        <span className="transport-voice">
-          {isBuffering
-            ? 'Preparing…'
-            : source === 'browser'
-              ? 'Device voice'
-              : paper.isSample
-                ? 'Sample voice'
-                : 'Studio voice'}
-        </span>
+        <div className="transport-end">
+          <span className="transport-voice">
+            {isBuffering
+              ? 'Preparing…'
+              : source === 'browser'
+                ? 'Device voice'
+                : paper.isSample
+                  ? 'Sample voice'
+                  : 'Studio voice'}
+          </span>
+          <QueueButton className="btn btn-ghost btn-icon" />
+        </div>
       </div>
     </div>
   );
