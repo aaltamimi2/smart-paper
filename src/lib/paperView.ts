@@ -1,0 +1,133 @@
+import type { PaperDocument, PaperSegment } from '../types/paper';
+
+/** What a stretch of a paper's audio contains. */
+export type TrackKind = 'words' | 'equation' | 'figure';
+
+export interface TrackBar {
+  kind: TrackKind;
+  /** 0..1 */
+  height: number;
+  segmentIndex: number;
+}
+
+const ARXIV_INPUT =
+  /^\s*(?:https?:\/\/)?(?:www\.|export\.)?(?:arxiv\.org\/(?:abs|pdf|html)\/|arxiv:\s*)?(\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+(?:\.[a-z]{2})?\/\d{7}(?:v\d+)?)(?:\.pdf)?(?:[?#].*)?\s*$/i;
+
+/** The arXiv ID in a pasted link or ID, or null when the text is a search. */
+export function readArxivId(text: string): string | null {
+  return text.match(ARXIV_INPUT)?.[1] ?? null;
+}
+
+export function trackKind(segment: PaperSegment): TrackKind {
+  if (segment.type === 'equation') return 'equation';
+  if (segment.type === 'figure' || segment.type === 'table') return 'figure';
+  return 'words';
+}
+
+export function durationBetween(paper: PaperDocument, from: number, to: number): number {
+  return paper.segments.slice(from, to).reduce((sum, s) => sum + (s.estimatedDurationMs || 0), 0);
+}
+
+export function formatListenTime(ms: number): string {
+  const minutes = Math.round(ms / 60000);
+  if (minutes < 1) return '1 min';
+  if (minutes < 60) return `${minutes} min`;
+  const rest = minutes % 60;
+  return rest ? `${Math.floor(minutes / 60)} h ${rest} min` : `${Math.floor(minutes / 60)} h`;
+}
+
+export interface PaperProgress {
+  index: number;
+  fraction: number;
+  leftMs: number;
+  totalMs: number;
+  state: 'new' | 'started' | 'finished';
+  chapterTitle: string;
+}
+
+export function paperProgress(paper: PaperDocument, index = paper.progressSegmentIndex): PaperProgress {
+  const last = Math.max(0, paper.segments.length - 1);
+  const at = Math.min(Math.max(0, index || 0), last);
+  const totalMs = durationBetween(paper, 0, paper.segments.length);
+  const leftMs = durationBetween(paper, at, paper.segments.length);
+  return {
+    index: at,
+    fraction: totalMs > 0 ? (totalMs - leftMs) / totalMs : 0,
+    leftMs,
+    totalMs,
+    state: at === 0 ? 'new' : at >= last ? 'finished' : 'started',
+    chapterTitle: paper.segments[at]?.chapterTitle || '',
+  };
+}
+
+export function countKinds(paper: PaperDocument): { equations: number; figures: number; tables: number } {
+  const counts = { equations: 0, figures: 0, tables: 0 };
+  for (const s of paper.segments) {
+    if (s.type === 'equation') counts.equations += 1;
+    else if (s.type === 'figure') counts.figures += 1;
+    else if (s.type === 'table') counts.tables += 1;
+  }
+  return counts;
+}
+
+export function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+/** "Ashish Vaswani, Noam Shazeer +6", so a long author list fits on a card. */
+export function shortAuthors(authors: string, keep = 2): string {
+  const names = authors.split(/,\s*|\s+and\s+/).map((n) => n.trim()).filter(Boolean);
+  if (names.length <= keep + 1) return names.join(', ');
+  return `${names.slice(0, keep).join(', ')} +${names.length - keep}`;
+}
+
+/**
+ * The paper as a strip of equal time slices. A slice holding an equation or a
+ * figure stands tall in its own colour. Plain text is as tall as its passage is long.
+ */
+export function buildTrack(paper: PaperDocument, count: number): TrackBar[] {
+  const segments = paper.segments;
+  const total = durationBetween(paper, 0, segments.length);
+  if (!total) return [];
+  const longest = Math.max(...segments.map((s) => s.estimatedDurationMs || 0));
+  const step = total / count;
+  const bars: TrackBar[] = [];
+  let first = 0;
+  let firstStart = 0;
+  for (let i = 0; i < count; i += 1) {
+    const from = i * step;
+    const to = from + step;
+    while (first < segments.length - 1 && firstStart + segments[first].estimatedDurationMs <= from + 0.5) {
+      firstStart += segments[first].estimatedDurationMs;
+      first += 1;
+    }
+    let pick = first;
+    let start = firstStart;
+    for (let s = first; s < segments.length && start < to - 0.5; s += 1) {
+      if (rank(segments[s]) > rank(segments[pick])) pick = s;
+      start += segments[s].estimatedDurationMs;
+    }
+    const kind = trackKind(segments[pick]);
+    const words = 0.22 + 0.36 * ((segments[pick].estimatedDurationMs || 0) / longest);
+    bars.push({
+      kind,
+      height: kind === 'figure' ? 1 : kind === 'equation' ? 0.8 : words,
+      segmentIndex: pick,
+    });
+  }
+  return bars;
+}
+
+function rank(segment: PaperSegment): number {
+  return { words: 0, equation: 1, figure: 2 }[trackKind(segment)];
+}
+
+/** Papers whose title, authors or venue hold every word typed, or null when nothing was typed. */
+export function searchPapers(papers: PaperDocument[], query: string): PaperDocument[] | null {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0 || readArxivId(query)) return null;
+  return papers.filter((paper) => {
+    const text = `${paper.title} ${paper.authors} ${paper.venue}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}

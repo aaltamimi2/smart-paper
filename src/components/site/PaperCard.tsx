@@ -1,0 +1,109 @@
+import { Pause, Play } from 'lucide-react';
+import type { PaperDocument } from '../../types/paper';
+import { countKinds, formatListenTime, plural, shortAuthors } from '../../lib/paperView';
+import { go } from '../../lib/route';
+import { Cover } from './Cover';
+import { usePaperPlayback, type PaperPlayback } from './nowPlaying';
+import { PaperTrack } from './PaperTrack';
+
+function timeLabel(playback: PaperPlayback): string {
+  if (playback.state === 'finished') return 'Finished';
+  if (playback.state === 'started') return `${formatListenTime(playback.leftMs)} left`;
+  return formatListenTime(playback.totalMs);
+}
+
+function listenLabel(paper: PaperDocument, playback: PaperPlayback): string {
+  if (playback.isPlaying) return `Pause ${paper.title}`;
+  return `${playback.state === 'started' ? 'Resume' : 'Listen to'} ${paper.title}`;
+}
+
+export function PlayIcon({ playing, size }: { playing: boolean; size: number }) {
+  return playing ? <Pause size={size} fill="currentColor" /> : <Play size={size} fill="currentColor" />;
+}
+
+function TitleLink({ paper }: { paper: PaperDocument }) {
+  return (
+    <button type="button" className="cover-link" onClick={() => go({ screen: 'paper', paperId: paper.id })}>
+      {paper.title}
+    </button>
+  );
+}
+
+function PaperCard({ paper }: { paper: PaperDocument }) {
+  const playback = usePaperPlayback(paper);
+  const counts = countKinds(paper);
+  const visuals = counts.figures + counts.tables;
+  return (
+    <article className="card paper-tile">
+      <Cover paper={paper} />
+      <div className="tile-text">
+        <h3>
+          <TitleLink paper={paper} />
+        </h3>
+        <p className="quiet one-line">{shortAuthors(paper.authors)}</p>
+        <PaperTrack paper={paper} fraction={playback.fraction} bars={56} />
+        <div className="tile-foot">
+          <button
+            type="button"
+            className="listen-pill"
+            onClick={() => playback.onListen(paper)}
+            aria-label={listenLabel(paper, playback)}
+          >
+            <PlayIcon playing={playback.isPlaying} size={16} />
+            {timeLabel(playback)}
+          </button>
+          <span className="quiet one-line">
+            {[counts.equations && plural(counts.equations, 'equation'), visuals && plural(visuals, 'figure')]
+              .filter(Boolean)
+              .join(', ')}
+          </span>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+export function PaperGrid({ papers, empty }: { papers: PaperDocument[]; empty?: string }) {
+  if (papers.length === 0) return <p className="empty-line quiet">{empty}</p>;
+  return (
+    <div className="paper-grid">
+      {papers.map((paper) => (
+        <PaperCard key={paper.id} paper={paper} />
+      ))}
+    </div>
+  );
+}
+
+/** One paper, large, with its figure and its whole track. */
+export function FeaturedPaper({ paper, eyebrow }: { paper: PaperDocument; eyebrow: string }) {
+  const playback = usePaperPlayback(paper);
+  return (
+    <article className="card featured">
+      <Cover paper={paper} />
+      <div className="featured-text">
+        <p className="quiet">{eyebrow}</p>
+        <h2>
+          <TitleLink paper={paper} />
+        </h2>
+        <p className="quiet one-line">{shortAuthors(paper.authors)}</p>
+        <PaperTrack paper={paper} fraction={playback.fraction} bars={84} size="large" />
+        <div className="featured-foot">
+          <button
+            type="button"
+            className="play-disc"
+            onClick={() => playback.onListen(paper)}
+            aria-label={listenLabel(paper, playback)}
+          >
+            <PlayIcon playing={playback.isPlaying} size={26} />
+          </button>
+          <span className="featured-where">
+            <strong className="one-line">
+              {playback.state === 'started' ? playback.chapterTitle : 'From the beginning'}
+            </strong>
+            <span className="quiet">{timeLabel(playback)}</span>
+          </span>
+        </div>
+      </div>
+    </article>
+  );
+}

@@ -1,0 +1,61 @@
+import { useSyncExternalStore } from 'react';
+
+/** Screens live in the URL hash, so the phone's back gesture moves between them. */
+export type Route =
+  | { screen: 'home' }
+  | { screen: 'library' }
+  | { screen: 'paper'; paperId: string }
+  | { screen: 'read'; paperId: string };
+
+const CHANGE = 'smart-paper-route';
+
+export function parseRoute(hash: string): Route {
+  const [first, id, last] = hash.replace(/^#\/?/, '').split('/');
+  if (first === 'library') return { screen: 'library' };
+  if (first === 'paper' && id) {
+    try {
+      const paperId = decodeURIComponent(id);
+      return last === 'read' ? { screen: 'read', paperId } : { screen: 'paper', paperId };
+    } catch {
+      return { screen: 'home' };
+    }
+  }
+  return { screen: 'home' };
+}
+
+export function routeHash(route: Route): string {
+  if (route.screen === 'library') return '#/library';
+  if (route.screen === 'paper') return `#/paper/${encodeURIComponent(route.paperId)}`;
+  if (route.screen === 'read') return `#/paper/${encodeURIComponent(route.paperId)}/read`;
+  return '#/';
+}
+
+function depth(): number {
+  return Number(history.state?.depth) || 0;
+}
+
+export function go(route: Route, options: { replace?: boolean } = {}): void {
+  const hash = routeHash(route);
+  if (hash === (location.hash || '#/')) return;
+  if (options.replace) history.replaceState({ depth: depth() }, '', hash);
+  else history.pushState({ depth: depth() + 1 }, '', hash);
+  window.dispatchEvent(new Event(CHANGE));
+  window.scrollTo(0, 0);
+}
+
+/** Go back inside the app, or to the fallback when this page was opened directly. */
+export function goBack(fallback: Route): void {
+  if (depth() > 0) history.back();
+  else go(fallback, { replace: true });
+}
+
+function subscribe(onChange: () => void): () => void {
+  const events = ['popstate', 'hashchange', CHANGE];
+  events.forEach((name) => window.addEventListener(name, onChange));
+  return () => events.forEach((name) => window.removeEventListener(name, onChange));
+}
+
+export function useRoute(): Route {
+  const hash = useSyncExternalStore(subscribe, () => location.hash);
+  return parseRoute(hash);
+}

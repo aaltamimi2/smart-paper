@@ -68,6 +68,7 @@ export interface PaperSegment {
   blockId?: string;
   /** The paragraph resumes after a displayed equation */
   continuesBlock?: boolean;
+  /** 1 for a section, 2 for a subsection, 3 for anything deeper */
   headingLevel?: 1 | 2 | 3;
   isFootnote?: boolean;
   estimatedDurationMs: number;
