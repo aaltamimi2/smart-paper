@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { FileUp, X } from 'lucide-react';
 import { getStandaloneBrowserUrl } from '../../lib/firebase';
+import { isWordFile } from '../../lib/wordProcessor';
 
 interface AuthNoticeProps {
   notice: { message: string; showStandaloneLink?: boolean };
@@ -23,11 +24,11 @@ export function AuthNotice({ notice, onDismiss }: AuthNoticeProps) {
   );
 }
 
-/** Accepts a PDF dropped anywhere on the page. */
-export function DropAnywhere({ disabled, onUploadPdf }: { disabled: boolean; onUploadPdf: (file: File) => void }) {
+/** Accepts a PDF or a Word file dropped anywhere on the page. */
+export function DropAnywhere({ disabled, onUploadFile }: { disabled: boolean; onUploadFile: (file: File) => void }) {
   const [dragging, setDragging] = useState(false);
-  const handlers = useRef({ disabled, onUploadPdf });
-  handlers.current = { disabled, onUploadPdf };
+  const handlers = useRef({ disabled, onUploadFile });
+  handlers.current = { disabled, onUploadFile };
 
   useEffect(() => {
     let depth = 0;
@@ -49,9 +50,9 @@ export function DropAnywhere({ disabled, onUploadPdf }: { disabled: boolean; onU
       depth = 0;
       setDragging(false);
       const file = Array.from(e.dataTransfer?.files ?? []).find(
-        (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
+        (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf') || isWordFile(f)
       );
-      if (file && !handlers.current.disabled) handlers.current.onUploadPdf(file);
+      if (file && !handlers.current.disabled) handlers.current.onUploadFile(file);
     };
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragleave', leave);
@@ -69,7 +70,7 @@ export function DropAnywhere({ disabled, onUploadPdf }: { disabled: boolean; onU
   return (
     <div className="drop-anywhere">
       <FileUp size={40} />
-      <strong>Drop the PDF to add it</strong>
+      <strong>Drop the file to add it</strong>
     </div>
   );
 }

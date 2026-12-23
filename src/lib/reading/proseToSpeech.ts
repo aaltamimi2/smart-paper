@@ -1,4 +1,5 @@
 import { texToSpeech } from './texToSpeech.ts';
+import { typedMathToSpeech } from './typedMath.ts';
 
 const GREEK: Record<string, string> = { α: 'alpha', β: 'beta', γ: 'gamma', δ: 'delta', ε: 'epsilon', θ: 'theta', λ: 'lambda', μ: 'mu', π: 'pi', σ: 'sigma', τ: 'tau', φ: 'phi', χ: 'chi', ω: 'omega', Δ: 'delta', Σ: 'sigma', Ω: 'omega' };
 
@@ -11,6 +12,7 @@ const LABELS: [RegExp, string][] = [
   [/§\s*(?=[\dA-Z])/g, 'Section '],
 ];
 
+const LINK = /https?:\/\/\S+[^\s.,;:)]/g;
 const YEAR = '(?:1[89]|20)\\d\\d[a-z]?';
 
 /**
@@ -24,6 +26,7 @@ export function proseToSpeech(text: string): string {
     formulas.push(texToSpeech(tex));
     return `\uE000${formulas.length - 1}\uE001`;
   });
+  out = typedMathToSpeech(out.replace(LINK, 'the linked address'));
 
   // "as in [7]" needs its object; everywhere else a citation mark is silent
   const numbers = '\\[\\s*[1-9]\\d{0,3}[a-z]?(?:\\s*[,;–-]\\s*[1-9]\\d{0,3}[a-z]?)*\\s*\\]';
@@ -42,7 +45,6 @@ export function proseToSpeech(text: string): string {
     .replace(/(?<=[\p{L}.,;:)”"])\^[\d∗*†‡§¶,\s]+/gu, ' ');
 
   out = out
-    .replace(/https?:\/\/\S+[^\s.,;:)]/g, 'the linked address')
     .replace(/\bet\s+al\.?,?/gi, 'and colleagues')
     .replace(/\be\.\s?g\.,?/gi, 'for example,')
     .replace(/\bi\.\s?e\.,?/gi, 'that is,')

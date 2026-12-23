@@ -24,8 +24,11 @@ function katexHtml(tex: string, displayMode: boolean): string | null {
 /** Citation numbers printed as superscripts reach the text as "word.^12,13". */
 const raised = (html: string) => html.replace(/\^(\d+(?:[,−–-]\d+)*|[*†‡])/g, '<sup>$1</sup>');
 
+/** Money is stored with a wide dollar sign, because an ordinary one marks mathematics. */
+const money = (html: string) => html.replace(/＄/g, '$');
+
 const partHtml = (part: { math: boolean; text: string }) =>
-  part.math ? (katexHtml(part.text, false) ?? `<code>${escapeHtml(part.text)}</code>`) : raised(escapeHtml(part.text));
+  part.math ? (katexHtml(part.text, false) ?? `<code>${escapeHtml(part.text)}</code>`) : money(raised(escapeHtml(part.text)));
 
 export const textHtml = (text: string) => splitMath(text).map(partHtml).join('');
 

@@ -34,6 +34,7 @@ import {
 } from './lib/previewClient';
 import { go, goBack, useRoute } from './lib/route';
 import { compilePdfIntoPaper } from './lib/pdfProcessor';
+import { compileWordIntoPaper, isWordFile } from './lib/wordProcessor';
 import { SAMPLE_PAPER, SAMPLE_PAPER_ASSETS } from './lib/samplePaper';
 import {
   DEFAULT_SETTINGS,
@@ -452,17 +453,23 @@ export function App() {
   );
 
   const runCompilationPipeline = useCallback(
-    async (pdfBytes: ArrayBuffer, filename: string, sourceType: 'pdf' | 'arxiv', sourceRef: string) => {
+    async (bytes: ArrayBuffer, filename: string, sourceType: 'pdf' | 'arxiv', sourceRef: string, isWord = false) => {
       setErrorMessage(null);
       const signedUser = await ensureSignedInUser();
       if (!signedUser) return;
 
       try {
-        const { paper, assets } = await compilePaper(
-          signedUser,
-          { pdfBytes, filename, sourceType, sourceRef },
-          setCompileProgress
-        );
+        const { paper, assets } = isWord
+          ? await compileWordIntoPaper({
+              bytes,
+              filename,
+              ownerId: signedUser.uid,
+              mathMode: settings.mathMode,
+              figureInterludes: settings.figureInterludes,
+              skipBoilerplate: settings.skipBoilerplate,
+              onProgress: setCompileProgress,
+            })
+          : await compilePaper(signedUser, { pdfBytes: bytes, filename, sourceType, sourceRef }, setCompileProgress);
 
         const assetMap: Record<string, PaperAssetRecord> = {};
         for (const a of assets) assetMap[a.assetKey] = a;
@@ -492,18 +499,18 @@ export function App() {
           );
         });
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Failed to compile PDF.';
+        const msg = err instanceof Error ? err.message : 'This file could not be read.';
         setErrorMessage(msg);
         setCompileProgress({ stage: 'error', label: 'This paper could not be opened', detail: msg, percent: 0 });
       }
     },
-    [compilePaper, ensureSignedInUser]
+    [compilePaper, ensureSignedInUser, settings.figureInterludes, settings.mathMode, settings.skipBoilerplate]
   );
 
-  const handleUploadPdfFile = useCallback(
+  const handleUploadFile = useCallback(
     async (file: File) => {
       const buffer = await file.arrayBuffer();
-      await runCompilationPipeline(buffer, file.name, 'pdf', file.name);
+      await runCompilationPipeline(buffer, file.name, 'pdf', file.name, isWordFile(file));
     },
     [runCompilationPipeline]
   );
@@ -863,12 +870,12 @@ export function App() {
     },
     [handleSubmitArxiv]
   );
-  const uploadPdf = useCallback(
+  const uploadFile = useCallback(
     (file: File) => {
       go({ screen: 'home' });
-      void handleUploadPdfFile(file);
+      void handleUploadFile(file);
     },
-    [handleUploadPdfFile]
+    [handleUploadFile]
   );
 
   const isAdding = !['idle', 'done', 'error'].includes(compileProgress.stage);
@@ -1010,7 +1017,7 @@ export function App() {
           {!isReading && activePaper && player && routePaper?.id !== activePaper.id && (
             <MiniPlayer paper={activePaper} overTabs={route.screen !== 'paper'} />
           )}
-          {!isReading && !isPreview && <DropAnywhere disabled={isAdding} onUploadPdf={uploadPdf} />}
+          {!isReading && !isPreview && <DropAnywhere disabled={isAdding} onUploadFile={uploadFile} />}
 
           {finishedPaper && (
             <FinishSheet
@@ -1032,7 +1039,7 @@ export function App() {
             <AddSheet
               settings={settings}
               onUpdateSettings={updateSettings}
-              onUploadPdf={uploadPdf}
+              onUploadFile={uploadFile}
               onImportArxiv={importArxiv}
               onClose={() => setAddOpen(false)}
             />

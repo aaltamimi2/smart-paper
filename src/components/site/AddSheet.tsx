@@ -2,17 +2,18 @@ import { useRef, useState } from 'react';
 import { ArrowRight, FileUp } from 'lucide-react';
 import type { UserSettings } from '../../types/paper';
 import { readArxivId } from '../../lib/paperView';
+import { WORD_ACCEPT } from '../../lib/wordProcessor';
 import { Sheet } from './Sheet';
 
 interface AddSheetProps {
   settings: UserSettings;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
-  onUploadPdf: (file: File) => void;
+  onUploadFile: (file: File) => void;
   onImportArxiv: (input: string) => void;
   onClose: () => void;
 }
 
-export function AddSheet({ settings, onUpdateSettings, onUploadPdf, onImportArxiv, onClose }: AddSheetProps) {
+export function AddSheet({ settings, onUpdateSettings, onUploadFile, onImportArxiv, onClose }: AddSheetProps) {
   const fileInput = useRef<HTMLInputElement | null>(null);
   const [link, setLink] = useState('');
   const [problem, setProblem] = useState('');
@@ -57,21 +58,21 @@ export function AddSheet({ settings, onUpdateSettings, onUploadPdf, onImportArxi
 
       <input
         ref={fileInput}
-        id="pdf-file-input"
+        id="paper-file-input"
         type="file"
-        accept="application/pdf,.pdf"
+        accept={`application/pdf,.pdf,${WORD_ACCEPT}`}
         hidden
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = '';
           if (!file) return;
           onClose();
-          onUploadPdf(file);
+          onUploadFile(file);
         }}
       />
       <button type="button" className="pick-file" onClick={() => fileInput.current?.click()}>
         <FileUp size={26} />
-        <strong>Choose a PDF</strong>
+        <strong>Choose a PDF or Word file</strong>
         <span className="only-wide">You can also drop one anywhere on the page.</span>
       </button>
 

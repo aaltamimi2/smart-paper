@@ -122,6 +122,9 @@ function rank(segment: PaperSegment): number {
   return { words: 0, equation: 1, figure: 2 }[trackKind(segment)];
 }
 
+/** A Word document has no pages until Word lays it out, so its page numbers mean nothing. */
+export const hasPages = (paper: PaperDocument) => paper.sourceType === 'arxiv' || !/\.do[ct][xm]?$/i.test(paper.sourceRef);
+
 /** Papers whose title, authors or venue hold every word typed, or null when nothing was typed. */
 export function searchPapers(papers: PaperDocument[], query: string): PaperDocument[] | null {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
