@@ -11,28 +11,31 @@ rules_version = '2';
 // - Collection paper_assets (ID: paperId__assetKey) -> ownerId: string (immutable, <=128), paperId: string (immutable, <=128),
 //   assetKey: string (immutable, 1..128), kind: string ('page'|'figure'|'table'), pageNumber: number (1..500),
 //   dataUrl: string (1..750000, data:image/...), width: number (1..4096), height: number (1..4096), createdAt: number (>0, immutable).
-// - Collection paper_audio (ID: paperId__segmentId__voiceId) -> ownerId: string (immutable, <=128), paperId: string (immutable, <=128),
+// - Collection paper_audio (ID: paperId__segmentId__voiceId__modelId) -> ownerId: string (immutable, <=128), paperId: string (immutable, <=128),
 //   segmentId: string (immutable, 1..128), voiceId: string (immutable, 1..128), modelId: string (1..128),
 //   mimeType: string ('audio/mpeg'|'audio/mp3'|'audio/wav'|'audio/ogg'), audioBase64: string (1..800000),
 //   durationMs: number (100..600000), wordTimings: list (<=1500), createdAt: number (>0, immutable).
 //
-// Access Matrix:
-// - papers: get/list/delete -> owner only (resource.data.ownerId == request.auth.uid);
-//   create -> authenticated owner (ownerId == request.auth.uid, progressSegmentIndex == 0);
-//   update -> owner only (immutable: ownerId, createdAt, sourceType, sourceRef).
-// - paper_assets: get/list/delete -> owner only; create -> owner of parent paper; update -> denied (immutable).
-// - paper_audio: get/list/delete -> owner only; create -> owner of parent paper;
-//   update -> owner only (immutable: ownerId, paperId, segmentId, voiceId, createdAt).
-// - All other paths -> denied by default.
+// Access Matrix (Private Single-Owner Instance):
+// - Allowed principal: verified Google account 'altamimialim1@gmail.com' (email_verified == true) AND matching ownerId == request.auth.uid.
+// - papers: get/list/delete -> allowlisted owner only (resource.data.ownerId == request.auth.uid);
+//   create -> allowlisted owner (ownerId == request.auth.uid, progressSegmentIndex == 0);
+//   update -> allowlisted owner only (immutable: ownerId, createdAt, sourceType, sourceRef).
+// - paper_assets: get/list/delete -> allowlisted owner only; create -> allowlisted owner of parent paper; update -> denied (immutable).
+// - paper_audio: get/list/delete -> allowlisted owner only; create -> allowlisted owner of parent paper;
+//   update -> allowlisted owner only (immutable: ownerId, paperId, segmentId, voiceId, createdAt).
+// - All other accounts and all other paths -> denied by default.
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isAuthenticated() {
-      return request.auth != null;
+    function isAllowedOwner() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'altamimialim1@gmail.com';
     }
 
     function isDocOwner() {
-      return isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      return isAllowedOwner() && resource.data.ownerId == request.auth.uid;
     }
 
     function areImmutableFieldsUnchanged(fields) {
@@ -96,7 +99,7 @@ service cloud.firestore {
         && data.kind in ['page', 'figure', 'table']
         && data.pageNumber is number && data.pageNumber >= 1 && data.pageNumber <= 500
         && data.dataUrl is string && data.dataUrl.size() > 0 && data.dataUrl.size() <= 750000
-        && data.dataUrl.matches('^data:image/.*')
+        && data.dataUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,.*')
         && data.width is number && data.width >= 1 && data.width <= 4096
         && data.height is number && data.height >= 1 && data.height <= 4096
         && data.createdAt is number && data.createdAt > 0;
@@ -125,7 +128,7 @@ service cloud.firestore {
 
     match /papers/{paperId} {
       allow get, list: if isDocOwner();
-      allow create: if isAuthenticated()
+      allow create: if isAllowedOwner()
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.progressSegmentIndex == 0
         && isValidPaper(request.resource.data);
@@ -138,7 +141,7 @@ service cloud.firestore {
 
     match /paper_assets/{assetId} {
       allow get, list: if isDocOwner();
-      allow create: if isAuthenticated()
+      allow create: if isAllowedOwner()
         && request.resource.data.ownerId == request.auth.uid
         && isValidPaperAsset(request.resource.data)
         && ownsParentPaper(request.resource.data.paperId);
@@ -148,7 +151,7 @@ service cloud.firestore {
 
     match /paper_audio/{chunkId} {
       allow get, list: if isDocOwner();
-      allow create: if isAuthenticated()
+      allow create: if isAllowedOwner()
         && request.resource.data.ownerId == request.auth.uid
         && isValidPaperAudio(request.resource.data)
         && ownsParentPaper(request.resource.data.paperId);

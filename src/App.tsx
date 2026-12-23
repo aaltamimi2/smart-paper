@@ -90,29 +90,58 @@ export function App() {
       .catch(() => {});
   }, []);
 
-  // Auth listener + owner-scoped Firestore subscription (strictly gated inside onAuthStateChanged)
+  const verifyOwnerAccess = useCallback(async (candidate: User): Promise<boolean> => {
+    try {
+      const token = await candidate.getIdToken();
+      const resp = await fetch('/api/auth/check', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (resp.ok) return true;
+      const errBody = await resp.json().catch(() => ({}));
+      await signOutUser().catch(() => {});
+      setUser(null);
+      setPapers([]);
+      setAuthNotice({
+        message:
+          errBody.error ||
+          'This private Smart Paper instance is restricted to the owner account. You have been signed out.',
+      });
+      return false;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  // Auth listener + owner-scoped Firestore subscription (strictly gated on verified owner account)
   useEffect(() => {
     let unsubPapers: (() => void) | null = null;
+    let cancelled = false;
     const unsubAuth = onAuthStateChanged(auth, (nextUser) => {
       unsubPapers?.();
       unsubPapers = null;
-      setUser(nextUser);
       if (!nextUser) {
+        setUser(null);
         setPapers([]);
         return;
       }
-      setAuthNotice(null);
-      unsubPapers = subscribeUserPapers(
-        nextUser.uid,
-        (list) => setPapers(list),
-        (msg) => setErrorMessage(`Could not sync library: ${msg}`)
-      );
+      void (async () => {
+        const ok = await verifyOwnerAccess(nextUser);
+        if (cancelled || !ok) return;
+        setUser(nextUser);
+        setAuthNotice(null);
+        unsubPapers = subscribeUserPapers(
+          nextUser.uid,
+          (list) => setPapers(list),
+          (msg) => setErrorMessage(`Could not sync library: ${msg}`)
+        );
+      })();
     });
     return () => {
+      cancelled = true;
       unsubPapers?.();
       unsubAuth();
     };
-  }, []);
+  }, [verifyOwnerAccess]);
 
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     setSettings((prev) => {
@@ -127,7 +156,10 @@ export function App() {
   }, []);
 
   const ensureSignedInUser = useCallback(async (): Promise<User | null> => {
-    if (auth.currentUser) return auth.currentUser;
+    if (auth.currentUser) {
+      const ok = await verifyOwnerAccess(auth.currentUser);
+      return ok ? auth.currentUser : null;
+    }
     if (isEmbeddedWebview()) {
       setAuthNotice({
         message: 'Sign-in popups cannot open inside an embedded preview. Open Smart Paper in a standalone browser tab to sign in and save papers.',
@@ -136,6 +168,8 @@ export function App() {
     }
     const res = await signInWithGoogle();
     if (res.user) {
+      const ok = await verifyOwnerAccess(res.user);
+      if (!ok) return null;
       setAuthNotice(null);
       return res.user;
     }
@@ -146,7 +180,7 @@ export function App() {
       });
     }
     return null;
-  }, []);
+  }, [verifyOwnerAccess]);
 
   const handleOpenPaper = useCallback(
     async (paper: PaperDocument) => {
