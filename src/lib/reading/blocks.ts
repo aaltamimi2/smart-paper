@@ -27,7 +27,7 @@ export interface ReadingBlock {
 
 /** What happened to every word on the pages, so a loss can't go unnoticed. */
 export interface ReadingAudit {
-  source: 'pdf' | 'arxiv-html';
+  source: 'pdf' | 'arxiv-html' | 'word';
   totalWords: number;
   /** Words that are read aloud or shown as text */
   readWords: number;

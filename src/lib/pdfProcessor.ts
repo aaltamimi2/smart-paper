@@ -140,7 +140,7 @@ async function readFromArxiv(id: string, fromPdf: ReadingDocument, idToken: stri
 
 /* ---------------------------------------------------------------- pictures */
 
-type Picture = Pick<PaperAssetRecord, 'dataUrl' | 'width' | 'height'>;
+export type Picture = Pick<PaperAssetRecord, 'dataUrl' | 'width' | 'height'>;
 
 async function renderPage(pdf: pdfjsLib.PDFDocumentProxy, n: number, targetWidth: number): Promise<HTMLCanvasElement> {
   const page = await pdf.getPage(n);
@@ -158,7 +158,7 @@ async function renderPage(pdf: pdfjsLib.PDFDocumentProxy, n: number, targetWidth
 }
 
 /** Phones run out of canvas memory unless it is given back at once */
-function release(canvas: HTMLCanvasElement): void {
+export function release(canvas: HTMLCanvasElement): void {
   canvas.width = 0;
   canvas.height = 0;
 }
@@ -194,7 +194,7 @@ function cutOut(page: HTMLCanvasElement, crop: Crop): Picture | null {
   return toPicture(page, x + cx, y + cy, Math.min(w, right + pad) - cx, Math.min(h, bottom + pad) - cy, 1600, 0.88);
 }
 
-function toPicture(source: HTMLCanvasElement, x: number, y: number, w: number, h: number, maxWidth: number, quality: number): Picture {
+export function toPicture(source: HTMLCanvasElement, x: number, y: number, w: number, h: number, maxWidth: number, quality: number): Picture {
   const out = document.createElement('canvas');
   let scale = Math.min(1, maxWidth / w);
   for (let attempt = 0; ; attempt++) {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookText, MessageSquare, Send, Sigma, X } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument } from '../types/paper';
+import { hasPages } from '../lib/paperView';
 import {
   formatTimeMs,
   renderDisplayEquationHtml,
@@ -219,7 +220,8 @@ export function CompanionDrawer({
                     >
                       <div className="segment-row-head">
                         <span>
-                          {segmentTimestamps[idx]} · p.{seg.pageNumber}
+                          {segmentTimestamps[idx]}
+                          {hasPages(paper) && ` · p.${seg.pageNumber}`}
                         </span>
                         <span
                           className={`chip ${
