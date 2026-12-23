@@ -6,7 +6,10 @@ const DAY_MS = 86_400_000;
 const TIMEOUT_MS = 20_000;
 const CACHE_MS = 12 * 3600_000;
 const CACHE_ENTRIES = 40;
-const PER_SEARCH = 40;
+const PER_ARXIV_SEARCH = 100;
+/** Fewer, because each one's PDF is looked up */
+const PER_JOURNAL_SEARCH = 40;
+const POPULAR_PAGES = 3;
 /** arXiv has no citation counts, so only the newest work is wanted; journals need time to be cited */
 const ARXIV_DAYS = 60;
 const JOURNAL_DAYS = 180;
@@ -68,7 +71,7 @@ function searchArxiv(phrases, now) {
   const params = new URLSearchParams({
     search_query: `(${words}) AND submittedDate:[${since}0000 TO ${until}0000]`,
     sortBy: 'relevance',
-    max_results: String(PER_SEARCH),
+    max_results: String(PER_ARXIV_SEARCH),
   });
   const result = arxivTurn.then(async () => {
     const response = await get(`https://export.arxiv.org/api/query?${params}`);
@@ -102,7 +105,7 @@ async function searchJournals(phrases, now) {
     query: `(${words}) AND OPEN_ACCESS:Y AND IN_PMC:Y AND FIRST_PDATE:[${day(now - JOURNAL_DAYS * DAY_MS)} TO ${day(now)}]`,
     format: 'json',
     resultType: 'core',
-    pageSize: String(PER_SEARCH),
+    pageSize: String(PER_JOURNAL_SEARCH),
   });
   const response = await get(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?${params}`);
   const found = readEuropePmc(await response.json());
@@ -128,9 +131,15 @@ export function readDailyPapers(list) {
 }
 
 /** Papers that Hugging Face readers are voting for now. Nearly all are about AI. */
-async function popularPapers() {
-  const response = await get('https://huggingface.co/api/daily_papers?sort=trending&limit=100');
-  return readDailyPapers(await response.json());
+async function popularPapers(now) {
+  const pages = await Promise.all(
+    Array.from({ length: POPULAR_PAGES }, async (_, p) =>
+      (await get(`https://huggingface.co/api/daily_papers?sort=trending&limit=100&p=${p}`)).json()
+    )
+  );
+  const since = day(now - ARXIV_DAYS * DAY_MS);
+  // The list also brings back older papers that people have found again
+  return pages.flatMap(readDailyPapers).filter((p) => p.publishedOn >= since);
 }
 
 /** The same paper can come back from several searches; its vote count must survive */
@@ -142,7 +151,7 @@ function mergeByRef(papers) {
 
 async function collect(groups) {
   const now = Date.now();
-  const searches = [popularPapers(), ...groups.flatMap((g) => [searchArxiv(g, now), searchJournals(g, now)])];
+  const searches = [popularPapers(now), ...groups.flatMap((g) => [searchArxiv(g, now), searchJournals(g, now)])];
   const settled = await Promise.allSettled(searches);
   const failures = settled.filter((s) => s.status === 'rejected');
   for (const f of failures) console.warn('A search for suggestions failed:', f.reason?.message);

@@ -19,7 +19,7 @@ const EUROPE = {
     ],
   },
 };
-const DAILY = [{ paper: { id: '2605.01234', title: 'Folding', summary: 'S', authors: [{ name: 'Ann One' }], publishedAt: '2026-05-10T00:00:00Z', upvotes: 42 } }, { paper: null }];
+const DAILY = [{ paper: { id: '2605.01234', title: 'Folding', summary: 'S', authors: [{ name: 'Ann One' }], publishedAt: new Date().toISOString(), upvotes: 42 } }, { paper: null }];
 
 const realFetch = globalThis.fetch;
 let asked = [];

@@ -77,3 +77,19 @@ test('nothing from a Word file is searched for, but it still counts in the ranki
   assert.deepEqual(searchGroups([draft], NOW), []);
   assert.deepEqual(refs([draft]), ['2605.00001']);
 });
+
+test('old papers are not suggested, however popular', () => {
+  assert.deepEqual(refs([folding], [{ ...foldingNew, publishedOn: '2023-10-14', votes: 500 }]), []);
+});
+
+test('a title of common words still gives phrases, from the abstract', () => {
+  const phrases = searchPhrases(paper('Attention Is All You Need', transformer.abstract));
+  assert.ok(phrases.includes('attention mechanisms') && phrases.includes('machine translation'));
+});
+
+test('a library paper saved under its file name is not suggested back', () => {
+  const unnamed = paper('acs.jctc.0c00000', `This article is licensed under CC-BY 4.0 ABSTRACT: ${foldingNew.abstract}`);
+  const picks = rankPapers([foldingNew, { ...foldingNew, ref: 'PMC9', title: 'Folding of a membrane protein', abstract: 'We watch a membrane protein folding.' }], [unnamed], NOW);
+  assert.deepEqual(picks.map((p) => p.ref), ['PMC9']);
+  assert.equal(picks[0].reason, 'Because you want to read one of your papers');
+});
