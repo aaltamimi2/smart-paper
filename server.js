@@ -27,15 +27,17 @@ const adminApp =
 const adminAuth = getAuth(adminApp);
 
 const app = express();
-app.use(express.json({ limit: '35mb' }));
 
-const DEFAULT_ALLOWED_EMAILS = ['altamimialim1@gmail.com'];
+// Who may use the API comes only from the server's configuration. With nothing configured, nobody can.
 const ALLOWED_EMAILS = new Set(
-  (process.env.ALLOWED_EMAILS || DEFAULT_ALLOWED_EMAILS.join(','))
+  (process.env.ALLOWED_EMAILS || '')
     .split(',')
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean)
 );
+if (ALLOWED_EMAILS.size === 0) {
+  console.error('ALLOWED_EMAILS is not set: every API request will be refused.');
+}
 
 // Lightweight safety brake against runaway client retry loops or quota burn
 const rateBuckets = new Map();
@@ -72,6 +74,12 @@ const apiTtsLimiter = createRateLimiter({ name: 'tts', maxPerMinute: 60, maxPerD
 
 // Verify Firebase Auth ID tokens cryptographically AND restrict to allowlisted verified owner email(s)
 async function requireAuth(req, res, next) {
+  if (ALLOWED_EMAILS.size === 0) {
+    return res.status(503).json({
+      error: 'This Smart Paper server has no owner account configured. Set ALLOWED_EMAILS on the server.',
+      code: 'OWNER_NOT_CONFIGURED',
+    });
+  }
   const header = req.headers.authorization || '';
   const match = header.match(/^Bearer\s+(.+)$/i);
   if (!match) {
@@ -107,12 +115,17 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-app.get('/api/auth/check', requireAuth, (req, res) => {
+// Every API route below this line needs the owner account. The check runs before the body is
+// parsed, so that strangers can't make the server buffer large uploads.
+app.use('/api', requireAuth);
+app.use(express.json({ limit: '35mb' }));
+
+app.get('/api/auth/check', (req, res) => {
   res.json({ authorized: true, uid: req.user.uid });
 });
 
 // Safe arXiv PDF fetcher (avoids browser CORS issues when pasting an arXiv URL or ID)
-app.post('/api/fetch-arxiv', requireAuth, apiComputeLimiter, async (req, res) => {
+app.post('/api/fetch-arxiv', apiComputeLimiter, async (req, res) => {
   try {
     const raw = String(req.body?.input || '').trim();
     const idMatch = raw.match(
@@ -408,8 +421,8 @@ async function handleSurgicalEnrich(req, res) {
   }
 }
 
-app.post('/api/papers/enrich', requireAuth, apiComputeLimiter, handleSurgicalEnrich);
-app.post('/api/papers/compile', requireAuth, apiComputeLimiter, handleSurgicalEnrich);
+app.post('/api/papers/enrich', apiComputeLimiter, handleSurgicalEnrich);
+app.post('/api/papers/compile', apiComputeLimiter, handleSurgicalEnrich);
 
 // Convert ElevenLabs character-level alignment into exact millisecond word timings
 function alignmentToWordTimings(alignment) {
@@ -475,7 +488,7 @@ function applyPronunciationGlossary(text, glossary) {
 }
 
 // ElevenLabs Text-to-Speech with millisecond character/word timestamps
-app.post('/api/tts/elevenlabs', requireAuth, apiTtsLimiter, async (req, res) => {
+app.post('/api/tts/elevenlabs', apiTtsLimiter, async (req, res) => {
   try {
     const apiKey = String(
       req.headers['x-elevenlabs-key'] || process.env.ELEVENLABS_API_KEY || ''
@@ -557,7 +570,7 @@ app.post('/api/tts/elevenlabs', requireAuth, apiTtsLimiter, async (req, res) => 
 });
 
 // "Raise Hand" pause-and-ask Q&A grounded in the exact current segment & symbols
-app.post('/api/ask', requireAuth, apiComputeLimiter, async (req, res) => {
+app.post('/api/ask', apiComputeLimiter, async (req, res) => {
   try {
     const {
       question = '',
