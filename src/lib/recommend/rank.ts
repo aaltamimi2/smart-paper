@@ -136,7 +136,7 @@ export function searchPhrases(paper: PaperDocument): string[] {
  * writing, so nothing from them is sent anywhere. They still count when the results are ranked.
  */
 export function searchGroups(papers: PaperDocument[], now = Date.now()): string[][] {
-  const shareable = papers.filter((p) => !/\.docx?$/i.test(p.sourceRef) && (p.sourceType as string) !== 'docx');
+  const shareable = papers.filter((p) => !/\.doc[xm]?$/i.test(p.sourceRef));
   return seedPapers(shareable, now)
     .map(searchPhrases)
     .filter((phrases) => phrases.length > 0);
