@@ -186,7 +186,7 @@ function previousText(blocks: ReadingBlock[], i: number): ReadingBlock | undefin
 const clean = (s: string) => plain(s).replace(/\s+/g, ' ').slice(0, 160);
 const sentence = (s: string) => (!s || /[.!?:]$/.test(s) ? s : `${s.replace(/[,;]$/, '')}.`);
 /** "3.2 Attention" is heard as "3.2, Attention" */
-const headingForSpeech = (s: string) => s.replace(/\p{Lu}{5,}/gu, (w) => w[0] + w.slice(1).toLowerCase()).replace(/^((?:Appendix\s+)?(?:\d+|[A-Z])(?:\.\d+)*)\.?\s+(?=\S)/, '$1. ');
+const headingForSpeech = (s: string) => (/\p{Ll}/u.test(s) ? s : s.replace(/(?<=\s)(?:AND|OF|THE|IN|FOR|ON|TO|WITH|BY|A|AN|FROM)(?=\s)/g, (w) => w.toLowerCase())).replace(/\p{Lu}{5,}/gu, (w) => w[0] + w.slice(1).toLowerCase()).replace(/^((?:Appendix\s+)?(?:\d+|[A-Z])(?:\.\d+)*)\.?\s+(?=\S)/, '$1. ');
 
 /** Sentence ends, leaving abbreviations, initials and decimals alone. */
 export function splitSentences(text: string): string[] {
@@ -197,7 +197,7 @@ export function splitSentences(text: string): string[] {
     const ch = text[i];
     if (ch === '$') inMath = !inMath;
     if (inMath || !/[.!?]/.test(ch)) continue;
-    const tail = text.slice(i + 1).match(/^["”’')\]]*(?:\^[\d*†‡]+)?\s+(?=["“‘'([]*[\p{Lu}\d$])/u);
+    const tail = text.slice(i + 1).match(/^["”’')\]]*(?:\^[\d*†‡,−–-]+)?\s+(?=["“‘'([]*[\p{Lu}\d$])/u);
     if (!tail) continue;
     const before = text.slice(from, i + 1);
     if (ch === '.' && /(?:^|[\s(])(?:\p{Lu}|al|e\.g|i\.e|cf|vs|Figs?|Eqn?s?|Secs?|Tabs?|Algs?|Refs?|Ref|No|Nos|Dr|Prof|Mr|Mrs|Ms|St|resp|approx|Thm|Lem|Prop|Cor|Def|App|Ch|Vol|pp?)\.$/u.test(before)) continue;

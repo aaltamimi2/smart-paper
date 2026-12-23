@@ -18,6 +18,14 @@ export function readArxivId(text: string): string | null {
   return text.match(ARXIV_INPUT)?.[1] ?? null;
 }
 
+/** The page of the ChemRxiv paper in a pasted link or DOI, or null when it is something else. */
+export function readChemrxivLink(text: string): string | null {
+  const doi = text.match(/10\.26434\/chemrxiv[-.\w]*\w/i)?.[0];
+  if (doi) return `https://doi.org/${doi}`;
+  const path = text.trim().match(/^(?:https?:\/\/)?(?:www\.)?chemrxiv\.org(\/[^\s?#]*)?/i);
+  return path ? `https://chemrxiv.org${path[1] ?? ''}` : null;
+}
+
 export function trackKind(segment: PaperSegment): TrackKind {
   if (segment.type === 'equation') return 'equation';
   if (segment.type === 'figure' || segment.type === 'table') return 'figure';

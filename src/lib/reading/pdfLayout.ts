@@ -55,6 +55,14 @@ interface Line {
   col: number; // 0 = whole width, 1 = left, 2 = right
   role: Role;
   bold: boolean;
+  /** The font of most of its characters */
+  font: string;
+  /** Set in another typeface than the running text */
+  styled?: boolean;
+  /** An abstract without a title starts here */
+  opensAbstract?: boolean;
+  /** The word on the left of a list of symbols and what they mean */
+  term?: boolean;
   /** Share of characters set in mathematics */
   math: number;
   /** Ordinary words of three letters or more */
@@ -77,16 +85,19 @@ interface Float {
   up?: boolean;
 }
 
-const BOLD_FONT = /bold|medi\b|-medi|black|heavy|demi|CMBX|-B$|semibold|smbd|SFBX|\bBd\b/i;
-const MATH_CHAR = /[=<>≤≥≈≠≡∼≃∝∈∉⊂⊆∪∩∑∏∫√∂∇∞±×·⋅∗∘⊙⊗⊕→←↦⇒⇔∀∃‖∥⟨⟩α-ωΑ-Ωϵϕϑ𝐀-𝟿ℝℒℓ−+]/u;
-const CAPTION = /^(Figure|Fig\.|FIGURE|FIG\.|Table|TABLE|Tab\.|Algorithm|Scheme|Chart|Listing|Extended Data Fig\.?|Supplementary (?:Figure|Fig\.|Table))\s*((?:S|[A-Z]\.?)?\d+(?:\.\d+)*[a-zA-Z]?|[IVXL]+)\s*([:.|–—]|\s|$)/;
+const BOLD_FONT = /bold|medi\b|-medi|black|heavy|demi|CMBX|-B$|semibold|smbd|\.B$|SFBX|\bBd\b/i;
+const MATH_CHAR = /[\ue100=<>≤≥≈≠≡∼≃∝∈∉⊂⊆∪∩∑∏∫√∂∇∞±×·⋅∗∘⊙⊗⊕→←↦⇒⇔∀∃‖∥⟨⟩α-ωΑ-Ωϵϕϑ𝐀-𝟿ℝℒℓ−+]/u;
+const CAPTION = /^(Figure|Fig\.|FIGURE|FIG\.|Table|TABLE|Tab\.|Algorithm|Scheme|Chart|Listing|Extended Data Fig\.?|(?:Supplementary|Supporting|SI|ESI) (?:Figure|Fig\.|Table))\s*((?:S|[A-Z]\.?)?\d+(?:\.\d+)*[a-zA-Z]?|[IVXL]+)\s*([:.|–—)]|\s|$)/;
 const EQ_NUMBER = /\(\s*(?:[A-Z]\.?)?\d+(?:\.\d+)*[a-z]?\s*\)\s*$/;
-const NUMBERED_HEADING = /^(?!I\s)(?:\d+(?:\.\d+)*\.?|[A-Z](?:\.\d+)+\.?|[A-Z]\.?|[IVX]+\.)\s+\S/;
-const NAMED_HEADING = /^(abstract|summary|introduction|background|related works?|preliminaries|methods?|materials and methods|methodology|approach|experiments?|results(?: and discussion)?|discussion|conclusions?|conclusions? and future work|limitations|references|bibliography|literature cited|acknowledge?ments?|author contributions?|competing interests?|conflicts? of interest|data availability|code availability|funding|supplementary (?:material|information)|appendix|appendices|contents|table of contents|checklist|broader impacts?|ethics statement|reproducibility statement)\s*:?\.?$/i;
+const NUMBERED_HEADING = /^(?!I\s)(?:\d+(?:\.\d+)*\.?|[A-Z](?:\.\d+)+\.?|[A-Z]\.?|[IVX]+\.|S\d+(?:\.\d+)*\.?)\s+\S/;
+const NAMED_HEADING = /^(abstract|summary|introduction|background|related works?|preliminaries|methods?|materials and methods|(?:computational|experimental) (?:methods?|details|section|procedures?)|methodology|approach|experiments?|results(?: and discussion)?|discussion|conclusions?|conclusions? and future work|limitations|references|bibliography|literature cited|acknowledge?ments?|author contributions?|competing interests?|conflicts? of interest|data availability|code availability|funding|supplementary (?:material|information)|appendix|appendices|contents|table of contents|checklist|broader impacts?|ethics statement|reproducibility statement)\s*:?\.?$/i;
 const REFERENCES = /^(?:\d+\.?\s*|[IVX]+\.\s*)?(references|bibliography|literature cited|references and notes)\s*:?$/i;
-const BACK_MATTER = /^(?:(?:\d+|[A-Z])\.?\s*)?(acknowledge?ments?|author contributions?|competing interests?|conflicts? of interest|funding|checklist|neurips paper checklist|associated content|author information|supporting information|data availability(?: statement)?)\b/i;
+const AFFILIATION = /universit|institut|department|laborator|\bschool\b|college|faculty|\bresearch\b|hospital|\bcent(?:er|re)s?\b|academy|corresponding author|\binc\b|\bltd\b|e-?mail|@/i;
+const BACK_MATTER = /^(?:(?:\d+|[A-Z])\.?\s*)?(acknowledge?ments?|declaration of (?:conflicts? of )?(?:competing )?interests?|additional information|author contributions?|competing interests?|conflicts? of interest|funding|checklist|neurips paper checklist|associated content|author information|supporting information|data availability(?: statement)?)\b/i;
 
 const median = (v: number[]) => (v.length ? [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] : 0);
+/** Ordinary words in small letters, which names and addresses hardly have */
+const plainWords = (s: string) => (s.match(/(?<![\p{L}\d])\p{Ll}{3,}(?![\p{L}])/gu) || []).length;
 const countWords = (s: string) => (s.match(/\S+/g) || []).length;
 
 function isMathItem(it: PdfTextItem): boolean {
@@ -102,12 +113,29 @@ function isMathItem(it: PdfTextItem): boolean {
  */
 function buildLines(page: PdfPageText): Line[] {
   const runs: PdfTextItem[][] = [];
+  const squares: PdfTextItem[] = [];
   let cur: PdfTextItem[] = [];
   let base: { y: number; size: number; end: number } | null = null;
   /** Where the last full-size glyph ended; small ones never start left of it */
   let mainEnd = -Infinity;
+  const margin = marginNumbers(page);
   for (const it of page.items) {
+    if (margin.has(it)) {
+      if (cur.some((c) => c.str.trim())) runs.push(cur);
+      cur = [];
+      base = null;
+      continue;
+    }
+    // The square before a section title is an ornament, and often far larger than the title
+    if (/^[■◼]$/.test(it.str.trim())) {
+      if (cur.some((c) => c.str.trim())) runs.push(cur);
+      cur = [];
+      base = null;
+      squares.push(it);
+      continue;
+    }
     if (it.rotated || (!it.str.trim() && it.width === 0)) continue;
+    if (!cur.length && !it.str.trim()) continue;
     // Table cells are set apart by one very wide space
     if (!it.str.trim() && it.width > it.size * 1.25) {
       if (cur.some((c) => c.str.trim())) runs.push(cur);
@@ -129,7 +157,10 @@ function buildLines(page: PdfPageText): Line[] {
       }
       const small = it.size < base.size * 0.88;
       const sameLine = dy < ref * 0.35 && gap > -ref * 0.6 && gap < ref * 1.6;
-      const script = small && dy < ref * 0.95 && gap > -ref * 1.3 && gap < ref * 0.7;
+      // A subscript's own subscript can arrive back to front: "K" before "303"
+      const after = page.items[page.items.indexOf(it) + 1];
+      const filled = small && gap > 0 && gap < ref * 1.5 && after?.str.trim() && after.size === it.size && after.x > base.end - 2 && after.x + after.width < it.x + 1;
+      const script = small && dy < ref * 0.95 && gap > -ref * 1.3 && (gap < ref * 0.7 || filled);
       const stacked = small && dy < ref * 0.95 && it.x > mainEnd - 1.5 && gap < 0;
       if (it.size > base.size * 0.88 && it.str.trim()) mainEnd = -Infinity;
       if (sameLine || script || stacked) {
@@ -157,7 +188,24 @@ function buildLines(page: PdfPageText): Line[] {
     mainEnd = it.x + (it.str.trim() ? it.width : 0);
   }
   if (cur.some((c) => c.str.trim())) runs.push(cur);
-  return runs.map((r) => makeLine(r, page));
+  const lines = runs.map((r) => makeLine(r, page));
+  for (const it of margin) lines.push(Object.assign(makeLine([it], page), { role: 'header' as Role }));
+  for (const q of squares) {
+    const title = lines.find((l) => l.x0 > q.x && l.x0 - q.x < 30 && Math.abs(l.y - q.y) < l.size);
+    if (title) Object.assign(title, { items: [q, ...title.items], x0: q.x });
+    else lines.push(makeLine([q], page));
+  }
+  return lines;
+}
+
+/** Manuscripts number their lines down the left margin. */
+function marginNumbers(page: PdfPageText): Set<PdfTextItem> {
+  const numbers = page.items.filter((it) => /^\s*\d{1,4}\s*$/.test(it.str) && !it.rotated && it.x < page.width * 0.15);
+  if (numbers.length < 8) return new Set();
+  const left = Math.min(...page.items.filter((it) => /\p{L}{2}/u.test(it.str) && !it.rotated).map((it) => it.x));
+  const out = numbers.filter((it) => it.x + it.width < left + 1).sort((a, b) => b.y - a.y);
+  const rising = out.filter((it, i) => i > 0 && Number(it.str) > Number(out[i - 1].str)).length;
+  return new Set(out.length >= 8 && rising >= out.length - 2 ? out : []);
 }
 
 function makeLine(raw: PdfTextItem[], sheet: PdfPageText): Line {
@@ -175,7 +223,11 @@ function makeLine(raw: PdfTextItem[], sheet: PdfPageText): Line {
   const y = [...yCount].sort((a, b) => b[1] - a[1])[0]?.[0] ?? items[0].y;
   const total = items.reduce((n, it) => n + chars(it), 0) || 1;
   // Some journals set a square before each section title
-  const text = plainText(items, y, size).replace(/^[■◼]\s*/, '');
+  const plain = plainText(items, y, size).replace(/^[■◼]\s*/, '');
+  // Letterspaced titles: "A B S T R A C T"
+  const text = /^(?:\p{Lu}\s+){5,}\p{Lu}$/u.test(plain) ? plain.replace(/\s+/g, '') : plain;
+  const byFont = new Map<string, number>();
+  for (const it of items) byFont.set(it.font, (byFont.get(it.font) || 0) + chars(it));
   const wordy = items.filter((it) => !MATH_FONT.test(it.font) && it.size > size * 0.88).map((it) => it.str).join('');
   // Small capitals: "1 INTRODUCTION" with full-size initials is as large as its initials
   const largest = Math.max(...items.filter((it) => it.str.trim()).map((it) => it.size));
@@ -193,6 +245,7 @@ function makeLine(raw: PdfTextItem[], sheet: PdfPageText): Line {
     text,
     col: 0,
     role: 'body',
+    font: [...byFont].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '',
     bold: smallCaps || items.filter((it) => BOLD_FONT.test(it.font)).reduce((n, it) => n + chars(it), 0) / total > 0.7,
     math: items.filter(isMathItem).reduce((n, it) => n + chars(it), 0) / total,
     words: (wordy.match(/(?<![\p{L}(])\p{Ll}{3,}(?![\p{L}(])|\b\p{Lu}\p{Ll}{2,}(?=[\s,.])/gu) || []).length,
@@ -233,6 +286,9 @@ function findColumns(lines: Line[], page: PdfPageText, bodySize: number, prior: 
     else right += n;
   }
   const split = left + right;
+  // The two columns of a first page can be short, below a long abstract
+  const facing = lines.filter((l) => l.words >= 3 && l.x1 <= mid + 12 && lines.some((o) => o.words >= 3 && o.x0 >= mid - 12 && Math.abs(o.y - l.y) < l.size * 0.85)).length;
+  if (prior === 2 && facing >= 4) return 2;
   if (crossing + split < 300 && prior) return prior;
   return split > crossing && left > 150 && right > 150 ? 2 : prior === 2 && split > crossing ? 2 : 1;
 }
@@ -258,7 +314,13 @@ function analyse(pages: PdfPageText[]) {
   for (const l of all) sizes.set(l.size, (sizes.get(l.size) || 0) + l.text.length * (l.words > 2 ? 1 : 0.1));
   const bodySize = [...sizes].sort((a, b) => b[1] - a[1])[0]?.[0] || 10;
 
+  const fonts = new Map<string, number>();
+  for (const l of all) if (Math.abs(l.size - bodySize) < 0.6 && l.words > 2) fonts.set(l.font, (fonts.get(l.font) || 0) + l.text.length);
+  const bodyFont = [...fonts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  for (const l of all) l.styled = l.font !== bodyFont && l.math < 0.3;
+
   markRunningHeaders(pages, pageLines);
+  markContentsRuns(pageLines);
 
   const votes = pages.map((p, i) => findColumns(pageLines[i], p, bodySize, null));
   const two = votes.filter((v) => v === 2).length;
@@ -276,7 +338,9 @@ function analyse(pages: PdfPageText[]) {
     floats.push(...findFloats(live, page, columns, bodySize, leading, i === 0 ? null : floats));
     const merged = mergeEquations(live, columns, bodySize, leading);
     markFootnotes(merged, bodySize, columns);
-    ordered.push(readingOrder(merged));
+    const inOrder = readingOrder(merged);
+    markTerms(inOrder);
+    ordered.push(inOrder);
   });
 
   // A paragraph line that begins "Table 1." repeats a label that has its own caption elsewhere
@@ -286,10 +350,25 @@ function analyse(pages: PdfPageText[]) {
     floats.splice(floats.indexOf(f), 1);
   }
 
-  const { title, authors } = markFrontMatter(ordered[0] || [], bodySize, pages[0]);
+  const { title, authors: names } = markFrontMatter(ordered[0] || [], bodySize, pages[0]);
+  const authors = names.replace(/[\s,;]+$/, '');
+  // A cover page of its own: the abstract opens the next page
+  if (title && ordered[1]?.find((l) => l.role === 'body')?.text.match(/^(?:abstract|summary)\b/i)) ordered[0].forEach((l) => {
+    if (l.role === 'body' || l.role === 'footnote') l.role = 'front';
+  });
+  markAffiliations(ordered);
   markHeadings(ordered, bodySize, pageColumns);
 
   return { pageLines, ordered, floats, pageColumns, bodySize, title, authors };
+}
+
+/** A list of symbols: short words down the left, each with its meaning at the same distance to the right. */
+function markTerms(lines: Line[]): void {
+  const rows = lines.flatMap((l) => {
+    const meaning = l.role === 'body' && l.text.length <= 18 ? lines.find((o) => o !== l && o.role === 'body' && o.col === l.col && Math.abs(o.y - l.y) < 2 && o.x0 > l.x1 + l.size * 1.2) : undefined;
+    return meaning ? [{ l, meaning }] : [];
+  });
+  for (const r of rows) r.l.term = rows.filter((o) => Math.abs(o.meaning.x0 - r.meaning.x0) < 2 && Math.abs(o.l.x0 - r.l.x0) < 2).length >= 5;
 }
 
 /** Finds page numbers and lines that repeat at the same height across pages. */
@@ -309,6 +388,8 @@ function markRunningHeaders(pages: PdfPageText[], pageLines: Line[][]): void {
       if (i === 0 && l.text.length < 60 && /^(?:received|revised|accepted|published(?: online)?|available online)\s*:?\s.*\d{4}\b/i.test(l.text)) l.role = 'header';
       const edge = l.y > h * 0.9 || l.y < h * 0.1;
       if (!edge) continue;
+      // ChemRxiv's line at the foot of every page is long, and starts with the paper's address
+      if (/chemrxiv/i.test(l.text) && /10\.26434|peer-reviewed|licen[sc]e/i.test(l.text)) l.role = 'header';
       const outermost = l.y <= lowest + 2 || l.y >= highest - 2;
       if (outermost && /^(?:page\s*)?[-–—]?\s*(?:\d{1,4}|[ivxl]{1,6})\s*[-–—]?(?:\s*(?:of|\/)\s*\d+)?$/i.test(l.text)) l.role = 'header';
       else if (repeats(l) >= Math.min(3, Math.max(2, pages.length)) && l.text.length < 160) l.role = 'header';
@@ -358,10 +439,15 @@ function isProseLine(l: Line, columns: Column[], bodySize: number): boolean {
 }
 
 function looksLikeHeading(l: Line, columns: Column[], bodySize: number): boolean {
+  if (l.text === 'ABSTRACT') return true;
+  // Manuscripts centre their section titles
+  if (l.bold && NAMED_HEADING.test(l.text) && Math.abs(l.x0 + l.x1 - columns[l.col].x0 - columns[l.col].x1) < bodySize * 3) return true;
   if (l.text.length > 110 || l.math > 0.5) return false;
   const c = columns[l.col];
   if (l.x0 > c.x0 + (c.x1 - c.x0) * 0.45) return false;
   if (NAMED_HEADING.test(l.text) && (l.bold || l.size >= bodySize * 1.05)) return true;
+  // "2.1. Molecular dynamics" in italics or a sans serif
+  if (l.styled && l.size >= bodySize * 0.95 && l.x0 < c.x0 + bodySize * 2.5 && /^\d{1,2}(?:\.\d{1,2}){1,3}\.?\s+\p{Lu}/u.test(l.text) && !/[.,;:]$/.test(l.text)) return true;
   return (l.bold || l.size > bodySize * 1.12) && NUMBERED_HEADING.test(l.text) && /\p{L}{3}/u.test(l.text) && !/[.,;]$/.test(l.text.replace(/\.$/, ''));
 }
 
@@ -382,7 +468,7 @@ function findFloats(lines: Line[], page: PdfPageText, columns: Column[], bodySiz
     if (!m || taken.has(start)) continue;
     // "Figure 2 shows that …" at the start of a sentence is prose, not a caption
     const isAlgorithm = /^Algorithm/.test(m[1]);
-    const punct = /[:.|–—]/.test(m[3]);
+    const punct = /[:.|–—)]/.test(m[3]);
     const rest = start.text.slice(m[0].length).trim();
     const labelBold = BOLD_FONT.test(start.items[0].font);
     if (!punct && !labelBold && !(isAlgorithm && rest) && rest) continue;
@@ -390,14 +476,17 @@ function findFloats(lines: Line[], page: PdfPageText, columns: Column[], bodySiz
     // A line of a paragraph that happens to begin with "Table 1."
     const flows = lines.some((o) => o !== start && o.col === start.col && o.words >= 3 && Math.abs(o.size - start.size) < 0.6 && Math.abs(o.x0 - start.x0) < start.size * 2 && o.y > start.y && o.y - start.y < Math.min(leading, start.size * 1.35) * 1.12);
     if (flows && !labelBold) continue;
-    const kind: Float['kind'] = /^(table|tab|supplementary table)/i.test(m[1]) ? 'table' : 'figure';
+    const kind: Float['kind'] = /^(?:(?:supplementary|supporting|e?si) )?tab/i.test(m[1]) ? 'table' : 'figure';
     const word = isAlgorithm || /^(Scheme|Chart|Listing)/.test(m[1]) ? m[1] : kind === 'table' ? 'Table' : 'Figure';
-    const f: Float = { kind, label: `${word} ${m[2]}`, page: page.pageNumber, caption: [start], lines: [], col: start.col };
+    // The paper itself can have a figure of the same number
+    const series = /^S/.test(m[2]) ? '' : /^(supp|e?si\b)/i.test(m[1]) ? 'S' : /^extended/i.test(m[1]) ? 'E' : '';
+    const f: Float = { kind, label: `${word} ${series}${m[2]}`, page: page.pageNumber, caption: [start], lines: [], col: start.col };
     // The caption runs until a gap, a size change or a new caption
     let last = start;
     if (!isAlgorithm) {
       const minX = start.x0;
-      let gapLimit = Math.max(start.size * 1.62, 0);
+      // Manuscripts are often set with wide line spacing, captions included
+      let gapLimit = Math.max(start.size * 1.62, Math.min(leading * 1.08, start.size * 2.2));
       for (const l of byTop) {
         if (l === start || taken.has(l) || l.y >= last.y - 1) continue;
         if (!overlapsX(l, start.x0, Math.max(start.x1, minX + 60)) || (l.col !== start.col && start.col !== 0)) continue;
@@ -423,6 +512,9 @@ function findFloats(lines: Line[], page: PdfPageText, columns: Column[], bodySiz
 
   // Lines that belong to running text, and so bound a float
   const isBoundary = (l: Line) => l.role !== 'body' || isProseLine(l, columns, bodySize) || looksLikeHeading(l, columns, bodySize);
+  // The last short line of a paragraph sits right under full lines
+  const isParagraphTail = (l: Line) => l.role === 'body' && l.words >= 1 && l.math < 0.6 && Math.abs(l.size - bodySize) < 0.6 && Math.abs(l.x0 - columns[l.col].x0) < 3
+    && lines.some((o) => o.role === 'body' && isProseLine(o, columns, bodySize) && o.col === l.col && o.y > l.y && o.y - l.y < leading * 1.3);
   const neighbours = (f: Float, up: boolean): Line[] => {
     const cap = f.caption;
     const x0 = Math.min(...cap.map((l) => l.x0));
@@ -445,10 +537,7 @@ function findFloats(lines: Line[], page: PdfPageText, columns: Column[], bodySiz
         if (got.length > 0 && isProseLine(l, columns, bodySize) && !/^\d+:/.test(l.text) && l.x0 <= c.x0 + 1 && gap > leading * 0.45) break;
       } else {
         if (isBoundary(l)) break;
-        // The last short line of a paragraph sits right under full lines
-        const paragraphTail = l.words >= 1 && l.math < 0.6 && Math.abs(l.size - bodySize) < 0.6 && Math.abs(l.x0 - c.x0) < 3
-          && lines.some((o) => o.role === 'body' && isProseLine(o, columns, bodySize) && o.col === l.col && o.y > l.y && o.y - l.y < leading * 1.3);
-        if (paragraphTail) break;
+        if (isParagraphTail(l)) break;
         if (!up && gap > leading * 4 && got.length > 0) break;
         // Displayed equations next to a float are not part of it
         if (EQ_NUMBER.test(l.text) && l.math > 0.2) break;
@@ -470,11 +559,26 @@ function findFloats(lines: Line[], page: PdfPageText, columns: Column[], bodySiz
     if (own.length) {
       const art = f.kind === 'figure' ? withDrawnLabels(own.reduce(union), page, lines, isBoundary, drawings.filter((d) => !own.includes(d))) : own.reduce(union);
       f.up = (art.y0 + art.y1) / 2 > (cap.y0 + cap.y1) / 2;
+      // Some tables have rules or a tint around their head only, and rows that go on below
+      if (f.kind === 'table' && !f.up) {
+        const rows = lines.filter((l) => l.role === 'body' && l.y < art.y0 && l.x0 > art.x0 - 8 && l.x1 < art.x1 + 8 && !isBoundary(l)).sort((a, b) => b.y - a.y);
+        let edge = art.y0;
+        let found = 0;
+        for (const l of rows) {
+          const cells = rows.filter((o) => Math.abs(o.y - l.y) < 2);
+          if (edge - l.top > leading * 1.3 || (cells.length < 2 && l.x1 - l.x0 > (art.x1 - art.x0) * 0.3)) break;
+          if (cells.length > 1) found++;
+          edge = Math.min(edge, l.bottom);
+        }
+        if (found > 3) art.y0 = edge - 2;
+      }
       const ruled = (art.rules ?? 0) > 1;
       const inside = lines.filter((l) => {
         if (f.caption.includes(l) || l.role === 'caption' || l.role === 'float') return false;
         const cy = (l.top + l.bottom) / 2;
         const cx = (l.x0 + l.x1) / 2;
+        // The white margin of a picture can reach over the end of the text above it
+        if (f.kind === 'figure' && cy > art.y1 - leading * 1.5 && isParagraphTail(l)) return false;
         const slack = ruled || isBoundary(l) ? 0 : 13;
         const side = ruled ? 8 : f.kind === 'figure' && !isBoundary(l) ? 45 : 30;
         return cy > art.y0 - slack && cy < art.y1 + slack && cx > art.x0 - side && cx < art.x1 + side;
@@ -497,7 +601,8 @@ function findFloats(lines: Line[], page: PdfPageText, columns: Column[], bodySiz
       const side = !ruled ? 5 : beside ? -1.2 : 3;
       // The rules of a table are its edges; a figure's labels may stick out of the drawing
       const all = ruled ? { ...art, x0: Math.max(art.x0 - over, Math.min(art.x0, text.x0)), x1: Math.min(art.x1 + over, Math.max(art.x1, text.x1)) } : union(art, text);
-      const yTop = f.up ? all.y1 : Math.min(all.y1, cap.y0 - (ruled ? 4 : 3));
+      const textAbove = lines.filter((l) => f.kind === 'figure' && l.role === 'body' && !f.lines.includes(l) && l.bottom < all.y1 + 4 && l.bottom > all.y1 - leading * 2 && l.x1 > all.x0 && l.x0 < all.x1);
+      const yTop = f.up ? Math.min(all.y1, ...textAbove.map((l) => l.bottom - 5)) : Math.min(all.y1, cap.y0 - (ruled ? 4 : 3));
       const yBottom = f.up ? Math.max(all.y0, cap.y1 + 2.5) : all.y0;
       // Drawings often carry empty margins that reach a little into the next column
       const spill = (over: number) => f.col !== 0 && over > 0 && over < 60;
@@ -537,6 +642,11 @@ function findFloats(lines: Line[], page: PdfPageText, columns: Column[], bodySiz
     if ([...claimed.values()].some((ds) => ds.includes(d)) || d.y1 - d.y0 < 40 || d.x1 - d.x0 < 60) continue;
     if (d.y0 > page.height * 0.88 || d.y1 < page.height * (page.pageNumber === 1 ? 0.2 : 0.12)) continue; // a journal's logo
     const inside = lines.filter((l) => l.role === 'body' && l.y > d.y0 - 2 && l.y < d.y1 && l.x0 > d.x0 - 12 && l.x1 < d.x1 + 12);
+    if (page.pageNumber === 1 && d.y0 > page.height * 0.8) {
+      // Or its masthead: "Contents lists available at …", the journal's name and address
+      if (inside.some((l) => /\bcontents\b|homepage|https?:|www\./i.test(l.text))) inside.forEach((l) => (l.role = 'header'));
+      continue;
+    }
     if (d.rules && (!inside.length || inside.some((l) => l.size > bodySize * 1.25))) continue; // rules around the title
     const columnsOfText = new Set(inside.map((l) => Math.round(l.x0 / 12))).size;
     if (inside.some(isBoundary) && !(d.rules && d.rules > 2 && columnsOfText > 1 && inside.filter(isBoundary).length < inside.length * 0.5)) continue;
@@ -602,9 +712,13 @@ function findDrawings(page: PdfPageText, lines: Line[], isBoundary: (l: Line) =>
   const inTable = (g: Rect) => framed.some((t) => g.x0 > t.x0 - 3 && g.x1 < t.x1 + 3 && g.y0 > t.y0 - 3 && g.y1 < t.y1 + 3);
   // A tint behind the text, from edge to edge, is not a drawing
   const tint = (g: PdfGraphic) => !g.image && g.x1 - g.x0 > page.width * 0.9 && lines.filter((l) => l.y > g.y0 && l.y < g.y1 && isBoundary(l)).length > 2;
+  // A white or coloured box behind one line of text
+  const highlight = (g: PdfGraphic) => !g.image && g.y1 - g.y0 < 22 && lines.some((l) => l.words > 2 && l.y > g.y0 && l.y < g.y1 && g.y1 - g.y0 < l.size * 2 && l.x0 < g.x1 && l.x1 > g.x0 && g.x1 - g.x0 < l.x1 - l.x0 + 12 && (page.pageNumber === 1 || isBoundary(l)));
+  const highlights = page.graphics.filter(highlight);
+  const highlighted = (g: PdfGraphic) => !g.image && highlights.some((h) => h === g || (Math.abs(h.x0 - g.x0) < 1 && Math.abs(h.x1 - g.x1) < 1));
   // The coloured bar of a running header
   const inMargin = (g: PdfGraphic) => !g.image && (g.y0 > page.height * 0.925 || g.y1 < page.height * 0.07);
-  const shapes = page.graphics.filter((g) => !inTable(g) && !tint(g) && !inMargin(g)).filter((g) => g.image || Math.max(g.x1 - g.x0, g.y1 - g.y0) > 4).filter((g) => !(flat(g) && g.x1 - g.x0 < page.width * 0.35 && page.graphics.length < 12 && !framed.length));
+  const shapes = page.graphics.filter((g) => !inTable(g) && !tint(g) && !highlighted(g) && !inMargin(g)).filter((g) => g.image || Math.max(g.x1 - g.x0, g.y1 - g.y0) > 4).filter((g) => !(flat(g) && g.x1 - g.x0 < page.width * 0.35 && page.graphics.length < 12 && !framed.length));
   for (const g of shapes.sort((a, b) => (b.x1 - b.x0) * (b.y1 - b.y0) - (a.x1 - a.x0) * (a.y1 - a.y0))) {
     const c = clusters.find((q) => g.x0 < q.x1 + 10 && g.x1 > q.x0 - 10 && g.y0 < q.y1 + 10 && g.y1 > q.y0 - 10 && !barrier(q, g));
     if (c) Object.assign(c, union(c, g));
@@ -776,6 +890,12 @@ function mergeEquations(lines: Line[], columns: Column[], bodySize: number, lead
       }
     }
   }
+  // A numerator goes with the equation that its fraction bar runs through, not with the one above
+  const bars = lines[0]?.sheet.graphics.filter((b) => !b.image && b.y1 - b.y0 < 1.6 && b.x1 - b.x0 > 4 && b.x1 - b.x0 < 200) ?? [];
+  const spans = (g: Line[], y: number) => y < Math.max(...g.map((l) => l.top)) && y > Math.min(...g.map((l) => l.bottom));
+  const ownBar = (l: Line) => bars
+    .filter((b) => b.x0 < l.x1 && b.x1 > l.x0 && b.x0 - 4 < l.x0 && Math.abs(l.y - b.y0) < bodySize * 2.2)
+    .sort((a, b) => Math.abs((l.top + l.bottom) / 2 - a.y0) - Math.abs((l.top + l.bottom) / 2 - b.y0))[0];
   for (const g of groups) {
     // Pull in the small loose pieces: limits, denominators, "if", braces
     for (let grown = true; grown; ) {
@@ -785,6 +905,18 @@ function mergeEquations(lines: Line[], columns: Column[], bodySize: number, lead
       const c = columns[g[0].col];
       for (const l of rest) {
         if (l.col !== g[0].col || l.words > 4) continue;
+        const relation = /[=≈≡≤≥]/.test(l.text) && l.words <= 2 && l.math > 0 && l.x1 - l.x0 < (c.x1 - c.x0) * 0.6;
+        // The part of an equation left of a tall bracket, and what stands over or under a fraction bar
+        const beside = relation && l.y < top && l.y > bottom && g.some((o) => o.x0 > l.x0 && o.x1 > l.x1);
+        const bar = ownBar(l);
+        const onBar = l.words <= 1 && l.text.length < 60 && bar !== undefined && spans(g, bar.y0);
+        if (bar && !onBar && groups.some((h) => h !== g && h[0].col === l.col && spans(h, bar.y0))) continue;
+        if (l.role === 'body' && (beside || onBar)) {
+          g.push(l);
+          rest.delete(l);
+          grown = true;
+          continue;
+        }
         const inside = l.y < top + leading * 0.35 && l.y > bottom - leading * 0.35;
         const flushText = l.x0 < c.x0 + bodySize && l.words > 0 && l.math < 0.4;
         if (l.words > 2 && l.size < bodySize * 0.95) continue;
@@ -793,6 +925,17 @@ function mergeEquations(lines: Line[], columns: Column[], bodySize: number, lead
         rest.delete(l);
         grown = true;
       }
+    }
+    // Letters and signs left alone between this equation and the text around it are parts of it
+    for (const l of [...rest]) {
+      if (l.col !== g[0].col || l.role !== 'body' || l.words > 0 || l.text.length > 8 || l.x0 < columns[l.col].x0 + bodySize) continue;
+      const from = g.reduce((a, o) => (Math.abs(o.y - l.y) < Math.abs(a.y - l.y) ? o : a));
+      if (Math.abs(from.y - l.y) > leading * 2.6) continue;
+      const between = [...rest].some((r) => r !== l && r.col === l.col && r.words > 2 && r.y < Math.max(from.y, l.y) && r.y > Math.min(from.y, l.y));
+      const bar = ownBar(l);
+      if (between || (bar && groups.some((h) => h !== g && h[0].col === l.col && spans(h, bar.y0)))) continue;
+      g.push(l);
+      rest.delete(l);
     }
     // Limits gathered as a formula of their own go back to the one they overlap
     const other = groups.slice(groups.indexOf(g) + 1).find((h) => h[0].col === g[0].col && Math.max(Math.min(...g.map((l) => l.bottom)), Math.min(...h.map((l) => l.bottom))) < Math.min(Math.max(...g.map((l) => l.top)), Math.max(...h.map((l) => l.top))) && !(g.some((l) => EQ_NUMBER.test(l.text)) && h.some((l) => EQ_NUMBER.test(l.text))));
@@ -885,8 +1028,9 @@ function markFrontMatter(first: Line[], bodySize: number, page: PdfPageText | un
   const start = first.findIndex((l) => /^(abstract|summary)\b/i.test(l.text) || /^(?:1|I)\.?\s+introduction\b/i.test(l.text) || /^introduction$/i.test(l.text));
   const upper = first.filter((l, i) => l.role === 'body' && l.y > page.height * 0.45 && (start < 0 || i < start));
   const biggest = Math.max(0, ...upper.map((l) => l.size));
-  if (biggest < bodySize * 1.15) return { title: '', authors: '' };
-  const titleLines = upper.filter((l) => l.size > biggest * 0.93);
+  const plainTitle = biggest < bodySize * 1.15;
+  const titleLines = plainTitle ? titleOfManuscript(first, start, page) : upper.filter((l) => l.size > biggest * 0.93 && (l.bold || !upper.some((o) => o.bold && o.size > biggest * 0.93 && o.y > l.y)));
+  if (!titleLines.length) return { title: '', authors: '' };
   const title = titleLines.map((l) => l.text).join(' ').replace(/\s+/g, ' ').trim();
   const titleEnd = Math.min(...titleLines.map((l) => l.y));
   const between = upper.filter((l) => !titleLines.includes(l) && l.y < titleEnd);
@@ -898,18 +1042,76 @@ function markFrontMatter(first: Line[], bodySize: number, page: PdfPageText | un
     if (/^(abstract|summary)\b/i.test(first[start].text)) first.forEach((l) => {
       if (l.role === 'body' && l.y > first[start].y + bodySize * 0.5 && Math.abs(l.size - bodySize) > 0.6) l.role = 'front';
     });
-  } else titleLines.forEach((l) => (l.role = 'front'));
+    // Keywords in a narrow column beside the abstract
+    const label = first[start];
+    if (/^(abstract|summary)\b/i.test(label.text) && label.x0 > page.width * 0.25) first.forEach((l) => {
+      if (l.role === 'body' && l.x1 < label.x0 - 3 && l.size < bodySize * 0.95 && first.some((o) => o.x0 >= label.x0 - 3 && o.y < l.y + 2 && o.words >= 4 && Math.abs(o.size - bodySize) > 0.6)) l.role = 'front';
+    });
+  } else {
+    titleLines.forEach((l) => (l.role = 'front'));
+    // No "Abstract" on the page: the text starts with the first real sentence, or the first section
+    const opening = first.filter((l) => l.role === 'body' && l.y < titleEnd).sort((a, b) => b.y - a.y)
+      .find((l) => looksNumbered(l) || (plainWords(l.text) >= 5 && l.x1 - l.x0 > page.width * 0.35 && l.size < biggest * 0.8 && !AFFILIATION.test(l.text)));
+    if (opening) {
+      first.forEach((l) => {
+        if ((l.role === 'body' || l.role === 'equation' || l.role === 'footnote') && l.y > opening.y + 2) l.role = 'front';
+      });
+      const block = first.filter((l) => l.role === 'body' && l.words >= 4);
+      const same = (l: Line) => l.bold === opening.bold && Math.abs(l.size - opening.size) < 0.4;
+      // Set apart from the running text below it, it is the abstract
+      if (!looksNumbered(opening) && block.filter(same).length > 2 && (opening.bold || Math.abs(opening.size - bodySize) > 0.4 || opening.styled) && block.some((l) => !same(l))) opening.opensAbstract = true;
+    }
+  }
+  // Addresses, dates and licences in small print at the foot of the page
+  const prose = first.filter((l) => l.role === 'body' && l.words >= 3 && Math.abs(l.size - bodySize) < 0.6);
+  if (prose.length > 3) {
+    const foot = Math.min(...prose.map((l) => l.y));
+    first.forEach((l) => {
+      if (l.role === 'body' && l.y < foot && l.size < bodySize * 0.9) l.role = 'front';
+    });
+  }
   const names = between
-    .filter((l) => l.size >= bodySize * 0.85 && !/@|universit|institut|department|laborator|school|college|research|inc\.|google|openai|microsoft|\d{4,}/i.test(l.text))
-    .map((l) => l.items.filter((it) => it.size > l.size * 0.85 && !/^[\d∗†‡*,§¶\s]+$/.test(it.str)).map((it) => it.str).join(' ').replace(/[∗†‡*§¶]/g, '').replace(/\s+/g, ' ').trim())
+    .filter((l) => !/^(?:read online|cite this|access|metrics|open(?: access)?|article|published|received|accepted)\b/i.test(l.text) && !l.opensAbstract && plainWords(l.text) < 5 && !looksNumbered(l) && !/:$|^(?:fax|phone|tel)\b|^(?:supporting information|running title|key ?words)\b/i.test(l.text) && l.size >= bodySize * 0.85 && !/@|universit|institut|department|laborator|school|college|research|inc\.|google|openai|microsoft|\d{4,}/i.test(l.text))
+    .map((l) => plainText(l.items.map((it) => (it.size > l.size * 0.85 && !/^[\d∗†‡*,§¶\s–-]+$/.test(it.str) ? it : { ...it, str: /,\s*$/.test(it.str) ? ',' : ' ' })), l.y, l.size).replace(/[∗†‡*§¶]/g, '').replace(/\s+/g, ' ').replace(/\s?,(?:\s?,)*/g, ',').trim())
     .filter((s) => /\p{Lu}\p{Ll}+/u.test(s) && s.length < 160);
-  return { title, authors: names.slice(0, 12).join(', ').replace(/,\s*,/g, ',') };
+  return { title, authors: names.slice(0, 12).reduce((all, name) => (!all ? name : /(?:^|[\s.,])\p{Lu}\.$/u.test(all) ? `${all} ${name}` : `${all}, ${name}`), '').replace(/\s+,/g, ',').replace(/,\s*,/g, ',') };
+}
+
+/** A manuscript's title is as small as its text: the first lines of the page, up to a gap or the end of the bold. */
+function titleOfManuscript(first: Line[], start: number, page: PdfPageText): Line[] {
+  const upper = first.filter((l, i) => l.role === 'body' && l.y > page.height * 0.45 && (start < 0 || i < start)).sort((a, b) => b.y - a.y);
+  const top = upper[0];
+  // Only a page that names its authors' institutions, or an abstract below, opens a paper
+  if (!top || top.words < 1 || top.y < page.height * 0.7 || !(start > 0 || upper.some((l) => l !== top && AFFILIATION.test(l.text)))) return [];
+  const out = [top];
+  for (const l of upper.slice(1)) {
+    const last = out[out.length - 1];
+    const gap = last.y - l.y;
+    if (l.bold !== top.bold || Math.abs(l.size - top.size) > 0.6 || out.length > 3 || gap > top.size * 2.6 || (out.length > 1 && gap > (out[0].y - out[1].y) * 1.3) || (!top.bold && /\d,\s|\p{L}\d/u.test(l.text) && plainWords(l.text) < 2)) break;
+    out.push(l);
+  }
+  return out;
+}
+
+const looksNumbered = (l: Line) => (l.bold || l.styled === true) && NUMBERED_HEADING.test(l.text) && /^S?\d/.test(l.text) && l.text.length < 90;
+
+/** Footnotes that only say where the authors work are not read. */
+function markAffiliations(pages: Line[][]): void {
+  for (const lines of pages) {
+    const notes = lines.filter((l) => l.role === 'footnote');
+    let away = false;
+    for (const l of notes) {
+      if (startsWithMark(l)) away = /^\d/.test(l.text) && AFFILIATION.test(l.text) && l.words < 8 + (l.text.match(/,/g)?.length ?? 0) * 3;
+      if (away) l.role = 'front';
+    }
+  }
 }
 
 function markHeadings(pages: Line[][], bodySize: number, pageColumns: Column[][]): void {
   let toc = false;
   let inReferences = false;
   markContents(pages);
+  const dotted = pages.flat().filter((l) => l.role === 'body' && l.styled && /^\d{1,2}\.\d{1,2}\.?\s+\p{Lu}/u.test(l.text)).length > 1;
   // Unnumbered headings look like the ones already recognised
   const styles = new Set(pages.flatMap((lines, p) => lines.filter((l) => l.role === 'body' && looksLikeHeading(l, pageColumns[p], bodySize)).map(headingStyle)));
   // So do bold lines that stand alone again and again, as journals set their subsection titles
@@ -918,19 +1120,29 @@ function markHeadings(pages: Line[][], bodySize: number, pageColumns: Column[][]
     if (l.role === 'body' && l.bold && l.size >= bodySize * 0.9 && isStyledHeading(l, lines, pageColumns[p], bodySize, null)) repeated.set(headingStyle(l), (repeated.get(headingStyle(l)) || 0) + 1);
   }));
   repeated.forEach((n, style) => n > 2 && styles.add(style));
+  // Section titles without any bold, told by their capitals, their italics or their name
+  const alone = new Set(pages.flatMap((lines, p) => lines.filter((l, i) => l.role === 'body' && isPlainHeading(l, lines, i, pageColumns[p], bodySize))));
+  if (alone.size < 3) alone.clear();
   pages.forEach((lines, p) => {
     lines.forEach((l, i) => {
       if (l.role !== 'body' && l.role !== 'footnote' && !(inReferences && l.role === 'equation')) return;
+      if (!inReferences && l.role === 'body' && REFERENCES.test(l.text) && p >= pages.length / 2 && /^(?:\[1\]|\(?1[.)])\s/.test(lines[i + 1]?.text ?? '')) {
+        inReferences = true;
+        l.role = 'references';
+        return;
+      }
       if (/(?:\.\s?){5,}\s*\d*$/.test(l.text)) {
         l.role = 'toc';
         return;
       }
-      const isHead = l.role === 'body' && (looksLikeHeading(l, pageColumns[p], bodySize) || isStyledHeading(l, lines, pageColumns[p], bodySize, styles));
+      const isHead = l.role === 'body' && (looksLikeHeading(l, pageColumns[p], bodySize) || (dotted && standsAloneNumbered(l, lines, pageColumns[p], bodySize)) || isStyledHeading(l, lines, pageColumns[p], bodySize, styles) || alone.has(l));
       if (toc && !isHead && /\s\d{1,3}$/.test(l.text) && (l.bold || /^\d/.test(l.text) || /^[A-Z]\s/.test(l.text))) {
         l.role = 'toc';
         return;
       }
-      if (isHead) {
+      // "HJELM, R. P. (2001)" in small capitals is an entry of the list, not a title
+      const entry = inReferences && /\p{L}\s?,\s\p{Lu}\.|\(\d{4}/u.test(l.text);
+      if (isHead && !entry) {
         // Contents entries look like headings but end in a page number
         if (toc && /\s\d{1,3}$/.test(l.text)) {
           l.role = 'toc';
@@ -946,9 +1158,29 @@ function markHeadings(pages: Line[][], bodySize: number, pageColumns: Column[][]
       if (inReferences && (l.role === 'body' || l.role === 'equation')) l.role = 'references';
       // Second line of a long heading
       const prev = lines[i - 1];
-      if (prev?.role === 'heading' && l.bold && prev.bold && Math.abs(l.size - prev.size) < 0.4 && prev.y - l.y < l.size * 1.5 && l.words > 0 && l.text.length < 90 && prev.text.length > 40) l.role = 'heading';
+      if (prev?.role === 'heading' && l.bold && prev.bold && Math.abs(l.size - prev.size) < 0.4 && prev.y - l.y < l.size * 1.5 && l.words > 0 && l.text.length < 90 && prev.text.length > 40 && !NAMED_HEADING.test(prev.text)) l.role = 'heading';
+      else if (prev?.role === 'heading' && !prev.bold && prev.styled && l.role === 'body' && l.font === prev.font && l.styled && l.size === prev.size && prev.y - l.y > 0 && prev.y - l.y < l.size * 1.5 && Math.abs(prev.x0 - l.x0) < l.size * 3 && l.text.length < 90) l.role = 'heading';
     });
   });
+}
+
+/** "2. Methods" in another typeface than the text, where the paper numbers its subsections too. */
+function standsAloneNumbered(l: Line, lines: Line[], columns: Column[], bodySize: number): boolean {
+  return l.styled === true && l.size >= bodySize * 0.95 && l.text.length < 90 && l.x0 < columns[l.col].x0 + 6 && /^\d{1,2}\.?\s+\p{Lu}/u.test(l.text) && !/[.,;:]$/.test(l.text)
+    && !lines.some((o) => o !== l && o.col === l.col && o.role === 'body' && o.y > l.y - l.size * 0.5 && o.y - l.y < l.size * 1.5);
+}
+
+/** A short line with space above it and text below it, in capitals, in italics or with a usual name. */
+function isPlainHeading(l: Line, lines: Line[], at: number, columns: Column[], bodySize: number): boolean {
+  const c = columns[l.col];
+  if (l.bold || l.term || Math.abs(l.size - bodySize) > bodySize * 0.15 || l.math > 0.1 || l.x0 > c.x0 + 4 || l.x1 > c.x0 + (c.x1 - c.x0) * 0.8 || !/^[\p{Lu}\d]/u.test(l.text) || /[.,;:]$/.test(l.text) || !/\p{L}{3}/u.test(l.text)) return false;
+  const below = lines.slice(at + 1).find((o) => o.col === l.col && o.role !== 'header');
+  const above = lines.slice(0, at).reverse().find((o) => o.col === l.col && o.role !== 'header' && o.y > l.y);
+  // "Ligand Library Preparation" straight under "METHODS"
+  const opensSection = !!above && NAMED_HEADING.test(above.text) && /^\p{Lu}[\p{L}-]+(?: (?:of|and|the|for|in|\p{Lu}[\p{L}-]+)){1,6}$/u.test(l.text);
+  if (!NAMED_HEADING.test(l.text) && !opensSection && !(l.styled && /\p{Ll}{4}/u.test(l.text) && countWords(l.text) < 12) && !(/\p{Lu}{4}/u.test(l.text) && !/\p{Ll}|\d/u.test(l.text))) return false;
+  if (!below || below.y > l.y || below.words + (below.text.match(/^\[?1[\].]/) ? 3 : 0) < 2 || below.y < l.y - l.size * 3.6) return false;
+  return !above || above.y - l.y > Math.max(l.size * 1.7, (l.y - below.y) * 1.3) || above.role !== 'body';
 }
 
 const headingStyle = (l: Line) => `${l.size}/${l.bold}`;
@@ -959,6 +1191,27 @@ function isStyledHeading(l: Line, lines: Line[], columns: Column[], bodySize: nu
   if (l.x0 > columns[l.col].x0 + 4) return false;
   // Stands alone: nothing beside it, and space above
   return !lines.some((o) => o !== l && o.col === l.col && o.role !== 'header' && ((Math.abs(o.y - l.y) < l.size * 0.6) || (o.y > l.y && o.y - l.y < l.size * 1.35)));
+}
+
+/** Contents set as plain lines: "2.1 Ideal mixing 209", with page numbers that only go up. */
+function markContentsRuns(pages: Line[][]): void {
+  let last = 0;
+  let going = false;
+  pages.slice(0, 6).forEach((lines) => {
+    const entries = lines.filter((l) => l.role === 'body' && /^\d{1,2}(?:\.\d{1,2})*\.?\s+\p{L}.*\s\d{1,4}$/u.test(l.text)).sort((a, b) => b.y - a.y);
+    const rising: Line[] = [];
+    let at = going ? last : 0;
+    for (const l of entries) {
+      const n = Number(l.text.match(/\d+$/)?.[0]);
+      if (n < at) continue;
+      rising.push(l);
+      at = n;
+    }
+    going = rising.length >= (going ? 2 : 5) && rising.length > entries.length * 0.8;
+    if (!going) return;
+    last = at;
+    rising.forEach((l) => (l.role = 'toc'));
+  });
 }
 
 /** Contents pages: entries with a page number at the right edge. */
@@ -1010,7 +1263,8 @@ export function joinHyphen(before: string, after: string, vocabulary: Vocabulary
   const count = (w: string) => vocabulary.get(w) || 0;
   const l = left.toLowerCase();
   const r = right.split('-')[0];
-  if (!/^\p{Ll}/u.test(right)) return kept;
+  // "z-position" can only break after its letter
+  if (!/^\p{Ll}/u.test(right) || (l.length === 1 && r.length > 2)) return kept;
   // In a word that already has a hyphen, the last part is mended only when the paper has it whole elsewhere
   if (left.includes('-')) return count(`${l.split('-').pop()}${r}`) && !count(`${l.split('-').pop()}-${r}`) ? joined : kept;
   if (count(`${l}-${r}`) || count(l + r)) return count(`${l}-${r}`) >= count(l + r) ? kept : joined;
@@ -1046,7 +1300,7 @@ function toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageCo
     for (const l of lines) {
       if (l.role === 'heading') {
         const prev = blocks[blocks.length - 1];
-        if (!para && prev?.kind === 'heading' && prev.page === l.page && !NUMBERED_HEADING.test(l.text) && !NAMED_HEADING.test(l.text) && l.bold && headingLine && headingStyle(l) === headingStyle(headingLine) && /\p{Ll}/u.test(l.text) === /\p{Ll}/u.test(headingLine.text)) {
+        if (!para && prev?.kind === 'heading' && prev.page === l.page && !NUMBERED_HEADING.test(l.text) && !NAMED_HEADING.test(l.text) && !NAMED_HEADING.test(prev.text) && (l.bold || (l.styled && l.font === headingLine?.font && headingLine.y - l.y < l.size * 1.5)) && headingLine && headingStyle(l) === headingStyle(headingLine) && /\p{Ll}/u.test(l.text) === /\p{Ll}/u.test(headingLine.text)) {
           prev.text = `${prev.text} ${l.text}`;
           continue;
         }
@@ -1082,6 +1336,10 @@ function toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageCo
         } else prev.text = append(prev.text, display);
       } else if (l.role === 'body') {
         let { display } = lineText(l);
+        if (l.opensAbstract) {
+          flush();
+          blocks.push({ kind: 'heading', page: l.page, text: 'Abstract', level: 1, isBackMatter: false });
+        }
         const opening = p === 0 && !blocks.some((b) => b.kind === 'heading') && display.match(/^(abstract|summary)\s*[:.—–-]+\s*(?=\S)/i);
         if (opening) {
           flush();
@@ -1105,11 +1363,15 @@ function toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageCo
 }
 
 function startsParagraph(l: Line, prev: Line, columns: Column[], prevColumns: Column[], leading: number, soFar: string): boolean {
+  if (l.term) return true;
+  if (prev.term && Math.abs(prev.y - l.y) < 2) return false;
   const listed = l.x0 >= columns[l.col].x0 - 2;
   if (listed && /^([•◦▪‣●■]|[-–—*]\s)/.test(l.text) && !/^[-–]\s?\d/.test(l.text)) return true;
   // "3) and" or "t. The" can also be the middle of a sentence
   if (listed && /^\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)]\s/.test(l.text) && /(?:[.!?:;,]["”’)\]]*|\b(?:and|or))$/.test(soFar.trim())) return true;
-  const sentenceOver = /[.!?:]["”’)\]]*(?:\$[^$]*\$|\^[\d,−–-]+)?$/.test(soFar.trim());
+  // Nor does a figure in the middle of a sentence end the paragraph
+  if (/\p{Ll},$/u.test(soFar.trim()) && /^\p{Ll}{2}/u.test(l.text) && l.x0 < columns[l.col].x0 + 3) return false;
+  const sentenceOver = /[.!?:]["”’)\]]*(?:\$[^$]*\$|\^[\d,\s−–-]+)?$/.test(soFar.trim());
   const indent = l.x0 - columns[l.col].x0;
   const indented = indent > l.size * 0.7 && indent < l.size * 4;
   // A sentence that a table or a column break interrupted goes on
@@ -1178,10 +1440,11 @@ function readReferences(pages: Line[][], vocabulary: Vocabulary): string[] {
 
 /** Puts each float after the paragraph that first mentions it, else at the end of its own page. */
 function placeFloats(blocks: ReadingBlock[], floats: Float[], append: (a: string, b: string) => string): void {
-  const seen = new Set<string>();
+  const seen = new Map<string, number>();
   for (const f of floats) {
-    if (f.label && seen.has(f.label)) continue;
-    seen.add(f.label);
+    // "Table 1 (continued)" on the next page is a picture of its own
+    if (f.label && seen.has(f.label) && (!f.box || seen.get(f.label) === f.page)) continue;
+    seen.set(f.label, f.page);
     const caption = f.caption.reduce((s, l) => append(s, lineText(l).display), '');
     const block: ReadingBlock = { kind: f.kind, page: f.page, text: caption, label: f.label, box: f.box };
     const [word, num] = f.label.split(' ');
@@ -1208,7 +1471,7 @@ function barsNear(l: Line): Bar[] {
 
 /** Writes one line with its mathematics as `$TeX$`, scripts, roots and small fractions included. */
 function lineText(l: Line): { display: string } {
-  type Part = { math: boolean; items: PdfTextItem[]; space: boolean };
+  type Part = { math: boolean; items: PdfTextItem[]; space: boolean; note?: boolean };
   const parts: Part[] = [];
   const items = l.items;
   let end: number | null = null;
@@ -1222,23 +1485,42 @@ function lineText(l: Line): { display: string } {
       end = Math.max(end ?? 0, it.x + it.width);
       continue;
     }
-    const space = pendingSpace || (end !== null && it.x - end > l.size * 0.16);
+    const ink = previousInk(items, i);
+    // A script sits close to its letter, whatever space the PDF reports between them
+    const script = it.size < l.size * 0.88 && Math.abs(it.y - l.y) > l.size * 0.06 && ink !== undefined && ink.size > l.size * 0.88 && it.x - (ink.x + ink.width) < l.size * 0.3;
+    const space = !script && (pendingSpace || (end !== null && it.x - end > l.size * 0.16));
     pendingSpace = false;
     const dy = it.y - l.y;
     const small = it.size < l.size * 0.88;
     const raised = small && dy > l.size * 0.18;
-    const prev = previousInk(items, i);
+    const prev = ink;
     const cur = parts[parts.length - 1];
     // A raised number after a word or full stop is a footnote mark; after mathematics it is a power
     const next = nextInk(items, i);
     const overDenominator = next && next.size < l.size * 0.88 && next.y < l.y && next.x < it.x + it.width;
-    const noteMark = raised && /^[\d∗*†‡§¶,\s]+$/.test(s) && !overDenominator && !(prev && isMathItem(prev)) && !(cur?.math && prev && /[\d)\]]$/.test(prev.str.trim()));
+    const noteMark = raised && /^(?:[\d∗*†‡§¶,\s]+|\d[\d,\s−–-]*)$/.test(s) && !overDenominator && !(prev && isMathItem(prev)) && !(cur?.math && prev && (prev.size < l.size * 0.88 || /[\d)\]]$/.test(prev.str.trim())));
     const mathy = !noteMark && ((small && Math.abs(dy) > l.size * 0.06) || isMathItem(it) || (cur?.math ? continuesMath(it, items, i, l.size) : opensMath(it, items, i)));
-    if (noteMark) parts.push({ math: false, items: [{ ...it, str: `^${s.trim()}` }], space: false });
+    // "4−11" can arrive in three pieces, and a table's notes are marked with letters
+    const range = raised && cur?.note && prev !== undefined && prev.size < l.size * 0.88 && (/^\d[\d,\s−–-]*$/.test(s.trim()) || (/^[−–,-]$/.test(s.trim()) && next !== undefined && next.size < l.size * 0.88 && /^\d/.test(next.str.trim())));
+    const letterMark = raised && /^[a-f]$/.test(s.trim()) && prev !== undefined && /\p{L}{4,}$/u.test(prev.str.trim()) && !isMathItem(prev) && !(next && next.size < l.size * 0.88);
+    if (range) cur.items.push({ ...it, str: s.trim() });
+    else if (letterMark) parts.push({ math: false, items: [{ ...it, str: `^${s.trim()}` }], space: false });
+    else if (noteMark) parts.push({ note: true, math: false, items: [{ ...it, str: `^${s.trim()}` }], space: false });
     else if (cur && cur.math === mathy && !(mathy && space && separatePhrase(cur.items, it))) {
       if (!mathy && space) cur.items.push({ ...it, str: ` ${s}` });
       else cur.items.push(it);
-    } else parts.push({ math: mathy, items: [it], space });
+    } else {
+      const part: Part = { math: mathy, items: [it], space };
+      // An accent takes the text letter under it into the formula
+      const under = cur && !cur.math && ACCENT_CHAR.test(s.trim()) ? cur.items[cur.items.length - 1] : undefined;
+      if (under && under.str.trim().length === 1 && under.x < it.x + it.width && under.x + under.width > it.x) {
+        cur.items.pop();
+        part.items.unshift({ ...under, str: under.str.trim() });
+        part.space = cur.items.length ? /^\s/.test(under.str) : cur.space;
+        if (!cur.items.length) parts.pop();
+      }
+      parts.push(part);
+    }
     end = Math.max(end ?? 0, it.x + it.width);
   }
 
@@ -1283,12 +1565,13 @@ function lineText(l: Line): { display: string } {
       const base = word ? (word.length > 1 ? `\\text{${word}}` : word) : '';
       if (tex === null) {
         // The layout can't be read safely: keep the characters, as plain text where KaTeX has no text form for them
-        const chars = core.replace(/[\\{}$_^%#&\u0000-\u001f]/g, ' ').trim();
+        const chars = core.replace(/[\\{}$_^%#&\u0000-\u001f\ue100]/g, ' ').trim();
         out += /[∑∏∫√⋃⋂\u0300-\u036f]/.test(chars) ? `${lead}${word}${chars}${trail}` : `${lead}$${base}\\text{${chars}}$${trail}`;
       } else out += `${lead}$${base}${base ? tex.replace(/^\{\}/, '') : tex}$${trail}`;
     }
   }
-  return { display: tidy(out) };
+  // "<S>" is an average
+  return { display: tidy(out.replace(/\$<\$\s*(\p{L}{1,3})\s*\$>\$/gu, '$\\langle $1\\rangle$')) };
 }
 
 function previousInk(items: PdfTextItem[], i: number): PdfTextItem | undefined {
@@ -1368,7 +1651,7 @@ function audit(pages: PdfPageText[], raw: Line[][], ordered: Line[][]): ReadingD
     else readWords += n;
   };
   ordered.flat().forEach(count);
-  raw.flat().filter((l) => l.role === 'header').forEach(count);
+  raw.flat().filter((l) => (l.role === 'header' || l.role === 'toc') && !used.has(l.items[0])).forEach(count);
   let margin = 0;
   let lost = 0;
   for (const p of pages)

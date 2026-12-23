@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { ArrowRight, FileUp } from 'lucide-react';
 import type { UserSettings } from '../../types/paper';
-import { readArxivId } from '../../lib/paperView';
+import { readArxivId, readChemrxivLink } from '../../lib/paperView';
+import { ChemrxivHint } from './ChemrxivHint';
 import { WORD_ACCEPT } from '../../lib/wordProcessor';
 import { Sheet } from './Sheet';
 
@@ -17,9 +18,11 @@ export function AddSheet({ settings, onUpdateSettings, onUploadFile, onImportArx
   const fileInput = useRef<HTMLInputElement | null>(null);
   const [link, setLink] = useState('');
   const [problem, setProblem] = useState('');
+  const chemrxiv = readChemrxivLink(link);
 
   const submitLink = (e: React.FormEvent) => {
     e.preventDefault();
+    if (chemrxiv) return;
     if (!readArxivId(link)) {
       setProblem('That is not an arXiv link or ID. Try something like 1706.03762.');
       return;
@@ -46,7 +49,7 @@ export function AddSheet({ settings, onUpdateSettings, onUploadFile, onImportArx
             setProblem('');
           }}
         />
-        <button type="submit" className="round-btn round-accent" disabled={!link.trim()} aria-label="Add from arXiv">
+        <button type="submit" className="round-btn round-accent" disabled={!link.trim() || !!chemrxiv} aria-label="Add from arXiv">
           <ArrowRight size={20} />
         </button>
       </form>
@@ -55,6 +58,8 @@ export function AddSheet({ settings, onUpdateSettings, onUploadFile, onImportArx
           {problem}
         </p>
       )}
+
+      {chemrxiv && <ChemrxivHint page={chemrxiv} />}
 
       <input
         ref={fileInput}

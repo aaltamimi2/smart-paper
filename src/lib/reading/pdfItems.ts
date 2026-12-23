@@ -8,6 +8,44 @@ interface PdfPageLike {
   getTextContent(): Promise<{ items: any[] }>;
   commonObjs: { get(id: string): any };
 }
+/**
+ * Fonts of a widespread journal typesetting system name no characters: a minus is stored as "x",
+ * a bracket as "ð". The same names carry the same glyphs in every journal that uses them.
+ */
+const LEGACY_FONTS: Record<string, Record<string, string>> = {
+  AdvP44E6F4: { x: '−', y: '∼', f: '≤', o: '≥', p: '→', r: '×', w: '≡', h: '∂', k: '′' },
+  AdvP44D649: { a: 'α', b: 'β', c: 'γ', d: 'δ', e: 'ε', j: 'ξ', l: 'λ', m: 'μ', p: 'π', q: 'θ', r: 'ρ', s: 'σ', t: 'τ', y: 'ψ', Y: 'Ψ' },
+  AdvP43B38B: { r: 'ρ' },
+  AdvP45B6F5: { D: 'Δ', a: 'α', m: 'μ' },
+  AdvP4068C: { B: '≈' },
+  AdvP40798: { x: '°', '¡': '−' },
+  AdvP414815: { '±': '≠' },
+  AdvP7CAC: { f: '©' },
+  AdvP4C4E74: { '\u0001': '·', '\u0002': '×', '\u0005': '', '\u0006': '±', '\u0011': '≡', '\u0014': '≤', '\u0015': '≥', '\u0018': '∼', '\u0019': '≈', '!': '→', '\u008a': ']', '½': '[', 'Þ': ')', 'ð': '(', '¼': '=', þ: '+' },
+  AdvP4C4E59: { '~': '˜' },
+  AdvP4C4E51: { ':': '.', '=': '/', '@': '∂', '‘': 'ℓ', '`': 'ℓ' },
+};
+/** Word keeps the characters of its Symbol font at U+F020 to U+F0FE, where no other font has a letter */
+const SYMBOL_LETTERS = 'αβχδεφγηιϕκλμνοπθρστυϖωξψζ';
+const SYMBOL_CAPITALS = 'ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ';
+const SYMBOL_SIGNS: Record<number, string> = {
+  0x22: '∀', 0x24: '∃', 0x27: '∋', 0x2a: '∗', 0x2d: '−', 0x40: '≅', 0x5c: '∴', 0x5e: '⊥', 0x7e: '∼', 0xa2: '′', 0xa3: '≤', 0xa4: '/', 0xa5: '∞', 0xab: '↔', 0xac: '←', 0xad: '↑', 0xae: '→', 0xaf: '↓',
+  0xb0: '°', 0xb1: '±', 0xb2: '″', 0xb3: '≥', 0xb4: '×', 0xb5: '∝', 0xb6: '∂', 0xb7: '•', 0xb8: '÷', 0xb9: '≠', 0xba: '≡', 0xbb: '≈', 0xbc: '…', 0xc4: '⊗', 0xc5: '⊕', 0xc6: '∅', 0xc7: '∩', 0xc8: '∪',
+  0xcc: '⊂', 0xcd: '⊆', 0xce: '∈', 0xcf: '∉', 0xd0: '∠', 0xd1: '∇', 0xd5: '∏', 0xd6: '√', 0xd7: '⋅', 0xd8: '¬', 0xd9: '∧', 0xda: '∨', 0xdb: '⇔', 0xdc: '⇐', 0xde: '⇒', 0xe1: '⟨', 0xe5: '∑', 0xf1: '⟩', 0xf2: '∫',
+};
+export function readSymbolFont(str: string): string {
+  return str.replace(/[\uf020-\uf0fe]/g, (c) => {
+    const code = c.charCodeAt(0) - 0xf000;
+    if (code >= 0x61 && code <= 0x7a) return SYMBOL_LETTERS[code - 0x61];
+    if (code >= 0x41 && code <= 0x5a) return SYMBOL_CAPITALS[code - 0x41];
+    return SYMBOL_SIGNS[code] ?? (code < 0x7f ? String.fromCharCode(code) : c);
+  });
+}
+/** One of them is TeX's own font of large brackets under another name */
+const BIG_ALIAS = /^AdvP4C4E46/;
+/** The bar over a root, drawn as a row of ligatures; the root can't be read as text then */
+export const ROOT_BAR = '\ue100';
+
 type Bounds = [number, number, number, number];
 type Matrix = [number, number, number, number, number, number];
 
@@ -46,9 +84,57 @@ export async function readPageItems(page: PdfPageLike, OPS: Record<string, numbe
     .map((it) => {
       const [a, b, c, d, e, f] = it.transform as Matrix;
       // A dash that the font names but doesn't map to a character
-      return { str: (it.str as string).replace(/\ufffd/g, '—'), x: e - ox, y: f - oy, width: it.width as number, size: Math.hypot(c, d), font: fontName(it.fontName), rotated: Math.abs(b) > Math.abs(a) };
+      const font = fontName(it.fontName);
+      return { str: decode(it.str as string, font), x: e - ox, y: f - oy, width: it.width as number, size: Math.hypot(c, d), font: BIG_ALIAS.test(font) ? 'CMEX10' : font, rotated: Math.abs(b) > Math.abs(a) };
     });
+  // A raised dot between digits is a decimal point: "0·68", but not "4·10⁵"
+  items.forEach((it, i) => {
+    const before = items[i - 1];
+    const after = items[i + 1];
+    if (it.str !== '·' || !/\d$/.test(before?.str ?? '') || !/^\d/.test(after?.str ?? '') || /^10$/.test(after.str)) return;
+    if (Math.abs(before.y - after.y) > 0.5 || before.font !== after.font) it.str = '.';
+    else {
+      Object.assign(after, { str: `${before.str}.${after.str}`, width: after.x + after.width - before.x, x: before.x });
+      Object.assign(before, { str: '', width: 0 });
+      Object.assign(it, { str: '', width: 0 });
+    }
+  });
+  // An accent inside a name, stored on its own: "S", "ˇ", "kolová"
+  items.forEach((it, i) => {
+    const before = items[i - 1];
+    const after = items[i + 1];
+    if (!/^[˜´ˆ¨ˇ˚¸]$/.test(it.str) || !/\p{L}$/u.test(before?.str ?? '') || !/^\p{Ll}{2}/u.test(after?.str ?? '') || Math.abs(after.x - before.x - before.width) > 1.5) return;
+    const whole = compose(before.str.slice(-1), it.str);
+    if (!whole) return;
+    before.str = before.str.slice(0, -1) + whole;
+    Object.assign(it, { str: '', width: 0 });
+  });
+  // A letter printed twice on the same spot, to carry an accent
+  items.forEach((it, i) => {
+    const before = items[i - 1];
+    if (before && it.str.length === 1 && it.str.trim() && it.str === before.str && it.font === before.font && Math.abs(it.x - before.x) < 0.3 && Math.abs(it.y - before.y) < 0.3) Object.assign(before, { str: '', width: 0 });
+  });
   return { pageNumber: page.pageNumber, width: viewport.width, height: viewport.height, items, graphics: readGraphics(operators, OPS, viewport, ox, oy) };
+}
+
+const COMBINING: Record<string, string> = { '˜': '\u0303', '´': '\u0301', '`': '\u0300', 'ˆ': '\u0302', '¨': '\u0308', 'ˇ': '\u030c', '˚': '\u030a', '¸': '\u0327' };
+
+/** "n" and "˜" as "ñ", or null when no such letter exists */
+function compose(letter: string, accent: string): string | null {
+  const whole = `${letter}${COMBINING[accent] ?? ''}`.normalize('NFC');
+  return COMBINING[accent] && [...whole].length === 1 ? whole : null;
+}
+
+function decode(str: string, font: string): string {
+  const legacy = LEGACY_FONTS[font.replace(/[+.].*$/, '')];
+  const named = legacy ? [...str].map((c) => legacy[c] ?? c).join('') : /dingbat|wingding/i.test(font) ? str.replace(/[\uf020-\uf0fe]/g, '•') : readSymbolFont(str.replace(/\ufffd/g, '—'));
+  if (BIG_ALIAS.test(font)) {
+    // Its first brackets sit one code later than in TeX's font
+    if (named === 's') return '√';
+    return named.replace(/[\u0001-\u0008]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 1)).replace(/\(/g, '{').replace(/\)/g, '}');
+  }
+  // Letters and accents set one after the other: "Gon˜i", "65 A˚"
+  return named.replace(/(\p{L})([˜´`ˆ¨ˇ˚¸])/gu, (pair, letter: string, accent: string) => compose(letter, accent) ?? pair).replace(/(?:ffi){2,}/g, ROOT_BAR);
 }
 
 function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record<string, number>, page: { width: number; height: number }, ox: number, oy: number): PdfGraphic[] {

@@ -209,6 +209,16 @@
   gap: 24px;
 }
 
+.page-head:has(> .field-hint) {
+  flex-wrap: wrap;
+}
+
+.page-head > .field-hint {
+  flex-basis: 100%;
+  margin: -12px 20px 0;
+  text-align: right;
+}
+
 .page-title {
   display: flex;
   align-items: center;
@@ -1821,6 +1831,14 @@
   color: var(--danger);
 }
 
+.field-hint {
+  margin: -4px 20px 0;
+}
+
+.field-hint a {
+  text-decoration: underline;
+}
+
 .pick-file {
   display: flex;
   flex-direction: column;
@@ -1935,6 +1953,15 @@
     flex-direction: column;
     align-items: stretch;
     gap: 16px;
+  }
+
+  .page-head:has(> .field-hint) {
+    flex-wrap: nowrap;
+  }
+
+  .page-head > .field-hint {
+    flex-basis: auto;
+    text-align: left;
   }
 
   .search-row {

@@ -45,6 +45,7 @@ const TEX: Record<string, string> = {
 };
 const DIRECT = /^[a-zA-Z0-9=<>+\-*/()[\],.;:!?|'"`]$/;
 const ACCENT: Record<string, string> = { '˜': 'tilde', '̃': 'tilde', '~': 'tilde', 'ˆ': 'hat', '̂': 'hat', '^': 'hat', '¯': 'bar', '̄': 'bar', 'ˉ': 'bar', '⃗': 'vec', '˙': 'dot', '̇': 'dot', '¨': 'ddot', '̈': 'ddot', 'ˇ': 'check', '̌': 'check', '˘': 'breve' };
+const UPRIGHT_FONT = /(?:Regular|Roman|SR|Regu)$/;
 const FUNCTIONS = /^(?:log|ln|exp|sin|cos|tan|tanh|sinh|cosh|max|min|sup|inf|lim|det|dim|ker|arg|deg|gcd|Pr|cot|sec|csc|arcsin|arccos|arctan)$/;
 const LARGE = /^\\(?:sum|prod|coprod|int|oint|bigcup|bigcap|bigoplus|bigotimes)$/;
 
@@ -68,7 +69,7 @@ export const ACCENT_CHAR = new RegExp(`^[${Object.keys(ACCENT).filter((c) => c !
 /** Decodes characters that TeX's symbol fonts store under ordinary letters. */
 export function decodeBig(g: { str: string; font: string }): string {
   if (!BIG_FONT.test(g.font)) return g.str;
-  return g.str.replace(/[\u0000-\u001f]/g, (c) => BIG_LOW[c.charCodeAt(0)]).replace(/[PX]/g, '∑').replace(/[QY]/g, '∏').replace(/[RZ]/g, '∫').replace(/[SU]/g, '⋃').replace(/[TV]/g, '⋂').replace(/[LM]/g, '⨁').replace(/[NO]/g, '⨂');
+  return g.str.replace(/[\u0000-\u001f]/g, (c) => BIG_LOW[c.charCodeAt(0)]).replace(/["h]/g, '[').replace(/[#i]/g, ']').replace(/[PX]/g, '∑').replace(/[QY]/g, '∏').replace(/[RZ]/g, '∫').replace(/[SU]/g, '⋃').replace(/[TV]/g, '⋂').replace(/[LM]/g, '⨁').replace(/[NO]/g, '⨂');
 }
 
 function toAtoms(g: Glyph): Atom[] {
@@ -114,7 +115,8 @@ function toAtoms(g: Glyph): Atom[] {
       let j = i + 1;
       while (j < chars.length && /[\p{L}\-]/u.test(chars[j]) && !(chars[j] === '-' && !/\p{L}/u.test(chars[j + 1] ?? ''))) j++;
       const word = chars.slice(i, j).join('');
-      out.push(make(word.length === 1 ? bold(word, g.font, true) : word, i, j - i, word.length === 1 ? 'glyph' : 'word'));
+      // A label such as the "b" of "bulk", in a font that says it is upright
+      out.push(make(word.length === 1 && /[a-z]/.test(word) && UPRIGHT_FONT.test(g.font) ? `\\mathrm{${word}}` : word.length === 1 ? bold(word, g.font, true) : word, i, j - i, word.length === 1 ? 'glyph' : 'word'));
       i = j - 1;
       continue;
     }
@@ -155,7 +157,9 @@ const box = (atoms: Atom[], tex: string, y: number, size: number): Atom => ({
 export function layoutTex(glyphs: Glyph[], bars: Bar[], base?: { size: number; y: number }): string | null {
   try {
     const tex = read(glyphs.flatMap(toAtoms), bars, base);
-    return tex && balanced(tex) ? tex : null;
+    if (!tex || !balanced(tex) || (!base && !pairsUp(tex))) return null;
+    // A star set as a full-size sign is a superscript too
+    return tex.replace(/([A-Za-z])\*_(\{[^{}]*\})(?!\^)/g, '$1_$2^{*}');
   } catch (e) {
     if (e instanceof Unreadable) return null;
     throw e;
@@ -307,7 +311,7 @@ function readRow(input: Atom[], y: number, size: number, inText = false): string
   let atoms = [...input].sort((a, b) => a.x0 - b.x0);
 
   // Limits over and under large operators, and under "max" or "lim"
-  for (const op of atoms.filter((a) => a.kind === 'large' || (a.kind === 'word' && /^(?:max|min|sup|inf|lim|argmax|argmin)$/.test(a.tex)))) {
+  for (const op of atoms.filter((a) => a.kind === 'large' || (a.kind === 'word' && a.size > size * 0.9 && /^(?:max|min|sup|inf|lim|argmax|argmin)$/.test(a.tex)))) {
     const mid = (op.x0 + op.x1) / 2;
     const small = atoms.filter((a) => a !== op && a.size < size * 0.9);
     const chain = (from: Atom[]): Atom[] => {
@@ -334,6 +338,8 @@ function readRow(input: Atom[], y: number, size: number, inText = false): string
     if (!over.length && !under.length) continue;
     const name = op.kind === 'large' ? op.tex : `\\${op.tex}`;
     const tex = `${name}${under.length ? `_{${readRows(under)}}` : ''}${over.length ? `^{${readRows(over)}}` : ''}`;
+    // Pieces of a fraction whose bar is missing look like far-flung limits
+    if (/\\quad/.test(tex)) throw new Unreadable('limits apart');
     const used = new Set([op, ...over, ...under]);
     atoms = [...atoms.filter((a) => !used.has(a)), { ...op, tex, kind: 'large' as const }].sort((a, b) => a.x0 - b.x0);
   }
@@ -343,7 +349,7 @@ function readRow(input: Atom[], y: number, size: number, inText = false): string
   let last: Atom | null = null;
   for (let i = 0; i < atoms.length; ) {
     const a = atoms[i];
-    const isScript = (b: Atom) => b.size < size * 0.88 && !(b.kind === 'box' && /^\\frac/.test(b.tex) && Math.abs(b.y - y) < size * 0.12) && b.kind !== 'large' && b.kind !== 'big';
+    const isScript = (b: Atom) => b.size < size * 0.88 && !(b.kind === 'box' && /^\\frac/.test(b.tex) && Math.abs(b.y - y) < size * 0.12) && !(/^[-+=]$/.test(b.tex) && b.size > size * 0.75 && Math.abs(b.y - y) < size * 0.2) && b.kind !== 'large' && b.kind !== 'big';
     if (isScript(a)) {
       // Everything small up to the next full-size piece, split into raised and lowered
       let j = i;
@@ -395,6 +401,17 @@ function readRow(input: Atom[], y: number, size: number, inText = false): string
     i++;
   }
   return tex.replace(/\\text\{arg\}\s*\\(max|min)/g, '\\operatorname*{arg$1}').trim();
+}
+
+/** Brackets that close before they open mean that glyphs were taken for others. */
+function pairsUp(tex: string): boolean {
+  if (/(?:[([]|\\\{)\\quad/.test(tex)) return false;
+  let depth = 0;
+  for (const m of tex.replace(/\\begin\{cases\}/g, '').matchAll(/\\[{}]|\\[a-zA-Z]+|[()[\]]/g)) {
+    if (/^(?:[([]|\\\{|\\langle|\\lfloor|\\lceil)$/.test(m[0])) depth++;
+    else if (/^(?:[)\]]|\\\}|\\rangle|\\rfloor|\\rceil)$/.test(m[0]) && --depth < 0) return false;
+  }
+  return depth === 0;
 }
 
 function balanced(tex: string): boolean {

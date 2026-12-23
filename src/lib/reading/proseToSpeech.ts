@@ -1,5 +1,6 @@
 import { texToSpeech } from './texToSpeech.ts';
 import { typedMathToSpeech } from './typedMath.ts';
+import { markUnits, sayUnits } from './units.ts';
 
 const GREEK: Record<string, string> = { α: 'alpha', β: 'beta', γ: 'gamma', δ: 'delta', ε: 'epsilon', θ: 'theta', λ: 'lambda', μ: 'mu', π: 'pi', σ: 'sigma', τ: 'tau', φ: 'phi', χ: 'chi', ω: 'omega', Δ: 'delta', Σ: 'sigma', Ω: 'omega' };
 
@@ -22,16 +23,29 @@ const YEAR = '(?:1[89]|20)\\d\\d[a-z]?';
  */
 export function proseToSpeech(text: string): string {
   const formulas: string[] = [];
-  let out = text.replace(/\$([^$]+)\$/g, (_m, tex: string) => {
-    formulas.push(texToSpeech(tex));
+  const vectors = /\b(?:dot|inner|scalar)[- ]products?\b/i.test(text);
+  let out = markUnits(text).replace(/\$([^$]+)\$/g, (_m, tex: string, at: number) => {
+    // Where the authors speak of a dot product, "q · k" is "q dot k"
+    const said = texToSpeech(/^H_\{?2\}?O$/.test(tex) ? '\\text{H2O}' : vectors ? tex.replace(/(?<![\\\w}])([a-z])\s*\\cdot\s*(?=[a-z](?![\w^({]))/g, '$1\\text{ dot }') : tex);
+    // "with kernel width k less than n", but "if k is less than n"
+    const clause = /(?:^|[.,;:]|\b(?:if|when|whenever|where|while|that|since|because|and|or|as|then|so|provided|suppose|assume|unless))\s*$/i.test(text.slice(0, at));
+    formulas.push(clause ? said : said.replace(/^([\p{L}\d]+(?: sub [\p{L}\d]+)?) is (?=(?:less|greater) than )/u, '$1 '));
     return `\uE000${formulas.length - 1}\uE001`;
   });
-  out = typedMathToSpeech(out.replace(LINK, 'the linked address'));
+  out = sayUnits(out.replace(LINK, 'the linked address'))
+    // Raised citation and footnote marks: "skin.^12,13", "2.0^49", a table's "^a". "x^2" and "2^10" are powers.
+    .replace(/(?<=\p{L}{2}|[.,;:)”"’%\]\uE001]|\d\.\d+|\b(?:19|20)\d\d)\^(?:\d+(?:\s?[,−–-]\s?\d+)*|[∗*†‡§¶]+|[a-f](?!\p{L}))|(?<=\d)\^\d+(?:[,−–-]\d+)+/gu, ' ');
+  // "Figure 5a−c" is a range, "lipid−water" a compound, and "x − y" is left to the mathematics
+  out = out
+    .replace(/(\d[a-z])[−–-](?=[a-z]\b)/g, '$1 to ')
+    .replace(/(\p{L}{2})−(?=\p{L}{2})/gu, '$1-')
+    .replace(/\bmol\s?%/g, 'mole percent');
+  out = typedMathToSpeech(out);
 
   // "as in [7]" needs its object; everywhere else a citation mark is silent
   const numbers = '\\[\\s*[1-9]\\d{0,3}[a-z]?(?:\\s*[,;–-]\\s*[1-9]\\d{0,3}[a-z]?)*\\s*\\]';
   out = out
-    .replace(new RegExp(`\\b(in|by|of|from|see|to|with|following|and|or|than|on|like|per)\\s+(${numbers})(?=\\s*(?:[.,;:)]|$|\\p{L}))`, 'giu'), (_m, word: string, cite: string) => {
+    .replace(new RegExp(`\\b(in|by|of|from|see|to|with|following|and|or|than|on|like|per|such as)\\s+(${numbers})(?=\\s*(?:[.,;:)]|$|\\p{L}))`, 'giu'), (_m, word: string, cite: string) => {
       const list = cite.slice(1, -1).split(/\s*[,;]\s*/).map((n) => n.replace(/[–-]/, ' to ').trim());
       return `${word} ${list.length > 1 || / to /.test(list[0]) ? 'references' : 'reference'} ${list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0]}`;
     })
@@ -40,12 +54,14 @@ export function proseToSpeech(text: string): string {
     .replace(/\s*\[[A-Z][A-Za-z+]{1,7}\d\d[a-z]?(?:\s*[,;]\s*[A-Z][A-Za-z+]{1,7}\d\d[a-z]?)*\]/g, '')
     // (Vaswani et al., 2017; Devlin et al., 2018)
     .replace(new RegExp(`\\s*[([](?:(?:see|e\\.g\\.,?|cf\\.)\\s+)?[^()[\\]]*?\\p{Lu}[^()[\\]]*?,?\\s${YEAR}(?:\\s*[,;]\\s*(?:[^()[\\]]*?\\s)?${YEAR})*[)\\]]`, 'gu'), (m) => (/\p{L}{3,}/u.test(m) && !/\b(?:in|since|from|during|until|published|released)\b/.test(m) ? '' : m))
-    .replace(new RegExp(`\\s*\\(${YEAR}\\)(?=\\s*(?:[.,;:]|\\p{L}))`, 'gu'), (m, at: number, all: string) => (/\bal\.$|\p{Lu}\p{Ll}+$/u.test(all.slice(0, at)) ? '' : m))
-    // Raised footnote marks
-    .replace(/(?<=[\p{L}.,;:)”"])\^[\d∗*†‡§¶,\s]+/gu, ' ');
+    .replace(new RegExp(`\\s*\\(${YEAR}\\)(?=\\s*(?:[.,;:]|\\p{L}))`, 'gu'), (m, at: number, all: string) => (/\bal\.$|\p{Lu}\p{Ll}+$/u.test(all.slice(0, at)) ? '' : m));
 
   out = out
+    .replace(/\bet\s+al\.?['’]s\b/gi, 'and colleagues’')
     .replace(/\bet\s+al\.?,?/gi, 'and colleagues')
+    .replace(/\bw\/v\b/g, 'weight per volume')
+    .replace(/\bw\/w\b/g, 'weight per weight')
+    .replace(/\bv\/v\b/g, 'volume per volume')
     .replace(/\be\.\s?g\.,?/gi, 'for example,')
     .replace(/\bi\.\s?e\.,?/gi, 'that is,')
     .replace(/\bw\.r\.t\.?/gi, 'with respect to')
@@ -61,6 +77,10 @@ export function proseToSpeech(text: string): string {
     .replace(/(\d)\s*[–−-]\s*(?=\d)(?!\d+-)/g, '$1 to ')
     .replace(/(\d)\s*×\s*(?=\d|\uE000)/g, '$1 by ')
     .replace(/(\d)\s*×/g, '$1 times')
+    .replace(/\s\+\s/g, ' plus ')
+    .replace(/(^|[\s(,])−(?=\d)/g, '$1negative ')
+    // "10 percent − 20 percent" once the units are words
+    .replace(/(\p{Ll}{2})−(?=\d)/gu, '$1 to ')
     .replace(/±/g, ' plus or minus ')
     .replace(/≈|∼|(?<=\s)~(?=\d)/g, ' about ')
     .replace(/≥/g, ' at least ')

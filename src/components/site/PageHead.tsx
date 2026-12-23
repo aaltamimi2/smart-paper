@@ -1,6 +1,7 @@
 import type { User } from 'firebase/auth';
 import { ArrowRight, Search, X } from 'lucide-react';
-import { readArxivId } from '../../lib/paperView';
+import { readArxivId, readChemrxivLink } from '../../lib/paperView';
+import { ChemrxivHint } from './ChemrxivHint';
 import { QueueButton } from './queue';
 import { AccountButton } from './SiteNav';
 
@@ -24,7 +25,8 @@ export function PageHead({
   onOpenSettings,
   onSignIn,
 }: PageHeadProps) {
-  const arxivId = readArxivId(query);
+  const chemrxiv = readChemrxivLink(query);
+  const arxivId = chemrxiv ? null : readArxivId(query);
   return (
     <div className="page-head">
       <div className="page-title">
@@ -68,6 +70,7 @@ export function PageHead({
           </button>
         )}
       </form>
+      {chemrxiv && <ChemrxivHint page={chemrxiv} />}
     </div>
   );
 }

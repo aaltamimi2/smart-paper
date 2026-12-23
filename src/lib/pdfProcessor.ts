@@ -85,7 +85,7 @@ export async function compilePdfIntoPaper(params: CompileParams): Promise<{ pape
     id: paperId,
     ownerId: params.ownerId,
     title: (doc.title || params.filename.replace(/\.pdf$/i, '') || 'Untitled paper').slice(0, 380),
-    authors: doc.authors.slice(0, 580),
+    authors: doc.authors.length > 580 ? `${doc.authors.slice(0, 560).replace(/,[^,]*$/, '')} and others` : doc.authors,
     venue: arxivId ? `arXiv:${arxivId}` : `${pdf.numPages} pages`,
     abstract: script.abstract.slice(0, 3800),
     sourceType: arxivId ? 'arxiv' : params.sourceType,

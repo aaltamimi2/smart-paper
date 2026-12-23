@@ -635,7 +635,11 @@ function speakSup(items: Node[], base: Node | null, hasSub = false): string {
   const inverse = items.length === 2 && /^[-−]$/.test(val(items[0])) && items[1].t === 'num' && items[1].v === '1';
   if (inverse && root?.t !== 'num') return 'inverse';
   if (one?.t === 'fence') return `superscript ${speakList(one.items)}`;
-  if (one?.t === 'text' && v.length > 1) return `superscript ${speakWord(v)}`;
+  if (one?.t === 'text' && (v.length > 1 || (hasSub && /^[a-z]$/.test(v)))) return `superscript ${speakWord(v)}`;
+  // Labels such as "aq, sat" or "aq → b" name a state, they are not powers
+  if (items.some((n) => (n.t === 'text' && n.v.trim().length > 1) || /^(?:to|→|rightarrow|longrightarrow)$/.test(val(n)))) {
+    return `superscript ${splitAt(items, ['to', '→', 'rightarrow', 'longrightarrow']).map((part) => speakList(part).replace(/,/g, '')).join(' to ')}`;
+  }
   const capitals = items.every((n) => (n.t === 'sym' && /^[A-Z]$/.test(n.v)) || (n.t === 'text' && /^[A-Z]$/.test(n.v)));
   // x^N is a power, but in q_t^C the capital is a label
   if (capitals && !hasSub && items.length === 1 && base?.t === 'sym' && /^[a-z]$/.test(base.v)) return `to the ${v}`;
@@ -796,6 +800,8 @@ function speakFence(n: Extract<Node, { t: 'fence' }>, grouped: boolean): string 
     if (joined.length > 1 && joined.every((p) => p.length > 0)) return joined.length === 2 ? `the concatenation of ${joinAnd(speakList(joined[0]), speakList(joined[1]))}` : `the concatenation of ${inner}`;
   }
   const isList = n.items.some((x) => val(x) === ',');
+  // ⟨S⟩ is a mean; with a comma or a bar inside it is a product of two things
+  if (/langle|⟨/.test(n.open) && n.close && !isList && !n.items.some((x) => /^(?:\||mid|vert)$/.test(val(x)))) return `the average ${inner}`;
   return grouped && !isList && (isAdditive(n.items) || (wordCount(inner) > 3 && !inner.startsWith('the ') && / (over|times) /.test(inner))) ? `the quantity ${inner}` : inner;
 }
 
@@ -884,7 +890,9 @@ function speakScript(n: Extract<Node, { t: 'script' }>): { text: string; tail: T
   if (isLong) text = `the quantity ${text}`;
   let tail: Tail = base?.t === 'fence' && n.sup ? 'group' : '';
   if (n.sub) {
-    const said = speakSub(n.sub, v);
+    // Chemical formulas: "CH2", "EO8"
+    const formula = base?.t === 'text' && /^(?:[A-Z][a-z]?){2,}$/.test(base.v.trim()) && /^\d+$/.test(plain(n.sub));
+    const said = formula ? plain(n.sub) : speakSub(n.sub, v);
     text += `${isLong ? ',' : ''} ${said}`;
     if (/ (plus|minus|to|over|comma) |,/.test(said)) tail ||= 'loose';
   }

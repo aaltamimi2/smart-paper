@@ -73,5 +73,9 @@ function headingLevel(segment: PaperSegment): 1 | 2 | 3 {
 export function captionText(segment: PaperSegment): string {
   const caption = (segment.figureCaption || segment.displayText).trim();
   const label = segment.figureLabel?.trim();
+  // "Fig. 2." and "SI Figure 2" already carry the label's number
+  const number = label?.match(/\d[\d.]*\w?$/)?.[0];
+  const printed = caption.match(/^(?:(?:supplementary|supporting|extended data|e?si)\s+)?(?:fig(?:ure|s)?|tab(?:le)?)\b\.?\s*(?:S|E)?(\d[\d.]*\w?)/i)?.[1].replace(/\.$/, '');
+  if (number && printed === number) return caption;
   return !label || plain(caption).startsWith(plain(label)) ? caption : `${label}: ${caption}`;
 }

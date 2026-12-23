@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { layoutTex } from '../../src/lib/reading/mathLayout.ts';
+import { readSymbolFont } from '../../src/lib/reading/pdfItems.ts';
+import { readPdfLayout, type PdfPageText, type PdfTextItem } from '../../src/lib/reading/pdfLayout.ts';
+
+const item = (str: string, x: number, y: number, size = 10, font = 'Body-Regular'): PdfTextItem => ({ str, x, y, width: str.length * size * 0.45, size, font, rotated: false });
+const page = (items: PdfTextItem[], pageNumber = 1): PdfPageText => ({ pageNumber, width: 612, height: 792, items, graphics: [] });
+/** Lines of one column, from the top down */
+const column = (text: string[], x: number, y: number) => text.map((t, i) => item(t, x, y - i * 12));
+
+const long = 'the sample was held in water until every part of it had settled and the reading was steady again in';
+
+test('a letterspaced abstract beside its keywords opens the paper', () => {
+  const doc = readPdfLayout([page([
+    item('A Study of Slow Water', 60, 720, 18, 'Body-Bold'),
+    item('Ada Example', 60, 690, 12),
+    item('Keywords:', 40, 600, 7),
+    item('A B S T R A C T', 220, 620, 8),
+    ...column([`We show that ${long}`.slice(0, 80), `${long}`.slice(0, 80), 'the end.'], 220, 600),
+    ...column(Array.from({ length: 12 }, () => long.slice(0, 98)), 60, 480),
+  ])]);
+  assert.equal(doc.blocks[0].kind, 'heading');
+  assert.match(doc.blocks[0].text, /abstract/i);
+  assert.equal(doc.audit.unaccounted, 0);
+});
+
+test('a list of symbols keeps one entry on each line', () => {
+  const rows = [['ANS', 'a small dye'], ['CMC', 'critical concentration'], ['DOP', 'a long lipid'], ['EO', 'an oxide'], ['FA', 'fatty acid'], ['LUV', 'large vesicles']];
+  const doc = readPdfLayout([page([
+    ...column(Array.from({ length: 12 }, () => long.slice(0, 98)), 60, 700),
+    ...rows.flatMap(([a, b], i) => [item(a, 60, 500 - i * 13), item(b, 140, 500 - i * 13)]),
+  ])]);
+  const texts = doc.blocks.map((b) => b.text);
+  for (const [a, b] of rows) assert.ok(texts.includes(`${a} ${b}`), `${a} stands with its meaning`);
+});
+
+test('a raised label over a lowered one is read as a pair, and swapped brackets are not trusted', () => {
+  const g = (str: string, x: number, y: number, size = 10, font = 'CMMI10') => ({ str, x, y, width: str.length * size * 0.5, size, font });
+  assert.equal(layoutTex([g('α', 0, 0), g('min', 6, 4, 7, 'CMR7'), g('C', 6, -3, 7, 'CMMI7'), g('=', 20, 0, 10, 'CMR10'), g('1', 28, 0, 10, 'CMR10')], []), '\\alpha_{C}^{\\min}=1');
+  assert.equal(layoutTex([g(')', 0, 0, 10, 'CMR10'), g('x', 6, 0), g('(', 12, 0, 10, 'CMR10')], []), null);
+});
+
+test('Greek letters and signs from Word\'s Symbol font are read', () => {
+  assert.equal(readSymbolFont('\uf044G \uf0a3 5 \uf0b1 1 \uf06dM'), 'ΔG ≤ 5 ± 1 μM');
+  assert.equal(readSymbolFont('ΔG and x'), 'ΔG and x');
+});
+
+test('a supplementary figure keeps its own number beside the paper\'s figure', () => {
+  const at = (label: string, y: number) => [item(label, 60, y), item('A drawing of the sample.', 60 + label.length * 4.5 + 4, y)];
+  const pages = [1, 2].map((n) => ({ ...page([...at(n === 1 ? 'Figure 1.' : 'SI Figure 1.', 400), ...column(Array.from({ length: 12 }, () => long.slice(0, 98)), 60, 300)], n), graphics: [{ x0: 60, y0: 430, x1: 400, y1: 600, image: true }] }));
+  assert.deepEqual(readPdfLayout(pages).blocks.filter((b) => b.kind === 'figure').map((b) => b.label), ['Figure 1', 'Figure S1']);
+});

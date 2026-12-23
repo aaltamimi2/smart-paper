@@ -22,7 +22,7 @@ function katexHtml(tex: string, displayMode: boolean): string | null {
 }
 
 /** Citation numbers printed as superscripts reach the text as "word.^12,13". */
-const raised = (html: string) => html.replace(/\^(\d+(?:[,−–-]\d+)*|[*†‡])/g, '<sup>$1</sup>');
+const raised = (html: string) => html.replace(/\^(\d+(?:[,−–-]\d+)*|[*†‡]|[a-f](?![\p{L}\d]))/gu, '<sup>$1</sup>');
 
 /** Money is stored with a wide dollar sign, because an ordinary one marks mathematics. */
 const money = (html: string) => html.replace(/＄/g, '$');
