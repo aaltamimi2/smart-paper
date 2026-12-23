@@ -29,7 +29,48 @@ const adminAuth = getAuth(adminApp);
 const app = express();
 app.use(express.json({ limit: '35mb' }));
 
-// Verify Firebase Auth ID tokens cryptographically via Firebase Admin SDK
+const DEFAULT_ALLOWED_EMAILS = ['altamimialim1@gmail.com'];
+const ALLOWED_EMAILS = new Set(
+  (process.env.ALLOWED_EMAILS || DEFAULT_ALLOWED_EMAILS.join(','))
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean)
+);
+
+// Lightweight safety brake against runaway client retry loops or quota burn
+const rateBuckets = new Map();
+function createRateLimiter({ name, maxPerMinute, maxPerDay }) {
+  return (req, res, next) => {
+    const uid = req.user?.uid || req.ip || 'anon';
+    const now = Date.now();
+    const minWindow = 60_000;
+    const dayWindow = 86_400_000;
+    const key = `${name}:${uid}`;
+    const entry = rateBuckets.get(key) || { minHits: [], dayHits: [] };
+    entry.minHits = entry.minHits.filter((t) => now - t < minWindow);
+    entry.dayHits = entry.dayHits.filter((t) => now - t < dayWindow);
+
+    if (entry.minHits.length >= maxPerMinute) {
+      return res.status(429).json({
+        error: `Rate limit reached (${maxPerMinute}/min for ${name}). Please pause a moment and try again.`,
+      });
+    }
+    if (entry.dayHits.length >= maxPerDay) {
+      return res.status(429).json({
+        error: `Daily safety cap reached (${maxPerDay}/day for ${name}).`,
+      });
+    }
+    entry.minHits.push(now);
+    entry.dayHits.push(now);
+    rateBuckets.set(key, entry);
+    return next();
+  };
+}
+
+const apiComputeLimiter = createRateLimiter({ name: 'compile-ask', maxPerMinute: 30, maxPerDay: 250 });
+const apiTtsLimiter = createRateLimiter({ name: 'tts', maxPerMinute: 60, maxPerDay: 600 });
+
+// Verify Firebase Auth ID tokens cryptographically AND restrict to allowlisted verified owner email(s)
 async function requireAuth(req, res, next) {
   const header = req.headers.authorization || '';
   const match = header.match(/^Bearer\s+(.+)$/i);
@@ -38,6 +79,14 @@ async function requireAuth(req, res, next) {
   }
   try {
     const decoded = await adminAuth.verifyIdToken(match[1]);
+    const email = String(decoded.email || '').trim().toLowerCase();
+    if (decoded.email_verified !== true || !email || !ALLOWED_EMAILS.has(email)) {
+      console.warn('Blocked unauthorized account access attempt');
+      return res.status(403).json({
+        error: 'This private Smart Paper instance is restricted to the owner account.',
+        code: 'OWNER_ONLY',
+      });
+    }
     req.user = decoded;
     return next();
   } catch (err) {
@@ -49,6 +98,7 @@ async function requireAuth(req, res, next) {
 app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
+    ownerRestricted: true,
     serverKeys: {
       gemini: Boolean(process.env.GEMINI_API_KEY),
       openai: Boolean(process.env.OPENAI_API_KEY),
@@ -57,8 +107,12 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+app.get('/api/auth/check', requireAuth, (req, res) => {
+  res.json({ authorized: true, uid: req.user.uid });
+});
+
 // Safe arXiv PDF fetcher (avoids browser CORS issues when pasting an arXiv URL or ID)
-app.post('/api/fetch-arxiv', requireAuth, async (req, res) => {
+app.post('/api/fetch-arxiv', requireAuth, apiComputeLimiter, async (req, res) => {
   try {
     const raw = String(req.body?.input || '').trim();
     const idMatch = raw.match(
@@ -354,8 +408,8 @@ async function handleSurgicalEnrich(req, res) {
   }
 }
 
-app.post('/api/papers/enrich', requireAuth, handleSurgicalEnrich);
-app.post('/api/papers/compile', requireAuth, handleSurgicalEnrich);
+app.post('/api/papers/enrich', requireAuth, apiComputeLimiter, handleSurgicalEnrich);
+app.post('/api/papers/compile', requireAuth, apiComputeLimiter, handleSurgicalEnrich);
 
 // Convert ElevenLabs character-level alignment into exact millisecond word timings
 function alignmentToWordTimings(alignment) {
@@ -421,7 +475,7 @@ function applyPronunciationGlossary(text, glossary) {
 }
 
 // ElevenLabs Text-to-Speech with millisecond character/word timestamps
-app.post('/api/tts/elevenlabs', requireAuth, async (req, res) => {
+app.post('/api/tts/elevenlabs', requireAuth, apiTtsLimiter, async (req, res) => {
   try {
     const apiKey = String(
       req.headers['x-elevenlabs-key'] || process.env.ELEVENLABS_API_KEY || ''
@@ -503,7 +557,7 @@ app.post('/api/tts/elevenlabs', requireAuth, async (req, res) => {
 });
 
 // "Raise Hand" pause-and-ask Q&A grounded in the exact current segment & symbols
-app.post('/api/ask', requireAuth, async (req, res) => {
+app.post('/api/ask', requireAuth, apiComputeLimiter, async (req, res) => {
   try {
     const {
       question = '',
