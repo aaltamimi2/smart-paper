@@ -4,6 +4,7 @@ import { formatListenTime } from '../../lib/paperView';
 import { go } from '../../lib/route';
 import { Cover } from './Cover';
 import { usePaperPlayback } from './nowPlaying';
+import { QueueButton } from './queue';
 
 /** The open paper, kept within reach while browsing the rest of the site. */
 export function MiniPlayer({ paper, overTabs }: { paper: PaperDocument; overTabs: boolean }) {
@@ -23,6 +24,7 @@ export function MiniPlayer({ paper, overTabs }: { paper: PaperDocument; overTabs
           {[playback.chapterTitle, `${formatListenTime(playback.leftMs)} left`].filter(Boolean).join(' · ')}
         </span>
       </div>
+      <QueueButton />
       <button
         type="button"
         className="round-btn round-accent"

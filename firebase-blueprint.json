@@ -279,6 +279,27 @@
         }
       },
       "required": ["ownerId", "year", "target", "updatedAt"]
+    },
+    "Queue": {
+      "title": "Queue",
+      "description": "The papers waiting to be played, in order. One per owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128
+        },
+        "paperIds": {
+          "type": "array",
+          "description": "Paper document IDs, next first, at most 100."
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Epoch timestamp in ms."
+        }
+      },
+      "required": ["ownerId", "paperIds", "updatedAt"]
     }
   },
   "firestore": {
@@ -301,6 +322,10 @@
     "/reading_goals/{goalId}": {
       "schema": "ReadingGoal",
       "description": "Owner-scoped yearly reading goals."
+    },
+    "/queues/{ownerId}": {
+      "schema": "Queue",
+      "description": "The owner's play queue, stored at their own UID."
     }
   }
 }

@@ -12,6 +12,7 @@ rules_version = '2';
 //   startedOn, finishedOn: string (optional, YYYY-MM-DD), tags: list of strings (optional, <=20).
 // - Collection reading_goals (ID: ownerId_year) -> ownerId: string (immutable), year: int (immutable, 2000..2200),
 //   target: int (1..1000), updatedAt: number (>0).
+// - Collection queues (ID: ownerId) -> ownerId: string (immutable), paperIds: list of strings (<=100), updatedAt: number (>0).
 // - Collection paper_assets (ID: paperId__assetKey) -> ownerId: string (immutable, <=128), paperId: string (immutable, <=128),
 //   assetKey: string (immutable, 1..128), kind: string ('page'|'figure'|'table'), pageNumber: number (1..500),
 //   dataUrl: string (1..750000, data:image/...), width: number (1..4096), height: number (1..4096), createdAt: number (>0, immutable).
@@ -30,6 +31,7 @@ rules_version = '2';
 // - paper_assets: get/list/delete -> allowlisted owner only; create -> allowlisted owner of parent paper; update -> denied (immutable).
 // - paper_audio: get/list/delete -> allowlisted owner only; create -> allowlisted owner of parent paper; update -> denied (write-once cache).
 // - reading_goals: get/list -> allowlisted owner only; create/update -> allowlisted owner, at the ID ownerId_year; delete -> denied.
+// - queues: get/create/update -> allowlisted owner, only at the ID of their own account; list/delete -> denied.
 // - preview_tokens: read/write -> denied to all clients (managed exclusively by server via Admin SDK).
 // - All other accounts and all other paths -> denied by default.
 
@@ -113,6 +115,15 @@ service cloud.firestore {
         && data.keys().hasOnly(['ownerId', 'year', 'target', 'updatedAt'])
         && data.year is int && data.year >= 2000 && data.year <= 2200
         && data.target is int && data.target >= 1 && data.target <= 1000
+        && data.updatedAt is number && data.updatedAt > 0;
+    }
+
+    function isValidQueue(data) {
+      return data.keys().hasAll(['ownerId', 'paperIds', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'paperIds', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && data.paperIds is list && data.paperIds.size() <= 100
+        && data.paperIds.join('').size() <= 12800
         && data.updatedAt is number && data.updatedAt > 0;
     }
 
@@ -201,6 +212,14 @@ service cloud.firestore {
         && isValidReadingGoal(request.resource.data)
         && areImmutableFieldsUnchanged(['ownerId', 'year']);
       allow delete: if false;
+    }
+
+    match /queues/{ownerId} {
+      allow get: if isAllowedOwner() && ownerId == request.auth.uid;
+      allow create, update: if isAllowedOwner()
+        && ownerId == request.auth.uid
+        && isValidQueue(request.resource.data);
+      allow list, delete: if false;
     }
 
     match /preview_tokens/{tokenId} {
