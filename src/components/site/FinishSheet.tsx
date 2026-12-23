@@ -8,7 +8,16 @@ import { Sheet } from './Sheet';
 import { StarInput } from './Stars';
 
 /** Shown when a paper has been heard to its end and moved to the Read shelf. */
-export function FinishSheet({ paper, onClose }: { paper: PaperDocument; onClose: () => void }) {
+export function FinishSheet({
+  paper,
+  next,
+  onClose,
+}: {
+  paper: PaperDocument;
+  /** The paper from the queue that started when this one ended */
+  next: PaperDocument | null;
+  onClose: () => void;
+}) {
   const { papers, goals, onChange } = useReading();
   const today = new Date();
   const year = today.getFullYear();
@@ -32,6 +41,13 @@ export function FinishSheet({ paper, onClose }: { paper: PaperDocument; onClose:
           </div>
         ) : (
           <p className="quiet">It’s on your Read shelf.</p>
+        )}
+        {next && (
+          <p>
+            <span className="quiet">Next from your queue</span>
+            <br />
+            <strong>{next.title}</strong>
+          </p>
         )}
         <button type="button" className="btn btn-primary btn-lg" onClick={onClose}>
           Done

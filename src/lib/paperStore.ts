@@ -23,6 +23,7 @@ const PAPERS_COL = 'papers';
 const ASSETS_COL = 'paper_assets';
 const AUDIO_COL = 'paper_audio';
 const GOALS_COL = 'reading_goals';
+const QUEUES_COL = 'queues';
 
 // Light browser IndexedDB cache for instant offline/mobile audio replay
 const IDB_NAME = 'smart_paper_audio_cache_v1';
@@ -281,6 +282,30 @@ export async function saveReadingGoal(ownerId: string, year: number, target: num
     await setDoc(doc(db, GOALS_COL, goalId), { ownerId, year, target, updatedAt: Date.now() });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `${GOALS_COL}/${goalId}`);
+  }
+}
+
+/** The papers waiting to be played, in order. Each reader has one queue. */
+export function subscribeQueue(
+  ownerId: string,
+  onChange: (paperIds: string[]) => void,
+  onError: () => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, QUEUES_COL, ownerId),
+    (snap) => onChange(snap.data()?.paperIds ?? []),
+    (err) => {
+      console.error('The queue could not be loaded', err);
+      onError();
+    }
+  );
+}
+
+export async function saveQueue(ownerId: string, paperIds: string[]): Promise<void> {
+  try {
+    await setDoc(doc(db, QUEUES_COL, ownerId), { ownerId, paperIds, updatedAt: Date.now() });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `${QUEUES_COL}/${ownerId}`);
   }
 }
 

@@ -9,6 +9,7 @@ import { SAMPLE_PAPER } from '../../lib/samplePaper';
 import { ChallengeCard } from './Challenge';
 import { ErrorNote, PageHead } from './PageHead';
 import { FeaturedPaper, PaperGrid } from './PaperCard';
+import { useQueue } from './queue';
 
 interface HomePageProps {
   papers: PaperDocument[];
@@ -37,7 +38,12 @@ export function HomePage(props: HomePageProps) {
   const { papers, ready, user, compileProgress, isAdding, errorMessage, onDismissError, onImportArxiv, onAdd } = props;
   const [query, setQuery] = useState('');
   const found = searchPapers(papers, query);
-  const featured = papers.find((p) => shelfOf(p) === 'reading') ?? papers.find((p) => shelfOf(p) === 'want') ?? papers[0];
+  const { papers: queued } = useQueue();
+  const featured =
+    papers.find((p) => shelfOf(p) === 'reading') ??
+    queued[0] ??
+    papers.find((p) => shelfOf(p) === 'want') ??
+    papers[0];
   const rest = papers.filter((p) => p !== featured).slice(0, RECENT);
 
   return (
