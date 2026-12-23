@@ -27,7 +27,7 @@ const MAX_SEGMENTS = 1000;
 const durationOf = (spoken: string) => Math.max(900, Math.round((spoken.split(/\s+/).filter(Boolean).length / 2.55) * 1000));
 
 /** Which pictures the script needs: every figure and table, and equations without exact TeX. */
-export function planCrops(doc: ReadingDocument): Map<ReadingBlock, Crop> {
+export function planCrops(doc: Pick<ReadingDocument, 'blocks'>): Map<ReadingBlock, Crop> {
   const crops = new Map<ReadingBlock, Crop>();
   const counts = { figure: 0, table: 0, equation: 0 };
   for (const b of doc.blocks) {
@@ -39,8 +39,9 @@ export function planCrops(doc: ReadingDocument): Map<ReadingBlock, Crop> {
 }
 
 /** Turns a paper's blocks into the narration script. Every block ends up in it or in `unread`. */
-export function buildScript(doc: ReadingDocument, options: { skipBackMatter: boolean }): PaperScript {
-  const crops = planCrops(doc);
+export function buildScript(source: ReadingDocument, options: { skipBackMatter: boolean }): PaperScript {
+  const doc = { ...source, blocks: placeFigures(source.blocks) };
+  const crops = planCrops(source);
   let segments: PaperSegment[] = [];
   let unread: UnreadText[] = [];
   // Very long papers get longer clips, never fewer words
@@ -57,6 +58,41 @@ export function buildScript(doc: ReadingDocument, options: { skipBackMatter: boo
   const start = doc.blocks.findIndex((b) => b.kind === 'heading' && /^abstract\b/i.test(b.text));
   const abstract = doc.blocks.slice(start + 1).find((b) => b.kind === 'prose')?.text ?? '';
   return { segments, chapters, unread, abstract: plain(abstract), estimatedDurationMs: segments.reduce((n, s) => n + s.estimatedDurationMs, 0) };
+}
+
+/**
+ * Puts figures and tables near where the paper prints them: after the first paragraph that
+ * mentions them on that page or the one before, and never before a lower-numbered one.
+ */
+export function placeFigures(blocks: ReadingBlock[]): ReadingBlock[] {
+  const isFloat = (b: ReadingBlock) => b.kind === 'figure' || b.kind === 'table';
+  const text = blocks.filter((b) => !isFloat(b));
+  const lastPage = Math.max(...blocks.map((b) => b.page));
+  if (!text.length || lastPage < 2) return blocks;
+  const after = new Map<number, ReadingBlock[]>();
+  const floor: Record<string, number> = {};
+  const before = new Map<ReadingBlock, number>();
+  let seen = -1;
+  for (const b of blocks) if (isFloat(b)) before.set(b, seen); else seen++;
+  const order = (b: ReadingBlock) => (b.label?.match(/\d+/g) ?? []).map(Number);
+  const floats = blocks.filter(isFloat).sort((a, b) => a.page - b.page || a.kind.localeCompare(b.kind) || (order(a)[0] ?? 0) - (order(b)[0] ?? 0) || (order(a)[1] ?? 0) - (order(b)[1] ?? 0));
+  for (const f of floats) {
+    const [word, number] = (f.label ?? '').split(' ');
+    const name = word === 'Figure' ? 'Fig(?:ure|s|ures)?\\.?' : word === 'Table' ? 'Tab(?:le|les|s)?\\.?' : word;
+    const mention = number ? new RegExp(`\\b${name}\\s*(?:[\\d.]+\\w?\\s*(?:,|and|–|-)\\s*)*${number.replace(/\./g, '\\.')}(?![\\d]|\\.\\d)`, 'i') : null;
+    let at = mention ? text.findIndex((b) => b.kind === 'prose' && b.page >= f.page - 1 && b.page <= f.page + 1 && mention.test(b.text)) : -1;
+    if (at < 0) {
+      // Not mentioned nearby: the end of a paragraph on its own page
+      at = text.findIndex((b) => b.page >= f.page && b.kind === 'prose' && /[.!?]["”)\]]*$/.test(b.text));
+      if (at < 0) at = before.get(f) ?? text.length - 1;
+    }
+    at = Math.max(at, floor[f.kind + word] ?? -1);
+    // A paragraph interrupted by an equation is finished first
+    while (text[at + 1] && (text[at + 1].kind === 'equation' || text[at + 1].kind === 'footnote' || (text[at]?.kind === 'equation' && /^(?:[\p{Ll},;.]|\$)/u.test(text[at + 1].text)))) at++;
+    floor[f.kind + word] = at;
+    after.set(at, [...(after.get(at) ?? []), f]);
+  }
+  return [...(after.get(-1) ?? []), ...text.flatMap((b, i) => [b, ...(after.get(i) ?? [])])];
 }
 
 const plain = (s: string) => s.replace(/\$([^$]*)\$/g, (_m, tex: string) => texToSpeech(tex));
@@ -133,6 +169,7 @@ function lay(doc: ReadingDocument, crops: Map<ReadingBlock, Crop>, clip: number,
           displayText: piece,
           spokenText: note && k === 0 ? `Footnote${/^\d+$/.test(b.label ?? '') ? ` ${b.label}` : ''}. ${spoken}` : spoken || piece,
           blockId,
+          ...(note ? { isFootnote: true } : {}),
           ...(continues && k === 0 ? { continuesBlock: true } : {}),
         });
       });
@@ -149,7 +186,7 @@ function previousText(blocks: ReadingBlock[], i: number): ReadingBlock | undefin
 const clean = (s: string) => plain(s).replace(/\s+/g, ' ').slice(0, 160);
 const sentence = (s: string) => (!s || /[.!?:]$/.test(s) ? s : `${s.replace(/[,;]$/, '')}.`);
 /** "3.2 Attention" is heard as "3.2, Attention" */
-const headingForSpeech = (s: string) => s.replace(/^((?:Appendix\s+)?(?:\d+|[A-Z])(?:\.\d+)*)\.?\s+(?=\S)/, '$1. ');
+const headingForSpeech = (s: string) => s.replace(/\p{Lu}{5,}/gu, (w) => w[0] + w.slice(1).toLowerCase()).replace(/^((?:Appendix\s+)?(?:\d+|[A-Z])(?:\.\d+)*)\.?\s+(?=\S)/, '$1. ');
 
 /** Sentence ends, leaving abbreviations, initials and decimals alone. */
 export function splitSentences(text: string): string[] {

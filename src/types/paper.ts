@@ -69,6 +69,7 @@ export interface PaperSegment {
   /** The paragraph resumes after a displayed equation */
   continuesBlock?: boolean;
   headingLevel?: 1 | 2 | 3;
+  isFootnote?: boolean;
   estimatedDurationMs: number;
 }
 

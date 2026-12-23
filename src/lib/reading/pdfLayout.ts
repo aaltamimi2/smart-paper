@@ -176,6 +176,9 @@ function makeLine(raw: PdfTextItem[], sheet: PdfPageText): Line {
   const total = items.reduce((n, it) => n + chars(it), 0) || 1;
   const text = plainText(items, y, size);
   const wordy = items.filter((it) => !MATH_FONT.test(it.font) && it.size > size * 0.88).map((it) => it.str).join('');
+  // Small capitals: "1 INTRODUCTION" with full-size initials is as large as its initials
+  const largest = Math.max(...items.filter((it) => it.str.trim()).map((it) => it.size));
+  const smallCaps = largest > size * 1.12 && largest < size * 1.45 && /\p{Lu}{3}/u.test(text) && !/\p{Ll}/u.test(text) && !items.some(isMathItem);
   return {
     items,
     sheet,
@@ -185,7 +188,7 @@ function makeLine(raw: PdfTextItem[], sheet: PdfPageText): Line {
     y,
     top: Math.max(...items.map((i) => i.y + (BIG_FONT.test(i.font) ? 0 : i.size * 0.75))),
     bottom: Math.min(...items.map((i) => i.y - i.size * (BIG_FONT.test(i.font) ? 1.2 : 0.22))),
-    size,
+    size: smallCaps ? largest : size,
     text,
     col: 0,
     role: 'body',
@@ -394,6 +397,7 @@ function findFloats(lines: Line[], page: PdfPageText, columns: Column[], bodySiz
         if (!overlapsX(l, start.x0, Math.max(start.x1, minX + 60)) || (l.col !== start.col && start.col !== 0)) continue;
         const gap = last.y - l.y;
         if (gap > gapLimit || Math.abs(l.size - start.size) > start.size * 0.08 || CAPTION.test(l.text)) break;
+        if (page.graphics.some((g) => g.y1 - g.y0 < 3 && g.x1 - g.x0 > 70 && g.y0 < last.y && g.y0 > l.y + l.size * 0.4 && g.x0 < l.x1 && g.x1 > l.x0)) break;
         if (l.x0 < minX - start.size * 1.6 && last === start) break;
         if (looksLikeHeading(l, columns, bodySize)) break;
         const full = last.x1 > Math.max(start.x1, last.x1) - start.size * 4;
@@ -460,12 +464,14 @@ function findFloats(lines: Line[], page: PdfPageText, columns: Column[], bodySiz
     if (own.length) {
       const art = own.reduce(union);
       f.up = (art.y0 + art.y1) / 2 > (cap.y0 + cap.y1) / 2;
+      const ruled = (art.rules ?? 0) > 1;
       const inside = lines.filter((l) => {
         if (f.caption.includes(l) || l.role === 'caption' || l.role === 'float') return false;
         const cy = (l.top + l.bottom) / 2;
         const cx = (l.x0 + l.x1) / 2;
-        const slack = isBoundary(l) ? 0 : 13;
-        return cy > art.y0 - slack && cy < art.y1 + slack && cx > art.x0 - 30 && cx < art.x1 + 30;
+        const slack = ruled || isBoundary(l) ? 0 : 13;
+        const side = ruled ? 8 : f.kind === 'figure' && !isBoundary(l) ? 45 : 30;
+        return cy > art.y0 - slack && cy < art.y1 + slack && cx > art.x0 - side && cx < art.x1 + side;
       });
       // Panel titles and legends can sit just outside the drawing, on the far side of the caption
       const loose: Line[] = [];
@@ -479,14 +485,16 @@ function findFloats(lines: Line[], page: PdfPageText, columns: Column[], bodySiz
         }
       }
       f.lines = [...inside, ...loose];
-      const all = f.lines.length ? union(art, extent(f.lines)) : art;
-      const yTop = f.up ? all.y1 : Math.min(all.y1, algorithm ? all.y1 : cap.y0);
-      const yBottom = f.up ? Math.max(all.y0, cap.y1) : all.y0;
+      const text = f.lines.length ? extent(f.lines) : art;
+      // The rules of a table are its edges; a figure's labels may stick out of the drawing
+      const all = ruled ? { ...art, x0: Math.max(art.x0 - 2, Math.min(art.x0, text.x0)), x1: Math.min(art.x1 + 2, Math.max(art.x1, text.x1)) } : union(art, text);
+      const yTop = f.up ? all.y1 : Math.min(all.y1, cap.y0 - (ruled ? 1.5 : 3));
+      const yBottom = f.up ? Math.max(all.y0, cap.y1 + 2.5) : all.y0;
       // Drawings often carry empty margins that reach a little into the next column
       const spill = (over: number) => f.col !== 0 && over > 0 && over < 60;
       const x0 = spill(c.x0 - all.x0) ? c.x0 : all.x0;
       const x1 = spill(all.x1 - c.x1) ? c.x1 : all.x1;
-      f.box = toBox(page, x0 - 5, yTop + 4, x1 + 5, yBottom - (f.up ? 1 : 4));
+      f.box = toBox(page, x0 - (ruled ? 3 : 5), yTop + (ruled ? 1.5 : 4), x1 + (ruled ? 3 : 5), yBottom - (ruled ? 1.5 : f.up ? 1 : 4));
     } else {
       const above = neighbours(f, true);
       const below = neighbours(f, false);
@@ -544,12 +552,21 @@ function findDrawings(page: PdfPageText, lines: Line[], isBoundary: (l: Line) =>
     const hi = Math.max(a.y0, b.y0);
     const x0 = Math.max(a.x0, b.x0);
     const x1 = Math.min(a.x1, b.x1);
-    return hi > lo && lines.some((l) => l.y > lo - 1 && l.y < hi && l.x1 > x0 && l.x0 < x1 && isBoundary(l)
+    return hi > lo && lines.some((l) => l.y > lo - 1 && l.y < hi && l.x1 > x0 + 2 && l.x0 < x1 - 2 && isBoundary(l)
       // Sentences inside a table stand in from the ends of its rules
       && !(table && l.role === 'body' && l.x0 > x0 + 3 && l.x1 < x1 + 1));
   };
   // Tables: horizontal rules that share both ends
-  const rules = page.graphics.filter((g) => flat(g) && g.x1 - g.x0 > 70).sort((a, b) => b.y0 - a.y0);
+  const segments = page.graphics.filter((g) => flat(g) && !g.image).sort((a, b) => b.y0 - a.y0 || a.x0 - b.x0);
+  const joined: Rect[] = [];
+  for (const g of segments) {
+    // Many tables draw each rule cell by cell
+    const same = joined.find((q) => Math.abs(q.y0 - g.y0) < 0.7 && g.x0 < q.x1 + 1.5 && g.x1 > q.x0 - 1.5);
+    if (same) Object.assign(same, union(same, g));
+    else joined.push({ x0: g.x0, y0: g.y0, x1: g.x1, y1: g.y1 });
+  }
+  const hasText = (t: Rect) => lines.some((l) => l.y > t.y0 && l.y < t.y1 && l.x1 > t.x0 && l.x0 < t.x1);
+  const rules = joined.filter((g) => g.x1 - g.x0 > 70);
   const tables: (Rect & { n: number })[] = [];
   for (const r of rules) {
     const t = tables.find((q) => Math.abs(q.x0 - r.x0) < 5 && Math.abs(q.x1 - r.x1) < 5 && !barrier(q, r, true));
@@ -558,15 +575,23 @@ function findDrawings(page: PdfPageText, lines: Line[], isBoundary: (l: Line) =>
       t.n++;
     } else tables.push({ ...r, n: 1 });
   }
-  const framed = tables.filter((t) => t.n > 1 && t.y1 - t.y0 > 10).map(({ x0, y0, x1, y1, n }) => ({ x0, y0, x1, y1, rules: n }));
+  const framed = tables.filter((t) => t.n > 1 && t.y1 - t.y0 > 10 && hasText(t)).map(({ x0, y0, x1, y1, n }) => ({ x0, y0, x1, y1, rules: n }));
   // Figures: everything else that has some size, joined when close together
   const clusters: Rect[] = [];
-  const shapes = page.graphics.filter((g) => g.image || Math.max(g.x1 - g.x0, g.y1 - g.y0) > 4).filter((g) => !(flat(g) && g.x1 - g.x0 < page.width * 0.35 && page.graphics.length < 12 && !framed.length));
+  const inTable = (g: Rect) => framed.some((t) => g.x0 > t.x0 - 3 && g.x1 < t.x1 + 3 && g.y0 > t.y0 - 3 && g.y1 < t.y1 + 3);
+  const shapes = page.graphics.filter((g) => !inTable(g)).filter((g) => g.image || Math.max(g.x1 - g.x0, g.y1 - g.y0) > 4).filter((g) => !(flat(g) && g.x1 - g.x0 < page.width * 0.35 && page.graphics.length < 12 && !framed.length));
   for (const g of shapes.sort((a, b) => (b.x1 - b.x0) * (b.y1 - b.y0) - (a.x1 - a.x0) * (a.y1 - a.y0))) {
     const c = clusters.find((q) => g.x0 < q.x1 + 10 && g.x1 > q.x0 - 10 && g.y0 < q.y1 + 10 && g.y1 > q.y0 - 10 && !barrier(q, g));
     if (c) Object.assign(c, union(c, g));
     else clusters.push({ x0: g.x0, y0: g.y0, x1: g.x1, y1: g.y1 });
   }
+  /** Two tables side by side, or a table that only touches a figure, stay separate */
+  const apart = (a: Rect, b: Rect) => {
+    if (!a.rules && !b.rules) return false;
+    const w = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+    const h = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+    return w < Math.min(a.x1 - a.x0, b.x1 - b.x0) * 0.3 || h < Math.min(a.y1 - a.y0, b.y1 - b.y0) * 0.3;
+  };
   const out: Rect[] = [...framed];
   for (const c of clusters.filter((q) => q.x1 - q.x0 > 24 && q.y1 - q.y0 > 14)) out.push(c);
   for (let changed = true; changed; ) {
@@ -575,7 +600,7 @@ function findDrawings(page: PdfPageText, lines: Line[], isBoundary: (l: Line) =>
       for (let k = i + 1; k < out.length; k++) {
         const a = out[i];
         const b = out[k];
-        if (a.x0 < b.x1 + 4 && b.x0 < a.x1 + 4 && a.y0 < b.y1 + 4 && b.y0 < a.y1 + 4 && !barrier(a, b)) {
+        if (a.x0 < b.x1 + 4 && b.x0 < a.x1 + 4 && a.y0 < b.y1 + 4 && b.y0 < a.y1 + 4 && !barrier(a, b) && !apart(a, b)) {
           out[i] = union(a, b);
           out.splice(k, 1);
           changed = true;

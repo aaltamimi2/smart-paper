@@ -106,6 +106,8 @@ function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record
       pending = null;
     }
     else if (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject || fn === OPS.paintImageMaskXObject || fn === OPS.paintImageXObjectRepeat) add([0, 0, 1, 1], true);
+    // A one-pixel mask stretched into a rule
+    else if (fn === OPS.paintSolidColorImageMask) add([0, 0, 1, 1], false);
     else if (fn === OPS.shadingFill && pending) add(pending, true);
   });
   return out;

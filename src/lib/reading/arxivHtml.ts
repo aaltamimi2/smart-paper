@@ -235,6 +235,7 @@ class PageReader {
   /** What the buffer was made of, in case it turns out to hold no words */
   private recent: Node[] = [];
   private refs: string[] = [];
+  private runIn = '';
   /** "1.", "•" or "Theorem 2." waiting for the text it introduces */
   private prefix = '';
 
@@ -331,6 +332,13 @@ class PageReader {
     notes.push(...inner);
   }
 
+  /** Adds a piece of running text, noting a bold opening such as "Implementation details." */
+  private add(n: Node, ctx: Context): void {
+    const text = this.inline(n, ctx.notes);
+    if (!this.buffer.trim()) this.runIn = has(n, 'ltx_font_bold') ? PageReader.tidy(text) : '';
+    this.buffer = join(this.buffer, text);
+  }
+
   /** Closes the text gathered so far as one block */
   flush(ctx: Context): void {
     const body = PageReader.tidy(this.buffer);
@@ -346,7 +354,14 @@ class PageReader {
       else recent.forEach((leaf) => this.roles.set(leaf, 'page decoration'));
       return;
     }
-    this.push({ kind: 'prose', page: 1, text: (this.prefix + body).trim() }, ctx, refs);
+    let text = body;
+    const title = this.runIn && !this.prefix && body.startsWith(this.runIn) ? body.match(/^[^$]{3,80}/)?.[0].slice(0, this.runIn.length + 1).match(/^\p{Lu}.*?[.:?]$|^\p{Lu}.*[.:?](?=\s$)/u)?.[0] : undefined;
+    this.runIn = '';
+    if (title && body.slice(title.length).trim().length > 20) {
+      this.push({ kind: 'heading', page: 1, text: title, level: 4 }, ctx);
+      text = body.slice(title.length);
+    }
+    this.push({ kind: 'prose', page: 1, text: (this.prefix + text).trim() }, ctx, refs);
     this.prefix = '';
   }
 
@@ -376,7 +391,7 @@ class PageReader {
 
   visit(n: Node, ctx: Context): void {
     if (n.nodeType === TEXT) {
-      this.buffer = join(this.buffer, this.inline(n, ctx.notes));
+      this.add(n, ctx);
       return;
     }
     if (n.nodeType !== ELEMENT || isInvisible(n)) return;
@@ -435,7 +450,7 @@ class PageReader {
     }
     // Inline text, unless a display hides inside it (a theorem's italics around its equations)
     if (!isMath(n) && !isNote(n) && find(n, (k) => isNote(k) || BREAKS_TEXT(k)).some((k) => !isNote(k))) this.flow(n, ctx);
-    else this.buffer = join(this.buffer, this.inline(n, ctx.notes));
+    else this.add(n, ctx);
   }
 
   private leave(n: Node, role: string, ctx: Context): void {
