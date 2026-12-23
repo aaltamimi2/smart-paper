@@ -1,0 +1,60 @@
+// Downloads the PDF of an open-access paper from places that publish them for programs to use.
+
+const TIMEOUT_MS = 30_000;
+const MAX_BYTES = 35 * 1024 * 1024;
+const PMC_BUCKET = 'https://pmc-oa-opendata.s3.amazonaws.com';
+
+class OpenPaperError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** PubMed Central keeps each version of an article in its own folder, and not every one has a PDF. */
+export async function locatePmcPdf(pmcid, signal = AbortSignal.timeout(TIMEOUT_MS)) {
+  const response = await fetch(`${PMC_BUCKET}/?list-type=2&prefix=${pmcid}.`, { signal, redirect: 'error' });
+  if (!response.ok) throw new OpenPaperError(502, `PubMed Central answered with an error (${response.status}).`);
+  const listing = await response.text();
+  // The article itself is named after its folder; other PDFs are supplements
+  const key = listing.match(new RegExp(`<Key>(${pmcid}\\.(\\d+)/${pmcid}\\.\\2\\.pdf)</Key>`))?.[1];
+  return key ? `${PMC_BUCKET}/${key}` : null;
+}
+
+/** Where each kind of reference is downloaded from. `locate` gives the PDF's address, or null when there is none. */
+const SOURCES = [{ pattern: /^PMC\d{1,10}$/, locate: locatePmcPdf }];
+
+async function downloadPdf(ref) {
+  const source = SOURCES.find((s) => s.pattern.test(ref));
+  if (!source) throw new OpenPaperError(400, 'Invalid paper reference (example: PMC10009416).');
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  const url = await source.locate(ref, signal);
+  if (!url) throw new OpenPaperError(404, 'This paper has no PDF that can be downloaded.');
+
+  const response = await fetch(url, { signal, redirect: 'error' });
+  if (!response.ok) throw new OpenPaperError(502, `The paper could not be downloaded (${response.status}).`);
+  if (Number(response.headers.get('content-length')) > MAX_BYTES) {
+    await response.body?.cancel();
+    throw new OpenPaperError(413, 'PDF exceeds 35 MB limit.');
+  }
+  const pdf = Buffer.from(await response.arrayBuffer());
+  if (pdf.byteLength > MAX_BYTES) throw new OpenPaperError(413, 'PDF exceeds 35 MB limit.');
+  if (!pdf.subarray(0, 1024).includes('%PDF-')) throw new OpenPaperError(502, 'The download was not a PDF.');
+  return pdf;
+}
+
+/** POST /api/fetch-open-paper { ref: 'PMC10009416' } answers with the PDF */
+export function registerOpenPaperRoute(app, ...guards) {
+  app.post('/api/fetch-open-paper', ...guards, async (req, res) => {
+    try {
+      const pdf = await downloadPdf(String(req.body?.ref || '').trim());
+      res.setHeader('Content-Type', 'application/pdf');
+      return res.send(pdf);
+    } catch (err) {
+      if (err instanceof OpenPaperError) return res.status(err.status).json({ error: err.message });
+      if (err?.name === 'TimeoutError') return res.status(504).json({ error: 'The download took too long.' });
+      console.error('Open-access download failed:', err);
+      return res.status(502).json({ error: 'Could not download this paper.' });
+    }
+  });
+}

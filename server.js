@@ -7,6 +7,8 @@ import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { registerArxivSourceRoute } from './server/arxivSource.js';
+import { registerOpenPaperRoute } from './server/openPaper.js';
+import { registerSuggestionRoute } from './server/suggestions.js';
 import {
   createFirestorePreviewStore,
   registerOwnerPreviewManagementRoutes,
@@ -143,6 +145,10 @@ registerOwnerPreviewManagementRoutes(app, previewStore, apiComputeLimiter);
 
 // arXiv's own HTML of a paper, which carries the exact text and equations
 registerArxivSourceRoute(app, apiComputeLimiter);
+
+// Open-access papers from outside arXiv, and recent ones worth suggesting
+registerOpenPaperRoute(app, apiComputeLimiter);
+registerSuggestionRoute(app, apiComputeLimiter);
 
 // Safe arXiv PDF fetcher (avoids browser CORS issues when pasting an arXiv URL or ID)
 app.post('/api/fetch-arxiv', apiComputeLimiter, async (req, res) => {
