@@ -14,8 +14,8 @@ export interface DisplayToken {
   startsSentence: boolean;
 }
 
-// A formula has no space just inside its dollar signs, so "$5 and $10" stays money
-const MATH = /\$(?!\s)(?:\\.|[^$\\])+?(?<!\s)\$(?!\d)/;
+// "$5 and $10" is money: a digit follows both dollar signs. In "3$\times$3" it follows only one.
+const MATH = /\$(?!\s|\d[^$]*\$\d)(?:\\.|[^$\\])+?(?<!\s)\$/;
 const TOKEN = new RegExp(`(?:${MATH.source}|\\S)+`, 'g');
 const CITATION = /^[([]*\d+[a-z]?(?:[,;–-]\d+)*[,;]?[)\]]*[.,;:]?$/;
 const ABBREVIATION = /(?:^|[^A-Za-z])(?:e\.g|i\.e|cf|vs|al|etc|Figs?|Eqs?|Secs?|Tabs?|Refs?|Thms?|Def|App|Dr|Prof|resp|approx|w\.r\.t|s\.t|no|[A-Z])\.$/;
