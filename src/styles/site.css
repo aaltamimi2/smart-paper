@@ -745,18 +745,10 @@
   gap: 8px;
 }
 
-.float-bar .round-btn,
-.floating-back {
+.float-bar .round-btn {
   backdrop-filter: blur(18px) saturate(1.4);
   -webkit-backdrop-filter: blur(18px) saturate(1.4);
   box-shadow: var(--shadow-card);
-}
-
-.floating-back {
-  position: sticky;
-  top: calc(12px + env(safe-area-inset-top));
-  z-index: 44;
-  margin: 12px 20px 0;
 }
 
 .paper-hero {

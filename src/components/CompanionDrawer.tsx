@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookText, MessageSquare, Send, Sigma } from 'lucide-react';
+import { BookText, MessageSquare, Send, Sigma, X } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument } from '../types/paper';
 import {
   formatTimeMs,
@@ -15,6 +15,9 @@ interface CompanionDrawerProps {
   onJumpSegment: (index: number) => void;
   onAskQuestion: (question: string) => Promise<string>;
   onPauseForQuestion: () => void;
+  /** List sections instead of every passage, for a screen that already shows the full text */
+  outline?: boolean;
+  onClose?: () => void;
 }
 
 type DrawerTab = 'script' | 'symbols' | 'ask';
@@ -34,6 +37,8 @@ export function CompanionDrawer({
   onJumpSegment,
   onAskQuestion,
   onPauseForQuestion,
+  outline = false,
+  onClose,
 }: CompanionDrawerProps) {
   const [tab, setTab] = useState<DrawerTab>('script');
   const [filter, setFilter] = useState<ScriptFilter>('all');
@@ -117,12 +122,15 @@ export function CompanionDrawer({
     .filter(({ seg }) => {
       if (filter === 'equations') return seg.type === 'equation';
       if (filter === 'figures') return seg.type === 'figure' || seg.type === 'table';
-      return true;
+      return !outline || seg.type === 'heading';
     });
+  // The sections list marks the section being read, not only its heading
+  const activeRow =
+    outline && filter === 'all' ? visibleSegments.filter(({ idx }) => idx <= activeIndex).pop()?.idx : activeIndex;
 
   return (
     <aside className="companion-panel" aria-label="Paper read-along, symbols, and Q&A">
-      <div className="companion-tabs" role="tablist">
+      <div className="companion-tabs" role="tablist" style={onClose && { gridTemplateColumns: 'repeat(3, 1fr) auto' }}>
         <button
           type="button"
           role="tab"
@@ -131,7 +139,7 @@ export function CompanionDrawer({
           onClick={() => setTab('script')}
         >
           <BookText size={15} />
-          <span>Read Along</span>
+          <span>{outline ? 'Contents' : 'Read Along'}</span>
         </button>
         <button
           type="button"
@@ -153,6 +161,11 @@ export function CompanionDrawer({
           <MessageSquare size={15} />
           <span>Raise Hand</span>
         </button>
+        {onClose && (
+          <button type="button" className="companion-tab" onClick={onClose} aria-label="Close panel">
+            <X size={17} />
+          </button>
+        )}
       </div>
 
       {tab === 'script' && (
@@ -163,7 +176,7 @@ export function CompanionDrawer({
               className={`filter-pill ${filter === 'all' ? 'active' : ''}`}
               onClick={() => setFilter('all')}
             >
-              All ({paper.segments.length})
+              {outline ? 'Sections' : `All (${paper.segments.length})`}
             </button>
             <button
               type="button"
@@ -188,7 +201,7 @@ export function CompanionDrawer({
               </p>
             ) : (
               visibleSegments.map(({ seg, idx }) => {
-                const showHeader = filter === 'all' && seg.chapterTitle !== lastChapter;
+                const showHeader = !outline && filter === 'all' && seg.chapterTitle !== lastChapter;
                 lastChapter = seg.chapterTitle;
                 const figAsset =
                   (seg.type === 'figure' || seg.type === 'table') && seg.assetKey
@@ -199,9 +212,9 @@ export function CompanionDrawer({
                   <div key={seg.id}>
                     {showHeader && <div className="chapter-divider">{seg.chapterTitle}</div>}
                     <button
-                      ref={idx === activeIndex ? activeRowRef : null}
+                      ref={idx === activeRow ? activeRowRef : null}
                       type="button"
-                      className={`segment-row ${idx === activeIndex ? 'active' : ''}`}
+                      className={`segment-row ${idx === activeRow ? 'active' : ''}`}
                       onClick={() => onJumpSegment(idx)}
                     >
                       <div className="segment-row-head">

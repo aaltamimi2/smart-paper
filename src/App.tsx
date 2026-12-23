@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { ChevronLeft } from 'lucide-react';
 import {
   auth,
   ensureLocalhostOrigin,
@@ -33,7 +32,7 @@ import {
   type UserSettings,
 } from './types/paper';
 import { CinemaPlayer } from './components/CinemaPlayer';
-import { CompanionDrawer } from './components/CompanionDrawer';
+import { PaperScreen } from './components/reader/PaperScreen';
 import { SettingsModal } from './components/SettingsModal';
 import { AddSheet } from './components/site/AddSheet';
 import { AuthNotice, DropAnywhere } from './components/site/Overlays';
@@ -589,125 +588,120 @@ export function App() {
 
   return (
     <NowPlayingContext.Provider value={nowPlaying}>
-    <div className="app-shell">
-      {(route.screen === 'home' || route.screen === 'library') && (
-        <SiteNav
-          route={route}
-          user={user}
-          onAdd={() => setAddOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onSignIn={() => void ensureSignedInUser()}
-        />
-      )}
-      {authNotice && <AuthNotice notice={authNotice} onDismiss={() => setAuthNotice(null)} />}
+      <div className="app-shell">
+        {(route.screen === 'home' || route.screen === 'library') && (
+          <SiteNav
+            route={route}
+            user={user}
+            onAdd={() => setAddOpen(true)}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onSignIn={() => void ensureSignedInUser()}
+          />
+        )}
+        {authNotice && <AuthNotice notice={authNotice} onDismiss={() => setAuthNotice(null)} />}
 
-      {isReading && activePaper && activePaper.id === route.paperId && player && (
-        <div className="watch-workspace">
-          <button
-            type="button"
-            className="round-btn floating-back"
-            onClick={() => goBack({ screen: 'paper', paperId: activePaper.id })}
-            aria-label="Back"
-          >
-            <ChevronLeft size={24} />
-          </button>
-          <div className="watch-layout">
-            <CinemaPlayer
+        {isReading && activePaper && activePaper.id === route.paperId && player && (
+          <div className="watch-workspace">
+            <PaperScreen
               paper={activePaper}
+              assets={activeAssets}
               player={player}
-              assets={activeAssets}
-              audioMap={activeAudioMap}
-              onSelectSymbol={(sym) => setHighlightedSymbol(sym)}
-            />
-            <CompanionDrawer
-              paper={activePaper}
-              assets={activeAssets}
-              activeIndex={activeIndex}
-              highlightedSymbol={highlightedSymbol}
-              onJumpSegment={(idx) => {
-                player.seekTo(idx);
-                player.play();
+              onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
+              renderVideo={() => (
+                <CinemaPlayer
+                  paper={activePaper}
+                  player={player}
+                  assets={activeAssets}
+                  audioMap={activeAudioMap}
+                  onSelectSymbol={(sym) => setHighlightedSymbol(sym)}
+                />
+              )}
+              panel={{
+                activeIndex,
+                highlightedSymbol,
+                onJumpSegment: (idx) => {
+                  player.seekTo(idx);
+                  player.play();
+                },
+                onAskQuestion: handleAskQuestion,
+                onPauseForQuestion: player.pause,
               }}
-              onAskQuestion={handleAskQuestion}
-              onPauseForQuestion={player.pause}
+            />
+            <TransportBar
+              player={player}
+              paper={activePaper}
+              playbackRate={settings.playbackRate}
+              onChangePlaybackRate={(rate) => updateSettings({ playbackRate: rate })}
+              onOpenSettings={() => setSettingsOpen(true)}
             />
           </div>
-          <TransportBar
-            player={player}
-            paper={activePaper}
-            playbackRate={settings.playbackRate}
-            onChangePlaybackRate={(rate) => updateSettings({ playbackRate: rate })}
+        )}
+
+        {route.screen === 'home' && (
+          <HomePage
+            papers={papers}
+            ready={libraryReady}
+            user={user}
+            compileProgress={compileProgress}
+            isAdding={isAdding}
+            errorMessage={errorMessage}
+            onDismissError={() => setErrorMessage(null)}
+            onImportArxiv={importArxiv}
+            onAdd={() => setAddOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
+            onSignIn={() => void ensureSignedInUser()}
           />
-        </div>
-        
-      )}
+        )}
+        {route.screen === 'library' && (
+          <LibraryPage
+            papers={papers}
+            ready={libraryReady}
+            user={user}
+            errorMessage={errorMessage}
+            onDismissError={() => setErrorMessage(null)}
+            onImportArxiv={importArxiv}
+            onAdd={() => setAddOpen(true)}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onSignIn={() => void ensureSignedInUser()}
+          />
+        )}
+        {(route.screen === 'paper' || (isReading && !routePaper)) && (
+          <PaperPage
+            paper={routePaper}
+            ready={libraryReady}
+            assets={routePaper?.id === activePaper?.id ? activeAssets : null}
+            onDelete={handleDeletePaper}
+          />
+        )}
 
-      {route.screen === 'home' && (
-        <HomePage
-          papers={papers}
-          ready={libraryReady}
-          user={user}
-          compileProgress={compileProgress}
-          isAdding={isAdding}
-          errorMessage={errorMessage}
-          onDismissError={() => setErrorMessage(null)}
-          onImportArxiv={importArxiv}
-          onAdd={() => setAddOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onSignIn={() => void ensureSignedInUser()}
-        />
-      )}
-      {route.screen === 'library' && (
-        <LibraryPage
-          papers={papers}
-          ready={libraryReady}
-          user={user}
-          errorMessage={errorMessage}
-          onDismissError={() => setErrorMessage(null)}
-          onImportArxiv={importArxiv}
-          onAdd={() => setAddOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onSignIn={() => void ensureSignedInUser()}
-        />
-      )}
-      {(route.screen === 'paper' || (isReading && !routePaper)) && (
-        <PaperPage
-          paper={routePaper}
-          ready={libraryReady}
-          assets={routePaper?.id === activePaper?.id ? activeAssets : null}
-          onDelete={handleDeletePaper}
-        />
-      )}
+        {!isReading && activePaper && player && routePaper?.id !== activePaper.id && (
+          <MiniPlayer paper={activePaper} overTabs={route.screen !== 'paper'} />
+        )}
+        {!isReading && <DropAnywhere disabled={isAdding} onUploadPdf={uploadPdf} />}
 
-      {!isReading && activePaper && player && routePaper?.id !== activePaper.id && (
-        <MiniPlayer paper={activePaper} overTabs={route.screen !== 'paper'} />
-      )}
-      {!isReading && <DropAnywhere disabled={isAdding} onUploadPdf={uploadPdf} />}
-
-      {addOpen && (
-        <AddSheet
-          settings={settings}
-          onUpdateSettings={updateSettings}
-          onUploadPdf={uploadPdf}
-          onImportArxiv={importArxiv}
-          onClose={() => setAddOpen(false)}
-        />
-      )}
-      {settingsOpen && (
-        <SettingsModal
-          user={user}
-          onSignOut={handleSignOut}
-          settings={settings}
-          serverKeys={serverKeys}
-          onSave={(next) => {
-            updateSettings(next);
-            setActiveAudioMap({});
-          }}
-          onClose={() => setSettingsOpen(false)}
-        />
-      )}
-    </div>
+        {addOpen && (
+          <AddSheet
+            settings={settings}
+            onUpdateSettings={updateSettings}
+            onUploadPdf={uploadPdf}
+            onImportArxiv={importArxiv}
+            onClose={() => setAddOpen(false)}
+          />
+        )}
+        {settingsOpen && (
+          <SettingsModal
+            user={user}
+            onSignOut={handleSignOut}
+            settings={settings}
+            serverKeys={serverKeys}
+            onSave={(next) => {
+              updateSettings(next);
+              setActiveAudioMap({});
+            }}
+            onClose={() => setSettingsOpen(false)}
+          />
+        )}
+      </div>
     </NowPlayingContext.Provider>
   );
 }

@@ -1,0 +1,427 @@
+/* The paper, set the way arXiv papers look: Computer Modern, numbered sections, justified text. */
+@import '@fontsource/cmu-serif/500.css';
+@import '@fontsource/cmu-serif/500-italic.css';
+@import '@fontsource/cmu-serif/700.css';
+
+/* The page makes its own room for the playback bar */
+.watch-workspace:has(> .reader-layout) {
+  padding-bottom: 0;
+}
+/* An open paper: the page fills the screen and the controls float over it */
+.reader-layout {
+  --rd-bar: 64px;
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  height: 100dvh;
+  overflow: hidden;
+}
+.reader-layout.has-panel {
+  grid-template-columns: minmax(0, 1fr) 360px;
+}
+.reader-layout > .companion-panel {
+  height: auto;
+  min-height: 0;
+  margin-bottom: var(--transport-height, 0px);
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+}
+.rd-video {
+  min-height: 0;
+  padding: calc(var(--rd-bar) + 8px) 20px calc(var(--transport-height, 0px) + 20px);
+  overflow: auto;
+}
+.rd-video > .cinema-column {
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.rd-toolbar {
+  position: absolute;
+  z-index: 25;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: var(--rd-bar);
+  padding: 0 14px;
+  pointer-events: none;
+}
+.has-panel .rd-toolbar {
+  right: 360px;
+}
+.rd-toolbar > * {
+  pointer-events: auto;
+}
+.rd-side {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+}
+.rd-side:last-child {
+  justify-content: flex-end;
+}
+.rd-round,
+.rd-views {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-glass, var(--bg-surface));
+  backdrop-filter: blur(14px);
+  color: var(--text-primary);
+}
+.rd-round {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.rd-round[aria-pressed='true'],
+.rd-round[aria-expanded='true'] {
+  background: var(--accent-soft);
+}
+.rd-views {
+  display: flex;
+  padding: 3px;
+  border-radius: 999px;
+}
+.rd-views button {
+  height: 38px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.rd-views button[aria-pressed='true'] {
+  background: var(--bg-surface-2);
+  color: var(--text-primary);
+}
+.rd-look {
+  position: relative;
+}
+.rd-look-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+.rd-look-row {
+  display: flex;
+  gap: 8px;
+}
+.rd-look-row > * {
+  flex: 1;
+  justify-content: center;
+}
+
+/* Page colours */
+.rd-frame,
+.rd-swatch {
+  --rd-paper: #fff;
+  --rd-ink: #111;
+  --rd-soft: #5c5c5c;
+  --rd-line: #ddd;
+  --rd-now: #fdf0c4;
+  --rd-word: #ffd766;
+}
+[data-theme='sepia'] {
+  --rd-paper: #f7efdf;
+  --rd-ink: #2b2118;
+  --rd-soft: #6d5e4c;
+  --rd-line: #ddcfb6;
+  --rd-now: #f0dfae;
+  --rd-word: #f3c45c;
+}
+[data-theme='dark'] {
+  --rd-paper: #16171a;
+  --rd-ink: #dcd8cf;
+  --rd-soft: #9b958a;
+  --rd-line: #34363c;
+  --rd-now: #3b3320;
+  --rd-word: #7a5a13;
+}
+.rd-swatch {
+  min-width: 68px;
+  padding: 10px 8px;
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--rd-paper);
+  color: var(--rd-ink);
+  font-size: 0.82rem;
+}
+.rd-swatch[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+/* The page */
+.rd-frame {
+  position: relative;
+  min-height: 0;
+  padding-bottom: var(--transport-height, 0px);
+  background: var(--rd-paper);
+  color: var(--rd-ink);
+}
+.rd-scroll {
+  position: relative;
+  height: 100%;
+  overflow: hidden auto;
+  outline: none;
+}
+.rd-page {
+  max-width: 41em;
+  margin: 0 auto;
+  padding: calc(var(--rd-bar) + 1.2em) 1.25em 45vh;
+  font: 500 var(--rd-size) / 1.5 'CMU Serif', 'Latin Modern Roman', Georgia, serif;
+  overflow-wrap: break-word;
+}
+.rd-page .katex {
+  font-size: 1em;
+}
+
+.rd-front {
+  margin-bottom: 2.2em;
+  text-align: center;
+}
+.rd-title {
+  margin: 0 0 0.9em;
+  font-size: 1.55em;
+  font-weight: 700;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.rd-authors {
+  margin: 0;
+  text-wrap: balance;
+}
+.rd-venue {
+  margin: 0.5em 0 0;
+  color: var(--rd-soft);
+  font-size: 0.85em;
+}
+
+.rd-h {
+  margin: 1.7em 0 0.7em;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.rd-h1 {
+  font-size: 1.25em;
+}
+.rd-h2 {
+  font-size: 1.08em;
+}
+.rd-h3 {
+  font-size: 1em;
+}
+.rd-abstract-title {
+  font-size: 1.08em;
+  text-align: center;
+}
+
+.rd-p {
+  margin: 0;
+  text-align: justify;
+  hyphens: auto;
+}
+.rd-p + .rd-p:not(.rd-continues, .rd-reference, .rd-footnote) {
+  text-indent: 1.5em;
+}
+.rd-abstract {
+  margin-inline: 2.2em;
+}
+.rd-reference {
+  margin-bottom: 0.55em;
+  padding-left: 1.8em;
+  text-indent: -1.8em;
+  font-size: 0.88em;
+}
+.rd-footnote {
+  margin: 0.7em 0;
+  font-size: 0.82em;
+  color: var(--rd-soft);
+}
+
+.rd-equation {
+  display: flex;
+  align-items: center;
+  gap: 0.75em;
+  margin: 0.9em -0.6em;
+  padding: 0.35em 0.6em;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.rd-math {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+.rd-tex {
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+/* Unlike centred text, a grid keeps the start of a too-wide equation reachable */
+.rd-tex > div {
+  display: grid;
+  justify-content: safe center;
+}
+.rd-math .katex-display {
+  margin: 0.4em 0;
+}
+.rd-math img {
+  max-width: 100%;
+}
+
+.rd-figure {
+  margin: 1.8em -0.6em;
+  padding: 0.6em;
+  border-radius: 8px;
+}
+.rd-image {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 0.7em;
+  padding: 0;
+  border: 0;
+  background: #fff;
+  cursor: zoom-in;
+}
+/* Low enough that a tall figure leaves room for its caption on the same screen */
+.rd-image img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 52dvh;
+}
+.rd-callout {
+  position: absolute;
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+  transition: all 250ms ease;
+}
+.rd-figure figcaption {
+  font-size: 0.9em;
+  line-height: 1.4;
+}
+
+/* What is being read. Nothing here may change a width, or the text would shift with every word. */
+.rd-run {
+  cursor: pointer;
+}
+.rd-sentence.is-now {
+  background: var(--rd-now);
+  border-radius: 3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  box-shadow: 0 0 0 2px var(--rd-now);
+}
+.rd-run .is-word {
+  background: var(--rd-word);
+  border-radius: 3px;
+  -webkit-text-stroke: 0.035em currentColor;
+}
+.rd-figure.is-active,
+.rd-equation.is-active {
+  box-shadow: 0 0 0 2px var(--rd-word);
+}
+.rd-equation.is-active {
+  background: var(--rd-now);
+}
+
+.rd-return {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--transport-height, 0px) + 16px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #1f2229;
+  color: #fff;
+  font-size: 0.86rem;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+.rd-zoom {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: #fff;
+}
+.rd-zoom-scroll {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  padding: 56px 12px 12px;
+  overflow: auto;
+}
+.rd-zoom-scroll img {
+  width: max(100%, min(200vw, 900px));
+  max-width: 1400px;
+  margin: auto;
+}
+.rd-zoom-close {
+  position: fixed;
+  z-index: 1;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: #1f2229;
+  color: #fff;
+}
+
+/* Without room for a side column, the panel is a sheet that leaves the text above it in view */
+@media (max-width: 1080px) {
+  .reader-layout.has-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .has-panel .rd-toolbar {
+    right: 0;
+  }
+  .reader-layout > .companion-panel {
+    position: absolute;
+    z-index: 26;
+    inset: auto 0 var(--transport-height, 0px);
+    height: 58dvh;
+    margin: 0;
+    border-width: 1px 0 0;
+    border-radius: 28px 28px 0 0;
+    box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.2);
+  }
+}
+@media (max-width: 720px) {
+  .rd-video {
+    padding: var(--rd-bar) 0 var(--transport-height, 0px);
+  }
+  .rd-video .cinema-frame {
+    height: calc(100dvh - var(--rd-bar) - var(--transport-height, 0px));
+  }
+  .rd-p {
+    text-align: left;
+  }
+  .rd-abstract {
+    margin-inline: 0.8em;
+  }
+}
