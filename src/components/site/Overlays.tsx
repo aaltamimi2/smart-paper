@@ -1,0 +1,75 @@
+import { useEffect, useRef, useState } from 'react';
+import { FileUp, X } from 'lucide-react';
+import { getStandaloneBrowserUrl } from '../../lib/firebase';
+
+interface AuthNoticeProps {
+  notice: { message: string; showStandaloneLink?: boolean };
+  onDismiss: () => void;
+}
+
+export function AuthNotice({ notice, onDismiss }: AuthNoticeProps) {
+  return (
+    <div className="notice" role="alert">
+      <span>{notice.message}</span>
+      {notice.showStandaloneLink && (
+        <a href={getStandaloneBrowserUrl()} target="_blank" rel="noopener noreferrer" className="btn btn-sm">
+          Open in browser
+        </a>
+      )}
+      <button type="button" className="round-btn" onClick={onDismiss} aria-label="Dismiss">
+        <X size={18} />
+      </button>
+    </div>
+  );
+}
+
+/** Accepts a PDF dropped anywhere on the page. */
+export function DropAnywhere({ disabled, onUploadPdf }: { disabled: boolean; onUploadPdf: (file: File) => void }) {
+  const [dragging, setDragging] = useState(false);
+  const handlers = useRef({ disabled, onUploadPdf });
+  handlers.current = { disabled, onUploadPdf };
+
+  useEffect(() => {
+    let depth = 0;
+    const hasFile = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+    const enter = (e: DragEvent) => {
+      if (!hasFile(e)) return;
+      depth += 1;
+      setDragging(!handlers.current.disabled);
+    };
+    const leave = (e: DragEvent) => {
+      if (!hasFile(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setDragging(false);
+    };
+    const over = (e: DragEvent) => hasFile(e) && e.preventDefault();
+    const drop = (e: DragEvent) => {
+      if (!hasFile(e)) return;
+      e.preventDefault();
+      depth = 0;
+      setDragging(false);
+      const file = Array.from(e.dataTransfer?.files ?? []).find(
+        (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
+      );
+      if (file && !handlers.current.disabled) handlers.current.onUploadPdf(file);
+    };
+    window.addEventListener('dragenter', enter);
+    window.addEventListener('dragleave', leave);
+    window.addEventListener('dragover', over);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragenter', enter);
+      window.removeEventListener('dragleave', leave);
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('drop', drop);
+    };
+  }, []);
+
+  if (!dragging) return null;
+  return (
+    <div className="drop-anywhere">
+      <FileUp size={40} />
+      <strong>Drop the PDF to add it</strong>
+    </div>
+  );
+}

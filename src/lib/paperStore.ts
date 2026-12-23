@@ -105,21 +105,38 @@ export function subscribeUserPapers(
   );
 }
 
+/** Firestore refuses `undefined` anywhere in a document. */
+function withoutUndefined<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(withoutUndefined) as T;
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).filter(([, v]) => v !== undefined).map(([k, v]) => [k, withoutUndefined(v)])
+    ) as T;
+  }
+  return value;
+}
+
+/** Firestore's limit for one document is 1 MiB; this leaves room for its own bookkeeping. */
+const MAX_PAPER_BYTES = 900_000;
+
 export async function saveCompiledPaper(
   paper: PaperDocument,
   assets: PaperAssetRecord[]
 ): Promise<void> {
   const paperPath = `${PAPERS_COL}/${paper.id}`;
-  const { isSample: _skip, id: _id, ...docBody } = paper;
+  const { isSample: _skip, id: _id, ...docBody } = withoutUndefined(paper);
+  const tooLarge = () => new Blob([JSON.stringify(docBody)]).size > MAX_PAPER_BYTES;
+  // The captions are also on the figures themselves, so these copies go first
+  if (tooLarge()) docBody.segments = docBody.segments.map(({ referencedFigureCaption: _copy, ...s }) => s);
+  if (tooLarge()) delete docBody.unread;
   try {
     await setDoc(doc(db, PAPERS_COL, paper.id), docBody);
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, paperPath);
   }
 
-  for (const asset of assets) {
+  const saveAsset = async (asset: PaperAssetRecord) => {
     const assetDocId = `${paper.id}__${asset.assetKey}`.replace(/[^a-zA-Z0-9_-]/g, '_');
-    const assetPath = `${ASSETS_COL}/${assetDocId}`;
     const payload: Omit<PaperAssetRecord, 'id'> = {
       ownerId: paper.ownerId,
       paperId: paper.id,
@@ -134,9 +151,16 @@ export async function saveCompiledPaper(
     try {
       await setDoc(doc(db, ASSETS_COL, assetDocId), payload);
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, assetPath);
+      handleFirestoreError(err, OperationType.CREATE, `${ASSETS_COL}/${assetDocId}`);
     }
-  }
+  };
+  // A few at a time: one by one is slow, all at once floods a phone connection
+  const queue = [...assets];
+  await Promise.all(
+    Array.from({ length: 5 }, async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) await saveAsset(next);
+    })
+  );
 }
 
 export async function loadPaperAssets(

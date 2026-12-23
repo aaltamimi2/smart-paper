@@ -64,7 +64,21 @@ export interface PaperSegment {
   /** Normalized [x, y, w, h] on the PDF page */
   cropBox?: [number, number, number, number];
   callouts?: FigureCallout[];
+  /** The same on every segment cut from one paragraph */
+  blockId?: string;
+  /** The paragraph resumes after a displayed equation */
+  continuesBlock?: boolean;
+  /** 1 for a section, 2 for a subsection, 3 for anything deeper */
+  headingLevel?: 1 | 2 | 3;
+  isFootnote?: boolean;
   estimatedDurationMs: number;
+}
+
+/** Text that belongs to the paper and is shown, but not read aloud */
+export interface UnreadText {
+  afterSegmentIndex: number;
+  kind: 'heading' | 'prose' | 'reference' | 'footnote';
+  text: string;
 }
 
 export interface PaperDocument {
@@ -84,6 +98,7 @@ export interface PaperDocument {
   symbolRegistry: SymbolEntry[];
   pronunciationGlossary: PronunciationEntry[];
   segments: PaperSegment[];
+  unread?: UnreadText[];
   estimatedDurationMs: number;
   progressSegmentIndex: number;
   createdAt: number;

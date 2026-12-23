@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { X } from 'lucide-react';
+import type { User } from 'firebase/auth';
+import { Sheet } from './site/Sheet';
 import {
   ELEVENLABS_VOICES,
   type ServerKeyStatus,
@@ -7,6 +8,8 @@ import {
 } from '../types/paper';
 
 interface SettingsModalProps {
+  user: User | null;
+  onSignOut: () => void;
   settings: UserSettings;
   serverKeys: ServerKeyStatus;
   onSave: (next: UserSettings) => void;
@@ -14,6 +17,8 @@ interface SettingsModalProps {
 }
 
 export function SettingsModal({
+  user,
+  onSignOut,
   settings,
   serverKeys,
   onSave,
@@ -28,29 +33,21 @@ export function SettingsModal({
   };
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-      <form className="modal-card" onSubmit={handleSubmit}>
-        <div className="modal-header">
-          <h2 id="settings-title">Voice &amp; Compiler Settings</h2>
-          <button
-            type="button"
-            className="btn btn-ghost btn-icon"
-            onClick={onClose}
-            aria-label="Close settings"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="privacy-note">
-          API keys are stored only in this browser and sent exclusively over HTTPS when compiling a
-          paper or generating speech. They are never saved to your account database or repository.
-        </div>
-
+    <Sheet title="Settings" onClose={onClose}>
+      <form className="settings-form" onSubmit={handleSubmit}>
+        {user && (
+          <div className="account-row">
+            <span className="one-line">{user.email}</span>
+            <button type="button" className="btn btn-sm" onClick={onSignOut}>
+              Sign out
+            </button>
+          </div>
+        )}
+        <h3>Voice</h3>
         <div className="field-group">
           <label htmlFor="elevenlabs-key">
-            <span>ElevenLabs API Key</span>
-            {serverKeys.elevenlabs && <span className="chip chip-sage">Server configured</span>}
+            <span>ElevenLabs key</span>
+            {serverKeys.elevenlabs && <span className="chip chip-sage">Already set up</span>}
           </label>
           <input
             id="elevenlabs-key"
@@ -61,14 +58,14 @@ export function SettingsModal({
             onChange={(e) => setDraft({ ...draft, elevenLabsApiKey: e.target.value.trim() })}
           />
           <p className="field-hint">
-            Powers professor-grade narration with millisecond word timestamps for synchronized math
-            highlighting. Without a key, Smart Paper uses built-in browser speech.
+            Gives papers a studio voice that keeps playing when your phone is locked. Without a key,
+            papers are read by your device’s own voice.
           </p>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+        <div className="field-pair">
           <div className="field-group">
-            <label htmlFor="voice-select">Narrator Voice</label>
+            <label htmlFor="voice-select">Narrator</label>
             <select
               id="voice-select"
               className="select-input"
@@ -77,14 +74,14 @@ export function SettingsModal({
             >
               {ELEVENLABS_VOICES.map((v) => (
                 <option key={v.id} value={v.id}>
-                  {v.name} — {v.style}
+                  {v.name}, {v.style}
                 </option>
               ))}
             </select>
           </div>
 
           <div className="field-group">
-            <label htmlFor="model-select">ElevenLabs Model</label>
+            <label htmlFor="model-select">Quality</label>
             <select
               id="model-select"
               className="select-input"
@@ -96,15 +93,16 @@ export function SettingsModal({
                 })
               }
             >
-              <option value="eleven_flash_v2_5">Flash v2.5 (Fast &amp; low cost)</option>
-              <option value="eleven_multilingual_v2">Multilingual v2 (Studio quality)</option>
-              <option value="eleven_v3">Eleven v3 (Most expressive)</option>
+              <option value="eleven_flash_v2_5">Flash v2.5, fast and low cost</option>
+              <option value="eleven_multilingual_v2">Multilingual v2, studio quality</option>
+              <option value="eleven_v3">Eleven v3, most expressive</option>
             </select>
           </div>
         </div>
 
+        <h3>Questions</h3>
         <div className="field-group">
-          <label htmlFor="llm-provider">Paper Compiler Model</label>
+          <label htmlFor="llm-provider">Model that answers</label>
           <select
             id="llm-provider"
             className="select-input"
@@ -113,15 +111,15 @@ export function SettingsModal({
               setDraft({ ...draft, llmProvider: e.target.value as 'gemini' | 'openai' })
             }
           >
-            <option value="gemini">Gemini 2.5 Flash (Recommended — native PDF vision)</option>
+            <option value="gemini">Gemini 2.5 Flash, recommended</option>
             <option value="openai">OpenAI GPT-4o mini</option>
           </select>
         </div>
 
         <div className="field-group">
           <label htmlFor="gemini-key">
-            <span>Gemini API Key</span>
-            {serverKeys.gemini && <span className="chip chip-sage">Server configured</span>}
+            <span>Gemini key</span>
+            {serverKeys.gemini && <span className="chip chip-sage">Already set up</span>}
           </label>
           <input
             id="gemini-key"
@@ -135,8 +133,8 @@ export function SettingsModal({
 
         <div className="field-group">
           <label htmlFor="openai-key">
-            <span>OpenAI API Key (Optional)</span>
-            {serverKeys.openai && <span className="chip chip-sage">Server configured</span>}
+            <span>OpenAI key, optional</span>
+            {serverKeys.openai && <span className="chip chip-sage">Already set up</span>}
           </label>
           <input
             id="openai-key"
@@ -147,20 +145,18 @@ export function SettingsModal({
             onChange={(e) => setDraft({ ...draft, openaiApiKey: e.target.value.trim() })}
           />
           <p className="field-hint">
-            Used to translate equations into professor-style speech, locate figures &amp; tables for
-            exact cropping, and answer Raise Hand questions.
+            Only used when you ask a question about a paper. Adding and listening to papers needs no key here.
           </p>
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, paddingTop: 6 }}>
-          <button type="button" className="btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" id="save-settings-btn" className="btn btn-primary">
-            Save Settings
-          </button>
-        </div>
+        <p className="field-hint">
+          Keys are kept only in this browser. They are sent with your requests and never saved to your
+          account.
+        </p>
+        <button type="submit" id="save-settings-btn" className="btn btn-primary btn-lg">
+          Save
+        </button>
       </form>
-    </div>
+    </Sheet>
   );
 }
