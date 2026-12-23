@@ -79,7 +79,7 @@ interface Float {
 
 const BOLD_FONT = /bold|medi\b|-medi|black|heavy|demi|CMBX|-B$|semibold|SFBX|\bBd\b/i;
 const MATH_CHAR = /[=<>≤≥≈≠≡∼≃∝∈∉⊂⊆∪∩∑∏∫√∂∇∞±×·⋅∗∘⊙⊗⊕→←↦⇒⇔∀∃‖∥⟨⟩α-ωΑ-Ωϵϕϑ𝐀-𝟿ℝℒℓ−+]/u;
-const CAPTION = /^(Figure|Fig\.|FIGURE|FIG\.|Table|TABLE|Tab\.|Algorithm|Scheme|Chart|Listing|Extended Data Fig\.?|Supplementary (?:Figure|Fig\.|Table))\s*(S?\d+[a-zA-Z]?|[IVXL]+)\s*([:.|–—]|\s|$)/;
+const CAPTION = /^(Figure|Fig\.|FIGURE|FIG\.|Table|TABLE|Tab\.|Algorithm|Scheme|Chart|Listing|Extended Data Fig\.?|Supplementary (?:Figure|Fig\.|Table))\s*((?:S|[A-Z]\.?)?\d+(?:\.\d+)*[a-zA-Z]?|[IVXL]+)\s*([:.|–—]|\s|$)/;
 const EQ_NUMBER = /\(\s*(?:[A-Z]\.?)?\d+(?:\.\d+)*[a-z]?\s*\)\s*$/;
 const NUMBERED_HEADING = /^(?!I\s)(?:\d+(?:\.\d+)*\.?|[A-Z](?:\.\d+)+\.?|[A-Z]\.?|[IVX]+\.)\s+\S/;
 const NAMED_HEADING = /^(abstract|summary|introduction|background|related works?|preliminaries|methods?|materials and methods|methodology|approach|experiments?|results(?: and discussion)?|discussion|conclusions?|conclusions? and future work|limitations|references|bibliography|literature cited|acknowledge?ments?|author contributions?|competing interests?|conflicts? of interest|data availability|code availability|funding|supplementary (?:material|information)|appendix|appendices|contents|table of contents|checklist|broader impacts?|ethics statement|reproducibility statement)\s*:?\.?$/i;
@@ -468,12 +468,25 @@ function findFloats(lines: Line[], page: PdfPageText, columns: Column[], bodySiz
         return cy > art.y0 - slack && cy < art.y1 + slack && cx > art.x0 - 30 && cx < art.x1 + 30;
       });
       // Panel titles and legends can sit just outside the drawing, on the far side of the caption
-      const loose = f.kind === 'figure' && !algorithm ? neighbours(f, f.up).filter((l) => l.role === 'body' && !inside.includes(l)) : [];
+      const loose: Line[] = [];
+      if (f.kind === 'figure' && !algorithm) {
+        let reach = inside.length ? union(art, extent(inside)) : art;
+        const near = (l: Line) => Math.max(l.bottom - reach.y1, reach.y0 - l.top) < 24 && l.x0 > art.x0 - 45 && l.x1 < art.x1 + 45;
+        for (const l of neighbours(f, f.up)) {
+          if (l.role !== 'body' || inside.includes(l) || !near(l)) continue;
+          loose.push(l);
+          reach = union(reach, extent([l]));
+        }
+      }
       f.lines = [...inside, ...loose];
       const all = f.lines.length ? union(art, extent(f.lines)) : art;
       const yTop = f.up ? all.y1 : Math.min(all.y1, algorithm ? all.y1 : cap.y0);
       const yBottom = f.up ? Math.max(all.y0, cap.y1) : all.y0;
-      f.box = toBox(page, all.x0 - 5, yTop + 4, all.x1 + 5, yBottom - (f.up ? 1 : 4));
+      // Drawings often carry empty margins that reach a little into the next column
+      const spill = (over: number) => f.col !== 0 && over > 0 && over < 60;
+      const x0 = spill(c.x0 - all.x0) ? c.x0 : all.x0;
+      const x1 = spill(all.x1 - c.x1) ? c.x1 : all.x1;
+      f.box = toBox(page, x0 - 5, yTop + 4, x1 + 5, yBottom - (f.up ? 1 : 4));
     } else {
       const above = neighbours(f, true);
       const below = neighbours(f, false);
@@ -481,6 +494,9 @@ function findFloats(lines: Line[], page: PdfPageText, columns: Column[], bodySiz
       if (algorithm || f.kind === 'table') f.up = !algorithm && above.length > below.length;
       else f.up = above.length > 0 || !below.length;
       f.lines = f.up ? above : below;
+      // Running text or a lone page number is not the figure; its whole page is shown instead
+      const prose = f.lines.filter((l) => l.words >= 5 && l.x0 < c.x0 + 3 && l.math < 0.2).length;
+      if ((algorithm && prose * 2 > f.lines.length) || f.lines.every((l) => /^\d+$/.test(l.text))) f.lines = [];
       if (f.lines.length) {
         const e = extent(f.lines);
         f.box = toBox(page, Math.min(xs.x0, e.x0) - 4, f.up ? e.y1 + 4 : cap.y0 - 1, Math.max(xs.x1, e.x1) + 4, f.up ? cap.y1 + 1 : e.y0 - 5);
@@ -490,6 +506,13 @@ function findFloats(lines: Line[], page: PdfPageText, columns: Column[], bodySiz
       l.role = 'float';
       l.float = f;
     });
+  }
+
+  // Two captions side by side under one frame: both show it
+  for (const f of floats.filter((q) => !q.box && q.page === page.pageNumber)) {
+    const cap = extent(f.caption);
+    const beside = floats.find((o) => o !== f && o.box && o.caption.length > 0 && o.kind === f.kind && extent(o.caption).y0 < cap.y1 && extent(o.caption).y1 > cap.y0);
+    if (beside) Object.assign(f, { box: beside.box, up: beside.up });
   }
 
   // Drawings without a caption still show as pictures, unless they frame running text
@@ -516,18 +539,20 @@ const extent = (ls: Line[]): Rect => ({ x0: Math.min(...ls.map((l) => l.x0)), x1
 /** Groups a page's shapes, images and table rules into whole drawings. */
 function findDrawings(page: PdfPageText, lines: Line[], isBoundary: (l: Line) => boolean): Rect[] {
   const flat = (g: Rect) => g.y1 - g.y0 < 3;
-  const barrier = (a: Rect, b: Rect) => {
+  const barrier = (a: Rect, b: Rect, table = false) => {
     const lo = Math.min(a.y1, b.y1);
     const hi = Math.max(a.y0, b.y0);
     const x0 = Math.max(a.x0, b.x0);
     const x1 = Math.min(a.x1, b.x1);
-    return hi > lo && lines.some((l) => l.y > lo - 1 && l.y < hi && l.x1 > x0 && l.x0 < x1 && isBoundary(l));
+    return hi > lo && lines.some((l) => l.y > lo - 1 && l.y < hi && l.x1 > x0 && l.x0 < x1 && isBoundary(l)
+      // Sentences inside a table stand in from the ends of its rules
+      && !(table && l.role === 'body' && l.x0 > x0 + 3 && l.x1 < x1 + 1));
   };
   // Tables: horizontal rules that share both ends
   const rules = page.graphics.filter((g) => flat(g) && g.x1 - g.x0 > 70).sort((a, b) => b.y0 - a.y0);
   const tables: (Rect & { n: number })[] = [];
   for (const r of rules) {
-    const t = tables.find((q) => Math.abs(q.x0 - r.x0) < 5 && Math.abs(q.x1 - r.x1) < 5 && !barrier(q, r));
+    const t = tables.find((q) => Math.abs(q.x0 - r.x0) < 5 && Math.abs(q.x1 - r.x1) < 5 && !barrier(q, r, true));
     if (t) {
       Object.assign(t, union(t, r));
       t.n++;
@@ -1006,7 +1031,7 @@ function placeFloats(blocks: ReadingBlock[], floats: Float[], append: (a: string
     const block: ReadingBlock = { kind: f.kind, page: f.page, text: caption, label: f.label, box: f.box };
     const [word, num] = f.label.split(' ');
     const names = word === 'Figure' ? 'Fig(?:ure|s|ures)?\\.?' : word === 'Table' ? 'Tab(?:le|les|s)?\\.?' : word;
-    const mention = new RegExp(`\\b${names}\\s*(?:\\d+\\w?\\s*(?:,|and|–|-)\\s*)*${num}(?![\\d.]*\\d)`, 'i');
+    const mention = new RegExp(`\\b${names}\\s*(?:\\d+\\w?\\s*(?:,|and|–|-)\\s*)*${num?.replace(/\./g, '\\.')}(?![\\d.]*\\d)`, 'i');
     let at = !num ? -1 : blocks.findIndex((b) => (b.kind === 'prose' || b.kind === 'footnote') && mention.test(b.text));
     if (at < 0) for (let i = 0; i < blocks.length; i++) if (blocks[i].page <= f.page && !['figure', 'table'].includes(blocks[i].kind)) at = i;
     // An equation that finishes the sentence stays attached to it

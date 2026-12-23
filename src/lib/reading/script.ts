@@ -79,7 +79,7 @@ function lay(doc: ReadingDocument, crops: Map<ReadingBlock, Crop>, clip: number,
       ...(b.isBackMatter ? { isBoilerplate: true } : {}),
       pageNumber: b.page,
       pageAssetKey: `page_${b.page}`,
-      ...(b.box ? { cropBox: b.box } : {}),
+      ...(b.box ? { cropBox: b.box.map((v) => Math.round(v * 1e4) / 1e4) as Box } : {}),
       estimatedDurationMs: durationOf(part.spokenText),
       ...part,
     });
@@ -208,7 +208,7 @@ function linkFigures(segments: PaperSegment[]): void {
   const byLabel = new Map(segments.filter((s) => s.figureLabel).map((s) => [s.figureLabel as string, s]));
   for (const s of segments) {
     if (s.type !== 'prose') continue;
-    const m = s.displayText.match(/\b(Fig(?:ure|s|ures)?|Tab(?:le|les)?|Algorithm)\.?\s*(\d+)/);
+    const m = s.displayText.match(/\b(Fig(?:ure|s|ures)?|Tab(?:le|les)?|Algorithm)\.?\s*((?:[A-Z]\.?)?\d+(?:\.\d+)*)/);
     const target = m && byLabel.get(`${/^Fig/.test(m[1]) ? 'Figure' : /^Tab/.test(m[1]) ? 'Table' : 'Algorithm'} ${m[2]}`);
     if (!target?.assetKey) continue;
     s.referencedFigureKey = target.assetKey;

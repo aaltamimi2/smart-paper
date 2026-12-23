@@ -125,7 +125,10 @@ export async function saveCompiledPaper(
 ): Promise<void> {
   const paperPath = `${PAPERS_COL}/${paper.id}`;
   const { isSample: _skip, id: _id, ...docBody } = withoutUndefined(paper);
-  if (new Blob([JSON.stringify(docBody)]).size > MAX_PAPER_BYTES) delete docBody.unread;
+  const tooLarge = () => new Blob([JSON.stringify(docBody)]).size > MAX_PAPER_BYTES;
+  // The captions are also on the figures themselves, so these copies go first
+  if (tooLarge()) docBody.segments = docBody.segments.map(({ referencedFigureCaption: _copy, ...s }) => s);
+  if (tooLarge()) delete docBody.unread;
   try {
     await setDoc(doc(db, PAPERS_COL, paper.id), docBody);
   } catch (err) {
