@@ -75,13 +75,14 @@ function toAtoms(g: Glyph): Atom[] {
   const raw = decodeBig(g);
   if (!raw.trim()) return [];
   const big = BIG_FONT.test(g.font);
+  if (big && g.str.includes('z')) throw new Unreadable('brace under a formula');
   const chars = [...raw.normalize('NFC')];
   const step = g.width / Math.max(1, chars.length);
   const make = (tex: string, i: number, n: number, kind: Atom['kind']): Atom => {
     // Glyphs of TeX's extension font hang below their reference point
     const tall = kind === 'large' ? (/[XYZ]/.test(g.str) ? 1.4 : 1) : 1.2;
     return big
-      ? { tex, x0: g.x + step * i, x1: g.x + step * (i + n), y: g.y - (g.size * tall) / 2 - g.size * 0.25, top: g.y, bottom: g.y - g.size * tall, size: g.size, kind: kind === 'large' ? 'large' : 'big' }
+      ? { tex, x0: g.x + step * i, x1: g.x + step * (i + n), y: g.y - (g.size * tall) / 2 - g.size * 0.25, top: g.y, bottom: g.y - g.size * tall, size: g.size, kind: kind === 'glyph' ? 'big' : kind }
       : { tex, x0: g.x + step * i, x1: g.x + step * (i + n), y: g.y, top: g.y + g.size * 0.72, bottom: g.y - g.size * 0.21, size: g.size, kind };
   };
   const out: Atom[] = [];
@@ -97,6 +98,11 @@ function toAtoms(g: Glyph): Atom[] {
     }
     if (ch === '√') {
       out.push({ ...make('', i, 1, 'root'), top: g.y + 1, bottom: g.y - g.size });
+      continue;
+    }
+    if (big && ACCENT_CHAR.test(ch)) {
+      // A wide hat is placed from the same baseline as an ordinary one
+      out.push({ ...make(ACCENT[ch], i, 1, 'accent'), y: g.y });
       continue;
     }
     if (ACCENT_CHAR.test(ch) || ((ch === '~' || ch === '^') && ROMAN_MATH_FONT.test(g.font))) {
@@ -352,7 +358,8 @@ function readRow(input: Atom[], y: number, size: number): string {
         (ref.y - y > size * 0.12 ? up : down).push(r);
       }
       if (down.some((d) => d.size > top * 0.9 && y - d.y < -size * 0.02) || up.some((u) => u.y - y > size * 1.1)) throw new Unreadable('script position');
-      if (!tex.trim() && !tex) tex = '{}';
+      // Scripts need something to stand on; without it a piece has been misplaced
+      if (/(?:^|[+\-(])$/.test(tex)) throw new Unreadable('script without a base');
       if (down.length) tex += `_{${readRows(down)}}`;
       if (up.length) {
         const s = readRows(up);

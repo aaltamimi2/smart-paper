@@ -486,8 +486,10 @@ function findFloats(lines: Line[], page: PdfPageText, columns: Column[], bodySiz
       }
       f.lines = [...inside, ...loose];
       const text = f.lines.length ? extent(f.lines) : art;
+      const beside = drawings.some((d) => !own.includes(d) && d.y0 < art.y1 && d.y1 > art.y0 && (Math.abs(d.x0 - art.x1) < 40 || Math.abs(art.x0 - d.x1) < 40));
+      const over = beside ? 2 : 60;
       // The rules of a table are its edges; a figure's labels may stick out of the drawing
-      const all = ruled ? { ...art, x0: Math.max(art.x0 - 2, Math.min(art.x0, text.x0)), x1: Math.min(art.x1 + 2, Math.max(art.x1, text.x1)) } : union(art, text);
+      const all = ruled ? { ...art, x0: Math.max(art.x0 - over, Math.min(art.x0, text.x0)), x1: Math.min(art.x1 + over, Math.max(art.x1, text.x1)) } : union(art, text);
       const yTop = f.up ? all.y1 : Math.min(all.y1, cap.y0 - (ruled ? 1.5 : 3));
       const yBottom = f.up ? Math.max(all.y0, cap.y1 + 2.5) : all.y0;
       // Drawings often carry empty margins that reach a little into the next column
@@ -567,13 +569,21 @@ function findDrawings(page: PdfPageText, lines: Line[], isBoundary: (l: Line) =>
   }
   const hasText = (t: Rect) => lines.some((l) => l.y > t.y0 && l.y < t.y1 && l.x1 > t.x0 && l.x0 < t.x1);
   const rules = joined.filter((g) => g.x1 - g.x0 > 70);
-  const tables: (Rect & { n: number })[] = [];
+  const tables: (Rect & { n: number; ys: number[] })[] = [];
   for (const r of rules) {
     const t = tables.find((q) => Math.abs(q.x0 - r.x0) < 5 && Math.abs(q.x1 - r.x1) < 5 && !barrier(q, r, true));
     if (t) {
       Object.assign(t, union(t, r));
       t.n++;
-    } else tables.push({ ...r, n: 1 });
+      t.ys.push(r.y0);
+    } else tables.push({ ...r, n: 1, ys: [r.y0] });
+  }
+  // A rule with nothing between it and the rest belongs to the page or to the next float
+  for (const t of tables) {
+    const empty = (a: number, b: number) => a - b > 8 && !hasText({ ...t, y1: a, y0: b });
+    while (t.ys.length > 2 && empty(t.ys[0], t.ys[1])) t.ys.shift();
+    while (t.ys.length > 2 && empty(t.ys[t.ys.length - 2], t.ys[t.ys.length - 1])) t.ys.pop();
+    Object.assign(t, { n: t.ys.length, y1: Math.max(...t.ys), y0: Math.min(...t.ys) });
   }
   const framed = tables.filter((t) => t.n > 1 && t.y1 - t.y0 > 10 && hasText(t)).map(({ x0, y0, x1, y1, n }) => ({ x0, y0, x1, y1, rules: n }));
   // Figures: everything else that has some size, joined when close together
@@ -640,8 +650,9 @@ function assignDrawings(floats: Float[], drawings: Rect[], lines: Line[], isBoun
   };
   const cost = (o: Option) => {
     const h = habit(o.f.kind);
-    const expected = o.f.kind === 'figure' ? (h ?? true) : h;
-    return o.gap + (expected !== null && !/^Algorithm/.test(o.f.label) && o.up !== expected ? 40 : 0);
+    // An algorithm's title always stands above it
+    const expected = /^Algorithm/.test(o.f.label) ? false : o.f.kind === 'figure' ? (h ?? true) : h;
+    return o.gap + (expected !== null && o.up !== expected ? 40 : 0);
   };
   for (const o of options.map((x) => ({ ...x, cost: cost(x) })).sort((a, b) => a.cost - b.cost)) {
     if (used.has(o.d)) continue;
