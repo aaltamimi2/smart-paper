@@ -51,3 +51,17 @@ test('a supplementary figure keeps its own number beside the paper\'s figure', (
   const pages = [1, 2].map((n) => ({ ...page([...at(n === 1 ? 'Figure 1.' : 'SI Figure 1.', 400), ...column(Array.from({ length: 12 }, () => long.slice(0, 98)), 60, 300)], n), graphics: [{ x0: 60, y0: 430, x1: 400, y1: 600, image: true }] }));
   assert.deepEqual(readPdfLayout(pages).blocks.filter((b) => b.kind === 'figure').map((b) => b.label), ['Figure 1', 'Figure S1']);
 });
+
+test('an abstract without a heading is read, and the foot of the page is not', () => {
+  const doc = readPdfLayout([page([
+    item('A Study of Slow Water', 180, 720, 14, 'Body-Bold'),
+    item('A. Example and B. Sample', 220, 700),
+    ...column(['We held a sample in water for a day and saw it settle. The drops', 'slowed as the water cooled, and the last of them stopped before', 'the evening. Our record of the drops is the longest that anyone', 'has kept, and it agrees with the simple model.'], 110, 670),
+    item('I. INTRODUCTION', 120, 590, 10, 'Body-Bold'),
+    ...column(Array.from({ length: 30 }, () => long.slice(0, 98)), 60, 560),
+    item('0031-9007/16/116(6)/061102(16)', 60, 40),
+  ])]);
+  assert.match(doc.blocks.find((b) => b.kind === 'prose')?.text ?? '', /^We held a sample.*simple model\.$/);
+  assert.ok(!doc.blocks.some((b) => /0031/.test(b.text)));
+  assert.equal(doc.audit.unaccounted, 0);
+});

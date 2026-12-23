@@ -390,6 +390,8 @@ function markRunningHeaders(pages: PdfPageText[], pageLines: Line[][]): void {
       if (!edge) continue;
       // ChemRxiv's line at the foot of every page is long, and starts with the paper's address
       if (/chemrxiv/i.test(l.text) && /10\.26434|peer-reviewed|licen[sc]e/i.test(l.text)) l.role = 'header';
+      // "0031-9007/16/116(6)/061102(16)" and its publisher, under the last lines of the columns
+      if (l.y < h * 0.1 && /^(?:\d{4}-\d{3}[\dX](?:\/|=|\b.*[©(])|published by the (?:american|royal|institute|aip)[\p{L} ]*$)/iu.test(l.text)) l.role = 'header';
       const outermost = l.y <= lowest + 2 || l.y >= highest - 2;
       if (outermost && /^(?:page\s*)?[-–—]?\s*(?:\d{1,4}|[ivxl]{1,6})\s*[-–—]?(?:\s*(?:of|\/)\s*\d+)?$/i.test(l.text)) l.role = 'header';
       else if (repeats(l) >= Math.min(3, Math.max(2, pages.length)) && l.text.length < 160) l.role = 'header';
@@ -1035,8 +1037,10 @@ function markFrontMatter(first: Line[], bodySize: number, page: PdfPageText | un
   const titleEnd = Math.min(...titleLines.map((l) => l.y));
   const between = upper.filter((l) => !titleLines.includes(l) && l.y < titleEnd);
   if (start >= 0) {
+    const abstract = /^(abstract|summary)\b/i.test(first[start].text) ? [] : unnamedAbstract(first.slice(0, start).filter((l) => l.y < titleEnd));
+    if (abstract.length) abstract[0].opensAbstract = true;
     first.slice(0, start).forEach((l) => {
-      if (l.role === 'body' || l.role === 'equation') l.role = 'front';
+      if ((l.role === 'body' || l.role === 'equation') && !abstract.includes(l)) l.role = 'front';
     });
     // Buttons and notes beside the authors come later in reading order when the page has two columns
     if (/^(abstract|summary)\b/i.test(first[start].text)) first.forEach((l) => {
@@ -1075,6 +1079,25 @@ function markFrontMatter(first: Line[], bodySize: number, page: PdfPageText | un
     .map((l) => plainText(l.items.map((it) => (it.size > l.size * 0.85 && !/^[\d∗†‡*,§¶\s–-]+$/.test(it.str) ? it : { ...it, str: /,\s*$/.test(it.str) ? ',' : ' ' })), l.y, l.size).replace(/[∗†‡*§¶]/g, '').replace(/\s+/g, ' ').replace(/\s?,(?:\s?,)*/g, ',').trim())
     .filter((s) => /\p{Lu}\p{Ll}+/u.test(s) && s.length < 160);
   return { title, authors: names.slice(0, 12).reduce((all, name) => (!all ? name : /(?:^|[\s.,])\p{Lu}\.$/u.test(all) ? `${all} ${name}` : `${all}, ${name}`), '').replace(/\s+,/g, ',').replace(/,\s*,/g, ',') };
+}
+
+/** Physical Review and others print the abstract under the authors without calling it one: the longest run of full sentences. */
+function unnamedAbstract(lines: Line[]): Line[] {
+  let best: Line[] = [];
+  let run: Line[] = [];
+  const close = () => {
+    const text = run.map((l) => l.text).join(' ');
+    const addresses = run.filter((l) => AFFILIATION.test(l.text)).length;
+    if (run.length > 3 && run.length > best.length && /[.!?]\s+\p{Lu}/u.test(text) && /[.!?]$/.test(text) && addresses < run.length * 0.4) best = run;
+    run = [];
+  };
+  for (const l of lines) {
+    const last = run[run.length - 1];
+    if (last && (Math.abs(l.size - last.size) > 0.4 || last.y - l.y > l.size * 1.9 || last.y <= l.y)) close();
+    if (run.length ? l.words > 0 : plainWords(l.text) >= 3 && !AFFILIATION.test(l.text)) run.push(l);
+  }
+  close();
+  return best;
 }
 
 /** A manuscript's title is as small as its text: the first lines of the page, up to a gap or the end of the bold. */
