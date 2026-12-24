@@ -1,5 +1,5 @@
 import type { PaperDocument, ReadingPatch } from '../../types/paper';
-import { challengeStatus, readInYear } from '../../lib/challenge';
+import { challengeOf, challengeStatus, readForYear } from '../../lib/challenge';
 import { plural } from '../../lib/paperView';
 import { isReadingUnsent } from '../../lib/paperStore';
 import { moveToShelf, toDay } from '../../lib/shelves';
@@ -25,10 +25,10 @@ export function FinishSheet({
   const { papers, goals, onChange } = useReading();
   const isWaiting = isReadingUnsent(paper.id);
   const today = new Date();
-  const year = today.getFullYear();
+  const year = challengeOf(toDay(today));
   const target = goals[year];
-  const read = readInYear(papers, year).length;
-  const status = target ? challengeStatus(target, read, today) : null;
+  const read = readForYear(papers, year).length;
+  const status = target ? challengeStatus(year, target, read, today) : null;
   return (
     <Sheet title="You finished this paper" onClose={onClose}>
       <div className="finish">
@@ -39,7 +39,7 @@ export function FinishSheet({
             <GoalTrack read={read} target={target} />
             <p>
               <strong>
-                {read} of {plural(target, 'paper')} in {year}.
+                {read} of {plural(target, 'paper')} for {year}.
               </strong>{' '}
               <span className="quiet">{status.ahead < 0 ? status.hint : status.headline}</span>
             </p>

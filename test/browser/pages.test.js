@@ -161,7 +161,9 @@ browserTests('The pages', () => {
 
   browserTest('the end of a paper fits on a sideways phone', async (reader) => {
     const id = await reader.addPaper(shortPaper);
-    await reader.api('reading-goals/' + new Date().getFullYear(), { method: 'PUT', body: { target: 12 } });
+    // Late in December, a finished paper can already count toward next year
+    const year = new Date().getFullYear();
+    for (const y of [year, year + 1]) await reader.api(`reading-goals/${y}`, { method: 'PUT', body: { target: 12 } });
     const screen = await (await reader.device({ context: SIDEWAYS, settings: { playbackRate: 10 } })).open(id);
     await screen.play();
     await screen.page.waitForSelector('.finish', { timeout: 60_000 });

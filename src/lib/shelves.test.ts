@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PaperDocument } from '../types/paper.ts';
-import { challengeStatus, challengeYear, readInYear } from './challenge.ts';
+import { challengeOf, challengeStatus, challengeYear, readForYear } from './challenge.ts';
 import { addTag, datesLine, moveToShelf, shelfOf, sortShelf } from './shelves.ts';
 
 const paper = (fields: Partial<PaperDocument>) =>
@@ -50,25 +50,43 @@ test('only finished papers on the Read shelf count, in the year they were finish
     paper({ id: 'c', shelf: 'read' }),
     paper({ id: 'd', shelf: 'dropped' }),
   ];
-  assert.deepEqual(readInYear(papers, 2026).map((p) => p.id), ['a']);
+  assert.deepEqual(readForYear(papers, 2026).map((p) => p.id), ['a']);
 });
 
 test('the challenge compares papers read with an even pace', () => {
   const late = new Date(2026, 11, 23, 21);
-  const status = challengeStatus(25, 24, late);
+  const status = challengeStatus(2026, 25, 24, late);
   assert.equal(status.daysLeft, 8);
   assert.equal(status.percent, 96);
   assert.equal(status.headline, 'On track to meet your goal');
-  assert.equal(challengeStatus(25, 22, late).headline, '2 papers behind schedule');
-  assert.equal(challengeStatus(25, 22, late).hint, 'A paper every 3 days gets you there.');
-  assert.equal(challengeStatus(24, 5, new Date(2026, 0, 2)).headline, '5 papers ahead of schedule');
-  assert.equal(challengeStatus(25, 26, late).headline, 'You reached your goal!');
+  assert.equal(challengeStatus(2026, 25, 22, late).headline, '2 papers behind schedule');
+  assert.equal(challengeStatus(2026, 25, 22, late).hint, 'A paper every 3 days gets you there.');
+  assert.equal(challengeStatus(2026, 24, 5, new Date(2026, 0, 2)).headline, '5 papers ahead of schedule');
+  assert.equal(challengeStatus(2026, 25, 26, late).headline, 'You reached your goal!');
 });
 
 test('December offers next year, unless this year already has a goal', () => {
-  const december = new Date(2026, 11, 24);
-  assert.equal(challengeYear({}, december), 2027);
-  assert.equal(challengeYear({ 2026: 25 }, december), 2026);
+  const december = new Date(2027, 11, 24);
+  assert.equal(challengeYear({}, december), 2028);
+  assert.equal(challengeYear({ 2027: 25 }, december), 2027);
   assert.equal(challengeYear({}, new Date(2026, 10, 30)), 2026);
   assert.equal(challengeYear({ 2027: 30 }, new Date(2027, 0, 1)), 2027);
+});
+
+test('the 2027 challenge runs from December 24, 2026 to the end of 2027', () => {
+  const days = ['2026-12-23', '2026-12-24', '2026-12-31', '2027-01-01', '2027-12-31', '2028-01-01'];
+  assert.deepEqual(days.map(challengeOf), [2026, 2027, 2027, 2027, 2027, 2028]);
+  const papers = days.map((day) => paper({ id: day, shelf: 'read', finishedOn: day }));
+  assert.deepEqual(readForYear(papers, 2027).map((p) => p.id), days.slice(1, 5).reverse());
+  assert.deepEqual(readForYear(papers, 2026).map((p) => p.id), ['2026-12-23']);
+
+  assert.equal(challengeYear({ 2026: 25, 2027: 100 }, new Date(2026, 11, 23)), 2026);
+  assert.equal(challengeYear({ 2026: 25, 2027: 100 }, new Date(2026, 11, 24)), 2027);
+
+  const first = challengeStatus(2027, 100, 1, new Date(2026, 11, 24, 23));
+  assert.equal(first.daysLeft, 372);
+  assert.equal(first.headline, '1 paper ahead of schedule');
+  const last = challengeStatus(2027, 100, 99, new Date(2027, 11, 31, 23));
+  assert.equal(last.daysLeft, 0);
+  assert.equal(last.yearFraction, 1);
 });
