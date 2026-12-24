@@ -1,0 +1,180 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { PaperDocument, PaperNote } from '../../types/paper';
+import type { PaperCall } from '../../types/call';
+import type { PaperNotebook } from '../../lib/useNotebook';
+import type { PaperPictures } from '../../lib/usePaperPictures';
+import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
+import { CallRecord } from '../../lib/call/CallRecord';
+import { CallSession, type CallPaper, type CallSnapshot, type NoteToSave } from '../../lib/call/CallSession';
+import { keepCall, sendHeldCalls } from '../../lib/call/callStore';
+import { pictureForModel } from '../../lib/call/picture';
+import { notesText } from '../../lib/call/prompts';
+
+export interface CallValue {
+  /** Whether a call is going on, or being set up */
+  active: boolean;
+  session: CallSession | null;
+  /** Why the last call could not start */
+  problem: string | null;
+  dismissProblem: () => void;
+  /** Starts a call, or hangs up. Use it in a tap. */
+  toggle: () => void;
+  /** The background result that is open, or 'all' for everything in the calls about this paper */
+  shown: string | null;
+  /** Does failed background work of this or an earlier call again */
+  retryWork: (findingId: string) => void;
+  show: (what: string | null) => void;
+}
+
+const CallContext = createContext<CallValue>({
+  active: false,
+  session: null,
+  problem: null,
+  dismissProblem: () => {},
+  toggle: () => {},
+  shown: null,
+  retryWork: () => {},
+  show: () => {},
+});
+export const CallProvider = CallContext.Provider;
+export const useCall = () => useContext(CallContext);
+
+const noSubscription = () => () => {};
+
+/** What the call is doing. Changes many times a second, so use it only where it shows. */
+export function useCallState(session: CallSession | null): CallSnapshot | null {
+  return useSyncExternalStore(session?.subscribe ?? noSubscription, () => session?.getSnapshot() ?? null);
+}
+
+interface CallHostOptions {
+  paper: PaperDocument | null;
+  player: PaperPlayer | null;
+  notebook: PaperNotebook;
+  papers: PaperDocument[];
+  pictures: PaperPictures;
+  /** The reader's keys, as request headers */
+  headers: Record<string, string>;
+  voiceId: string;
+  /** Whether there is a key for the language model */
+  isReady: boolean;
+  /** Writes into the margin of the paper. Resolves to the note's id. */
+  saveNote: (note: NoteToSave, callId: string) => Promise<string | null>;
+}
+
+/** Runs calls above every screen, so that one goes on while the reader looks elsewhere in the app. */
+export function useCallHost(options: CallHostOptions): CallValue {
+  const latest = useRef(options);
+  latest.current = options;
+  const { paper, player, notebook } = options;
+  const [session, setSession] = useState<CallSession | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [shown, show] = useState<string | null>(null);
+
+  const openPaper = useCallback((of: PaperDocument, with_: PaperPlayer): CallPaper => {
+    const isSaved = () => latest.current.notebook.enabled && !of.isSample;
+    return {
+      paper: of,
+      player: with_,
+      earlier: latest.current.paper?.id === of.id ? latest.current.notebook.calls : [],
+      notes: () => (latest.current.paper?.id === of.id ? notesText(latest.current.notebook.notes as PaperNote[]) : ''),
+      // Once another paper is open, its notebook is the one at hand
+      saveNote: async (note, callId) =>
+        isSaved() && latest.current.paper?.id === of.id ? latest.current.saveNote(note, callId) : null,
+      picture: async (key) => {
+        const url = latest.current.pictures.pictures[key]?.dataUrl;
+        return url ? pictureForModel(url) : null;
+      },
+      record: recordContext(latest, isSaved()),
+    };
+  }, []);
+
+  const toggle = useCallback(() => {
+    if (session) {
+      session.end();
+      setSession(null);
+      return;
+    }
+    const now = latest.current;
+    if (!now.paper || !now.player) return;
+    if (!now.isReady) {
+      setProblem('Calls need an OpenRouter key. You can add one in Settings.');
+      return;
+    }
+    setProblem(null);
+    const next = new CallSession(openPaper(now.paper, now.player));
+    next.voiceId = now.voiceId;
+    setSession(next);
+    next.start().catch((err: Error) => {
+      setProblem(err.message);
+      setSession((s) => (s === next ? null : s));
+    });
+  }, [openPaper, session]);
+
+  // The queue goes on to the next paper, and the call goes along
+  const talkingAbout = useRef<PaperPlayer | null>(null);
+  useEffect(() => {
+    if (!session) {
+      talkingAbout.current = player;
+      return;
+    }
+    if (!paper || !player || talkingAbout.current === player) return;
+    talkingAbout.current = player;
+    session.moveTo(openPaper(paper, player));
+  }, [openPaper, paper, player, session]);
+
+  // Closing the paper hangs up
+  const isOpen = Boolean(paper);
+  useEffect(() => {
+    if (isOpen || !session) return;
+    session.end();
+    setSession(null);
+  }, [isOpen, session]);
+  const running = useRef(session);
+  running.current = session;
+  useEffect(() => () => running.current?.end(), []);
+
+  useEffect(() => {
+    if (!notebook.enabled) return;
+    sendHeldCalls();
+    window.addEventListener('online', sendHeldCalls);
+    return () => window.removeEventListener('online', sendHeldCalls);
+  }, [notebook.enabled]);
+
+  // Background work that an earlier visit did not finish
+  const looked = useRef('');
+  useEffect(() => {
+    if (!paper || notebook.status !== 'ready' || looked.current === paper.id || !options.isReady) return;
+    looked.current = paper.id;
+    for (const call of notebook.calls) {
+      if (call.findings.some((f) => f.status === 'working')) {
+        new CallRecord(call, { paper, ...recordContext(latest, true) }).resumeWork();
+      }
+    }
+  }, [notebook.calls, notebook.status, options.isReady, paper]);
+
+  const retryWork = useCallback(
+    (findingId: string) => {
+      const { paper: about, notebook: book } = latest.current;
+      if (session?.getSnapshot().call.findings.some((f) => f.id === findingId)) return session.retryWork(findingId);
+      const call = book.calls.find((c) => c.findings.some((f) => f.id === findingId));
+      if (call && about) new CallRecord(call, { paper: about, ...recordContext(latest, true) }).retry(findingId);
+    },
+    [session]
+  );
+
+  return useMemo(
+    () => ({ active: session !== null, session, problem, dismissProblem: () => setProblem(null), toggle, shown, show, retryWork }),
+    [problem, retryWork, session, shown, toggle]
+  );
+}
+
+function recordContext(latest: { current: CallHostOptions }, isSaved: boolean): CallPaper['record'] {
+  return {
+    library: () => latest.current.papers,
+    headers: () => latest.current.headers,
+    onChange: (call: PaperCall) => {
+      if (isSaved) keepCall(call);
+      latest.current.notebook.putCall(call);
+    },
+  };
+}
