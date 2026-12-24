@@ -40,18 +40,24 @@ export function FilmStage({ film, paper, pictures, beat, word, isPlaying, captio
   const state = useMemo(() => stageAt(film, beat, word), [film, beat, word]);
   const dockedKind = state?.docked?.scene.kind ?? null;
   const layout = useMemo(() => (size ? layoutStage(size.w, size.h, dockedKind, captions) : null), [size, dockedKind, captions]);
+  // A figure kept beside numbers moves from where it stood in its own scene, so it isn't laid out anew
+  const kept = useMemo(() => {
+    if (!size || !layout || !state || state.docked?.scene.kind !== 'figure') return layout;
+    const end = film.scenes.slice(0, film.scenes.indexOf(state.docked.scene) + 1).reduce((sum, s) => sum + s.beats.length, 0);
+    return { ...layoutStage(size.w, size.h, stageAt(film, end - 1, 0)?.docked?.scene.kind ?? null, captions), dock: layout.dock };
+  }, [size, layout, state, film, captions]);
   const said = state?.beat.say ?? '';
   const words = useMemo(() => wordsOf(said).length, [said]);
 
   let stage = null;
-  if (state && layout) {
+  if (state && layout && kept) {
     const { scene, shown, docked } = state;
     const picture = (segment: number) => pictures.pictures[paper.segments[segment]?.assetKey ?? ''];
     const draw = ({ key, scene, shown }: StageThing, isDocked: boolean): Actor[] => {
       const own = { shown, layout, isDocked };
       switch (scene.kind) {
         case 'figure':
-          return [{ key, node: <Figure {...own} scene={scene} segment={paper.segments[scene.segment]} picture={picture(scene.segment)} word={word} words={words} /> }];
+          return [{ key, node: <Figure {...own} layout={scene === docked?.scene ? kept : layout} scene={scene} segment={paper.segments[scene.segment]} picture={picture(scene.segment)} word={word} words={words} /> }];
         case 'board':
           return [{ key, node: <Board {...own} scene={scene} /> }];
         case 'equation':
@@ -72,7 +78,9 @@ export function FilmStage({ film, paper, pictures, beat, word, isPlaying, captio
           return [];
       }
     };
-    const actors = [...(docked ? draw(docked, true) : []), ...draw(state, false)];
+    // A figure whose numbers are about to come makes room for the first of them, not before
+    const stays = scene.kind === 'numbers' && docked?.scene.kind === 'figure' && !shown.items.length;
+    const actors = [...(docked ? draw(docked, !stays) : []), ...draw(state, false)];
     if (scene.kind === 'figure' || scene.kind === 'numbers') {
       const segment = scene.kind === 'figure' ? paper.segments[scene.segment] : undefined;
       actors.push({ key: `side:${state.key}:${scene.heading}`, node: <Side film={film} scene={scene} shown={shown} segment={segment} layout={layout} hasDock={Boolean(docked)} /> });

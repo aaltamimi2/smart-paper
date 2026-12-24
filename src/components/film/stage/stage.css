@@ -362,6 +362,11 @@
 .fs-figure {
   transition: transform 1100ms var(--fs-move);
 }
+
+/* On its way to the side it uncovers the numbers, instead of having them written over it */
+.fs.is-kind-numbers .fs-figure {
+  z-index: 1;
+}
 .fs-clip-x,
 .fs-clip-y {
   position: absolute;
