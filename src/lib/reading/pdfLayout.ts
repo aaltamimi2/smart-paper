@@ -153,7 +153,9 @@ function markFootnotes(lines: Line[], bodySize: number, columns: Column[]): void
     const inCol = lines.filter((l) => l.col === col && l.role !== 'header').sort((a, b) => a.y - b.y);
     let i = 0;
     const found: Line[] = [];
-    while (i < inCol.length && (inCol[i].role === 'body' || inCol[i].role === 'equation') && inCol[i].size < bodySize * 0.95 && inCol[i].size > bodySize * 0.6) found.push(inCol[i++]);
+    // An abstract in small print spans the columns that go on below it
+    const isPastText = (l: Line) => col === 0 && lines.some((o) => o.col !== 0 && o.role === 'body' && o.words > 2 && o.size >= bodySize * 0.95 && o.y < l.y);
+    while (i < inCol.length && !isPastText(inCol[i]) && (inCol[i].role === 'body' || inCol[i].role === 'equation') && inCol[i].size < bodySize * 0.95 && inCol[i].size > bodySize * 0.6) found.push(inCol[i++]);
     // A footnote starts with a small raised mark; anything above the first one is not a footnote
     while (found.length && !startsWithMark(found[found.length - 1])) found.pop();
     if (found.length && inCol[i - 1] && columns[col]) found.forEach((l) => (l.role = 'footnote'));

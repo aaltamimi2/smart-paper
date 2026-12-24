@@ -52,6 +52,6 @@ function markSideColumn(page: PdfPageText, lines: Line[], bodySize: number): voi
   const lowest = Math.min(...text.map((l) => l.y));
   const highest = Math.max(...lines.filter((l) => Math.abs(l.x0 - edge) < 2.5).map((l) => l.top));
   for (const l of lines) {
-    if (l.x1 < edge - 3 && l.y > lowest - l.size && l.y < highest + l.size * 2 && l.size < bodySize * 1.05 && !NAMED_HEADING.test(l.text)) l.role = 'margin';
+    if (l.x1 < edge - 3 && l.y > lowest - l.size * 2.2 && l.y < highest + l.size * 2 && l.size < bodySize * 1.05 && !NAMED_HEADING.test(l.text)) l.role = 'margin';
   }
 }

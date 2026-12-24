@@ -43,6 +43,7 @@ export function markFrontMatter(first: Line[], bodySize: number, page: PdfPageTe
       if (!looksNumbered(opening) && block.filter(same).length > 2 && (opening.bold || Math.abs(opening.size - bodySize) > 0.4 || opening.styled) && block.some((l) => !same(l))) opening.opensAbstract = true;
     }
   }
+  for (const l of first) if ((l.role === 'body' || l.role === 'footnote') && l.text.length < 90 && /^(?:e-?mails?|electronic mail|corresponding authors?)\b.*@/i.test(l.text)) l.role = 'front';
   // Addresses, dates and licences in small print at the foot of the page
   const prose = first.filter((l) => l.role === 'body' && l.words >= 3 && Math.abs(l.size - bodySize) < 0.6);
   if (prose.length > 3) {
@@ -101,7 +102,7 @@ export function markAffiliations(pages: Line[][]): void {
     const notes = lines.filter((l) => l.role === 'footnote');
     let away = false;
     for (const l of notes) {
-      if (startsWithMark(l)) away = /^\d/.test(l.text) && AFFILIATION.test(l.text) && l.words < 8 + (l.text.match(/,/g)?.length ?? 0) * 3;
+      if (startsWithMark(l)) away = /^(?:\d|[a-z]\s)/.test(l.text) && AFFILIATION.test(l.text) && l.words < 8 + (l.text.match(/,/g)?.length ?? 0) * 3;
       if (away) l.role = 'front';
     }
   }

@@ -260,6 +260,8 @@ export function plainText(items: PdfTextItem[], _y: number, size: number): strin
 export function startsWithMark(l: Line): boolean {
   const first = l.items[0];
   const mark = first.str.trim();
+  // Addresses are lettered in some journals: "a", raised, and then the institution
+  if (/^[a-z]$/.test(mark) && l.items.length > 1 && AFFILIATION.test(l.text) && (first.size < l.size * 0.88 || first.y > l.y + 1)) return true;
   return /^[∗*†‡§¶‖]/.test(l.text) || (/^\d{1,2}$/.test(mark) && first.size < l.size * 0.88) || /^\d{1,2}(?=https?:|[A-Z])/.test(l.text);
 }
 
