@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
-import { Highlighter, NotebookPen } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { Highlighter, Mic, NotebookPen, Trash2 } from 'lucide-react';
 import type { NoteSpot, PaperDocument } from '../../types/paper';
 import { MAX_QUOTE, quoteBetween, shownText, wordsBetween } from '../../lib/reader/notes';
 import { sentencesHtml } from '../../lib/reader/render';
 import { tokenizeDisplay } from '../../lib/reader/wordMap';
+import type { Annotations, PageNote } from '../../lib/annotate/useAnnotations';
 import type { NoteDraft } from '../../lib/useNotebook';
 
 /** Where each word of a passage starts and ends in its text on the page. */
@@ -59,13 +60,28 @@ export function readSelection(page: HTMLElement, paper: PaperDocument): NoteDraf
 interface SelectionBarProps {
   page: RefObject<HTMLElement | null>;
   paper: PaperDocument;
-  onHighlight: (draft: NoteDraft) => void;
-  onWrite: (draft: NoteDraft) => void;
+  annotations: Pick<Annotations, 'highlight' | 'write' | 'speak' | 'remove'>;
+  /** A highlight that was tapped. The buttons are then about it. */
+  chosen?: PageNote;
+  onLeave: () => void;
 }
 
-/** Two buttons that come up when text of the paper is selected. */
-export function SelectionBar({ page, paper, onHighlight, onWrite }: SelectionBarProps) {
-  const [draft, setDraft] = useState<NoteDraft | null>(null);
+/** Above the text it is about, or below where there is no room. Phones put their own menu there. */
+function spotFor(frame: DOMRect, text: DOMRect): React.CSSProperties | undefined {
+  if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return undefined;
+  const above = text.top - frame.top - BAR_HEIGHT - 8;
+  const half = BAR_WIDTH / 2 + 8;
+  const left = Math.min(Math.max(text.left + text.width / 2 - frame.left, half), frame.width - half);
+  return { left, top: above > TOP_BUTTONS ? above : text.bottom - frame.top + 8, bottom: 'auto' };
+}
+const BAR_HEIGHT = 48;
+const BAR_WIDTH = 330;
+const TOP_BUTTONS = 64;
+
+/** What can be done with selected text, or with a highlight. */
+export function SelectionBar({ page, paper, annotations, chosen, onLeave }: SelectionBarProps) {
+  const [selected, setSelected] = useState<{ draft: NoteDraft; spot?: React.CSSProperties } | null>(null);
+  const [chosenSpot, setChosenSpot] = useState<React.CSSProperties>();
   const isPressed = useRef(false);
 
   useEffect(() => {
@@ -74,8 +90,12 @@ export function SelectionBar({ page, paper, onHighlight, onWrite }: SelectionBar
     const look = () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
-        if (!isPressed.current && page.current) setDraft(readSelection(page.current, paper));
-      }, 250);
+        const box = page.current;
+        if (isPressed.current || !box) return;
+        const draft = readSelection(box, paper);
+        const lines = draft && [...window.getSelection()!.getRangeAt(0).getClientRects()].filter((r) => r.width > 1);
+        setSelected(draft && { draft, spot: lines?.length ? spotFor(box.getBoundingClientRect(), lines[0]) : undefined });
+      }, 150);
     };
     const press = () => {
       isPressed.current = true;
@@ -84,12 +104,18 @@ export function SelectionBar({ page, paper, onHighlight, onWrite }: SelectionBar
       isPressed.current = false;
       look();
     };
+    const scrolled = () => {
+      if (window.getSelection()?.isCollapsed === false) look();
+    };
+    const box = page.current;
+    box?.addEventListener('scroll', scrolled, { passive: true });
     document.addEventListener('selectionchange', look);
     document.addEventListener('pointerdown', press);
     document.addEventListener('pointerup', release);
     document.addEventListener('pointercancel', release);
     return () => {
       window.clearTimeout(timer);
+      box?.removeEventListener('scroll', scrolled);
       document.removeEventListener('selectionchange', look);
       document.removeEventListener('pointerdown', press);
       document.removeEventListener('pointerup', release);
@@ -97,22 +123,63 @@ export function SelectionBar({ page, paper, onHighlight, onWrite }: SelectionBar
     };
   }, [page, paper]);
 
+  const root = useRef<HTMLDivElement | null>(null);
+  const chosenId = chosen?.id;
+  useLayoutEffect(() => {
+    const box = page.current;
+    if (!chosenId || !box) return;
+    const mark = box.querySelector(`[data-note="${CSS.escape(chosenId)}"]`)?.getClientRects()[0];
+    setChosenSpot(mark && spotFor(box.getBoundingClientRect(), mark));
+    const leave = (e: Event) => {
+      if (!root.current?.contains(e.target as Node)) onLeave();
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onLeave();
+    document.addEventListener('pointerdown', leave);
+    document.addEventListener('keydown', onKey);
+    box.addEventListener('scroll', onLeave, { passive: true });
+    return () => {
+      document.removeEventListener('pointerdown', leave);
+      document.removeEventListener('keydown', onKey);
+      box.removeEventListener('scroll', onLeave);
+    };
+  }, [chosenId, onLeave, page]);
+
+  const draft = selected?.draft ?? chosen;
   if (!draft) return null;
   const use = (then: (draft: NoteDraft) => void) => () => {
     window.getSelection()?.removeAllRanges();
-    setDraft(null);
+    setSelected(null);
+    onLeave();
     then(draft);
   };
   return (
-    <div className="rd-select" role="toolbar" aria-label="Selected text" onMouseDown={(e) => e.preventDefault()}>
-      <button type="button" onClick={use(onHighlight)}>
-        <Highlighter size={17} />
-        Highlight
-      </button>
-      <button type="button" onClick={use(onWrite)}>
+    <div
+      ref={root}
+      className="rd-select"
+      role="toolbar"
+      aria-label={selected ? 'Selected text' : 'Highlight'}
+      style={selected ? selected.spot : chosenSpot}
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      <button type="button" onClick={use(annotations.write)}>
         <NotebookPen size={17} />
-        Note
+        Comment
       </button>
+      <button type="button" onClick={use(annotations.speak)}>
+        <Mic size={17} />
+        Say it
+      </button>
+      {selected ? (
+        <button type="button" onClick={use(annotations.highlight)}>
+          <Highlighter size={17} />
+          Highlight
+        </button>
+      ) : (
+        <button type="button" onClick={use(() => chosen && annotations.remove(chosen.id))}>
+          <Trash2 size={17} />
+          Remove
+        </button>
+      )}
     </div>
   );
 }

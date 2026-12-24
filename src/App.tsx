@@ -41,6 +41,7 @@ import { paperProgress } from './lib/paperView';
 import { go, goBack, useRoute } from './lib/route';
 import { compilePdfIntoPaper } from './lib/pdfProcessor';
 import { compileWordIntoPaper, isWordFile } from './lib/wordProcessor';
+import { forgetKeptNotes } from './lib/annotate/keptNotes';
 import { forgetPaperTexts } from './lib/paperTexts';
 import { picturesThatFit } from './lib/pictureKeys';
 import { SAMPLE_PAPER } from './lib/samplePaper';
@@ -879,6 +880,13 @@ export function App() {
     }),
     [settings.geminiApiKey, settings.openaiApiKey, settings.openrouterApiKey]
   );
+  const voiceKeys = useMemo(
+    (): Record<string, string> => ({
+      ...(settings.elevenLabsApiKey && { 'x-elevenlabs-key': settings.elevenLabsApiKey }),
+      ...(settings.openrouterApiKey && { 'x-openrouter-key': settings.openrouterApiKey }),
+    }),
+    [settings.elevenLabsApiKey, settings.openrouterApiKey]
+  );
   const canAsk = Boolean(Object.keys(askKeys).length || serverKeys.openrouter || serverKeys.gemini || serverKeys.openai);
 
   const projects = useProjects(user?.uid ?? null, () =>
@@ -1104,7 +1112,7 @@ export function App() {
     forgetFeed();
     forgetTopics();
     go({ screen: 'home' });
-    void Promise.all([forgetHeldPictures(), forgetPaperTexts()]).then(signOutUser);
+    void Promise.all([forgetHeldPictures(), forgetKeptNotes(), forgetPaperTexts()]).then(signOutUser);
   }, []);
 
   const importArxiv = useCallback(
@@ -1168,6 +1176,7 @@ export function App() {
                 pictures={pictures}
                 player={player}
                 isSaved={Boolean(user) && papers.some((p) => p.id === activePaper.id)}
+                voiceKeys={voiceKeys}
                 showAt={route.at}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
                 audioMap={activeAudioMap}

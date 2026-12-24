@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PaperNote, PaperSegment } from '../../types/paper.ts';
-import { inPaperOrder, marksOf, quoteBetween, sentenceAt, spokenWordAt, wordsBetween } from './notes.ts';
+import type { ReaderBlock } from './document.ts';
+import { inPaperOrder, marksOf, noteHere, notesByBlock, quoteBetween, sentenceAt, shownSentenceAt, spokenWordAt, stackNotes, wordsBetween } from './notes.ts';
 import { sentencesHtml } from './render.ts';
 import { tokenizeDisplay } from './wordMap.ts';
 
@@ -37,7 +38,7 @@ test('a note over several passages marks each of them', () => {
   const marks = marksOf([note('a', { from: [0, 4], to: [2, 1] }), note('b', { block: 'ref3' }), note('c', undefined)]);
   assert.deepEqual(marks.get(0), [{ id: 'a', from: 4, to: Infinity }]);
   assert.deepEqual(marks.get(1), [{ id: 'a', from: 0, to: Infinity }]);
-  assert.deepEqual(marks.get(2), [{ id: 'a', from: 0, to: 1 }]);
+  assert.deepEqual(marks.get(2), [{ id: 'a', hasWords: false, from: 0, to: 1 }]);
   assert.equal(marks.get('ref3')?.length, 1);
 });
 
@@ -56,9 +57,40 @@ test('a selection grows to whole words', () => {
 test('a highlight sits inside its sentences and changes none of the text', () => {
   const tokens = tokenizeDisplay('One two. Three four five.');
   const plain = sentencesHtml(tokens, true);
-  const marked = sentencesHtml(tokens, true, [{ id: 'n"1', from: 1, to: 3 }]);
+  const marked = sentencesHtml(tokens, true, [{ id: 'n"1', hasWords: false, from: 1, to: 3 }]);
   assert.equal(marked.match(/<mark /g)?.length, 2);
   assert.ok(marked.includes('data-note="n&quot;1"'));
   assert.equal(marked.replace(/<\/?mark[^>]*>/g, ''), plain);
   assert.ok(!/<mark[^>]*>(?:(?!<\/mark>).)*rd-sentence/.test(marked));
+});
+
+test('a spoken note is about the sentence at the voice', () => {
+  assert.deepEqual(noteHere({ segments }, { segmentIndex: 0, wordIndex: 8 }), { quote: 'Then we go on.', place: { from: [0, 4], to: [0, 7] } });
+  assert.deepEqual(noteHere({ segments }, { segmentIndex: 0, wordIndex: -1 }).place, { from: [0, 0], to: [0, 3] });
+  assert.equal(noteHere({ segments }, { segmentIndex: 1, wordIndex: 3 }).quote, '$E = mc^2$');
+  assert.deepEqual(shownSentenceAt(segments, 0, 5), { from: [0, 4], to: [0, 7] });
+});
+
+test('a note stands at the block where its highlight ends', () => {
+  const blocks = [
+    { kind: 'paragraph', key: 'p1', segments: [{ index: 0 }, { index: 2 }] },
+    { kind: 'equation', key: 'eq', placed: { index: 1 } },
+    { kind: 'unread', key: 'unread_0' },
+  ] as unknown as ReaderBlock[];
+  const list = [
+    note('b', { from: [2, 0], to: [2, 1] }),
+    note('a', { from: [0, 0], to: [1, 0] }),
+    note('r', { block: 'unread_0' }),
+    note('gone', { block: 'unread_9' }),
+    note('none', undefined),
+  ];
+  const at = Object.fromEntries([...notesByBlock(list, blocks)].map(([key, notes]) => [key, notes.map((n) => n.id)]));
+  assert.deepEqual(at, { p1: ['b'], eq: ['a'], unread_0: ['r'], '': ['gone', 'none'] });
+});
+
+test('notes in the margin never overlap, and the one being written stays at its line', () => {
+  const boxes = [{ anchor: 100, height: 50 }, { anchor: 120, height: 40 }, { anchor: 400, height: 20 }];
+  assert.deepEqual(stackNotes(boxes, -1, 10), [100, 160, 400]);
+  assert.deepEqual(stackNotes(boxes, 1, 10), [60, 120, 400]);
+  assert.deepEqual(stackNotes([], -1, 10), []);
 });

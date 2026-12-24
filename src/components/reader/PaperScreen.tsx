@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
 import { Maximize2, Minimize2, X } from 'lucide-react';
-import type { PaperAudioRecord, PaperDocument } from '../../types/paper';
-import { spokenWordAt } from '../../lib/reader/notes';
+import type { ExchangeSource, PaperAudioRecord, PaperDocument, PaperNote } from '../../types/paper';
+import { placeKey, spokenWordAt } from '../../lib/reader/notes';
 import { go } from '../../lib/route';
+import { useAnnotations } from '../../lib/annotate/useAnnotations';
 import { useNotebook, type NoteDraft } from '../../lib/useNotebook';
+import type { NotesOnPage } from '../annotate/PaperNotes';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { CompanionDrawer } from '../CompanionDrawer';
-import { NoteSheet } from '../NoteSheet';
 import { useDownloads } from '../video/useDownloads';
 import { VideoView } from '../video/VideoView';
 import { ReaderToolbar, useReaderLook, WIDE_SCREEN, type PaperView } from './ReaderToolbar';
@@ -22,13 +23,15 @@ interface PaperScreenProps {
   panel: Omit<ComponentProps<typeof CompanionDrawer>, 'paper' | 'assets' | 'outline' | 'onClose' | 'notebook' | 'onNote' | 'onShow' | 'spot'>;
   /** Whether the library has the paper, so that notes on it can be saved */
   isSaved: boolean;
+  /** The reader's keys for turning speech into text */
+  voiceKeys: Record<string, string>;
   /** A passage to show first, from a link to it */
   showAt?: string;
   onBack: () => void;
 }
 
 /** An open paper: the full text by default, or the video, with contents and Q&A beside it. */
-export function PaperScreen({ paper, pictures, audioMap, player, panel, isSaved, showAt, onBack }: PaperScreenProps) {
+export function PaperScreen({ paper, pictures, audioMap, player, panel, isSaved, voiceKeys, showAt, onBack }: PaperScreenProps) {
   const [view, setView] = useState<PaperView>('read');
   // The video starts with the whole screen to itself
   const [panelOpen, setPanelOpen] = useState(() => ({ read: window.matchMedia(WIDE_SCREEN).matches, video: false }));
@@ -42,8 +45,8 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, isSaved,
   const showPanel = (open: boolean) => setPanelOpen((now) => ({ ...now, [view]: open }));
 
   const notebook = useNotebook(paper.id, isSaved);
-  const [draft, setDraft] = useState<NoteDraft | null>(null);
-  const [notice, setNotice] = useState('');
+  const annotations = useAnnotations({ paper, notebook, player, voiceKeys });
+  const { notes, write, notice, dismissNotice } = annotations;
   const [visit, setVisit] = useState<{ at: string } | null>(null);
   const show = useCallback((at: string) => {
     setView('read');
@@ -56,16 +59,35 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, isSaved,
     go({ screen: 'read', paperId: paper.id }, { replace: true });
   }, [paper.id, show, showAt]);
 
-  const { notes, save, remove } = notebook;
-  const highlight = useCallback(
-    (wanted: NoteDraft) => {
-      setNotice('');
-      save(wanted).catch(() => setNotice('That highlight could not be saved. Check your connection and try again.'));
+  const listen = useCallback(
+    ({ place }: PaperNote) => {
+      if (!place || !('from' in place)) return;
+      const [segment, shown] = place.from;
+      const word = spokenWordAt(paper.segments[segment], shown);
+      player.playFrom(segment, word, word + 1);
     },
-    [save]
+    [paper.segments, player]
   );
-  const openNote = draft?.id ? notes.find((n) => n.id === draft.id) : undefined;
-  const heardAt = draft?.id && draft.place && 'from' in draft.place ? draft.place.from : undefined;
+  const openSource = useCallback((source: ExchangeSource) => {
+    if (source.url) window.open(source.url, '_blank', 'noopener');
+    else if (source.paperId === paper.id && source.at) show(source.at);
+    else if (source.paperId) go({ screen: 'read', paperId: source.paperId, at: source.at });
+  }, [paper.id, show]);
+  const { jot, finish, remove, retry, speak, stopSpeaking, recording } = annotations;
+  const page = useMemo(
+    (): NotesOnPage => ({ write, jot, finish, remove, retry, speak, stopSpeaking, recording, onListen: listen, onOpenSource: openSource }),
+    [finish, jot, listen, openSource, recording, remove, retry, speak, stopSpeaking, write]
+  );
+  /** From the list of notes or the video: the note opens at its place in the text */
+  const writeAt = useCallback(
+    (draft: NoteDraft) => {
+      const at = placeKey(draft.place);
+      if (at !== undefined) show(at);
+      if (!window.matchMedia(WIDE_SCREEN).matches) setPanelOpen((now) => ({ ...now, read: false }));
+      write(draft);
+    },
+    [show, write]
+  );
 
   useEffect(() => {
     if (!isVideo) return;
@@ -82,9 +104,9 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, isSaved,
   return (
     <div ref={rootRef} className={`reader-layout${panelOpen[view] ? ' has-panel' : ''}`}>
       {isVideo ? (
-        <VideoView {...{ paper, pictures, player, look, subtitles }} panelOpen={panelOpen.video} />
+        <VideoView {...{ paper, pictures, player, look, subtitles, notes }} page={{ ...page, write: writeAt }} panelOpen={panelOpen.video} />
       ) : (
-        <ReaderView {...{ paper, pictures, player, look, notebook, visit }} onNote={setDraft} onHighlight={highlight} />
+        <ReaderView {...{ paper, pictures, player, look, annotations, page, visit }} />
       )}
       <ReaderToolbar
         onBack={onBack}
@@ -121,7 +143,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, isSaved,
           {...{ paper, notebook }}
           assets={pictures.pictures}
           spot={player.getSnapshot}
-          onNote={setDraft}
+          onNote={writeAt}
           onShow={show}
           outline
           onClose={() => showPanel(false)}
@@ -130,25 +152,10 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, isSaved,
       {notice && (
         <div className="rd-notice" role="alert">
           {notice}
-          <button type="button" onClick={() => setNotice('')} aria-label="Dismiss">
+          <button type="button" onClick={dismissNotice} aria-label="Dismiss">
             <X size={16} />
           </button>
         </div>
-      )}
-      {draft && (
-        <NoteSheet
-          draft={draft}
-          onSave={save}
-          onRemove={openNote && (() => remove(openNote))}
-          onListen={
-            heardAt && (() => {
-              setDraft(null);
-              const word = spokenWordAt(paper.segments[heardAt[0]], heardAt[1]);
-              player.playFrom(heardAt[0], word, word + 1);
-            })
-          }
-          onClose={() => setDraft(null)}
-        />
       )}
     </div>
   );

@@ -103,8 +103,11 @@ const earlierTurns = (exchanges) =>
     { role: 'model', text: e.answer.replace(/\s*\[S\d+(?:\s*,\s*S\d+)*\]/g, '') },
   ]);
 
-/** A paper's notes in its order, those on the open passage marked. The newest go along if not all fit. */
-function ownNotes(notes, openSegment) {
+/**
+ * A paper's notes in its order as text for a model, those on the open passage marked. The newest go along
+ * if not all fit. Typed questions and calls both use it.
+ */
+export function notesForModel(notes, openSegment) {
   const items = notes.map((n) => {
     const { from, to } = n.place ?? {};
     const isHere = from && from[0] <= openSegment && openSegment <= to[0];
@@ -145,7 +148,7 @@ The text around it, word for word:
 ${String(surroundingContext).slice(0, 3500)}
 
 The reader's own highlights and notes on this paper, for when the question is about them:
-${ownNotes(notes, body.segmentIndex) || '(none yet)'}
+${notesForModel(notes, body.segmentIndex) || '(none yet)'}
 
 Answer in 2 to 5 crisp sentences. Refer to the exact equations, symbols or figures on screen, without filler. ${FORMAT}`;
   const answer = await askModel(model, instructions, [...earlierTurns(earlier), { role: 'reader', text: question }]);
@@ -317,7 +320,7 @@ export function layOutSources(papers, question, previousQuestion = '') {
       return [
         `=== PAPER: "${paper.title}"${paper.authors ? ` by ${clip(paper.authors, 160)}` : ''}`,
         paper.abstract && `Abstract: ${clip(paper.abstract, abstractLength)}`,
-        ...paper.notes.filter((n) => notes.has(n)).map((n) => line('note', n, "Reader's own note")),
+        ...paper.notes.filter((n) => notes.has(n)).map((n) => line('note', n, n.isByAi ? 'Note by the AI' : "Reader's own note")),
         ...paper.exchanges.filter((e) => exchanges.has(e)).map((e) => line('question', e, 'Asked while reading')),
         ...paper.passages.filter((p) => passages.has(p)).map((p) => line('passage', p, 'From the paper')),
       ]
@@ -331,13 +334,14 @@ export function layOutSources(papers, question, previousQuestion = '') {
 /** The place of a note as the reading page knows it: a passage's number, or the key of a block. */
 const placeOf = (place) => place?.from?.[0] ?? place?.block;
 
-function describeNote({ quote, note }) {
-  return [quote && `highlighted "${quote}"`, note && `wrote "${note}"`].filter(Boolean).join(' and ');
+function describeNote({ quote, note, via, by }) {
+  if (by === 'ai') return `the AI noted "${note}"${quote ? ` on "${quote}"` : ''}`;
+  return [quote && `highlighted "${quote}"`, note && `${via ? 'said' : 'wrote'} "${note}"`].filter(Boolean).join(' and ');
 }
 
 function noteSource(note, segments) {
   const at = placeOf(note.place);
-  return { at, label: segments[at]?.chapterTitle || '', text: describeNote(note) };
+  return { at, label: segments[at]?.chapterTitle || '', text: describeNote(note), isByAi: note.by === 'ai' };
 }
 
 const exchangeSource = (e) => ({

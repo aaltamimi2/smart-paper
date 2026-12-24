@@ -1,38 +1,40 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, NotebookPen, X } from 'lucide-react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
 import { buildReaderBlocks, captionText, type PlacedSegment, type ReaderBlock } from '../../lib/reader/document';
-import { marksOf, type Mark, type Marks } from '../../lib/reader/notes';
+import { marksOf, notesByBlock, type Mark, type Marks } from '../../lib/reader/notes';
 import { equationHtml, sentencesHtml, textHtml } from '../../lib/reader/render';
 import { activeCue, mapSpokenToDisplay, spokenWords, tokenizeDisplay } from '../../lib/reader/wordMap';
-import type { NoteDraft, PaperNotebook } from '../../lib/useNotebook';
+import type { Annotations, PageNote } from '../../lib/annotate/useAnnotations';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { useCurrentWord } from '../../lib/playback/usePaperPlayer';
+import { MarginPen } from '../annotate/MarginPen';
+import { PaperNotes, type NotesOnPage } from '../annotate/PaperNotes';
+import { useNoteLayout } from '../annotate/useNoteLayout';
 import { SelectionBar } from './SelectionBar';
 import { useFollowScroll } from './useFollowScroll';
 import type { ReaderLook } from './ReaderToolbar';
 import './reader.css';
+import '../annotate/notes.css';
 
 interface ReaderViewProps {
   paper: PaperDocument;
   pictures: PaperPictures;
   player: PaperPlayer;
   look: ReaderLook;
-  notebook: PaperNotebook;
-  /** Opens a note, or a new one on the selected text */
-  onNote: (draft: NoteDraft) => void;
-  onHighlight: (draft: NoteDraft) => void;
+  annotations: Annotations;
+  page: NotesOnPage;
   /** A passage to show without moving the voice. A new object shows it again. */
   visit: { at: string } | null;
 }
 
 /** The whole paper as one page. The part being read is highlighted where it stands. */
-export function ReaderView({ paper, pictures, player, look, notebook, onNote, onHighlight, visit }: ReaderViewProps) {
+export function ReaderView({ paper, pictures, player, look, annotations, page, visit }: ReaderViewProps) {
   const { segmentIndex } = useCurrentWord(player);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
-  const { away, returnToVoice, voiceJumped, resume, follow, visit: goTo } = useFollowScroll(scrollRef, player);
+  const { away, returnToVoice, voiceJumped, resume, follow, visit: goTo, hold } = useFollowScroll(scrollRef, player);
 
   const playFrom = useCallback(
     (index: number, word: number, end: number) => {
@@ -64,22 +66,32 @@ export function ReaderView({ paper, pictures, player, look, notebook, onNote, on
     });
   }, [goTo, visit]);
 
-  const { enabled: canNote, notes } = notebook;
-  const marks = useMemo(() => marksOf(notes), [notes]);
+  const { enabled: canNote, notes, write } = annotations;
+  const [chosen, setChosen] = useState<string | null>(null);
+  const leaveChosen = useCallback(() => setChosen(null), []);
   const latestNotes = useRef(notes);
   latestNotes.current = notes;
+  /** A tap on a highlight: its words open for a change, and one without words offers what can be done with it */
   const openNote = useCallback(
     (id: string) => {
       const note = latestNotes.current.find((n) => n.id === id);
-      if (note) onNote(note);
+      if (note?.note) write(note);
+      else if (note) setChosen(id);
     },
-    [onNote]
+    [write]
   );
+  useNoteLayout(scrollRef, notes);
+  useLinkedMarks(scrollRef);
+
+  // The page doesn't run off with the voice while someone writes on it
+  const isWriting = notes.some((n) => n.state === 'writing');
+  useLayoutEffect(() => (isWriting ? hold() : undefined), [hold, isWriting]);
 
   return (
     <div className="rd-frame" data-theme={look.theme} style={{ '--rd-size': `${look.size}px` } as React.CSSProperties}>
-      <div className="rd-scroll" ref={scrollRef} tabIndex={0} aria-label={`Full text of ${paper.title}`}>
-        <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} marks={marks} onOpenNote={openNote} />
+      <div className={`rd-scroll${canNote ? ' can-note' : ''}`} ref={scrollRef} tabIndex={0} aria-label={`Full text of ${paper.title}`}>
+        <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} notes={notes} page={page} onOpenNote={openNote} />
+        {canNote && <MarginPen scroller={scrollRef} paper={paper} onWrite={write} />}
       </div>
 
       {away && (
@@ -88,25 +100,32 @@ export function ReaderView({ paper, pictures, player, look, notebook, onNote, on
           Back to the voice
         </button>
       )}
-      {canNote && <SelectionBar page={scrollRef} paper={paper} onHighlight={onHighlight} onWrite={onNote} />}
+      {canNote && (
+        <SelectionBar page={scrollRef} paper={paper} annotations={annotations} chosen={notes.find((n) => n.id === chosen)} onLeave={leaveChosen} />
+      )}
       {zoomed && <Zoom {...zoomed} onClose={() => setZoomed(null)} />}
     </div>
   );
 }
+
+const NO_NOTES: PageNote[] = [];
 
 interface PaperArticleProps extends Pick<BlockProps, 'player' | 'onPlayFrom' | 'onZoom' | 'onMove'> {
   paper: PaperDocument;
   pictures: PaperPictures;
   /** The passage being read */
   segmentIndex: number;
-  /** The reader's highlights. The video doesn't show them. */
-  marks?: Marks;
+  notes?: PageNote[];
+  page?: NotesOnPage;
   onOpenNote?: (id: string) => void;
 }
 
 /** The paper's title, text, equations and figures in order, with the passage being read marked. */
-export function PaperArticle({ paper, pictures, segmentIndex, marks, ...shared }: PaperArticleProps) {
+export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, page, ...shared }: PaperArticleProps) {
   const blocks = useMemo(() => buildReaderBlocks(paper), [paper]);
+  const marks = useMemo(() => marksOf(notes), [notes]);
+  const written = useMemo(() => notesByBlock(notes.filter((n) => n.note || n.state !== 'saved'), blocks), [blocks, notes]);
+  const titleKey = blocks.find((b) => b.kind === 'heading' && b.isTitle)?.key ?? '';
   const hasTitle = blocks.some((b) => b.kind === 'heading' && b.isTitle);
   const readsAbstract = blocks.some((b) => b.kind === 'paragraph' && b.isAbstract);
 
@@ -122,13 +141,14 @@ export function PaperArticle({ paper, pictures, segmentIndex, marks, ...shared }
 
   // Only blocks with a highlight are given them, so the others aren't drawn again when one is added
   const marksIn = (b: ReaderBlock) => {
-    if (!marks?.size) return undefined;
+    if (!marks.size) return undefined;
     if (b.kind === 'paragraph') return b.segments.some((s) => marks.has(s.index)) ? marks : undefined;
     return marks.has(b.kind === 'unread' ? b.key : b.placed.index) ? marks : undefined;
   };
 
   return (
     <article className="rd-page">
+      {page && <div className="rd-margin" aria-hidden="true" />}
       <header className="rd-front">
         {!hasTitle && <h1 className="rd-title">{paper.title}</h1>}
         {hasTitle &&
@@ -136,6 +156,8 @@ export function PaperArticle({ paper, pictures, segmentIndex, marks, ...shared }
         {paper.authors && <p className="rd-authors">{paper.authors}</p>}
         {paper.venue && <p className="rd-venue">{paper.venue}</p>}
       </header>
+      {titleKey && <PaperNotes notes={written.get(titleKey)} page={page} />}
+      <PaperNotes notes={written.get('')} page={page} />
       {!readsAbstract && paper.abstract && (
         <>
           <h2 className="rd-h rd-abstract-title">Abstract</h2>
@@ -144,7 +166,10 @@ export function PaperArticle({ paper, pictures, segmentIndex, marks, ...shared }
       )}
       {blocks.map((b) =>
         b.kind === 'heading' && b.isTitle ? null : (
-          <Block key={b.key} block={b} active={holds(b, segmentIndex) ? segmentIndex : -1} marks={marksIn(b)} {...pictureOf(b)} {...shared} />
+          <Fragment key={b.key}>
+            <Block block={b} active={holds(b, segmentIndex) ? segmentIndex : -1} marks={marksIn(b)} {...pictureOf(b)} {...shared} />
+            <PaperNotes notes={written.get(b.key)} page={page} />
+          </Fragment>
         )
       )}
     </article>
@@ -216,13 +241,14 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
       <p
         className={`rd-p rd-${kind}${mark ? ' rd-marked' : ''}`}
         data-block={block.key}
+        data-note={mark?.id}
         onClick={mark && (() => window.getSelection()?.isCollapsed !== false && onOpenNote?.(mark.id))}
         dangerouslySetInnerHTML={html}
       />
     );
   }
   if (block.kind === 'equation') {
-    return <Equation blockKey={block.key} placed={block.placed} {...{ active, image, missing, player, onPlayFrom, onMove, marks, onOpenNote }} />;
+    return <Equation blockKey={block.key} placed={block.placed} {...{ active, image, missing, player, onPlayFrom, onMove, marks }} />;
   }
 
   const { segment, index } = block.placed;
@@ -286,6 +312,34 @@ interface RunProps {
   onMove: BlockProps['onMove'];
   marks?: Mark[];
   onOpenNote: BlockProps['onOpenNote'];
+}
+
+/** Lights the text a note is about while the pointer is on either of them. */
+function useLinkedMarks(scroller: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box) return;
+    let linked = '';
+    const light = (id: string) => {
+      if (id === linked) return;
+      box.querySelectorAll('.is-linked').forEach((el) => el.classList.remove('is-linked'));
+      linked = id;
+      if (!id) return;
+      const at = CSS.escape(id);
+      box.querySelectorAll(`[data-note="${at}"], [data-note-id="${at}"]`).forEach((el) => el.classList.add('is-linked'));
+    };
+    const over = (e: PointerEvent) => {
+      const el = (e.target as Element).closest<HTMLElement>('[data-note], [data-note-id]');
+      light(el?.dataset.note ?? el?.dataset.noteId ?? '');
+    };
+    const out = () => light('');
+    box.addEventListener('pointerover', over);
+    box.addEventListener('pointerleave', out);
+    return () => {
+      box.removeEventListener('pointerover', over);
+      box.removeEventListener('pointerleave', out);
+    };
+  }, [scroller]);
 }
 
 /** One segment's text. A tap plays from the sentence that was tapped, or opens the highlight there. */
@@ -354,7 +408,7 @@ function Highlight(props: {
 
 type EquationProps = Omit<BlockProps, 'block' | 'onZoom'> & { placed: PlacedSegment; blockKey: string };
 
-function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom, onMove, marks, onOpenNote }: EquationProps) {
+function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom, onMove, marks }: EquationProps) {
   const { segment, index } = placed;
   const ref = useRef<HTMLDivElement | null>(null);
   const isActive = active === index;
@@ -366,7 +420,7 @@ function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom
   }, [isActive, onMove]);
 
   return (
-    <div ref={ref} className={`rd-equation${isActive ? ' is-active' : ''}${mark ? ' rd-marked' : ''}`} data-segment={index} data-block={blockKey} onClick={() => onPlayFrom(index, 0, Infinity)}>
+    <div ref={ref} className={`rd-equation${isActive ? ' is-active' : ''}${mark ? ' rd-marked' : ''}`} data-segment={index} data-block={blockKey} data-note={mark?.id} onClick={() => onPlayFrom(index, 0, Infinity)}>
       <div className="rd-math">
         {segment.latex ? (
           <EquationTex segment={segment} index={index} isActive={isActive} player={player} />
@@ -377,11 +431,6 @@ function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom
         )}
       </div>
       {number && <span className="rd-number">({number})</span>}
-      {mark && (
-        <button type="button" className="rd-note-btn" aria-label="Open your note" onClick={(e) => (e.stopPropagation(), onOpenNote?.(mark.id))}>
-          <NotebookPen size={16} />
-        </button>
-      )}
     </div>
   );
 }
