@@ -11,15 +11,29 @@ class OpenPaperError extends Error {
   }
 }
 
-/** PubMed Central keeps each version of an article in its own folder, and not every one has a PDF. */
-export async function locatePmcPdf(pmcid, signal = AbortSignal.timeout(TIMEOUT_MS)) {
+/** A paper's own pictures. Publishers also file inline symbols, equations and supplements beside them. */
+const PICTURE = /\.(?:webp|jpe?g|png|gif)$/i;
+const NOT_A_FIGURE = /_ESM\.|i?equ?\d|_si_|supp|thumb|logo/i;
+
+/**
+ * PubMed Central keeps each version of an article in its own folder, and not every one has a PDF.
+ * Answers the addresses of the PDF and the first figure, each null when there is none.
+ */
+export async function readPmcFiles(pmcid, signal = AbortSignal.timeout(TIMEOUT_MS)) {
   const response = await fetch(`${PMC_BUCKET}/?list-type=2&prefix=${pmcid}.`, { signal, redirect: 'error' });
   if (!response.ok) throw new OpenPaperError(502, `PubMed Central answered with an error (${response.status}).`);
   const listing = await response.text();
+  const address = (key) => (key ? `${PMC_BUCKET}/${key}` : null);
   // The article itself is named after its folder; other PDFs are supplements
-  const key = listing.match(new RegExp(`<Key>(${pmcid}\\.(\\d+)/${pmcid}\\.\\2\\.pdf)</Key>`))?.[1];
-  return key ? `${PMC_BUCKET}/${key}` : null;
+  const pdf = listing.match(new RegExp(`<Key>(${pmcid}\\.(\\d+)/${pmcid}\\.\\2\\.pdf)</Key>`))?.[1];
+  const [figure] = [...listing.matchAll(/<Key>([\w./-]+)<\/Key>/g)]
+    .map((m) => m[1])
+    .filter((key) => PICTURE.test(key) && !NOT_A_FIGURE.test(key.split('/')[1] ?? ''))
+    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  return { pdf: address(pdf), figure: address(figure) };
 }
+
+export const locatePmcPdf = async (pmcid, signal) => (await readPmcFiles(pmcid, signal)).pdf;
 
 /** Where each kind of reference is downloaded from. `locate` gives the PDF's address, or null when there is none. */
 const SOURCES = [{ pattern: /^PMC\d{1,10}$/, locate: locatePmcPdf }];

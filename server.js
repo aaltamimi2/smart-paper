@@ -8,6 +8,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { registerArxivSourceRoute } from './server/arxivSource.js';
 import { registerOpenPaperRoute } from './server/openPaper.js';
+import { registerFeedRoutes } from './server/feed.js';
 import { registerSuggestionRoute } from './server/suggestions.js';
 import {
   createFirestorePreviewStore,
@@ -83,6 +84,8 @@ function createRateLimiter({ name, maxPerMinute, maxPerDay }) {
 }
 
 const apiComputeLimiter = createRateLimiter({ name: 'compile-ask', maxPerMinute: 30, maxPerDay: 250 });
+// The home page asks once for each followed topic and each figure, so it has an allowance of its own
+const feedLimiter = createRateLimiter({ name: 'feed', maxPerMinute: 120, maxPerDay: 3000 });
 const apiTtsLimiter = createRateLimiter({ name: 'tts', maxPerMinute: 60, maxPerDay: 600 });
 const previewReadLimiter = createRateLimiter({ name: 'preview-read', maxPerMinute: 120, maxPerDay: 3000 });
 
@@ -149,6 +152,9 @@ registerArxivSourceRoute(app, apiComputeLimiter);
 // Open-access papers from outside arXiv, and recent ones worth suggesting
 registerOpenPaperRoute(app, apiComputeLimiter);
 registerSuggestionRoute(app, apiComputeLimiter);
+
+// New articles for the home page
+registerFeedRoutes(app, feedLimiter);
 
 // Safe arXiv PDF fetcher (avoids browser CORS issues when pasting an arXiv URL or ID)
 app.post('/api/fetch-arxiv', apiComputeLimiter, async (req, res) => {

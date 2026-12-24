@@ -24,6 +24,7 @@ const ASSETS_COL = 'paper_assets';
 const AUDIO_COL = 'paper_audio';
 const GOALS_COL = 'reading_goals';
 const QUEUES_COL = 'queues';
+const TOPICS_COL = 'followed_topics';
 
 // Light browser IndexedDB cache for instant offline/mobile audio replay
 const IDB_NAME = 'smart_paper_audio_cache_v1';
@@ -306,6 +307,30 @@ export async function saveQueue(ownerId: string, paperIds: string[]): Promise<vo
     await setDoc(doc(db, QUEUES_COL, ownerId), { ownerId, paperIds, updatedAt: Date.now() });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `${QUEUES_COL}/${ownerId}`);
+  }
+}
+
+/** The topics on the home page's Following tab. `null` means none were ever saved. */
+export function subscribeTopics(
+  ownerId: string,
+  onChange: (topics: string[] | null) => void,
+  onError: () => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, TOPICS_COL, ownerId),
+    (snap) => onChange(snap.data()?.topics ?? null),
+    (err) => {
+      console.error('Followed topics could not be loaded', err);
+      onError();
+    }
+  );
+}
+
+export async function saveTopics(ownerId: string, topics: string[]): Promise<void> {
+  try {
+    await setDoc(doc(db, TOPICS_COL, ownerId), { ownerId, topics, updatedAt: Date.now() });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `${TOPICS_COL}/${ownerId}`);
   }
 }
 

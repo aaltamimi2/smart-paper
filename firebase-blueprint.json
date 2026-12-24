@@ -300,6 +300,27 @@
         }
       },
       "required": ["ownerId", "paperIds", "updatedAt"]
+    },
+    "FollowedTopics": {
+      "title": "FollowedTopics",
+      "description": "The topics on the home page's Following tab. One per owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128
+        },
+        "topics": {
+          "type": "array",
+          "description": "Topics as the owner typed them, at most 20."
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Epoch timestamp in ms."
+        }
+      },
+      "required": ["ownerId", "topics", "updatedAt"]
     }
   },
   "firestore": {
@@ -326,6 +347,10 @@
     "/queues/{ownerId}": {
       "schema": "Queue",
       "description": "The owner's play queue, stored at their own UID."
+    },
+    "/followed_topics/{ownerId}": {
+      "schema": "FollowedTopics",
+      "description": "The owner's followed topics, stored at their own UID."
     }
   }
 }

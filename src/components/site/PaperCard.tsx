@@ -111,3 +111,28 @@ export function FeaturedPaper({ paper, eyebrow }: { paper: PaperDocument; eyebro
     </article>
   );
 }
+
+/** A paper in one row, for the rail at the top of the home page. */
+export function RailCard({ paper }: { paper: PaperDocument }) {
+  const playback = usePaperPlayback(paper);
+  return (
+    <article className="card rail-card">
+      <Cover paper={paper} />
+      <div className="rail-text">
+        <h3>
+          <TitleLink paper={paper} />
+        </h3>
+        <PaperTrack paper={paper} fraction={playback.fraction} bars={40} />
+        <span className="quiet one-line">{timeLabel(paper, playback)}</span>
+      </div>
+      <button
+        type="button"
+        className="round-btn round-accent"
+        onClick={() => playback.onListen(paper)}
+        aria-label={listenLabel(paper, playback)}
+      >
+        <PlayIcon playing={playback.isPlaying} size={20} />
+      </button>
+    </article>
+  );
+}

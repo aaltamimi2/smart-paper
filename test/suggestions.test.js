@@ -3,7 +3,8 @@ import http from 'node:http';
 import { after, afterEach, before, test } from 'node:test';
 import express from 'express';
 import { registerOpenPaperRoute } from '../server/openPaper.js';
-import { readArxivFeed, readDailyPapers, readEuropePmc, readGroups, registerSuggestionRoute } from '../server/suggestions.js';
+import { readArxivFeed, readDailyPapers } from '../server/archives.js';
+import { readEuropePmc, readGroups, registerSuggestionRoute } from '../server/suggestions.js';
 
 const FEED = `<feed><title>arXiv Query</title><entry>
 <id>http://arxiv.org/abs/2605.01234v2</id><published>2026-05-10T10:00:00Z</published>

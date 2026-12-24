@@ -3,9 +3,9 @@ import { shelfOf } from '../shelves.ts';
 
 /** A recent paper the server found, before it is compared with the library */
 export interface Candidate {
-  /** An arXiv ID without its version, or a PubMed Central ID */
+  /** An arXiv ID without its version, a PubMed Central ID, or the DOI of a paper that can't be opened from here */
   ref: string;
-  source: 'arxiv' | 'pmc';
+  source: 'arxiv' | 'pmc' | 'doi';
   title: string;
   authors: string;
   abstract: string;
@@ -176,9 +176,9 @@ function similarity(a: Vector, b: Vector): number {
   return sum;
 }
 
-const titleKey = (title: string) => words(title).join(' ');
+export const titleKey = (title: string) => words(title).join(' ');
 
-function inLibrary(papers: PaperDocument[]): (c: Candidate) => boolean {
+export function inLibrary(papers: PaperDocument[]): (c: Candidate) => boolean {
   const refs = new Set(papers.map((p) => p.sourceRef.replace(/v\d+$/, '')));
   const titles = new Set(papers.map((p) => titleKey(p.title)));
   // A paper whose title could not be read is known by its abstract
@@ -210,13 +210,45 @@ function shortTitle(title: string): string {
   return `${title.slice(0, 58).replace(/\s+\S*$/, '').replace(/[,:;–-]$/, '')}…`;
 }
 
-function reasonFor(paper: PaperDocument): string {
+export function reasonFor(paper: PaperDocument): string {
   // A paper whose title could not be read is named after its file
   const title = /\s/.test(paper.title) ? shortTitle(paper.title) : 'one of your papers';
   const shelf = shelfOf(paper);
   if (shelf === 'reading') return `Because you’re reading ${title}`;
   if (shelf === 'read') return `Because you read ${title}`;
   return `Because you want to read ${title}`;
+}
+
+export interface Match {
+  /** The library paper it is closest to in the reader's interest */
+  because: PaperDocument | null;
+  /** How alike the two are, from 0 to 1 */
+  raw: number;
+  /** How much it suits the whole library, about 0 to 1 */
+  match: number;
+}
+
+/** Compares papers with everything on the shelves. */
+export function matchLibrary(candidates: Candidate[], papers: PaperDocument[], now = Date.now()): { matches: Match[]; liked: number } {
+  const history = papers.map((paper) => ({ paper, interest: interestIn(paper, now) })).filter((h) => h.interest !== 0);
+  const vectors = weigh([
+    ...history.map((h) => termCounts(h.paper.title, summaryOf(h.paper), bodyOf(h.paper))),
+    ...candidates.map((c) => termCounts(c.title, c.abstract)),
+  ]);
+
+  // Closeness counts against the best match each shelf paper has, so a paper with one near-twin among
+  // the results doesn't hide what the others found. The floor keeps a poor best match from looking good.
+  const close = history.map((_h, j) => candidates.map((_c, i) => similarity(vectors[history.length + i], vectors[j])));
+  const best = close.map((row) => Math.max(...row, GOOD_MATCH));
+
+  const matches = candidates.map((_c, i) => {
+    const pulls = history.map((h, j) => ({ paper: h.paper, raw: close[j][i], pull: (h.interest * close[j][i]) / best[j] }));
+    const top = pulls.reduce((a, b) => (b.pull > a.pull ? b : a), { paper: null as PaperDocument | null, raw: 0, pull: 0 });
+    const rest = pulls.reduce((sum, p) => sum + p.pull, 0) - top.pull;
+    const match = Math.max(0, top.pull + 0.25 * rest);
+    return { because: top.paper, raw: match > 0 ? top.raw : 0, match };
+  });
+  return { matches, liked: history.filter((h) => h.interest > 0).length };
 }
 
 /**
@@ -235,33 +267,19 @@ export function rankPapers(candidates: Candidate[], papers: PaperDocument[], now
     return true;
   });
 
-  const history = papers.map((paper) => ({ paper, interest: interestIn(paper, now) })).filter((h) => h.interest !== 0);
-  const liked = history.filter((h) => h.interest > 0);
-  const vectors = weigh([
-    ...history.map((h) => termCounts(h.paper.title, summaryOf(h.paper), bodyOf(h.paper))),
-    ...fresh.map((c) => termCounts(c.title, c.abstract)),
-  ]);
-
-  // Closeness counts against the best match each shelf paper has, so a paper with one near-twin among
-  // the results doesn't hide what the others found. The floor keeps a poor best match from looking good.
-  const close = history.map((_h, j) => fresh.map((_c, i) => similarity(vectors[history.length + i], vectors[j])));
-  const best = close.map((row) => Math.max(...row, GOOD_MATCH));
+  const { matches, liked } = matchLibrary(fresh, papers, now);
 
   const ranked = fresh
     .map((candidate, i) => {
-      const pulls = history.map((h, j) => ({ paper: h.paper, raw: close[j][i], pull: (h.interest * close[j][i]) / best[j] }));
-      const top = pulls.reduce((a, b) => (b.pull > a.pull ? b : a), { paper: null as PaperDocument | null, raw: 0, pull: 0 });
-      const rest = pulls.reduce((sum, p) => sum + p.pull, 0) - top.pull;
-      const match = Math.max(0, top.pull + 0.25 * rest);
-      const score = 0.65 * match + 0.25 * popularity(candidate) + 0.1 * freshness(candidate, now);
-      return { candidate, because: top.paper, raw: match > 0 ? top.raw : 0, score };
+      const { because, raw, match } = matches[i];
+      return { candidate, because, raw, score: 0.65 * match + 0.25 * popularity(candidate) + 0.1 * freshness(candidate, now) };
     })
     // A popular paper on an unrelated subject is not a suggestion for this reader
-    .filter((s) => liked.length === 0 || s.raw >= MIN_MATCH)
+    .filter((s) => liked === 0 || s.raw >= MIN_MATCH)
     .sort((a, b) => b.score - a.score);
 
   // One paper on the shelves must not fill the whole list while others have good matches too
-  const share = Math.ceil(MAX_PICKS / Math.max(1, Math.min(MAX_SEEDS, liked.length))) + 1;
+  const share = Math.ceil(MAX_PICKS / Math.max(1, Math.min(MAX_SEEDS, liked))) + 1;
   const taken = new Map<PaperDocument | null, number>();
   const [picks, spare]: [typeof ranked, typeof ranked] = [[], []];
   for (const s of ranked) {
