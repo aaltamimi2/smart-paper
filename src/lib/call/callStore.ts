@@ -134,3 +134,13 @@ export function exchangesOf(call: PaperCall): Exchange[] {
   );
   return [...spoken, ...found].sort((a, b) => a.createdAt - b.createdAt);
 }
+
+/** The call without one of its questions and the answer to it, or without one background result */
+export function withoutExchange(call: PaperCall, id: string): PaperCall {
+  let isGone = false;
+  const turns = call.turns.filter((turn) => {
+    if (turn.role === 'user') isGone = turn.id === id;
+    return turn.findingId ? turn.findingId !== id : !isGone;
+  });
+  return { ...call, turns, findings: call.findings.filter((f) => f.id !== id), updatedAt: Math.max(Date.now(), call.updatedAt + 1) };
+}

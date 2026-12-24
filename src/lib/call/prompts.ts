@@ -1,4 +1,4 @@
-import type { PaperDocument } from '../../types/paper';
+import type { PaperDocument, PaperNote } from '../../types/paper';
 import type { CallFinding, CallTurn, PaperCall } from '../../types/call';
 import { paperText } from './passages';
 import type { Message, Tool } from './think';
@@ -44,6 +44,16 @@ ${notes ? `\nTHE RESEARCHER'S OWN NOTES IN THIS PAPER\n${notes}\n` : ''}${
       : ''
   }`;
 }
+
+/** The reader's highlights and notes, for the model to know them */
+export const notesText = (notes: PaperNote[]): string =>
+  notes
+    .map((n) => {
+      const at = n.place && 'from' in n.place ? `Passage ${n.place.from[0]}: ` : '';
+      return `- ${at}${[n.quote && `highlighted "${n.quote.slice(0, 400)}"`, n.note && `wrote "${n.note}"`].filter(Boolean).join(' and ')}`;
+    })
+    .join('\n')
+    .slice(-20_000);
 
 const object = (properties: object, required: string[]) => ({ type: 'object', properties, required, additionalProperties: false });
 const tool = (name: string, description: string, parameters: object): Tool => ({ type: 'function', function: { name, description, parameters } });
@@ -129,7 +139,7 @@ HOW TO WORK
 
 HOW TO FINISH
 - Call report once. In "text", put the source's key in square brackets after every claim that rests on it, such as [S3]. For each source you cite, copy the exact words it rests on into "quotes"; they are checked against the source, and a source without them is marked as unchecked.
-- Write formulas in "text" between single dollar signs. Write "headline" to be spoken aloud: one or two sentences, no symbols, no source keys, the finding first.`;
+- Write "text" in plain sentences, with lines starting with "- " where a list helps, and no headings or tables. Put formulas between single dollar signs. Write "headline" to be spoken aloud: one or two sentences, no symbols, no source keys, the finding first.`;
 }
 
 export const WORK_TOOLS: Tool[] = [
@@ -153,7 +163,7 @@ export const WORK_TOOLS: Tool[] = [
       {
         verdict: { type: 'string', enum: ['supported', 'contradicted', 'mixed', 'unclear'], description: 'For a claim that was checked: how it holds up.' },
         headline: { type: 'string' },
-        text: { type: 'string', description: 'The write-up as Markdown: the answer, what it rests on, and what would change it. Under 300 words.' },
+        text: { type: 'string', description: 'The write-up: the answer, what it rests on, and what would change it. Under 300 words.' },
         quotes: {
           type: 'array',
           items: object({ source: { type: 'string' }, words: { type: 'string', description: 'At most 40 words, copied exactly.' } }, ['source', 'words']),
