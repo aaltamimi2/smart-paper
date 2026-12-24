@@ -9,6 +9,8 @@ const IN_USE = [
   '.companion-panel, .vd-notice, .timeline-track.dragging, .is-dragged',
   ':is(.rd-toolbar, .transport-bar, .vd-controls) :focus-visible',
 ].join();
+/** What stays on the screen when the controls go works at the first tap */
+const ALWAYS_THERE = '.vd-live, .vd-back.is-away, .rd-return';
 
 /**
  * Fades the buttons and the playback bar out while the paper plays and nobody touches the screen.
@@ -32,7 +34,7 @@ export function useControls(view: RefObject<HTMLElement | null>, player: PaperPl
     };
     let swallow = false;
     const onPointerDown = (e: PointerEvent) => {
-      swallow = e.pointerType !== 'mouse' && screen.classList.contains('is-idle');
+      swallow = e.pointerType !== 'mouse' && screen.classList.contains('is-idle') && !(e.target as Element).closest(ALWAYS_THERE);
       wake();
     };
     const onClick = (e: MouseEvent) => {

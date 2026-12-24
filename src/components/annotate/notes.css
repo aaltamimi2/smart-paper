@@ -1,0 +1,313 @@
+/*
+ * Notes on the page. The reader's own stand in the margin in pen, and the AI's are printed. Without room for
+ * a margin they stand below the paragraph they are about. Teal, because yellow is where the voice is.
+ */
+@import '@fontsource/caveat/500.css';
+
+.rd-frame,
+.vd,
+.rd-swatch {
+  --rd-pen: #075955;
+}
+.rd-frame[data-theme='dark'],
+.vd[data-theme='dark'] {
+  --rd-pen: #83d3c9;
+}
+
+/* The marked text. With words beside it a line is enough, as it is on paper. */
+.rd-mark {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--rd-pen) 17%, transparent);
+  color: inherit;
+  cursor: pointer;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  transition: background-color 120ms ease;
+}
+.rd-mark.has-words {
+  background: none;
+  box-shadow: inset 0 -2px color-mix(in srgb, var(--rd-pen) 60%, transparent);
+}
+.rd-mark.is-linked {
+  background: color-mix(in srgb, var(--rd-pen) 24%, transparent);
+}
+.rd-marked {
+  box-shadow: -10px 0 0 -7px var(--rd-pen);
+}
+
+/* One note */
+.rd-notes {
+  margin: 0.7em 0 1em;
+}
+/* A note between two paragraphs doesn't make the second one a first one */
+.rd-p + .rd-notes + .rd-p:not(.rd-continues, .rd-reference, .rd-footnote) {
+  text-indent: 1.5em;
+}
+.rd-note {
+  position: relative;
+  padding: 0.1em 0 0.1em 0.8em;
+  border-left: 2px solid color-mix(in srgb, var(--rd-pen) 45%, transparent);
+  color: var(--rd-pen);
+  font: 500 1.16em / 1.22 'Caveat', 'CMU Serif', cursive;
+  text-align: left;
+  text-indent: 0;
+  hyphens: manual;
+}
+.rd-note + .rd-note {
+  margin-top: 0.7em;
+}
+.rd-note-words {
+  cursor: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rd-note .katex {
+  font-size: 0.86em;
+}
+.rd-note .is-folded {
+  max-height: 9.8em;
+  overflow: hidden;
+  mask-image: linear-gradient(#000 78%, transparent);
+}
+.rd-note.is-by-ai {
+  font: 400 0.8em / 1.45 var(--font-sans);
+  color: var(--rd-ink);
+}
+.rd-note.is-by-ai .rd-note-words {
+  white-space: normal;
+}
+.rd-note-by {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 4px;
+  color: var(--rd-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+/* For the keyboard and for screen readers. With a pointer, the words themselves are the button. */
+.rd-note-edit {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  clip-path: inset(50%);
+}
+.rd-note-edit:focus-visible {
+  position: static;
+  width: auto;
+  height: auto;
+  clip-path: none;
+}
+.rd-note-more,
+.rd-note-edit {
+  background: none;
+  border: 0;
+  color: var(--rd-pen);
+  font: 600 13px / 1.4 var(--font-sans);
+}
+.rd-note-more {
+  padding: 6px 0;
+}
+
+/* Writing one */
+.rd-note textarea {
+  display: block;
+  width: 100%;
+  min-height: 1.3em;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  outline: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  resize: none;
+  caret-color: currentColor;
+}
+.rd-note.is-by-ai textarea {
+  /* Phones zoom in on smaller text */
+  font-size: 16px;
+}
+.rd-note textarea::placeholder {
+  color: color-mix(in srgb, var(--rd-pen) 55%, transparent);
+}
+.rd-note.is-writing,
+.rd-note.is-listening {
+  border-left-color: var(--rd-pen);
+}
+.rd-note-tools {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+}
+.rd-note-tools button,
+.rd-note-stop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--rd-pen) 11%, transparent);
+  color: var(--rd-pen);
+  font: 600 13px / 1 var(--font-sans);
+}
+.rd-note-tools .is-main,
+.rd-note-stop {
+  padding: 0 14px 0 11px;
+  background: var(--rd-pen);
+  color: var(--rd-paper);
+}
+@media (pointer: coarse) {
+  .rd-note-tools {
+    gap: 8px;
+  }
+  .rd-note-tools button,
+  .rd-note-stop {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+.rd-note-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  color: var(--rd-soft);
+  font: 500 13px / 1.4 var(--font-sans);
+}
+.rd-note-status.is-problem {
+  display: block;
+}
+
+/* How loud the reader is */
+.rd-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  color: var(--rd-pen, var(--accent));
+}
+.rd-level i {
+  width: 3px;
+  height: calc(4px + 16px * var(--level) * var(--share, 1));
+  border-radius: 2px;
+  background: currentColor;
+  transition: height 90ms linear;
+}
+.rd-level i:nth-child(1) {
+  --share: 0.55;
+}
+.rd-level i:nth-child(3) {
+  --share: 0.75;
+}
+.rd-level i:nth-child(4) {
+  --share: 0.4;
+}
+
+.rd-margin,
+.rd-pen {
+  display: none;
+}
+
+/* With room beside the text there is a margin. In lengths of the text size, so larger text needs more room. */
+.rd-scroll {
+  container: rd-scroll / inline-size;
+  font-size: var(--rd-size);
+}
+@container rd-scroll (min-width: 45.5em) {
+  .can-note > .rd-page,
+  .can-note > .rd-pen {
+    --rd-gap: calc(1.8 * var(--rd-size));
+    --rd-edge: calc(1.25 * var(--rd-size));
+    --rd-text: min(43.5 * var(--rd-size), 100cqw - var(--rd-gap) - 2 * var(--rd-edge) - 11 * var(--rd-size));
+    --rd-note: clamp(11 * var(--rd-size), 100cqw - var(--rd-text) - var(--rd-gap) - 2 * var(--rd-edge), 16 * var(--rd-size));
+    /* The text stays in the middle for as long as the notes fit beside it */
+    --rd-left: max(var(--rd-edge), min((100cqw - var(--rd-text)) / 2, 100cqw - var(--rd-text) - var(--rd-gap) - var(--rd-note) - var(--rd-edge)));
+    --rd-notes-left: calc(var(--rd-left) + var(--rd-text) + var(--rd-gap));
+  }
+  .can-note > .rd-page {
+    position: relative;
+    max-width: none;
+    padding-right: calc(100cqw - var(--rd-left) - var(--rd-text));
+    padding-left: var(--rd-left);
+  }
+  .can-note .rd-notes {
+    display: contents;
+  }
+  .can-note .rd-note {
+    position: absolute;
+    z-index: 1;
+    left: var(--rd-notes-left);
+    width: var(--rd-note);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    /* Not hidden, because a new note has to take the keyboard before it has its place */
+    opacity: 0;
+  }
+  .can-note .rd-note.is-placed {
+    opacity: 1;
+    transition: top 180ms ease;
+  }
+  /* A short stroke towards the line it is about */
+  .can-note .rd-note::before {
+    content: '';
+    position: absolute;
+    top: 0.62em;
+    right: calc(100% + 0.45 * var(--rd-size));
+    width: calc(0.9 * var(--rd-size));
+    height: 1.5px;
+    border-radius: 1px;
+    background: color-mix(in srgb, var(--rd-pen) 45%, transparent);
+  }
+  .can-note .rd-margin {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--rd-notes-left) - 0.6 * var(--rd-gap));
+    display: block;
+    width: calc(var(--rd-note) + 0.6 * var(--rd-gap));
+    cursor: text;
+  }
+  .can-note > .rd-pen {
+    position: absolute;
+    left: var(--rd-notes-left);
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: color-mix(in srgb, var(--rd-pen) 70%, transparent);
+    font: 500 calc(1.05 * var(--rd-size)) / 1 'Caveat', cursive;
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .can-note .rd-note.is-placed {
+    transition: none;
+  }
+}
+
+/* In the playback bar while a voice note is recorded */
+.voice-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.voice-note-text {
+  flex: 1;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.voice-note strong {
+  color: var(--text-primary);
+}

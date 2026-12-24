@@ -531,6 +531,8 @@
   inset: 0;
   height: 100dvh;
 }
+/* On the iPhone the strip behind the clock takes this colour */
+.is-theater,
 .is-theater .reader-layout {
   background: #0b100f;
 }
