@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Exchange, PaperNote, Project } from '../types/paper';
+import type { PaperCall } from '../types/call';
+import { exchangesOf } from './call/callStore';
 import { apiJson } from './paperStore';
 import type { NotebookStatus } from './useNotebook';
 
@@ -109,7 +111,7 @@ export interface ProjectNotebook {
   status: NotebookStatus;
   /** Of all its papers */
   notes: PaperNote[];
-  /** Asked while reading one of its papers */
+  /** Asked while reading one of its papers, and said or checked in calls about them */
   paperExchanges: Exchange[];
   /** Asked across the project */
   exchanges: Exchange[];
@@ -124,8 +126,11 @@ export function useProjectNotebook(projectId: string, changedAt: number) {
 
   useEffect(() => {
     let active = true;
-    apiJson<Omit<ProjectNotebook, 'status'>>(`${pathOf(projectId)}/notebook`).then(
-      ({ notes, paperExchanges, exchanges }) => active && setNotebook({ status: 'ready', notes, paperExchanges, exchanges }),
+    apiJson<Omit<ProjectNotebook, 'status'> & { calls?: PaperCall[] }>(`${pathOf(projectId)}/notebook`).then(
+      ({ notes, paperExchanges, calls = [], exchanges }) => {
+        const asked = [...paperExchanges, ...calls.flatMap(exchangesOf)].sort((a, b) => a.createdAt - b.createdAt);
+        if (active) setNotebook({ status: 'ready', notes, paperExchanges: asked, exchanges });
+      },
       (err) => {
         console.warn('The project could not be loaded', err);
         if (active) setNotebook((now) => (now.status === 'ready' ? now : { ...EMPTY, status: 'error' }));

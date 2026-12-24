@@ -9,7 +9,7 @@ interface AnswerTextProps {
   onOpenSource?: (source: ExchangeSource) => void;
 }
 
-const KIND = { passage: '', note: 'Your note', question: 'Your question', outside: '' };
+const KIND = { passage: '', note: 'Your note', question: 'Your question', call: 'Your call', check: 'Background check', outside: '' };
 
 /** What a source is called on screen: "Your note, Methods" */
 const whereOf = (s: CitedSource) => [KIND[s.kind], s.label.replace(/\.$/, '')].filter(Boolean).join(', ');

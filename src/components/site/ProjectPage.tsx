@@ -150,8 +150,12 @@ function ProjectPapers({ project, papers, notebook, onAdd }: PapersProps) {
       <ul className="shelf-list">
         {papers.map((paper) => {
           const notes = notebook.notes.filter((n) => n.paperId === paper.id).length;
-          const asked = notebook.paperExchanges.filter((e) => e.paperId === paper.id).length;
-          const kept = [notes && plural(notes, 'note'), asked && plural(asked, 'question')].filter(Boolean).join(' · ');
+          const talked = notebook.paperExchanges.filter((e) => e.paperId === paper.id);
+          const asked = talked.filter((e) => !e.callId).length;
+          const calls = new Set(talked.flatMap((e) => e.callId ?? [])).size;
+          const kept = [notes && plural(notes, 'note'), asked && plural(asked, 'question'), calls && plural(calls, 'call')]
+            .filter(Boolean)
+            .join(' · ');
           return (
             <li key={paper.id} className="shelf-row project-row">
               <Cover paper={paper} />
@@ -215,13 +219,14 @@ function ProjectNotes({ notebook, papers, onRetry }: { notebook: ProjectNotebook
 }
 
 function AskedRow({ exchange: e, onShow }: { exchange: Exchange; onShow: (at: string) => void }) {
+  const origin = e.findingId ? 'Checked in the background' : e.callId ? 'You said in a call' : 'You asked';
   return (
     <details className="card asked-row">
       <summary>
-        <span className="quiet one-line">{e.placeLabel ? `You asked at ${e.placeLabel.replace(/\.$/, '')}` : 'You asked'}</span>
+        <span className="quiet one-line">{e.placeLabel ? `${origin} at ${e.placeLabel.replace(/\.$/, '')}` : origin}</span>
         {e.question}
       </summary>
-      <AnswerText answer={e.answer} />
+      <AnswerText answer={e.answer} sources={e.sources} onOpenSource={openSource} />
       {e.segmentIndex !== undefined && (
         <button type="button" className="text-btn" onClick={() => onShow(String(e.segmentIndex))}>
           Show in the paper
