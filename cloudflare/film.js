@@ -36,6 +36,10 @@ const KINDS = ['title', 'statement', 'board', 'figure', 'equation', 'numbers', '
 
 const cleanText = (value) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
 const asList = (value) => (Array.isArray(value) ? value.filter((item) => item && typeof item === 'object') : []);
+/** A number as the model gives it: 75, "75" or "[75]" */
+const numberOf = (value) => (typeof value === 'number' ? value : Number(String(value ?? '').match(/^\W*(\d+)\W*$/)?.[1] ?? NaN));
+/** "A" of "A", "(A)" and "Panel A" */
+const letterOf = (value) => cleanText(String(value ?? '')).replace(/^panel\s+/i, '').replace(/[().]/g, '');
 const labelOf = (paper, at) => paper.segments[at]?.figureLabel || `passage ${at}`;
 
 /* ------------------------------------------------------------ Asking */
@@ -45,17 +49,20 @@ const TEX_ESCAPES = /^(?:n(?:u|eq?|abla|ot|onumber|i|mid|leq|geq)|t(?:heta|au|ex
 
 /** The JSON of an answer. Models put it in code blocks and forget to double the backslashes of LaTeX. */
 export function readJson(answer) {
-  const text = answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1);
+  // JSON has no line breaks within strings, and outside of them they mean nothing
+  const text = answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1).replace(/[\u0000-\u001f]+/g, ' ');
   const mended = text.replace(/\\(?:\\|"|\/|u[0-9a-fA-F]{4}|([^]))/g, (whole, sign, at) => {
     if (sign === undefined) return whole;
     const isEscape = 'nrtbf'.includes(sign) && !TEX_ESCAPES.test(text.slice(at + 1, at + 20));
     return isEscape ? whole : `\\\\${sign}`;
   });
-  try {
-    const read = JSON.parse(mended);
-    if (read && typeof read === 'object') return read;
-  } catch {
-    // Told below, as an answer without any JSON is
+  // The second try is without commas before a closing bracket
+  for (const json of [mended, mended.replace(/,\s*(?=[}\]])/g, '')]) {
+    try {
+      return JSON.parse(json);
+    } catch {
+      // Told below, as an answer without any JSON is
+    }
   }
   throw unreadable();
 }
@@ -79,15 +86,27 @@ function passage(paper, at) {
   return `[${at}] (${kind}) ${text}`;
 }
 
+/** The figures or tables that a text names, as "f3" and "t1", with those in lists and ranges: "Figs. 2, 4 and 6-8" */
+export function namedIn(text) {
+  const names = new Set();
+  for (const { 1: kind, 2: list } of text.matchAll(/\b(fig|tab)\w*\.?((?:[\s\d.,()–-]|and\b|to\b|[A-Za-z](?![a-z]))*)/gi)) {
+    let before = null;
+    for (const { 0: number, index } of list.matchAll(/[A-Z]?\d+(?:\.\d+)*/g)) {
+      const isRange = before && /^[A-Z]?\s*(?:–|-|to)\s*$/.test(list.slice(before.end, index)) && Number(number) - before.number < 20;
+      if (isRange) for (let n = before.number + 1; n < Number(number); n++) names.add(`${kind[0]}${n}`.toLowerCase());
+      names.add(`${kind[0]}${number}`.toLowerCase());
+      before = { number: Number(number), end: index + number.length };
+    }
+  }
+  return names;
+}
+
 /** The passages that say something about a figure: those that name it, and what follows them */
 function mentionsOf(paper, at, most = 10) {
-  const label = paper.segments[at].figureLabel ?? '';
-  const [, kind, number] = label.match(/^\W*(fig|tab)\w*\.?\s*([\w.]*\d+)/i) ?? [];
-  if (!number) return [];
-  const names = new RegExp(`\\b${kind}\\w*\\.?\\s*(?:[\\w.]+(?:\\s*[A-Z](?![a-z]))?\\s*(?:,|and|to|–|-)\\s*)*${number.replace(/\./g, '\\.')}(?!\\d|\\.\\d)`, 'i');
+  const [name] = namedIn(paper.segments[at].figureLabel ?? '');
   const found = new Set();
   paper.segments.forEach((s, i) => {
-    if (s.type !== 'prose' || s.isBoilerplate || !names.test(s.displayText)) return;
+    if (!name || s.type !== 'prose' || s.isBoilerplate || !namedIn(s.displayText).has(name)) return;
     found.add(i);
     const next = paper.segments[i + 1];
     if (next?.type === 'prose' && !next.isBoilerplate && next.chapterTitle === s.chapterTitle) found.add(i + 1);
@@ -143,7 +162,8 @@ export function cleanPlan(raw, paper, caught = []) {
     tells: cleanText(chapter.tells),
     claim: claimAt(chapter.claim),
     scenes: asList(chapter.scenes).flatMap((scene) => {
-      const { kind, passage: at } = scene;
+      const { kind } = scene;
+      const at = numberOf(scene.passage);
       if (!KINDS.includes(kind) || (kind === 'figure' && !isPicture(paper.segments[at])) || (kind === 'equation' && paper.segments[at]?.type !== 'equation')) return [];
       return [{ kind, tells: cleanText(scene.tells), ...(kind === 'figure' || kind === 'equation' ? { passage: at } : {}), ...(cleanText(scene.board) ? { board: cleanText(scene.board) } : {}) }];
     }),
@@ -154,7 +174,7 @@ export function cleanPlan(raw, paper, caught = []) {
 
   const used = new Set(chapters.flatMap((c) => c.scenes.flatMap((s) => (s.kind === 'figure' ? [s.passage] : []))));
   const leftOut = asList(raw.leftOut)
-    .map((item) => ({ passage: item.passage, why: cleanText(item.why) }))
+    .map((item) => ({ passage: numberOf(item.passage), why: cleanText(item.why) }))
     .filter((item) => isPicture(paper.segments[item.passage]) && item.why && !used.has(item.passage));
   for (const at of figuresToShow(paper)) {
     if (used.has(at) || leftOut.some((f) => f.passage === at)) continue;
@@ -163,9 +183,9 @@ export function cleanPlan(raw, paper, caught = []) {
     used.add(at);
   }
 
-  const figures = asList(raw.figures).flatMap((f) =>
-    used.has(f.passage) ? [{ passage: f.passage, finding: cleanText(f.finding), leadsTo: cleanText(f.leadsTo) }] : []
-  );
+  const figures = asList(raw.figures)
+    .map((f) => ({ passage: numberOf(f.passage), finding: cleanText(f.finding), leadsTo: cleanText(f.leadsTo) }))
+    .filter((f) => used.has(f.passage));
   // A long chapter is written in parts, which make one chapter by their name
   const parts = chapters.flatMap(({ scenes, ...chapter }) =>
     Array.from({ length: Math.ceil(scenes.length / SCENES_AT_ONCE) }, (_, i) => ({ ...chapter, scenes: scenes.slice(i * SCENES_AT_ONCE, (i + 1) * SCENES_AT_ONCE) }))
@@ -187,7 +207,7 @@ function placeFigure(chapters, at) {
 }
 
 /** The model says "passage", the film "segment" */
-const withPassages = (item) => ({ ...item, sources: asList(item.sources).map(({ passage: at, quote }) => ({ segment: at, quote })) });
+const withPassages = (item) => ({ ...item, sources: asList(item.sources).map(({ passage: at, quote }) => ({ segment: numberOf(at), quote })) });
 
 /* ------------------------------------------------------- The pictures */
 
@@ -242,7 +262,7 @@ export function cleanLook(raw, again, size, caption = '') {
   const letters = lettersIn(caption);
   const panels = [];
   asList(raw.panels).forEach((p) => {
-    const id = cleanText(String(p.id ?? '')).replace(/[().]/g, '');
+    const id = letterOf(p.id);
     const first = boxOf(p, scale, 0.004);
     // A letter that the caption doesn't know is often a label within a panel
     if (!first || !id || panels.some((o) => o.id === id) || (letters.size > 1 && !letters.has(id.toLowerCase()))) return;
@@ -254,7 +274,7 @@ export function cleanLook(raw, again, size, caption = '') {
   if (!panels.length) panels.push({ id: '1', box: [0, 0, 1, 1], name: cleanText(raw.panels?.[0]?.name), axes: cleanText(raw.panels?.[0]?.axes), colours: cleanText(raw.panels?.[0]?.colours) });
 
   const marks = asList(raw.marks).flatMap((m, i) => {
-    const panel = panels.find((p) => p.id.toLowerCase() === cleanText(String(m.panel ?? '')).toLowerCase()) ?? (panels.length === 1 ? panels[0] : null);
+    const panel = panels.find((p) => p.id.toLowerCase() === letterOf(m.panel).toLowerCase()) ?? (panels.length === 1 ? panels[0] : null);
     const box = boxOf(m, scale);
     const other = second(`spot ${i + 1}`);
     if (!panel || !box || !other || !common(wider(box, 0.25), wider(other, 0.25))) return [];
@@ -280,8 +300,8 @@ async function look(job, at) {
   ].join('\n\n');
   const raw = await ask(job, LOOK, text, { pictures: [picture], most: 8000, within: 48_000 });
   const things = [
-    ...asList(raw.panels).map((p) => `- "panel ${cleanText(String(p.id)).replace(/[().]/g, '')}": the panel with this letter or number, which shows ${cleanText(p.name) || 'a part of the figure'}`),
-    ...asList(raw.marks).map((m, i) => `- "spot ${i + 1}": in panel ${cleanText(String(m.panel))}, ${cleanText(m.label)}: ${cleanText(m.shows)}`),
+    ...asList(raw.panels).map((p) => `- "panel ${letterOf(p.id)}": the panel with this letter or number, which shows ${cleanText(p.name) || 'a part of the figure'}`),
+    ...asList(raw.marks).map((m, i) => `- "spot ${i + 1}": in panel ${letterOf(m.panel)}, ${cleanText(m.label)}: ${cleanText(m.shows)}`),
   ];
   const again = things.length ? await ask(job, FIND, `WHAT TO FIND\n${things.join('\n')}`, { pictures: [picture], most: 5000, within: 38_000 }) : null;
   const seen = cleanLook(raw, again, picture, captionOf(paper.segments[at]));
@@ -334,6 +354,7 @@ function draftOf(raw, here, from = 1) {
   return asList(raw).map((scene, i) => ({
     ...scene,
     id: `c${here + 1}s${from + i}`,
+    ...(scene.passage !== undefined ? { passage: numberOf(scene.passage) } : {}),
     ...(scene.kind === 'board' ? { board: cleanText(scene.board).toLowerCase() || `board ${here + 1}` } : {}),
     ...(scene.items ? { items: asList(scene.items).filter((item) => cleanText(item.title) || cleanText(item.text)) } : {}),
     beats: asList(scene.beats).filter((beat) => cleanText(beat.say)),
@@ -345,7 +366,13 @@ function sceneOf(draft, work, here) {
   const { name, claim } = work.plan.chapters[here];
   const at = draft.passage;
   const { panels = [], marks = [] } = (draft.kind === 'figure' && work.looks[at]) || {};
-  const cues = draft.beats.flatMap((b) => asList(b.cues));
+  const cuesOf = (beat) =>
+    asList(beat.cues).map((cue) => ({
+      ...cue,
+      ...Object.fromEntries(['item', 'part', 'mark'].flatMap((key) => (cue[key] !== undefined ? [[key, numberOf(cue[key])]] : []))),
+      ...(cue.panels !== undefined ? { panels: [cue.panels].flat().map(letterOf).filter(Boolean) } : {}),
+    }));
+  const cues = draft.beats.flatMap(cuesOf);
   // Some models count from 0 all the same
   const first = (key) => (cues.some((c) => c[key] === 0) ? 0 : 1);
   const [item, part, mark] = ['item', 'part', 'mark'].map(first);
@@ -362,8 +389,8 @@ function sceneOf(draft, work, here) {
     ...(claim !== null ? { claim } : {}),
     segment: at,
     panels: panels.map(({ id, box, name: shows }) => ({ id, box, name: shows })),
-    ...(draft.source ? { source: { segment: draft.source.passage, quote: draft.source.quote } } : {}),
-    beats: draft.beats.map((beat) => ({ ...withPassages(beat), cues: asList(beat.cues).flatMap(change) })),
+    ...(draft.source ? { source: { segment: numberOf(draft.source.passage), quote: draft.source.quote } } : {}),
+    beats: draft.beats.map((beat) => ({ ...withPassages(beat), cues: cuesOf(beat).flatMap(change) })),
   };
 }
 
@@ -452,9 +479,27 @@ function judged(work, here, scenes) {
     if (scene.kind === 'numbers') scene.items.forEach((item, i) => add(`item${i + 1}`, `A number on the stage: "${item.text}", ${item.label}`));
     if (scene.kind === 'equation') scene.parts.forEach((p, i) => add(`part${i + 1}`, p.meaning && `Of the equation in passage ${scene.segment}, ${p.latex} is explained as "${p.meaning}"`));
     if (scene.kind === 'figure') scene.panels.forEach((p) => add(`panel${p.id}`, p.name && `Panel ${p.id} of passage ${scene.segment} is called "${p.name}"`));
-    scene.beats.forEach((beat, i) => add(`beat${i + 1}`, `The narrator says: "${beat.say}"\n${stageDuring(scene, beat)}${quoted(beat.sources)}`));
+    scene.beats.forEach((beat, i) => add(`beat${i + 1}`, `The narrator says: "${beat.say}"\n${stageDuring(scene, beat)}${quoted(beat.sources)}${closerLook(beat)}`));
   }
   return things;
+}
+
+const HEDGE = /\b(?:suggest\w*|may|might|could|likely|possibl[ey]|perhaps|potentially|probabl[ey]|appears?|seems?|slight(?:ly)?|subtl[ey]|somewhat|partly|partially|presumably|consistent with|hypothesi\w*|speculat\w*|propos\w*)\b/gi;
+const CAUSE = /\b(?:so|because|causes?|caused|leads? to|led to|therefore|thus|explains?|due to|that is why|hence|results? in|makes?|prevents?)\b/gi;
+const wordsLike = (pattern, text) => [...new Set((text.match(pattern) ?? []).map((w) => w.toLowerCase()))];
+
+/** What the sceptic should not read over: a hedge that went missing, or a cause that came in */
+export function closerLook({ say, sources }) {
+  const quotes = sources.map((s) => s.quote).join(' ');
+  if (!quotes) return '';
+  const hedges = wordsLike(HEDGE, quotes);
+  // "So" at the start of a sentence mostly sums up
+  const causes = wordsLike(CAUSE, say.replace(/(^|[.?!]\s+)So\b/g, '$1'));
+  const notes = [
+    hedges.length && !wordsLike(HEDGE, say).length && `the source says "${hedges.join('", "')}", and the narrator has no such word`,
+    causes.length && !wordsLike(CAUSE, quotes).length && `the narrator says "${causes.join('", "')}", and the quotes have no such word`,
+  ].filter(Boolean);
+  return notes.length ? `\n  look closely: ${notes.join('; ')}` : '';
 }
 
 function stageDuring(scene, beat) {
@@ -482,14 +527,14 @@ async function judge(job, here, only = null) {
   const shown = [...new Set(about.flatMap((s) => (s.kind === 'figure' ? [s.segment] : [])))];
   const pictures = (await Promise.all(shown.map((at) => pictureOf(job, at)))).filter(Boolean);
   const text = `THE PASSAGES\n\n${[...passages].sort((a, b) => a - b).map((at) => passage(paper, at)).join('\n')}\n\nTO JUDGE: ${things.size} entries\n\n${[...things].map(([id, what]) => `${id}\n  ${what}`).join('\n')}`;
-  const verdicts = new Map(asList((await ask(job, REVIEW, text, { pictures, effort: 'medium' })).verdicts).map((v) => [cleanText(v.id).toLowerCase(), v]));
+  const verdicts = new Map(asList((await ask(job, REVIEW, text, { pictures, effort: 'medium' })).verdicts).map((v) => [cleanText(v.id).toLowerCase().replace(/^\W+|\W+$/g, ''), v]));
   const faults = [];
   const open = [];
   for (const id of things.keys()) {
     const found = verdicts.get(id.toLowerCase());
     const verdict = cleanText(found?.verdict).toLowerCase();
     if (!verdict) open.push(id);
-    else if (verdict !== 'ok') faults.push({ where: id, kind: 'judged', what: `${verdict}: ${cleanText(found.why) || 'the sources do not say this'}` });
+    else if (!/^(?:ok|okay|supported|correct)$/.test(verdict)) faults.push({ where: id, kind: 'judged', what: `${verdict}: ${cleanText(found.why) || 'the sources do not say this'}` });
   }
   return { faults, open, scenes };
 }
@@ -578,7 +623,7 @@ async function mend(job, here) {
   const figures = figuresOf(planned);
   const asked = new Set(chapter.problems.map((p) => p.where));
   const { said, boards } = storySoFar(work, here);
-  const named = chapter.draft.flatMap((s) => [s.passage, ...s.beats.flatMap((b) => asList(b.sources).map((x) => x.passage))]).filter(Number.isInteger);
+  const named = chapter.draft.flatMap((s) => [s.passage, ...s.beats.flatMap((b) => asList(b.sources).map((x) => numberOf(x.passage)))]).filter(Number.isInteger);
   // Without the ids of beats and items a model would have to count
   const listed = chapter.draft.map((s) => ({
     ...s,

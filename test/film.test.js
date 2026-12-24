@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, test } from 'node:test';
-import { cleanLook, cleanPlan, lettersIn, readJson, takeFilmStep } from '../cloudflare/film.js';
+import { cleanLook, cleanPlan, closerLook, lettersIn, namedIn, readJson, takeFilmStep } from '../cloudflare/film.js';
 import { createWorkerHandler } from '../cloudflare/worker.js';
 import { filmAi, gelAnswers, gelPaper } from './support/gel.js';
 
@@ -281,7 +281,34 @@ test('when hardly anything holds, there is no film, and it is written anew', asy
 test('LaTeX that the model forgot to escape is read', () => {
   const read = readJson('```json\n{"a": "$\\theta = \\frac{1}{2}$ and \\"so\\"", "b": "\\\\nu \\nu \\{x\\}", "c": "one\\ntwo"}\n```');
   assert.deepEqual(read, { a: '$\\theta = \\frac{1}{2}$ and "so"', b: '\\nu \\nu \\{x\\}', c: 'one\ntwo' });
+  assert.deepEqual(readJson('{"list": [1, 2,],\n "text": "over two\nlines",}'), { list: [1, 2], text: 'over two lines' });
   assert.throws(() => readJson('no'), { status: 502 });
+});
+
+test('numbers in quotation marks, panels by their full names and counting from 0 do no harm', async () => {
+  await addPaper();
+  const answers = gelAnswers();
+  const [plot, board] = answers.chapters[1];
+  plot.passage = '[11]';
+  plot.beats[0].cues = [{ do: 'focus', panels: 'Panel A', at: 'This plot' }];
+  plot.beats[1].cues = [{ do: 'point', mark: '0', at: 'the two curves' }, { do: 'point', mark: '1', at: 'After that' }];
+  plot.beats[1].sources[0].passage = '10';
+  board.beats[0].cues[0].item = '0';
+  answers.plan.chapters[1].scenes[0].passage = '11';
+  ai = filmAi({ answers });
+  const { film: made } = await make();
+  const clean = filmAi();
+  ai = clean;
+  await film('DELETE');
+  const { film: usual } = await make();
+  assert.deepEqual(made.scenes, usual.scenes);
+});
+
+test('the sceptic is told of hedges that went missing and causes that came in', () => {
+  const look = (say, quote) => closerLook({ say, sources: [{ segment: 1, quote }] });
+  assert.match(look('Salt binds the strands.', 'salt may bind the strands'), /the source says "may"/);
+  assert.match(look('Salt binds, so the gel holds.', 'salt binds and the gel holds'), /the narrator says "so"/);
+  assert.equal(look('Salt may bind the strands.', 'this suggests that salt binds the strands'), '');
 });
 
 test('boxes are read as thousandths, fractions or pixels', () => {
@@ -310,4 +337,11 @@ test('a plan without proof for its claims is no plan', () => {
   const { plan } = gelAnswers();
   plan.claims.forEach((c) => (c.sources = [{ passage: 1, quote: 'salt cures everything in the world' }]));
   assert.throws(() => cleanPlan(plan, gelPaper()), { status: 502 });
+});
+
+test('the passages about a figure are found by every way to name it', () => {
+  const named = (text) => [...namedIn(text)];
+  assert.deepEqual(named('Fig. 4, A and B shows the distributions, and Fig. 4C the difference.'), ['f4']);
+  assert.deepEqual(named('See Figs. 2, 4 and 6–8, Table 1 and Figure S3a.'), ['f2', 'f4', 'f6', 'f7', 'f8', 't1', 'fs3']);
+  assert.deepEqual(named('Figure 12 shows 3 cells, a figure of speech.'), ['f12']);
 });

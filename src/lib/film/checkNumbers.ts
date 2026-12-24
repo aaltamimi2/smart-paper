@@ -151,8 +151,8 @@ export function readNumbers(input: string): NumberRead[] {
   const add = (raw: string, from: number, inWords: boolean) => {
     const to = from + raw.length;
     const value = inWords ? valueOfWords(raw) : valueOfDigits(raw);
-    const isNegative = /(?:^|[\s([,;:=~≈])-\s?$|(?:minus|negative)\s$/i.test(text.slice(0, from));
-    const unit = text.slice(to).match(UNIT)?.[0] ?? '';
+    const isNegative = /(?:^|[\s([,;:=~≈])-\s?$|(?:minus|negative)\s$/i.test(text.slice(Math.max(0, from - 12), from));
+    const unit = text.slice(to, to + 30).match(UNIT)?.[0] ?? '';
     if (Number.isFinite(value)) found.push({ value: isNegative ? -value : value, units: unit ? unitsOf(unit) : [], text: raw + unit, inWords, from, to: to + unit.length });
   };
   for (const { 0: raw, index, groups } of text.matchAll(NUMBER)) {
@@ -169,13 +169,17 @@ export function readNumbers(input: string): NumberRead[] {
   return found;
 }
 
-const LABEL = /(?:\b(?:fig(?:ure|s)?|tab(?:le)?s?|eqs?|equations?|figures|panels?|sections?|sec|step|ref(?:erence)?s?|appendix|algorithm|theorem|lemma|scheme|chapter|page|version|v)\.?\s*\(?(?:\d+\w?(?:\s*(?:,|and|to|-)\s*)+)*)$/i;
+const LABEL = /(?:\b(?:fig(?:ure|s)?|tab(?:le)?s?|eqs?|equations?|figures|panels?|sections?|sec|step|ref(?:erence)?s?|appendix|algorithm|theorem|lemma|scheme|chapter|page|version|v)\.?\s*\(?(?:\d+[a-z]?(?:,|\s|and|to|-)+)*)$/i;
+
+/** In characters, for lists such as "Figures 2, 3 and 4" */
+const LONGEST_LABEL = 60;
 
 /** Whether digits belong to a name: "Figure 3", "GPT-4", "2D", "H2O", "C16" */
 function isInName(text: string, from: number, to: number): boolean {
-  if (LABEL.test(text.slice(0, from))) return true;
-  if (/[\p{L}][-_]?$/u.test(text.slice(0, from)) && !/(?:^|\s)(?:to|and|or|by)-$/i.test(text.slice(0, from))) return true;
-  const after = text.slice(to);
+  const before = text.slice(Math.max(0, from - LONGEST_LABEL), from);
+  if (LABEL.test(before)) return true;
+  if (/[\p{L}][-_]?$/u.test(before) && !/(?:^|\s)(?:to|and|or|by)-$/i.test(before)) return true;
+  const after = text.slice(to, to + 30);
   return /^-?[\p{L}]/u.test(after) && !UNIT.test(after) && !/^-[\p{L}]{2,}/u.test(after);
 }
 

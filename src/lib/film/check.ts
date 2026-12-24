@@ -100,6 +100,9 @@ const spoken = (say: string) =>
   cleanText(say)
     .replace(/(?:\*\*|__|`)/g, '')
     .replace(/\s*(?:\[\d{1,3}(?:\s*[-–,]\s*\d{1,3})*\]|\[S?\d+\])/g, '')
+    .replace(/\bfig(s?)\.\s*(?=\d)/gi, 'Figure$1 ')
+    .replace(/[~∼≈]\s*(?=\d)/g, 'about ')
+    .replace(/\s*±\s*(?=\d)/g, ' plus or minus ')
     .replace(/(\d)\s*%/g, '$1 percent')
     .replace(/(\d)\s*(?:Å|A\u030a)/g, '$1 angstroms');
 
