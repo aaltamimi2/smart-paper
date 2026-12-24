@@ -3,6 +3,9 @@
   --vd-gap: clamp(20px, 4cqw, 64px);
   --vd-column: min(33em, 50cqw);
   --vd-back: var(--rd-paper);
+  /* The parts of the screen that lie behind the buttons and the play bar */
+  --vd-top: calc(var(--rd-bar) + var(--transport-top, 0px));
+  --vd-bottom: var(--transport-height, 0px);
   --vd-dim: color-mix(in srgb, var(--rd-ink) 56%, var(--rd-paper));
   container: video / size;
   position: relative;
@@ -42,8 +45,8 @@
   overflow: hidden auto;
   outline: none;
   scrollbar-width: none;
-  scroll-padding: calc(var(--rd-bar) + 8px) 0 var(--transport-height, 0px);
-  mask-image: linear-gradient(transparent calc(var(--rd-bar) - 14px), #000 calc(var(--rd-bar) + 90px), #000 calc(100% - var(--transport-height, 0px) - 70px), transparent calc(100% - 24px));
+  scroll-padding: calc(var(--vd-top) + var(--float-top, 0px) + 8px) 0 calc(var(--vd-bottom) + var(--float-bottom, 0px));
+  mask-image: linear-gradient(transparent calc(var(--vd-top) - 14px), #000 calc(var(--vd-top) + 90px), #000 calc(100% - var(--vd-bottom) - 70px), transparent calc(100% - 24px));
 }
 .vd-column {
   position: relative;
@@ -179,9 +182,9 @@
 /* The figure the text is talking about */
 .vd-beside {
   position: absolute;
-  top: calc(var(--rd-bar) + 8px);
+  top: calc(var(--rd-bar) + var(--beside-top, 0px) + 8px);
   right: var(--vd-gap);
-  bottom: calc(var(--transport-height, 0px) + 8px);
+  bottom: calc(var(--beside-bottom, 0px) + 8px);
   width: calc(100cqw - var(--vd-column) - var(--vd-gap) * 3);
   display: grid;
   align-items: center;
@@ -223,7 +226,7 @@
   width: 100%;
   height: 100%;
   /* Leaves room for the caption under it */
-  max-height: calc(100cqh - var(--rd-bar) - var(--transport-height, 0px) - 160px);
+  max-height: calc(100cqh - var(--rd-bar) - var(--beside-top, 0px) - var(--beside-bottom, 0px) - 160px);
   object-fit: contain;
 }
 .vd-beside button svg {
@@ -325,9 +328,8 @@
   transform-origin: left;
 }
 
-/* The buttons and the playback bar, while nobody needs them */
-.watch-workspace .rd-toolbar,
-.watch-workspace .transport-bar {
+/* The buttons and the play bar, while nobody needs them */
+.watch-workspace .rd-toolbar {
   transition: opacity 400ms ease, transform 400ms ease;
 }
 .watch-workspace.is-idle {
@@ -342,7 +344,7 @@
   transform: translateY(-10px);
 }
 .is-idle .transport-bar {
-  transform: translateY(14px);
+  transform: scale(0.96);
 }
 
 .watch-workspace:fullscreen {
@@ -358,8 +360,8 @@
     transform: none;
   }
   .has-figure .vd-scroll {
-    scroll-padding-top: calc(var(--rd-bar) + 34cqh);
-    mask-image: linear-gradient(transparent calc(var(--rd-bar) + 35cqh), #000 calc(var(--rd-bar) + 42cqh), #000 calc(100% - var(--transport-height, 0px) - 70px), transparent calc(100% - 24px));
+    scroll-padding-top: calc(var(--vd-top) + 34cqh);
+    mask-image: linear-gradient(transparent calc(var(--vd-top) + 35cqh), #000 calc(var(--vd-top) + 42cqh), #000 calc(100% - var(--vd-bottom) - 70px), transparent calc(100% - 24px));
   }
   .vd .rd-equation {
     margin-inline: calc(8px - var(--vd-gap));
@@ -369,8 +371,8 @@
   .vd-beside {
     inset: 0 0 auto;
     width: auto;
-    height: calc(var(--rd-bar) + 34cqh);
-    padding: calc(var(--rd-bar) + 6px) 14px 0;
+    height: calc(var(--vd-top) + 34cqh);
+    padding: calc(var(--vd-top) + 6px) 14px 0;
     transform: translateY(-40px);
   }
   .vd-beside figure {
@@ -534,6 +536,11 @@
 .vd-film {
   --rd-bar: 26px;
   --transport-height: 40px;
+  --beside-bottom: 40px;
+  --transport-top: 0px;
+  --float-top: 0px;
+  --float-bottom: 0px;
+  --beside-top: 0px;
   position: fixed;
   z-index: -1;
   inset: 0;
