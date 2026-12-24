@@ -68,7 +68,7 @@ import { forgetHeldCalls } from './lib/call/callStore';
 import type { NoteToSave } from './lib/call/CallSession';
 import { noteHere } from './lib/reader/notes';
 import { VoiceNoteButton, VoiceNoteStrip } from './components/annotate/VoiceNote';
-import { PlayBar } from './components/playbar/PlayBar';
+import { PlayBar, type WayBack } from './components/playbar/PlayBar';
 import { PaperScreen } from './components/reader/PaperScreen';
 import { SettingsModal } from './components/SettingsModal';
 import { AddSheet } from './components/site/AddSheet';
@@ -902,7 +902,12 @@ export function App() {
   );
   const canAsk = Boolean(Object.keys(askKeys).length || serverKeys.openrouter || serverKeys.gemini || serverKeys.openai);
 
+  const projects = useProjects(user?.uid ?? null, () =>
+    setErrorMessage('That change to your project could not be saved. Check your connection and try again.')
+  );
+
   // Kept here, above the reading screen, because the play bar, the page and calls all use it
+  const [wayBack, setWayBack] = useState<WayBack | null>(null);
   const notebook = useNotebook(
     activePaper?.id ?? '',
     Boolean(user) && papers.some((p) => p.id === activePaper?.id)
@@ -926,9 +931,6 @@ export function App() {
     saveNote: saveSpokenNote,
   });
 
-  const projects = useProjects(user?.uid ?? null, () =>
-    setErrorMessage('That change to your project could not be saved. Check your connection and try again.')
-  );
   const annotations = useAnnotations({ paper: route.screen === 'read' ? activePaper : null, notebook, player, voiceKeys });
 
   const handleAskQuestion = useCallback(
@@ -1220,6 +1222,7 @@ export function App() {
                 notebook={notebook}
                 showAt={route.at}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
+                onAway={setWayBack}
                 audioMap={activeAudioMap}
                 panel={{
                   activeIndex,
@@ -1231,6 +1234,7 @@ export function App() {
               />
               <PlayBar
                 player={player}
+                wayBack={wayBack}
                 paper={activePaper}
                 playbackRate={settings.playbackRate}
                 onChangePlaybackRate={(rate) => updateSettings({ playbackRate: rate })}
