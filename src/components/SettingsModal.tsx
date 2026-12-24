@@ -37,8 +37,10 @@ export function SettingsModal({
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<'live' | 'latest' | null>(null);
 
+  const canManagePreviewLinks = Boolean(user && user.authMode !== 'agent-preview');
+
   useEffect(() => {
-    if (!user) return;
+    if (!canManagePreviewLinks || !user) return;
     let active = true;
     void (async () => {
       try {
@@ -53,10 +55,10 @@ export function SettingsModal({
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [canManagePreviewLinks, user]);
 
   const handleCreateOrRotate = async (rotate: boolean) => {
-    if (!user || previewBusy) return;
+    if (!canManagePreviewLinks || !user || previewBusy) return;
     setPreviewBusy(true);
     setPreviewError(null);
     try {
@@ -71,7 +73,7 @@ export function SettingsModal({
   };
 
   const handleRevoke = async () => {
-    if (!user || !libraryLink || previewBusy) return;
+    if (!canManagePreviewLinks || !user || !libraryLink || previewBusy) return;
     setPreviewBusy(true);
     setPreviewError(null);
     try {
@@ -113,14 +115,14 @@ export function SettingsModal({
           </div>
         )}
 
-        {user && (
+        {canManagePreviewLinks && (
           <>
             <h3>Agent &amp; live preview</h3>
             <div className="preview-box">
               <p className="field-hint">
-                Generate a read-only link so another agent or browser can view your latest uploads
-                and click through the live reader without signing in. Read-only links can never edit
-                papers or spend your API keys.
+                Generate a revocable link for your agents to open your full live account view
+                (Home, Following, Library, Shelves, Challenge, Queue, uploads, and Reader) without
+                entering an email login code. Rotate or revoke anytime.
               </p>
 
               {previewError && (

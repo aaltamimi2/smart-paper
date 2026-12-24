@@ -7,6 +7,7 @@ export interface User {
   email: string | null;
   displayName: string | null;
   photoURL: string | null;
+  authMode?: 'cloudflare' | 'agent-preview';
   getIdToken: () => Promise<string>;
 }
 
@@ -47,6 +48,7 @@ async function fetchSessionUser(): Promise<User | null> {
       email?: string;
       displayName?: string | null;
       photoURL?: string | null;
+      authMode?: 'cloudflare' | 'agent-preview';
     };
     if (!data?.authorized || !data?.uid) return null;
     return {
@@ -54,6 +56,7 @@ async function fetchSessionUser(): Promise<User | null> {
       email: data.email || data.uid,
       displayName: data.displayName || null,
       photoURL: data.photoURL || null,
+      authMode: data.authMode,
       getIdToken: async () => 'cloudflare-access-session',
     };
   } catch {
