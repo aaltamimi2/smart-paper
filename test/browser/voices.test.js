@@ -1,0 +1,89 @@
+// Which voice reads a paper, and that each passage is made only once.
+
+import assert from 'node:assert/strict';
+import { browserTest, browserTests, until } from './support/app.js';
+import { shortPaper } from './support/paper.js';
+
+/** The silence that plays while a passage is made is a loop. */
+const isRecordingOn = (screen) =>
+  until(() => screen.page.evaluate(() => window.testAudio && !window.testAudio.loop && window.testAudio.currentTime > 0.3), 'the recording plays', 20_000);
+const noticeOf = (screen) => screen.page.locator('.transport-notice').innerText();
+
+browserTests('The reading voice', () => {
+  browserTest('each passage is made once, and saved for the other devices', async (reader) => {
+    reader.services.studio = true;
+    const paper = await reader.addPaper(shortPaper);
+    const screen = await (await reader.device()).open(paper);
+    await screen.play();
+    await isRecordingOn(screen);
+    await until(() => reader.services.recorded.length === 3, 'the passages ahead are made');
+    assert.equal(new Set(reader.services.recorded.map(([, text]) => text)).size, 3);
+    assert(reader.services.recorded.every(([service]) => service === 'fish'));
+    await until(async () => Object.keys((await savedWith(reader, paper)).audio).length === 3, 'all of them are saved');
+    await screen.pause();
+
+    // Again here, and on another device
+    await screen.reload();
+    await screen.play();
+    await isRecordingOn(screen);
+    const other = await (await reader.device({ desktop: true })).open(paper);
+    await other.play();
+    await isRecordingOn(other);
+    assert.equal(reader.services.recorded.length, 3, 'a passage was made again');
+  });
+
+  browserTest('a change of narrator keeps the spot', async (reader) => {
+    reader.services.studio = true;
+    const paper = await reader.addPaper();
+    const screen = await (await reader.device({ desktop: true })).open(paper);
+    await screen.tapSentence(9);
+    await isRecordingOn(screen);
+    await screen.wait(900);
+    await screen.pause();
+    const spot = await screen.spot();
+    const { page } = screen;
+    const before = reader.services.recorded.length;
+    await openSettings(page);
+    await page.getByLabel('Narrator').selectOption({ label: 'Aria' });
+    await page.locator('#save-settings-btn').click();
+    await page.evaluate((id) => (location.hash = `#/paper/${id}/read`), paper);
+    await screen.ready();
+    await screen.assertSpot(spot, 'the highlight moved');
+    await screen.play();
+    await until(() => reader.services.recorded.length > before, 'the new narrator is asked');
+    await isRecordingOn(screen);
+    assert((await screen.spot()).passage >= spot.passage);
+  });
+
+  browserTest('ElevenLabs reads when it was chosen', async (reader) => {
+    reader.services.studio = 'elevenlabs';
+    const screen = await (await reader.device()).open(await reader.addPaper());
+    await screen.play();
+    await isRecordingOn(screen);
+    assert(reader.services.recorded.every(([service]) => service === 'elevenlabs'));
+  });
+
+  browserTest('a Word file is never sent to Fish', async (reader) => {
+    reader.services.studio = true;
+    const screen = await (await reader.device()).open(await reader.addPaper(shortPaper, { sourceRef: 'my draft.docx' }));
+    await screen.play();
+    await until(async () => (await screen.wordsSaid()) > 5, 'the device voice is heard');
+    assert.deepEqual(reader.services.recorded, []);
+  });
+
+  browserTest('the device voice takes over when Fish refuses, and says why', async (reader) => {
+    reader.services.studio = true;
+    reader.services.studioRefuses = true;
+    const screen = await (await reader.device()).open(await reader.addPaper());
+    await screen.play();
+    await until(async () => (await screen.wordsSaid()) > 5, 'the device voice is heard');
+    assert.match(await noticeOf(screen), /OpenRouter did not accept your key\. The device voice is reading instead/);
+  });
+});
+
+const savedWith = (reader, paper) => reader.api(`papers/${paper}/audio?voiceId=536d3a5e000945adb7038665781a4aca`);
+
+async function openSettings(page) {
+  await page.evaluate(() => (location.hash = '#/'));
+  await page.getByRole('button', { name: /settings/i }).first().click();
+}

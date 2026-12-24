@@ -33,8 +33,8 @@ const current = new AsyncLocalStorage();
 
 /**
  * What the stand-in services do for one test, which changes these while it runs:
- * - `studio`: whether there is a recorded voice, `studioDelay`: how long it takes to answer, and
- *   `studioRefuses`: whether it turns the key down
+ * - `studio`: whether there is a recorded voice, 'elevenlabs' for that one instead of Fish, `studioDelay`: how long
+ *   it takes to answer, and `studioRefuses`: whether it turns the key down
  * - `hears`: what speech recognition hears, or null when it fails
  * - `answers`: what the AI answers, or a function that gets the messages and gives a text or `{ text, tools }`, the
  *   tools being pairs of a name and its arguments
@@ -42,7 +42,8 @@ const current = new AsyncLocalStorage();
  * - `outside(url, options)`: answers any other address, or nothing for an archive without papers
  * - `refuses(request, pathname)`: true makes the app's own server fail that request
  *
- * And what reached the server: `savedSpots`, how often a reading spot was sent, and `asked`, the messages to the AI
+ * And what reached the server: `savedSpots`, how often a reading spot was sent, `asked`, the messages to the AI, and
+ * `recorded`, the passages that a recorded voice was asked to read, as pairs of the service and the text
  */
 function createServices() {
   return {
@@ -57,6 +58,7 @@ function createServices() {
     refuses: () => false,
     savedSpots: 0,
     asked: [],
+    recorded: [],
   };
 }
 
@@ -90,7 +92,7 @@ export async function startServer() {
       if (req.method === 'PATCH' && url.pathname.endsWith('/progress')) services.savedSpots++;
       const env = {
         ...storage,
-        ELEVENLABS_API_KEY: services.studio ? 'stand-in' : '',
+        ELEVENLABS_API_KEY: services.studio === 'elevenlabs' ? 'stand-in' : '',
         OPENROUTER_API_KEY: 'stand-in',
       };
       const request = new Request(url, { method: req.method, headers: req.headers, body: body.length ? Buffer.concat(body) : undefined });
@@ -195,9 +197,19 @@ function standInForServices() {
       return Response.json({ text: services.hears });
     }
     if (/elevenlabs\.io\/.*\/with-timestamps/.test(url)) {
+      const { text } = JSON.parse(options.body);
+      services.recorded.push(['elevenlabs', text]);
       await wait(services.studioDelay);
       if (services.studioRefuses) return Response.json({}, { status: 401 });
-      return record(JSON.parse(options.body).text);
+      return record(text);
+    }
+    // Only a passage of a paper is asked for with the times of its words
+    if (/openrouter\.ai\/.*\/audio\/speech/.test(url) && JSON.parse(options.body).timestamp_granularities) {
+      const { input } = JSON.parse(options.body);
+      services.recorded.push(['fish', input]);
+      await wait(services.studioDelay);
+      if (services.studioRefuses) return Response.json({}, { status: 401 });
+      return recordAsFish(input);
     }
     if (/openrouter\.ai\/.*\/audio\/speech/.test(url)) {
       await wait(100);
@@ -255,15 +267,32 @@ function nothingFound(url) {
 
 const timings = JSON.parse(fs.readFileSync(path.join(SAMPLE_AUDIO, 'timings.json'), 'utf8'));
 
-/** A recording of something else with the text spread evenly over it, in the shape ElevenLabs answers with. */
-function record(text) {
+/** A recording of something else, for the text to be spread evenly over */
+function clipFor(text) {
   const clip = `seg_${text.length % 10}`;
-  const seconds = timings[clip].durationMs / 1000;
+  return { seconds: timings[clip].durationMs / 1000, sound: fs.readFileSync(path.join(SAMPLE_AUDIO, `${clip}.mp3`)).toString('base64') };
+}
+
+/** Fish times the words as they are written, without their punctuation. */
+function recordAsFish(text) {
+  const { seconds, sound } = clipFor(text);
+  const words = text.split(/\s+/).filter(Boolean);
+  const at = (i) => (i / words.length) * seconds;
+  return Response.json({
+    audio: sound,
+    media_type: 'audio/mpeg',
+    words: words.map((word, i) => ({ text: word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''), start: at(i), end: at(i + 1) })),
+  });
+}
+
+/** In the shape ElevenLabs answers with */
+function record(text) {
+  const { seconds, sound } = clipFor(text);
   // Numbers are timed as said in full, as the real service does
   const characters = text.replace(/(\d),(\d+)/g, '$1 thousand $2').split('');
   const at = (i) => (i / characters.length) * seconds;
   return Response.json({
-    audio_base64: fs.readFileSync(path.join(SAMPLE_AUDIO, `${clip}.mp3`)).toString('base64'),
+    audio_base64: sound,
     normalized_alignment: {
       characters,
       character_start_times_seconds: characters.map((_, i) => at(i)),

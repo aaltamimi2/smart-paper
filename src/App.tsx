@@ -93,6 +93,7 @@ import { SiteNav } from './components/site/SiteNav';
 import { AudioUnavailableError } from './lib/playback/PaperPlayer';
 import { loadSampleAudio } from './lib/playback/sampleAudio';
 import { usePaperPlayer } from './lib/playback/usePaperPlayer';
+import { readingVoiceFor } from './lib/readingVoice';
 import { latestPosition } from './lib/position';
 import { useKeptSpot } from './lib/useKeptSpot';
 import { useNotebook } from './lib/useNotebook';
@@ -109,6 +110,7 @@ function loadStoredSettings(): UserSettings {
   }
 }
 
+/** What ElevenLabs answered, for the listener. Fish's failures come from our server already in such words. */
 function describeVoiceFailure(status: number, detail: string): AudioUnavailableError {
   if (/quota_exceeded/.test(detail)) {
     return new AudioUnavailableError('Your ElevenLabs credit has run out.', false);
@@ -385,28 +387,15 @@ export function App() {
     return null;
   }, [verifyOwnerAccess]);
 
-  // The paper whose audio is loading, so a slower earlier one can't replace it.
-  const openRequest = useRef('');
   const handleOpenPaper = useCallback(
-    async (paper: PaperDocument) => {
-      openRequest.current = paper.id;
+    (paper: PaperDocument) => {
       setErrorMessage(null);
       setActivePaper(paper);
       const start = latestPosition(paper);
       setActiveStart(start);
       setActiveIndex(Math.min(start.segmentIndex, Math.max(0, paper.segments.length - 1)));
-      setActiveAudioMap({});
-      if (paper.isSample || !auth.currentUser) return;
-      try {
-        const saved = await loadSavedAudio(paper.id, settings.elevenLabsVoiceId, true);
-        // Passages played in the meantime already have their sound
-        if (openRequest.current === paper.id) setActiveAudioMap((played) => ({ ...saved, ...played }));
-      } catch (err) {
-        // Passages without stored audio are made again when they are played
-        console.warn('Stored audio could not be loaded', err);
-      }
     },
-    [settings.elevenLabsVoiceId]
+    []
   );
 
   const papersRef = useRef(papers);
@@ -464,7 +453,7 @@ export function App() {
     (paper: PaperDocument, segmentIndex?: number) => {
       wantedRef.current = null;
       setPlayWhenReady({ from: segmentIndex });
-      void handleOpenPaper(paper);
+      handleOpenPaper(paper);
     },
     [handleOpenPaper]
   );
@@ -575,7 +564,6 @@ export function App() {
 
         setFreshPictures(paper.id, assets);
         setActivePaper(paper);
-        setActiveAudioMap({});
         setActiveStart(START_OF_PAPER);
         setActiveIndex(0);
         go({ screen: 'paper', paperId: paper.id });
@@ -698,7 +686,7 @@ export function App() {
     [changeQueue, importRequested]
   );
 
-  // Recorded audio for one passage: the sample's own files, this browser's cache, the library, or ElevenLabs
+  // Recorded audio for one passage: the sample's own files, this browser's cache, the library, or the studio voice
   const loadPassageAudio = useCallback(
     async (paper: PaperDocument, segmentIndex: number): Promise<PaperAudioRecord> => {
       const seg = paper.segments[segmentIndex];
@@ -708,12 +696,14 @@ export function App() {
       const user = auth.currentUser;
       if (!user) throw new AudioUnavailableError('Sign in to use the studio voice.', false);
 
-      const key = audioCacheKey(paper.id, seg.id, settings.elevenLabsVoiceId);
+      const voice = readingVoiceFor(paper, settings, serverKeys);
+      if (!voice) throw new AudioUnavailableError('This paper is read by the device voice.', false);
+      const key = audioCacheKey(paper.id, seg.id, voice.voiceId);
       const localCached = await getCachedAudioLocal(key);
       if (localCached?.audioBase64) return localCached;
 
       try {
-        const saved = (await loadSavedAudio(paper.id, settings.elevenLabsVoiceId))[seg.id];
+        const saved = (await loadSavedAudio(paper.id, voice.voiceId))[seg.id];
         const complete = saved && (await withSound(saved));
         if (complete) return complete;
       } catch {
@@ -721,19 +711,22 @@ export function App() {
         throw new AudioUnavailableError('No connection to your saved audio.', true);
       }
 
+      if (!voice.canMake) throw new AudioUnavailableError('The studio voice has no key on this device.', false);
+      const isFish = voice.service === 'fish';
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (settings.elevenLabsApiKey) headers['x-elevenlabs-key'] = settings.elevenLabsApiKey;
+      if (isFish && settings.openrouterApiKey) headers['x-openrouter-key'] = settings.openrouterApiKey;
+      if (!isFish && settings.elevenLabsApiKey) headers['x-elevenlabs-key'] = settings.elevenLabsApiKey;
 
       let resp: Response;
       try {
         headers.Authorization = `Bearer ${await user.getIdToken()}`;
-        resp = await fetch('/api/tts/elevenlabs', {
+        resp = await fetch(`/api/tts/${voice.service}`, {
           method: 'POST',
           headers,
           body: JSON.stringify({
             text: seg.spokenText,
-            voiceId: settings.elevenLabsVoiceId,
-            modelId: settings.elevenLabsModelId,
+            voiceId: voice.voiceId,
+            modelId: voice.modelId,
             previousText: paper.segments[segmentIndex - 1]?.spokenText || '',
             nextText: paper.segments[segmentIndex + 1]?.spokenText || '',
             glossary: paper.pronunciationGlossary || [],
@@ -744,6 +737,7 @@ export function App() {
       }
       if (!resp.ok) {
         const body = await resp.json().catch(() => ({}));
+        if (isFish && body.error) throw new AudioUnavailableError(body.error, Boolean(body.temporary));
         throw describeVoiceFailure(resp.status, String(body.error || ''));
       }
 
@@ -752,8 +746,8 @@ export function App() {
         ownerId: user.uid,
         paperId: paper.id,
         segmentId: seg.id,
-        voiceId: settings.elevenLabsVoiceId,
-        modelId: settings.elevenLabsModelId,
+        voiceId: voice.voiceId,
+        modelId: voice.modelId,
         mimeType: data.mimeType || 'audio/mpeg',
         audioBase64: data.audioBase64,
         durationMs: data.durationMs || seg.estimatedDurationMs,
@@ -764,11 +758,7 @@ export function App() {
       void savePaperAudioChunk(record).catch(() => {});
       return record;
     },
-    [
-      settings.elevenLabsApiKey,
-      settings.elevenLabsModelId,
-      settings.elevenLabsVoiceId,
-    ]
+    [serverKeys, settings]
   );
 
   const activePaperId = useRef<string | null>(null);
@@ -823,18 +813,44 @@ export function App() {
     return () => window.removeEventListener('online', save);
   }, [userId]);
 
-  const hasStudioVoice = !isPreview && Boolean(settings.elevenLabsApiKey || serverKeys.elevenlabs);
+  const activeVoice = activePaper && !activePaper.isSample ? readingVoiceFor(activePaper, settings, serverKeys) : null;
+  const canRecord = !isPreview && Boolean(activeVoice?.canMake);
+
+  // What the library already has of this paper in this voice. The rest is made when it is played.
+  const audioOf = `${activePaper?.id}|${activeVoice?.voiceId}`;
+  useEffect(() => {
+    setActiveAudioMap({});
+    const [paperId, voiceId] = [activePaper?.id, activeVoice?.voiceId];
+    if (!paperId || !voiceId || !userId) return;
+    let isCurrent = true;
+    loadSavedAudio(paperId, voiceId, true)
+      .then((saved) => {
+        // Passages played in the meantime already have their sound
+        if (isCurrent) setActiveAudioMap((played) => ({ ...saved, ...played }));
+      })
+      .catch((err) => console.warn('Stored audio could not be loaded', err));
+    return () => {
+      isCurrent = false;
+    };
+  }, [audioOf, userId]);
+  // Passages are numbered alike in every paper, so none may slip in from the last paper or voice.
+  const audioMap = useMemo(() => {
+    const [paperId, voiceId] = [activePaper?.id, activePaper?.isSample ? 'sample' : activeVoice?.voiceId];
+    return Object.fromEntries(Object.entries(activeAudioMap).filter(([, r]) => r.paperId === paperId && r.voiceId === voiceId));
+  }, [activeAudioMap, activePaper?.id, activePaper?.isSample, activeVoice?.voiceId]);
   const player = usePaperPlayer({
     paper: activePaper,
     start: activeStart,
-    audioMap: activeAudioMap,
+    audioMap,
     rate: settings.playbackRate,
-    recorded: Boolean(activePaper?.isSample || hasStudioVoice),
+    recorded: Boolean(activePaper?.isSample || canRecord),
     voiceKey: activePaper?.isSample
       ? 'sample'
       : isPreview
         ? 'preview-speech'
-        : `${settings.elevenLabsVoiceId}|${settings.elevenLabsModelId}|${settings.elevenLabsApiKey}`,
+        : activeVoice
+          ? `${activeVoice.voiceId}|${activeVoice.modelId}|${activeVoice.service === 'fish' ? settings.openrouterApiKey : settings.elevenLabsApiKey}`
+          : 'device',
     loadAudio: handleLoadAudio,
     onSegmentChange: setActiveIndex,
     onFinish: handleFinished,
@@ -896,10 +912,11 @@ export function App() {
 
   // Has the next paper's opening on the device before it is needed, so a weak signal can't stop the queue.
   const nextStart = nextPaper ? resumeIndex(nextPaper) : 0;
+  const canRecordNext = Boolean(!isPreview && nextPaper && readingVoiceFor(nextPaper, settings, serverKeys)?.canMake);
   const latestNext = useRef(nextPaper);
   latestNext.current = nextPaper;
   useEffect(() => {
-    if (!player || !nextPaper?.id || !hasStudioVoice) return;
+    if (!player || !nextPaper?.id || !canRecordNext) return;
     let done = false;
     let cancelled = false;
     const prepare = async (paper: PaperDocument) => {
@@ -922,7 +939,7 @@ export function App() {
       cancelled = true;
       unsubscribe();
     };
-  }, [hasStudioVoice, loadPassageAudio, nextPaper?.id, nextStart, player]);
+  }, [canRecordNext, loadPassageAudio, nextPaper?.id, nextStart, player]);
 
   const askKeys = useMemo(
     (): Record<string, string> => ({
@@ -1067,7 +1084,7 @@ export function App() {
   // Opening the reading screen by its address opens the paper too.
   const mustOpen = route.screen === 'read' && routePaper && routePaper.id !== activePaper?.id;
   useEffect(() => {
-    if (mustOpen) void handleOpenPaper(routePaper);
+    if (mustOpen) handleOpenPaper(routePaper);
   }, [handleOpenPaper, mustOpen, routePaper]);
 
   // A new paper has no player until the next render, so the tap that asked for sound waits here.
@@ -1286,7 +1303,7 @@ export function App() {
                 extras={[callControls, voiceNote]}
                 showAt={route.at}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
-                audioMap={activeAudioMap}
+                audioMap={audioMap}
                 panel={{
                   activeIndex,
                   onJumpSegment: (idx) => {
@@ -1442,10 +1459,7 @@ export function App() {
               onSignOut={handleSignOut}
               settings={settings}
               serverKeys={serverKeys}
-              onSave={(next) => {
-                updateSettings(next);
-                setActiveAudioMap({});
-              }}
+              onSave={updateSettings}
               onClose={() => setSettingsOpen(false)}
             />
           )}
