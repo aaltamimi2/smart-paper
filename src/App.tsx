@@ -15,6 +15,7 @@ import {
   loadSavedAudio,
   PicturesUnsavedError,
   saveCompiledPaper,
+  saveOriginal,
   saveHeldPictures,
   savePaperAudioChunk,
   setCachedAudioLocal,
@@ -519,13 +520,13 @@ export function App() {
   );
 
   const runCompilationPipeline = useCallback(
-    async (bytes: ArrayBuffer, filename: string, sourceType: 'pdf' | 'arxiv', sourceRef: string, isWord = false) => {
+    async (bytes: ArrayBuffer, filename: string, sourceType: 'pdf' | 'arxiv', sourceRef: string, upload?: File) => {
       setErrorMessage(null);
       const signedUser = await ensureSignedInUser();
       if (!signedUser) return;
 
       try {
-        const { paper, assets } = isWord
+        const { paper, assets } = upload && isWordFile(upload)
           ? await compileWordIntoPaper({
               bytes,
               filename,
@@ -556,10 +557,13 @@ export function App() {
         );
 
         // The paper is already open; a failed save must never take it away
-        void saveCompiledPaper(paper, assets).catch((err) => {
-          console.error('Saving the paper failed', err);
-          setErrorMessage(describeSaveFailure(err));
-        });
+        void saveCompiledPaper(paper, assets).then(
+          () => (upload && paper.sourceType !== 'arxiv' ? saveOriginal(paper.id, upload) : undefined),
+          (err) => {
+            console.error('Saving the paper failed', err);
+            setErrorMessage(describeSaveFailure(err));
+          }
+        );
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'This file could not be read.';
         setErrorMessage(msg);
@@ -572,7 +576,7 @@ export function App() {
   const handleUploadFile = useCallback(
     async (file: File) => {
       const buffer = await file.arrayBuffer();
-      await runCompilationPipeline(buffer, file.name, 'pdf', file.name, isWordFile(file));
+      await runCompilationPipeline(buffer, file.name, 'pdf', file.name, file);
     },
     [runCompilationPipeline]
   );
