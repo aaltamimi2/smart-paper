@@ -36,9 +36,14 @@ jobs:
       - run: npm run build
 
   browser:
-    name: Browser tests
+    name: Browser tests ${{ matrix.shard }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2']
+        repeat: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,11 +54,13 @@ jobs:
       - run: npm install --global "$BUN" && bun install --frozen-lockfile
       - run: npx playwright install --only-shell chromium
       - run: npm run test:browser
+        env:
+          SHARD: ${{ matrix.shard }}
       - name: Keep pictures of what failed
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: failures
+          name: failures-${{ strategy.job-index }}
           path: test/browser/.failures
           include-hidden-files: true
           if-no-files-found: ignore

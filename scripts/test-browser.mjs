@@ -21,5 +21,8 @@ function run(command, args) {
 
 fs.rmSync(path.join(folder, '.failures'), { recursive: true, force: true });
 run(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'warn']);
+// GitHub splits the files over several machines, SHARD being 1/2 on the first of two
+const shard = process.env.SHARD ? [`--test-shard=${process.env.SHARD}`] : [];
 // The tests mostly wait for a voice, so more files run at once than there are cores
-run(process.execPath, ['--disable-warning=ExperimentalWarning', '--test', '--test-force-exit', '--test-reporter=spec', '--test-concurrency=4', ...chosen.map((f) => path.join(folder, f))]);
+const options = ['--disable-warning=ExperimentalWarning', '--test-force-exit', '--test-reporter=spec', '--test-concurrency=4', ...shard];
+run(process.execPath, ['--test', ...options, ...chosen.map((f) => path.join(folder, f))]);

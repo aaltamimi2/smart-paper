@@ -67,10 +67,16 @@ export class Screen {
     assert.deepEqual({ passage, word }, { passage: expected.passage, word: expected.word }, message);
   }
 
+  /** The page may still be on its way, but not for long */
   async assertVisible(message) {
-    const spot = await this.spot();
-    // Equations have no word to look for
-    assert(spot.word < 0 || spot.isVisible, message);
+    const end = Date.now() + 3000;
+    for (;;) {
+      const spot = await this.spot();
+      // Equations have no word to look for
+      if (spot.word < 0 || spot.isVisible) return;
+      assert(Date.now() < end, message);
+      await this.wait(100);
+    }
   }
 
   async isPlaying() {

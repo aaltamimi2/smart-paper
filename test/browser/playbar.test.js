@@ -46,15 +46,20 @@ async function assertLineInTheClear(screen, when, ms = 5000) {
       await new Promise((resolve) => setTimeout(resolve, 90));
       const lit = document.querySelector('.is-word') ?? document.querySelector('.rd-equation.is-active');
       if (!lit) continue;
-      const word = lit.getBoundingClientRect();
+      // A word with hyphens can stand on two lines
+      const lines = [...lit.getClientRects()];
       const bar = document.querySelector('.transport-bar').getBoundingClientRect();
       const view = document.querySelector('.rd-scroll, .vd-scroll').getBoundingClientRect();
-      const isBehind = word.right > bar.left && word.left < bar.right && word.bottom > bar.top + 2 && word.top < bar.bottom - 2;
-      const isOff = word.bottom < view.top + 56 || word.top > view.bottom;
+      // The room above and below the letters may touch the bar
+      const isBehind = lines.some(({ left, right, top, bottom, height }) => {
+        const room = height * 0.2;
+        return right > bar.left && left < bar.right && bottom - room > bar.top && top + room < bar.bottom;
+      });
+      const isOff = lines.every(({ top, bottom }) => bottom < view.top + 56 || top > view.bottom);
       found.looks++;
       if (isBehind || isOff) {
         found.hidden++;
-        found.example = { isBehind, isOff, word: [word.top, word.bottom], bar: [bar.top, bar.bottom] };
+        found.example = { isBehind, isOff, word: lines.map(({ top, bottom }) => [top, bottom]), bar: [bar.top, bar.bottom] };
       }
     }
     return found;
