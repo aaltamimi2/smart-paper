@@ -9,43 +9,56 @@ const BAR = 64;
 
 type Away = 'above' | 'below' | null;
 
+/** Decides where the page goes when the voice moves, and takes it there. */
+export interface Camera {
+  /** `cut` goes there at once, as when the page was laid out again. `force` goes there even if the line is in view. */
+  frame: (box: HTMLElement, line: HTMLElement, block: HTMLElement | null | undefined, how: { force: boolean; cut: boolean }) => void;
+  /** Lets go of the page, because the reader took hold of it */
+  release?: () => void;
+}
+
+const pageTurner: Camera = {
+  frame(box, spoken, figure, { force }) {
+    const view = box.getBoundingClientRect();
+    const line = spoken.getBoundingClientRect();
+    const block = figure?.getBoundingClientRect();
+    const top = line.top - view.top;
+    const bottom = line.bottom - view.top;
+
+    let target: number | null = null;
+    if (block) {
+      // A figure and its caption are shown together, or as much of the figure as fits
+      const room = view.height - BAR;
+      const inView = block.top >= view.top + BAR && block.bottom <= view.bottom;
+      if (block.height <= room) {
+        if (!inView || force) target = block.top - view.top - BAR - (room - block.height) / 2;
+      } else if (force || top < BAR || bottom > view.height) target = bottom - view.height * 0.94;
+    } else if (force || top < BAR || bottom > view.height * BOTTOM) {
+      target = top - view.height * REST;
+    }
+    if (target === null || Math.abs(target) < 2) return;
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const far = Math.abs(target) > view.height * 2;
+    box.scrollTo({ top: box.scrollTop + target, behavior: calm || far ? 'auto' : 'smooth' });
+  },
+};
+
 /**
  * Keeps the voice in view, until the reader scrolls away to look at something else. Then the page
  * stays where they put it until they ask to go back.
  */
-export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, paperId: string) {
+export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, paperId: string, camera: Camera = pageTurner) {
   const following = useRef(true);
   const spoken = useRef<{ line: HTMLElement; block?: HTMLElement | null } | null>(null);
   const [away, setAway] = useState<Away>(null);
 
   const place = useCallback(
-    (force: boolean) => {
+    (force: boolean, cut = false) => {
       const box = scroller.current;
       const now = spoken.current;
-      if (!box || !now?.line.isConnected) return;
-      const view = box.getBoundingClientRect();
-      const line = now.line.getBoundingClientRect();
-      const block = now.block?.getBoundingClientRect();
-      const top = line.top - view.top;
-      const bottom = line.bottom - view.top;
-
-      let target: number | null = null;
-      if (block) {
-        // A figure and its caption are shown together, or as much of the figure as fits
-        const room = view.height - BAR;
-        const inView = block.top >= view.top + BAR && block.bottom <= view.bottom;
-        if (block.height <= room) {
-          if (!inView || force) target = block.top - view.top - BAR - (room - block.height) / 2;
-        } else if (force || top < BAR || bottom > view.height) target = bottom - view.height * 0.94;
-      } else if (force || top < BAR || bottom > view.height * BOTTOM) {
-        target = top - view.height * REST;
-      }
-      if (target === null || Math.abs(target) < 2) return;
-      const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const far = Math.abs(target) > view.height * 2;
-      box.scrollTo({ top: box.scrollTop + target, behavior: calm || far ? 'auto' : 'smooth' });
+      if (box && now?.line.isConnected) camera.frame(box, now.line, now.block, { force, cut });
     },
-    [scroller]
+    [camera, scroller]
   );
 
   const updateAway = useCallback(() => {
@@ -84,6 +97,7 @@ export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, pape
     if (!box) return;
     const leave = () => {
       following.current = false;
+      camera.release?.();
     };
     const onKey = (e: KeyboardEvent) => {
       if (['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown'].includes(e.key)) leave();
@@ -105,7 +119,7 @@ export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, pape
       }, 1500);
     };
     // Turning the phone or changing the text size moves every line
-    const resized = new ResizeObserver(() => following.current && place(false));
+    const resized = new ResizeObserver(() => following.current && place(false, true));
     resized.observe(box);
     if (box.firstElementChild) resized.observe(box.firstElementChild);
     box.addEventListener('wheel', leave, { passive: true });
@@ -115,6 +129,7 @@ export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, pape
     box.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       window.clearTimeout(settled);
+      camera.release?.();
       resized.disconnect();
       box.removeEventListener('wheel', leave);
       box.removeEventListener('touchmove', leave);
@@ -122,7 +137,7 @@ export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, pape
       box.removeEventListener('keydown', onKey);
       box.removeEventListener('scroll', onScroll);
     };
-  }, [place, resume, scroller, updateAway]);
+  }, [camera, place, resume, scroller, updateAway]);
 
   return { away, returnToVoice, resume, follow };
 }
