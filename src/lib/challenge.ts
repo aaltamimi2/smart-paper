@@ -1,41 +1,55 @@
 import type { PaperDocument } from '../types/paper';
+import { toDay } from './shelves.ts';
 
-/** Papers on the Read shelf that were finished in a year, latest first. */
-export function readInYear(papers: PaperDocument[], year: number): PaperDocument[] {
+/** Challenges that began before their January 1. They run from this day to the end of their year. */
+const EARLY_STARTS: Record<number, string> = { 2027: '2026-12-24' };
+
+/** The first day that counts toward a year's challenge, as YYYY-MM-DD. */
+export function challengeStart(year: number): string {
+  return EARLY_STARTS[year] ?? `${year}-01-01`;
+}
+
+/** The one year's challenge that a finishing day counts toward. */
+export function challengeOf(day: string): number {
+  const year = Number(day.slice(0, 4));
+  return day >= challengeStart(year + 1) ? year + 1 : year;
+}
+
+/** Papers on the Read shelf that count toward a year's challenge, latest first. */
+export function readForYear(papers: PaperDocument[], year: number): PaperDocument[] {
   return papers
-    .filter((p) => p.shelf === 'read' && p.finishedOn?.startsWith(`${year}-`))
+    .filter((p) => p.shelf === 'read' && p.finishedOn && challengeOf(p.finishedOn) === year)
     .sort((a, b) => (b.finishedOn as string).localeCompare(a.finishedOn as string));
 }
 
 /** The year whose challenge to show. In December without a goal, next year is the one worth planning. */
 export function challengeYear(goals: Record<number, number>, today: Date): number {
-  const year = today.getFullYear();
-  return today.getMonth() === 11 && !goals[year] ? year + 1 : year;
+  const year = challengeOf(toDay(today));
+  return today.getMonth() === 11 && year === today.getFullYear() && !goals[year] ? year + 1 : year;
 }
 
 export interface ChallengeStatus {
   percent: number;
   daysLeft: number;
-  /** Papers read beyond (or short of) an even pace through the year */
+  /** Papers read beyond (or short of) an even pace through the challenge */
   ahead: number;
-  /** 0..1 of the year that has passed */
+  /** 0..1 of the challenge that has passed */
   yearFraction: number;
   headline: string;
   hint: string;
 }
 
-function dayNumber(year: number, month: number, day: number): number {
-  return Math.round(Date.UTC(year, month, day) / 86_400_000);
+function dayNumber(day: string): number {
+  return Math.round(Date.parse(day) / 86_400_000);
 }
 
 const papersWord = (n: number) => `${n} paper${n === 1 ? '' : 's'}`;
 
-/** How a year's goal is going, for the current year. */
-export function challengeStatus(target: number, read: number, today: Date): ChallengeStatus {
-  const year = today.getFullYear();
-  const start = dayNumber(year, 0, 1);
-  const days = dayNumber(year + 1, 0, 1) - start;
-  const day = dayNumber(year, today.getMonth(), today.getDate()) - start + 1;
+/** How a year's goal is going, once its challenge has started. */
+export function challengeStatus(year: number, target: number, read: number, today: Date): ChallengeStatus {
+  const start = dayNumber(challengeStart(year));
+  const days = dayNumber(`${year + 1}-01-01`) - start;
+  const day = dayNumber(toDay(today)) - start + 1;
   const daysLeft = days - day;
   const ahead = read - Math.floor((target * day) / days);
   const toGo = Math.max(0, target - read);
