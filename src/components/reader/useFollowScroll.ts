@@ -12,6 +12,8 @@ const REST = 0.2;
 const BAR = 64;
 
 type Away = 'above' | 'below' | null;
+/** Told when the voice goes out of view, with the way back to it, and when it is in view again (null) */
+export type OnAway = (wayBack: { away: 'above' | 'below'; returnToVoice: () => void } | null) => void;
 
 /** Decides where the page goes when the voice moves, and takes it there. */
 export interface Camera {
@@ -85,7 +87,11 @@ function showPlace(box: HTMLElement, { block, offset }: PagePlace): boolean {
  * Keeps the voice in view, until the reader scrolls away to look at something else. Then the page
  * stays where they put it until they ask to go back, also when they leave the paper and return.
  */
-export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, player: PaperPlayer, camera: Camera = pageTurner) {
+export function useFollowScroll(
+  scroller: RefObject<HTMLDivElement | null>,
+  player: PaperPlayer,
+  { camera = pageTurner, onAway }: { camera?: Camera; onAway?: OnAway } = {}
+) {
   const following = useRef(true);
   const spoken = useRef<{ line: HTMLElement; block?: HTMLElement | null } | null>(null);
   const [away, setAway] = useState<Away>(null);
@@ -136,6 +142,12 @@ export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, play
     resume();
     place(true);
   }, [place, resume]);
+
+  useEffect(() => {
+    if (!away || !onAway) return;
+    onAway({ away, returnToVoice });
+    return () => onAway(null);
+  }, [away, onAway, returnToVoice]);
 
   /** After a jump of the voice. A place that came with the jump, from another device, goes first. */
   const voiceJumped = useCallback(() => {
