@@ -3,6 +3,7 @@ import { attr, classes, ELEMENT, find, has, isInvisible, isMath, kids, leaves, t
 import { pairFloats } from './floatPairs.ts';
 import { cellText, isGrid, plainCell, readHtmlTable } from './htmlTable.ts';
 import type { PdfPageText } from './pdfLayout.ts';
+import { allAtOnce, type Steps } from './steps.ts';
 
 /**
  * Reads arXiv's own HTML version of a paper (made from the LaTeX source by LaTeXML).
@@ -351,11 +352,11 @@ class PageReader {
 
   /* -------------------------------------------------------------- blocks */
 
-  flow(parent: Node, ctx: Context): void {
-    for (const n of kids(parent)) this.visit(n, ctx);
+  *flow(parent: Node, ctx: Context): Steps<void> {
+    for (const n of kids(parent)) yield* this.visit(n, ctx);
   }
 
-  visit(n: Node, ctx: Context): void {
+  *visit(n: Node, ctx: Context): Steps<void> {
     if (n.nodeType === TEXT) {
       this.add(n, ctx);
       return;
@@ -378,14 +379,14 @@ class PageReader {
       this.flushPrefix(ctx);
       return this.readEquation(n, ctx);
     }
-    if (isFloat(n)) return this.readFloat(n, ctx);
-    if (isTabular(n)) return this.readTabular(n, ctx);
+    if (isFloat(n)) return yield* this.readFloat(n, ctx);
+    if (isTabular(n)) return yield* this.readTabular(n, ctx);
     if (isListing(n)) return this.readListing(n, ctx);
     if (has(n, 'ltx_title') || /^h[1-6]$/.test(t)) return this.readTitle(n, ctx);
-    if (t === 'li' || t === 'dt' || t === 'dd' || has(n, 'ltx_item')) return this.readItem(n, ctx);
+    if (t === 'li' || t === 'dt' || t === 'dd' || has(n, 'ltx_item')) return yield* this.readItem(n, ctx);
 
     if (has(n, 'ltx_abstract')) {
-      this.flow(n, ctx);
+      yield* this.flow(n, ctx);
       this.endUnit(ctx);
       for (const note of this.thanks.splice(0)) this.push(note, ctx);
       this.unit++;
@@ -396,26 +397,27 @@ class PageReader {
       const title = find(n, (k) => has(k, 'ltx_title'))[0];
       const name = title && parentOf(title) === n ? (title.textContent || '').replace(/\s+/g, ' ').trim() : '';
       const inner = { ...ctx, back: ctx.back || has(n, 'ltx_acknowledgements') || BACK_MATTER.test(name) };
-      this.flow(n, inner);
+      yield* this.flow(n, inner);
       this.endUnit(inner);
       return;
     }
     if (has(n, 'ltx_para')) {
+      yield;
       // The notes of a paragraph follow it, also when a displayed equation cuts it in two
       this.endUnit(ctx);
-      this.flow(n, ctx);
+      yield* this.flow(n, ctx);
       this.endUnit(ctx);
       return;
     }
     if (isPlainBlock(n)) {
       if (!(n.textContent || '').trim()) return;
       this.flush(ctx);
-      this.flow(n, ctx);
+      yield* this.flow(n, ctx);
       this.flush(ctx);
       return;
     }
     // Inline text, unless a display hides inside it (a theorem's italics around its equations)
-    if (!isMath(n) && !isNote(n) && find(n, (k) => isNote(k) || BREAKS_TEXT(k)).some((k) => !isNote(k))) this.flow(n, ctx);
+    if (!isMath(n) && !isNote(n) && find(n, (k) => isNote(k) || BREAKS_TEXT(k)).some((k) => !isNote(k))) yield* this.flow(n, ctx);
     else this.add(n, ctx);
   }
 
@@ -447,14 +449,14 @@ class PageReader {
     }
   }
 
-  private readItem(n: Node, ctx: Context): void {
+  private *readItem(n: Node, ctx: Context): Steps<void> {
     this.endUnit(ctx);
     const mark = kids(n).find((k) => has(k, 'ltx_tag'));
     const inList = tag(n) !== 'dd';
     let label = mark ? PageReader.tidy(this.inline(mark, ctx.notes)) : '';
     if (!/[\p{L}\d]/u.test(label.replace(/\\[a-zA-Z]+/g, ''))) label = inList ? '•' : '';
     if (label) this.prefix += `${label} `;
-    for (const k of kids(n)) if (k !== mark) this.visit(k, ctx);
+    for (const k of kids(n)) if (k !== mark) yield* this.visit(k, ctx);
     // A term waits for its description
     if (tag(n) === 'dt') this.flush(ctx);
     else {
@@ -463,14 +465,14 @@ class PageReader {
     }
   }
 
-  private readTabular(n: Node, ctx: Context): void {
+  private *readTabular(n: Node, ctx: Context): Steps<void> {
     const rows = find(n, (k) => has(k, 'ltx_tr') || tag(k) === 'tr');
     const cells = rows.map((r) => kids(r).filter((c) => has(c, 'ltx_td', 'ltx_th') || ['td', 'th'].includes(tag(c))));
     // A table with one column is a box around ordinary paragraphs
     if (cells.every((c) => c.length <= 1) && countWords(n.textContent || '') >= 12) {
       for (const c of cells.flat()) {
         this.flush(ctx);
-        this.flow(c, ctx);
+        yield* this.flow(c, ctx);
         this.flush(ctx);
       }
       return;
@@ -480,7 +482,7 @@ class PageReader {
     if (countWords(n.textContent || '') >= 8 * full.length) {
       for (const c of full) {
         this.flush(ctx);
-        this.flow(c, ctx);
+        yield* this.flow(c, ctx);
         this.flush(ctx);
       }
       return;
@@ -542,13 +544,13 @@ class PageReader {
 
   /* -------------------------------------------------------------- figures */
 
-  private readFloat(n: Node, ctx: Context): void {
+  private *readFloat(n: Node, ctx: Context): Steps<void> {
     const captions = find(n, (k) => has(k, 'ltx_caption') || tag(k) === 'figcaption');
     if (!captions.length) {
       // Not a figure but a framed text that was allowed to float
       if (find(n, (k) => has(k, 'ltx_p') || isTabular(k)).some((k) => !isTabular(k) && countWords(k.textContent || '') >= 12)) {
         this.flush(ctx);
-        this.flow(n, ctx);
+        yield* this.flow(n, ctx);
         this.flush(ctx);
         return;
       }
@@ -556,6 +558,7 @@ class PageReader {
       this.mark(n, FLOATS);
       return;
     }
+    yield;
     const at = this.pieces.length;
     const notes: ReadingBlock[] = [];
     const refs: string[] = [];
@@ -720,7 +723,7 @@ class PageReader {
 
   /* -------------------------------------------------------------- whole page */
 
-  read(article: Node): ReadingBlock[] {
+  *read(article: Node): Steps<ReadingBlock[]> {
     const ctx: Context = { back: false, notes: [] };
     const top = kids(article);
     const title = top.findIndex((k) => has(k, 'ltx_title_document'));
@@ -732,7 +735,7 @@ class PageReader {
       if (lead.includes(k)) continue;
       // Lists of a collaboration's members follow the references
       if (has(k, 'ltx_bibliography')) ctx.back = true;
-      this.visit(k, has(k, 'ltx_section', 'ltx_appendix') ? { ...ctx, back: false } : ctx);
+      yield* this.visit(k, has(k, 'ltx_section', 'ltx_appendix') ? { ...ctx, back: false } : ctx);
     }
     this.endUnit(ctx);
     if (this.thanks.length) {
@@ -756,15 +759,19 @@ const setAside = new WeakMap<ReadingDocument, string>();
 const parentOf = (n: Node): Node => n.parentNode as Node;
 
 /** Reads arXiv's HTML. `parse` is only needed where the browser's DOMParser is missing. */
-export function parseArxivHtml(html: string, parse?: (html: string) => Document): ReadingDocument {
+export const parseArxivHtml = (html: string, parse?: (html: string) => Document): ReadingDocument => allAtOnce(arxivHtmlSteps(html, parse));
+
+export function* arxivHtmlSteps(html: string, parse?: (html: string) => Document): Steps<ReadingDocument> {
   const doc = parse ? parse(html) : new DOMParser().parseFromString(html, 'text/html');
+  yield;
   const root = doc.documentElement as Node;
   const article = find(root, (n) => has(n, 'ltx_document'))[0];
   if (!article) {
     return { title: '', authors: '', blocks: [], references: [], audit: { source: 'arxiv-html', totalWords: 0, readWords: 0, leftOut: {}, unaccounted: 0 } };
   }
   const reader = new PageReader();
-  const blocks = reader.read(article);
+  const blocks = yield* reader.read(article);
+  yield;
   const audit: ReadingDocument['audit'] = { source: 'arxiv-html', totalWords: 0, readWords: 0, leftOut: {}, unaccounted: 0 };
   const aside: string[] = [];
   leaves(article, (leaf) => {
@@ -778,6 +785,7 @@ export function parseArxivHtml(html: string, parse?: (html: string) => Document)
     else audit.unaccounted += words;
     if (role && role !== READ && role !== 'references' && !isMath(leaf)) aside.push(leaf.textContent || '');
   });
+  yield;
   const references = find(article, (n) => has(n, 'ltx_bibitem'))
     .map((n) => (n.textContent || '').replace(/\s+/g, ' ').replace(/^(\[[^\]]*\])\s*/, '$1 ').trim())
     .filter(Boolean);

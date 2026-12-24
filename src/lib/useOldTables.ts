@@ -2,6 +2,9 @@ import { useEffect, useRef } from 'react';
 import type { PaperDocument } from '../types/paper';
 import { nextWithoutTables, readOldTables, type OldPaperFile } from './oldTables';
 
+/** Between two pieces of the work, so that the page stays quick to scroll and tap */
+const REST_MS = 12;
+const WHILE_PLAYING_MS = 1000;
 const FIRST_WAIT_MS = 8000;
 const BETWEEN_MS = 5000;
 /** A download that failed may work a little later */
@@ -28,22 +31,27 @@ export function useOldTables(options: Options): void {
     if (!options.enabled) return;
     let timer = 0;
     let stopped = false;
+    const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+    // Reading a page takes the processor away from the voice and its highlighting
+    const rest = async () => {
+      await wait(REST_MS);
+      while (latest.current.isPlaying()) await wait(WHILE_PLAYING_MS);
+    };
     const next = async () => {
       const { papers, openPaperId, isPlaying, getIdToken, download } = latest.current;
       const isComputer = window.matchMedia('(pointer: fine)').matches;
       const open = papers.filter((p) => p.id === openPaperId);
-      // Reading a page takes the processor away from the voice and its highlighting
       const paper = document.hidden || isPlaying() ? undefined : nextWithoutTables(isComputer ? [...open, ...papers] : open);
-      let wait = BETWEEN_MS;
+      let pause = BETWEEN_MS;
       if (paper) {
         try {
-          await readOldTables(paper, await getIdToken(), download);
+          await readOldTables(paper, await getIdToken(), download, rest);
         } catch (err) {
           console.warn('The tables of an older paper could not be read yet', err);
-          wait = AFTER_FAILURE_MS;
+          pause = AFTER_FAILURE_MS;
         }
       }
-      if (!stopped) timer = window.setTimeout(next, wait);
+      if (!stopped) timer = window.setTimeout(next, pause);
     };
     timer = window.setTimeout(next, FIRST_WAIT_MS);
     return () => {

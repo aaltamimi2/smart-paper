@@ -2,13 +2,14 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { CompileProgress, MathMode, PaperAssetRecord, PaperDocument, PaperSegment, TableText } from '../types/paper';
 import { MAX_STORED_PAGES } from './pictureKeys';
-import { assignPages, findArxivId, htmlLooksComplete, parseArxivHtml } from './reading/arxivHtml';
+import { arxivHtmlSteps, assignPages, findArxivId, htmlLooksComplete } from './reading/arxivHtml';
 import type { ReadingBlock, ReadingDocument } from './reading/blocks';
 import { checkTables } from './reading/htmlTable';
 import { readPageItems } from './reading/pdfItems';
 import { isSamePicture, matchTables } from './reading/matchTables';
-import { readPdfLayout, type PdfPageText } from './reading/pdfLayout';
+import { pdfLayoutSteps, type PdfPageText } from './reading/pdfLayout';
 import { bandsIn, buildScript, planCrops, type Crop } from './reading/script';
+import { breathe, inSteps } from './reading/steps';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -63,9 +64,11 @@ export async function compilePdfIntoPaper(params: CompileParams): Promise<{ pape
     const keepPage = n <= MAX_STORED_PAGES || needed.has(`page_${n}`);
     if (!own.length && !keepPage) continue;
     const record = (assetKey: string, kind: PaperAssetRecord['kind'], image: Picture): PaperAssetRecord => ({ ownerId: params.ownerId, paperId, assetKey, kind, pageNumber: n, createdAt: Date.now(), ...image });
-    const canvas = await renderPage(pdf, n, own.length ? PICTURE_PAGE_WIDTH : 1000);
+    const drawn = await renderPage(pdf, n, own.length ? PICTURE_PAGE_WIDTH : 1000);
+    const { canvas } = drawn;
     for (const crop of own) {
-      const piece = cutOut(canvas, crop);
+      await breathe();
+      const piece = cutOut(drawn, crop);
       if (!piece) continue;
       cut.set(crop.assetKey, piece);
       assets.push(record(crop.assetKey, crop.kind, piece.picture));
@@ -109,51 +112,56 @@ export async function compilePdfIntoPaper(params: CompileParams): Promise<{ pape
   return { paper, assets };
 }
 
-async function openPdf(bytes: ArrayBuffer, onPage?: (n: number, of: number) => void): Promise<{ pdf: pdfjsLib.PDFDocumentProxy; pages: PdfPageText[] }> {
-  const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(bytes) }).promise;
+async function openPdf(bytes: ArrayBuffer, onPage?: (n: number, of: number) => void | Promise<void>): Promise<{ pdf: pdfjsLib.PDFDocumentProxy; pages: PdfPageText[] }> {
+  // Letters are drawn as shapes. Otherwise PDF.js adds every font of the PDF to our own page, and each
+  // time Safari lays out all the text of the open paper again, which takes it half a second.
+  const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(bytes), disableFontFace: true }).promise;
   const pages: PdfPageText[] = [];
   for (let n = 1; n <= pdf.numPages; n++) {
     const page = await pdf.getPage(n);
     pages.push(await readPageItems(page, pdfjsLib.OPS));
     page.cleanup();
-    onPage?.(n, pdf.numPages);
+    await onPage?.(n, pdf.numPages);
   }
   return { pdf, pages };
 }
 
 /** The paper in reading order: from arXiv's HTML where there is a good one, else from the PDF */
-async function readPages(pages: PdfPageText[], source: Pick<CompileParams, 'sourceType' | 'sourceRef' | 'idToken'>, onArxiv?: (id: string) => void) {
-  const fromPdf = readPdfLayout(pages);
+async function readPages(pages: PdfPageText[], source: Pick<CompileParams, 'sourceType' | 'sourceRef' | 'idToken'>, onArxiv?: (id: string) => void, rest = breathe) {
+  const fromPdf = await inSteps(pdfLayoutSteps(pages), rest);
   const arxivId = findArxivId(pages) ?? (source.sourceType === 'arxiv' ? arxivIdFrom(source.sourceRef) : null);
   if (!arxivId) return { doc: fromPdf, arxivId };
   onArxiv?.(arxivId);
-  return { doc: (await readFromArxiv(arxivId, fromPdf, pages, source.idToken)) ?? fromPdf, arxivId };
+  return { doc: (await readFromArxiv(arxivId, fromPdf, pages, source.idToken, rest)) ?? fromPdf, arxivId };
 }
 
 /**
  * Reads the tables of a paper that was added before tables were read. Every table of `segments` gets an
  * answer, null when its cells can't be read with certainty. Nothing else about the paper changes.
+ * The reader may be using the page, so the work is done in small pieces, with `rest` between them.
  */
 export async function readTablesAgain(
   source: Pick<CompileParams, 'pdfBytes' | 'sourceType' | 'sourceRef' | 'idToken'>,
-  segments: PaperSegment[]
+  segments: PaperSegment[],
+  rest: () => Promise<void>
 ): Promise<{ id: string; table: TableText | null }[]> {
-  const { pdf, pages } = await openPdf(source.pdfBytes);
+  const { pdf, pages } = await openPdf(source.pdfBytes, rest);
   try {
-    const { doc } = await readPages(pages, source);
+    const { doc: whole } = await readPages(pages, source, undefined, rest);
+    await rest();
+    const doc = { ...whole, references: [], blocks: whole.blocks.filter((b) => b.kind === 'table' || b.cells) };
     const fresh = buildScript(doc, { skipBackMatter: false }).segments;
     const planned = [...planCrops(doc)];
     const found = matchTables(segments, fresh);
     // The rows' places count only in a picture that was cut from the same part of the page
     const same = planned.filter(([, crop]) => found.some(({ old, now }) => now?.table && now.assetKey === crop.assetKey && isSamePicture(old, now)));
-    const cut = new Map<string, Cut>();
-    for (const n of new Set(same.map(([, crop]) => crop.page))) {
-      const canvas = await renderPage(pdf, n, PICTURE_PAGE_WIDTH);
-      for (const [, crop] of same) {
-        const piece = crop.page === n && cutOut(canvas, crop);
-        if (piece) cut.set(crop.assetKey, piece);
-      }
-      release(canvas);
+    const cut = new Map<string, Span>();
+    for (const [, crop] of same) {
+      await rest();
+      const drawn = await renderPage(pdf, crop.page, PICTURE_PAGE_WIDTH, crop.box);
+      const ink = inkIn(drawn, crop);
+      if (ink) cut.set(crop.assetKey, ink);
+      release(drawn.canvas);
     }
     placeRows(fresh, same, cut);
     return found.map(({ old, now }) => ({ id: old.id, table: now?.table ?? null }));
@@ -167,16 +175,20 @@ function arxivIdFrom(ref: string): string | null {
 }
 
 /** The paper as arXiv's HTML gives it, or null when there is none or it doesn't match the PDF. */
-async function readFromArxiv(id: string, fromPdf: ReadingDocument, pages: PdfPageText[], idToken: string): Promise<ReadingDocument | null> {
+async function readFromArxiv(id: string, fromPdf: ReadingDocument, pages: PdfPageText[], idToken: string, rest: () => Promise<void>): Promise<ReadingDocument | null> {
   try {
     const resp = await fetch(`/api/arxiv-html?id=${encodeURIComponent(id)}`, {
       headers: { Authorization: `Bearer ${idToken}` },
       signal: AbortSignal.timeout(30000),
     });
     if (!resp.ok) return null;
-    const html = parseArxivHtml(await resp.text());
+    const html = await inSteps(arxivHtmlSteps(await resp.text()), rest);
+    await rest();
     if (!htmlLooksComplete(html, fromPdf).ok) return null;
-    const doc = checkTables(assignPages(html, fromPdf), fromPdf, pages);
+    await rest();
+    const placed = assignPages(html, fromPdf);
+    await rest();
+    const doc = await inSteps(checkTables(placed, fromPdf, pages), rest);
     return {
       ...doc,
       title: doc.title || fromPdf.title,
@@ -193,9 +205,21 @@ async function readFromArxiv(id: string, fromPdf: ReadingDocument, pages: PdfPag
 
 export type Picture = Pick<PaperAssetRecord, 'dataUrl' | 'width' | 'height'>;
 
-async function renderPage(pdf: pdfjsLib.PDFDocumentProxy, n: number, targetWidth: number): Promise<HTMLCanvasElement> {
+/** A page, or a strip of it that starts `above` pixels down a page of `height` pixels */
+interface Drawn {
+  canvas: HTMLCanvasElement;
+  above: number;
+  height: number;
+}
+
+/** Draws a page, or only the strip of it that `box` lies in */
+async function renderPage(pdf: pdfjsLib.PDFDocumentProxy, n: number, targetWidth: number, box: Crop['box'] = [0, 0, 1, 1]): Promise<Drawn> {
   const page = await pdf.getPage(n);
-  const viewport = page.getViewport({ scale: targetWidth / page.getViewport({ scale: 1 }).width });
+  const scale = targetWidth / page.getViewport({ scale: 1 }).width;
+  const height = Math.round(page.getViewport({ scale }).height);
+  const above = Math.max(0, Math.floor(box[1] * height));
+  const strip = Math.min(height - above, Math.ceil(box[3] * height) + 1);
+  const viewport = page.getViewport({ scale, offsetY: -above });
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('This browser could not draw the page.');
@@ -204,7 +228,7 @@ async function renderPage(pdf: pdfjsLib.PDFDocumentProxy, n: number, targetWidth
   for (let done = false; !done; ) {
     // Setting the size also clears what was drawn
     canvas.width = Math.round(viewport.width);
-    canvas.height = Math.round(viewport.height);
+    canvas.height = strip;
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     const task = page.render({ canvasContext: ctx, viewport, intent: document.hidden ? 'print' : 'display' });
@@ -223,7 +247,7 @@ async function renderPage(pdf: pdfjsLib.PDFDocumentProxy, n: number, targetWidth
       .finally(() => document.removeEventListener('visibilitychange', onHide));
   }
   page.cleanup();
-  return canvas;
+  return { canvas, above, height };
 }
 
 /** Phones run out of canvas memory unless it is given back at once */
@@ -232,15 +256,23 @@ export function release(canvas: HTMLCanvasElement): void {
   canvas.height = 0;
 }
 
-/** A picture with the part of the page's height that it shows, as fractions from the top */
-interface Cut {
-  picture: Picture;
+/** The part of a page's height that a picture shows, as fractions from the top */
+interface Span {
   top: number;
   bottom: number;
 }
 
+/** Where the ink of a crop is on the canvas, with a little white around it */
+interface Ink extends Span {
+  box: [x: number, y: number, width: number, height: number];
+}
+
+interface Cut extends Span {
+  picture: Picture;
+}
+
 /** Tells a table's rows where they stand in its picture */
-function placeRows(segments: PaperSegment[], planned: [ReadingBlock, Crop][], cut: Map<string, Cut>): void {
+function placeRows(segments: PaperSegment[], planned: [ReadingBlock, Crop][], cut: Map<string, Span>): void {
   for (const [block, { assetKey }] of planned) {
     const bands = block.cells?.pageBands;
     const piece = cut.get(assetKey);
@@ -249,13 +281,18 @@ function placeRows(segments: PaperSegment[], planned: [ReadingBlock, Crop][], cu
   }
 }
 
-function cutOut(page: HTMLCanvasElement, crop: Crop): Cut | null {
-  const ctx = page.getContext('2d', { willReadFrequently: true });
+function cutOut(drawn: Drawn, crop: Crop): Cut | null {
+  const ink = inkIn(drawn, crop);
+  return ink && { picture: toPicture(drawn.canvas, ...ink.box, 1600, 0.88), top: ink.top, bottom: ink.bottom };
+}
+
+function inkIn({ canvas, above, height: pageHeight }: Drawn, crop: Crop): Ink | null {
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
-  const x = Math.max(0, Math.floor(crop.box[0] * page.width));
-  const y = Math.max(0, Math.floor(crop.box[1] * page.height));
-  const w = Math.min(page.width - x, Math.ceil(crop.box[2] * page.width));
-  const h = Math.min(page.height - y, Math.ceil(crop.box[3] * page.height));
+  const x = Math.max(0, Math.floor(crop.box[0] * canvas.width));
+  const y = Math.max(0, Math.floor(crop.box[1] * pageHeight) - above);
+  const w = Math.min(canvas.width - x, Math.ceil(crop.box[2] * canvas.width));
+  const h = Math.min(canvas.height - y, Math.ceil(crop.box[3] * pageHeight));
   if (w < 8 || h < 8) return null;
 
   // Trim the white around the drawing
@@ -279,9 +316,9 @@ function cutOut(page: HTMLCanvasElement, crop: Crop): Cut | null {
   const cy = Math.max(0, top - pad);
   const height = Math.min(h, bottom + pad) - cy;
   return {
-    picture: toPicture(page, x + cx, y + cy, Math.min(w, right + pad) - cx, height, 1600, 0.88),
-    top: (y + cy) / page.height,
-    bottom: (y + cy + height) / page.height,
+    box: [x + cx, y + cy, Math.min(w, right + pad) - cx, height],
+    top: (above + y + cy) / pageHeight,
+    bottom: (above + y + cy + height) / pageHeight,
   };
 }
 

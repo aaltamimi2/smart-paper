@@ -3,6 +3,7 @@ import type { Box, ReadingBlock, ReadingDocument, TableCells } from './blocks.ts
 import { attr, classes, ELEMENT, find, has, isMath, kids, tag } from './dom.ts';
 import type { PdfPageText, PdfTextItem } from './pdfLayout.ts';
 import { withLaterHeadings } from './pdfTable.ts';
+import type { Steps } from './steps.ts';
 
 /**
  * Reads the tables of arXiv's HTML and checks them against the printed page.
@@ -162,17 +163,17 @@ export function plainCell(text: string): string {
 /* ------------------------------------------------------------------ checking against the page */
 
 /** Gives every table the cells that agree with the printed page: from the HTML, else from the PDF, else none */
-export function checkTables(html: ReadingDocument, pdf: ReadingDocument, pages: PdfPageText[]): ReadingDocument {
+export function* checkTables(html: ReadingDocument, pdf: ReadingDocument, pages: PdfPageText[]): Steps<ReadingDocument> {
   const pairs = pairFloats(html.blocks, pdf.blocks);
-  const blocks = html.blocks.map((block, i): ReadingBlock => {
-    const { htmlTable, ...rest } = block;
-    if (block.kind !== 'table' && !htmlTable) return rest;
+  const blocks: ReadingBlock[] = [];
+  for (const [i, { htmlTable, ...block }] of html.blocks.entries()) {
     const found = htmlTable && findOnPage(htmlTable, pages, block.page, block.box);
-    if (found) return { ...rest, ...found };
-    const twin = pdf.blocks[pairs.get(i) ?? -1];
-    if (block.kind !== 'table' && !twin?.cells) return rest;
-    return { ...rest, cells: twin?.cells ?? null };
-  });
+    const twin = htmlTable || block.kind === 'table' ? pdf.blocks[pairs.get(i) ?? -1] : undefined;
+    if (found) blocks.push({ ...block, ...found });
+    else if (block.kind === 'table' || twin?.cells) blocks.push({ ...block, cells: twin?.cells ?? null });
+    else blocks.push(block);
+    if (htmlTable) yield;
+  }
   return { ...html, blocks };
 }
 

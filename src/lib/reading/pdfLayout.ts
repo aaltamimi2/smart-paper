@@ -1,5 +1,6 @@
 import type { Box, ReadingBlock, ReadingDocument } from './blocks.ts';
 import { readPdfTable } from './pdfTable.ts';
+import { allAtOnce, type Steps } from './steps.ts';
 import { ACCENT_CHAR, BIG_FONT, MATH_FONT, ROMAN_MATH_FONT, decodeBig, layoutTex, type Bar } from './mathLayout.ts';
 
 /**
@@ -298,14 +299,21 @@ function findColumns(lines: Line[], page: PdfPageText, bodySize: number, prior: 
 
 /** Every line with the role it was given, for tests and debugging. */
 export function debugRoles(pages: PdfPageText[]): Line[] {
-  return analyse(pages).ordered.flat();
+  return allAtOnce(analyse(pages)).ordered.flat();
 }
 
-export function readPdfLayout(pages: PdfPageText[]): ReadingDocument {
-  const { pageLines, ordered, floats, pageColumns, bodySize, title, authors } = analyse(pages);
+export const readPdfLayout = (pages: PdfPageText[]): ReadingDocument => allAtOnce(pdfLayoutSteps(pages));
+
+export function* pdfLayoutSteps(pages: PdfPageText[]): Steps<ReadingDocument> {
+  const { pageLines, ordered, floats, pageColumns, bodySize, title, authors } = yield* analyse(pages);
   const vocabulary = buildVocabulary(pageLines.flat());
-  const blocks = toBlocks(ordered, floats, pages, pageColumns, bodySize, vocabulary);
-  for (const b of blocks) if (b.kind === 'table') b.cells = cellsOf(b, pages);
+  yield;
+  const blocks = yield* toBlocks(ordered, floats, pages, pageColumns, bodySize, vocabulary);
+  for (const b of blocks) {
+    if (b.kind !== 'table') continue;
+    b.cells = cellsOf(b, pages);
+    yield;
+  }
   return { title, authors, blocks, references: readReferences(ordered, vocabulary), audit: audit(pages, pageLines, ordered) };
 }
 
@@ -314,8 +322,12 @@ function cellsOf(table: ReadingBlock, pages: PdfPageText[]): ReadingBlock['cells
   return (page && table.box && readPdfTable(page, table.box, (items) => lineText(makeLine(items, page)).display)) || null;
 }
 
-function analyse(pages: PdfPageText[]) {
-  const pageLines = pages.map(buildLines);
+function* analyse(pages: PdfPageText[]) {
+  const pageLines: Line[][] = [];
+  for (const page of pages) {
+    pageLines.push(buildLines(page));
+    yield;
+  }
   const all = pageLines.flat();
   const sizes = new Map<number, number>();
   for (const l of all) sizes.set(l.size, (sizes.get(l.size) || 0) + l.text.length * (l.words > 2 ? 1 : 0.1));
@@ -336,7 +348,7 @@ function analyse(pages: PdfPageText[]) {
   const floats: Float[] = [];
   const ordered: Line[][] = [];
   const pageColumns: Column[][] = [];
-  pages.forEach((page, i) => {
+  for (const [i, page] of pages.entries()) {
     const live = pageLines[i].filter((l) => l.role === 'body');
     const cols = findColumns(live, page, bodySize, prior);
     const columns = assignColumns(live, page, cols, bodySize);
@@ -348,7 +360,8 @@ function analyse(pages: PdfPageText[]) {
     const inOrder = readingOrder(merged);
     markTerms(inOrder);
     ordered.push(inOrder);
-  });
+    yield;
+  }
 
   // A paragraph line that begins "Table 1." repeats a label that has its own caption elsewhere
   for (const f of floats.filter((q) => q.label && !q.box)) {
@@ -1306,7 +1319,7 @@ export function joinHyphen(before: string, after: string, vocabulary: Vocabulary
   return l.length > 3 && r.length > 3 && count(l) && count(r) ? kept : joined;
 }
 
-function toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageColumns: Column[][], bodySize: number, vocabulary: Vocabulary): ReadingBlock[] {
+function* toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageColumns: Column[][], bodySize: number, vocabulary: Vocabulary): Steps<ReadingBlock[]> {
   const blocks: ReadingBlock[] = [];
   let para: { text: string; page: number; last: Line } | null = null;
   let backMatter = false;
@@ -1327,7 +1340,7 @@ function toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageCo
   const capitals = upper.length > 2 ? Math.max(...upper.map((l) => l.size)) : 0;
   const append = (a: string, b: string) => (!a ? b : /\p{L}[−–/]$/u.test(a) && /^\p{L}/u.test(b) ? a + b : /[\p{L}\d]-$/u.test(a) ? joinHyphen(a, b, vocabulary) : `${a} ${b}`);
 
-  pages.forEach((lines, p) => {
+  for (const [p, lines] of pages.entries()) {
     const columns = pageColumns[p];
     const leading = lineLeading(lines, bodySize);
     for (const l of lines) {
@@ -1389,7 +1402,8 @@ function toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageCo
         } else para = { text: display, page: l.page, last: l };
       }
     }
-  });
+    yield;
+  }
   flush();
   placeFloats(blocks, floats, append);
   return blocks.map((b) => ({ ...b, text: tidy(b.text) }));
