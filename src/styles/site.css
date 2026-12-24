@@ -2727,6 +2727,26 @@
   margin: 0;
 }
 
+.opening-title,
+.opening-status,
+.opening-status + p {
+  margin: 0;
+}
+
+.opening-title {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.opening-status,
+.opening-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.opening-actions .btn,
 .article-foot .btn,
 .article-owned {
   display: inline-flex;
@@ -2734,6 +2754,8 @@
   gap: 8px;
 }
 
+a.article-owned,
+.opening-actions .btn,
 .article-foot .btn {
   min-height: 40px;
   text-decoration: none;
