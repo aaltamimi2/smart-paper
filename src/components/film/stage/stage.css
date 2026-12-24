@@ -1,0 +1,1263 @@
+/*
+ * The stage of an explainer film. Always dark, whatever the reader's page looks like. It is measured in em, which
+ * layout.ts sets from the size of the stage. Only transform and opacity move, so a phone keeps up.
+ */
+.fs {
+  --fs-back: #0b100f;
+  --fs-card: #141b1a;
+  --fs-line: rgba(226, 240, 236, 0.16);
+  --fs-ink: #f2f6f5;
+  --fs-soft: #a9b7b3;
+  --fs-quiet: #7f8d89;
+  --fs-teal: #57c7bb;
+  --fs-gold: #ffc44a;
+  --fs-no: #f08c7d;
+  --fs-move: cubic-bezier(0.45, 0.05, 0.15, 1);
+  --fs-land: cubic-bezier(0.2, 0.7, 0.2, 1);
+  contain: strict;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--fs-back);
+  color: var(--fs-ink);
+  color-scheme: dark;
+  font-family: var(--font-sans);
+  line-height: 1.4;
+  text-align: left;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-text-size-adjust: 100%;
+}
+/* Without weight, so that any class below can set its own */
+:where(.fs) :where(h1, h2, h3, p, ol, ul, article, header) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* What the parent's controls leave free, and the camera of a phone held sideways */
+.fs-free {
+  position: absolute;
+  inset: var(--film-head, 0px) var(--film-side, env(safe-area-inset-right, 0px)) var(--film-foot, 0px) var(--film-side, env(safe-area-inset-left, 0px));
+}
+
+/* The dark, and the paper's mathematics drifting in it */
+.fs-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.fs-glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(75% 85% at 56% 44%, #1a2523, rgba(18, 26, 25, 0.65) 48%, transparent 100%);
+}
+.fs-float {
+  position: absolute;
+  color: #dcefeb;
+  opacity: 0.075;
+  white-space: nowrap;
+  animation: fs-float 60s linear infinite alternate;
+}
+.fs-float .katex {
+  font-size: 1em;
+}
+.fs.is-upright .fs-float:nth-child(odd) {
+  display: none;
+}
+@keyframes fs-float {
+  from {
+    transform: translate(-1.6em, 0.7em);
+  }
+  to {
+    transform: translate(1.6em, -0.7em);
+  }
+}
+
+/* What fills the room centers in it, and shrinks when it is too long */
+.fs-fit {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+}
+.fs-fit > div {
+  flex: none;
+}
+
+/* Coming and going */
+.fs-actor {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: fs-come 800ms 220ms var(--fs-land) backwards;
+}
+.fs-actor.is-leaving {
+  animation: fs-go 340ms ease-in forwards;
+}
+@keyframes fs-come {
+  from {
+    opacity: 0;
+    transform: translateX(3.2em);
+  }
+}
+@keyframes fs-go {
+  to {
+    opacity: 0;
+    transform: translateX(-2.4em);
+  }
+}
+@keyframes fs-appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fs-rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.45em);
+  }
+}
+.fs-place {
+  position: absolute;
+  transform-origin: 0 0;
+}
+.is-away {
+  opacity: 0;
+}
+
+/* The rail */
+.fs-rail {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: flex-start;
+  gap: 2em;
+  color: var(--fs-quiet);
+  font-size: 1em;
+}
+.fs-rail > * {
+  font-size: 0.82em;
+}
+.fs-rail ol {
+  flex: 1;
+  display: flex;
+  gap: 0.5em;
+  min-width: 0;
+}
+.fs-rail li {
+  flex: 1 1 0;
+  min-width: 0.5em;
+}
+.fs-rail .has-names li {
+  flex-basis: auto;
+}
+.fs-rail li > i {
+  display: block;
+  overflow: hidden;
+  height: 0.2em;
+  border-radius: 1em;
+  background: rgba(226, 240, 236, 0.15);
+}
+.fs-rail li > i > i {
+  display: block;
+  height: 100%;
+  background: var(--fs-teal);
+  opacity: 0.75;
+  transform-origin: 0 0;
+  transition: transform 350ms linear;
+}
+.fs-rail li > span {
+  display: block;
+  margin-top: 0.5em;
+  padding-right: 0.8em;
+  white-space: nowrap;
+}
+.fs-rail li.is-now > span {
+  color: var(--fs-ink);
+}
+.fs-chapter {
+  color: var(--fs-ink);
+  white-space: nowrap;
+  animation: fs-appear 500ms ease;
+}
+.fs-claims {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.fs-claims b {
+  display: inline-grid;
+  place-items: center;
+  width: 1.65em;
+  height: 1.65em;
+  margin-left: 0.4em;
+  border: 1px solid var(--fs-line);
+  border-radius: 50%;
+  color: var(--fs-quiet);
+  font-size: 0.92em;
+  font-weight: 600;
+  line-height: 1;
+}
+.fs-claims .is-begun,
+.fs-claims .is-done {
+  border-color: rgba(87, 199, 187, 0.5);
+  color: var(--fs-teal);
+}
+.fs-claims .is-now {
+  border-color: var(--fs-gold);
+  background: var(--fs-gold);
+  color: #1b1503;
+}
+.fs.is-low .fs-rail,
+.fs.is-upright .fs-rail {
+  flex-wrap: wrap;
+  gap: 0;
+}
+.fs.is-upright .fs-rail ol,
+.fs.is-low .fs-rail ol {
+  flex: 0 0 100%;
+}
+.fs.is-low .fs-rail {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 1.2em;
+}
+.fs.is-low .fs-rail ol {
+  flex: 1;
+  order: 1;
+}
+.fs.is-low .fs-claims {
+  order: 2;
+}
+.fs.is-upright .fs-chapter,
+.fs.is-upright .fs-claims {
+  margin-top: 0.7em;
+}
+.fs.is-upright .fs-claims {
+  margin-left: auto;
+}
+
+/* Headings and cards */
+.fs-heading {
+  color: var(--fs-ink);
+  font-size: 1.85em;
+  font-weight: 620;
+  line-height: 1.18;
+  letter-spacing: -0.014em;
+  text-wrap: balance;
+}
+.fs.is-low .fs-heading,
+.fs.is-upright .fs-heading {
+  font-size: 1.34em;
+}
+.fs-card {
+  border: 1px solid var(--fs-line);
+  border-radius: 0.9em;
+  background: var(--fs-card);
+}
+
+/* The words beside a figure */
+.fs-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  overflow: hidden;
+}
+.fs-kicker {
+  margin-bottom: 0.5em;
+  color: var(--fs-teal);
+  font-size: 0.86em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.fs.is-upright .fs-side.is-long .fs-heading {
+  font-size: 1.05em;
+}
+.fs-side ul {
+  width: 100%;
+  margin-top: 1.5em;
+}
+.fs-side li {
+  display: flex;
+  gap: 0.75em;
+  align-items: baseline;
+  padding: 0.42em 0;
+  color: var(--fs-ink);
+  font-size: 1.1em;
+  line-height: 1.3;
+  opacity: 0.72;
+  transition: opacity 500ms ease, transform 700ms var(--fs-land);
+}
+.fs-side .has-lit li {
+  opacity: 0.38;
+}
+.fs-side .has-lit .is-lit {
+  opacity: 1;
+  transform: translateX(0.35em);
+}
+.fs-side li b,
+.fs-names b {
+  position: relative;
+  flex: none;
+  min-width: 1.75em;
+  padding: 0.12em 0.4em;
+  border: 1px solid var(--fs-line);
+  border-radius: 0.42em;
+  font-size: 0.88em;
+  font-weight: 650;
+  text-align: center;
+}
+.fs-side .is-lit b,
+.fs-names b {
+  border-color: var(--fs-gold);
+  color: var(--fs-gold);
+}
+.fs-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em 0.9em;
+  animation: fs-rise 500ms 250ms var(--fs-land) backwards;
+}
+.fs-side .fs-names {
+  margin-top: 0.9em;
+}
+.fs-names span {
+  display: flex;
+  gap: 0.6em;
+  align-items: baseline;
+  line-height: 1.3;
+}
+.fs-under {
+  position: absolute;
+  display: grid;
+  place-items: center;
+}
+.fs-claim {
+  margin-top: auto;
+  padding: 1em 0 0;
+  border-top: 1px solid var(--fs-line);
+  color: var(--fs-soft);
+  font-family: var(--font-serif);
+  font-size: 1.04em;
+  line-height: 1.38;
+}
+.fs-claim b {
+  display: block;
+  margin-bottom: 0.25em;
+  color: var(--fs-gold);
+  font-family: var(--font-sans);
+  font-size: 0.8em;
+  font-weight: 600;
+}
+.fs.is-upright .fs-side {
+  justify-content: flex-start;
+}
+.fs.is-upright .fs-kicker,
+.fs.is-low .fs-kicker {
+  margin-bottom: 0.15em;
+}
+
+/* A figure, and the camera that moves over it. The window's edges are soft, so a close view has no frame. */
+.fs-figure {
+  transition: transform 1100ms var(--fs-move);
+}
+
+/* On its way to the side it uncovers the numbers, instead of having them written over it */
+.fs.is-kind-numbers .fs-figure {
+  z-index: 1;
+}
+.fs-clip-x,
+.fs-clip-y {
+  position: absolute;
+  overflow: hidden;
+}
+.fs-clip-x {
+  inset: -1em -4em -1em -2em;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 2em, #000 calc(100% - 4em), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 2em, #000 calc(100% - 4em), transparent);
+}
+.fs-clip-y {
+  inset: 0;
+  -webkit-mask-image: linear-gradient(transparent, #000 1em, #000 calc(100% - 1em), transparent);
+  mask-image: linear-gradient(transparent, #000 1em, #000 calc(100% - 1em), transparent);
+}
+.fs-drift {
+  position: absolute;
+  inset: 1em 4em 1em 2em;
+  animation: fs-drift 16s ease-in-out infinite alternate;
+}
+.fs-clip-x.is-docked .fs-drift {
+  animation-play-state: paused;
+}
+@keyframes fs-drift {
+  from {
+    transform: scale(0.988);
+  }
+  to {
+    transform: scale(1.012);
+  }
+}
+.fs-sheet {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  border-radius: 0.8em;
+  background: #fff;
+  transform-origin: 0 0;
+  transition: transform 1150ms var(--fs-move);
+  will-change: transform;
+}
+/* Nothing but a clock: when its animation ends, the camera goes in */
+.fs-wait {
+  position: absolute;
+  opacity: 0;
+  animation: fs-appear 900ms;
+}
+.fs-picture,
+.fs-panels,
+.fs-shade {
+  position: absolute;
+}
+.fs-shade {
+  inset: 0;
+  background: #0b100f;
+  opacity: 0;
+  transition: opacity 800ms ease;
+}
+.is-dim .fs-shade {
+  opacity: 0.84;
+}
+.fs-panel,
+.fs-mat {
+  position: absolute;
+  opacity: 0;
+  transition: opacity 700ms ease;
+}
+.fs-panel {
+  overflow: hidden;
+}
+/* White around a panel in focus, so that nothing touches the dark */
+.fs-mat {
+  box-sizing: content-box;
+  border-radius: 0.6em;
+  background: #fff;
+}
+:is(.fs-panel, .fs-mat).is-lit {
+  opacity: 1;
+}
+.fs-panel img {
+  position: absolute;
+  max-width: none;
+}
+.fs-missing {
+  padding: 3em;
+  color: #26312f;
+  font-family: var(--font-serif);
+}
+.fs-ring {
+  position: absolute;
+  border: 0.2em solid var(--fs-gold);
+  box-shadow: 0 0 0 0.1em rgba(10, 16, 15, 0.8), inset 0 0 0 0.1em rgba(10, 16, 15, 0.8), 0 0 1.4em rgba(255, 180, 40, 0.5);
+  animation: fs-ring 650ms calc(420ms + var(--fs-wait, 0ms)) var(--fs-land) backwards;
+}
+.fs-ring i {
+  position: absolute;
+  inset: -0.2em;
+  border: 0.16em solid var(--fs-gold);
+  border-radius: inherit;
+  opacity: 0;
+  animation: fs-pulse 1100ms calc(900ms + var(--fs-wait, 0ms)) ease-out;
+}
+@keyframes fs-ring {
+  from {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+@keyframes fs-pulse {
+  from {
+    opacity: 0.9;
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+}
+.fs-leader {
+  position: absolute;
+  height: 0.16em;
+  margin-top: -0.08em;
+  background: var(--fs-gold);
+  box-shadow: 0 0 0 0.09em rgba(10, 16, 15, 0.75);
+  transform-origin: 0 50%;
+  animation: fs-appear 400ms calc(850ms + var(--fs-wait, 0ms)) ease backwards;
+}
+.fs-label {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  animation: fs-rise 500ms calc(850ms + var(--fs-wait, 0ms)) var(--fs-land) backwards;
+}
+.fs-label span {
+  padding: 0.4em 0.8em;
+  border: 1px solid rgba(255, 196, 74, 0.75);
+  border-radius: 0.6em;
+  background: rgba(13, 19, 18, 0.95);
+  color: #ffe2a3;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* Boards */
+.fs-board {
+  transition: transform 900ms var(--fs-move), opacity 450ms 300ms ease;
+}
+.fs-board.is-away {
+  transition: transform 900ms var(--fs-move), opacity 350ms 150ms ease;
+}
+.fs-board .fs-heading {
+  margin-bottom: 0.85em;
+  font-size: 2.1em;
+  text-align: center;
+}
+.fs-board ol {
+  display: grid;
+  gap: 0.9em;
+  width: 100%;
+  max-width: 56em;
+  margin: 0 auto;
+}
+.fs-board.is-row ol {
+  grid-template-columns: repeat(var(--count), minmax(0, 1fr));
+  gap: 1.6em;
+  max-width: calc(var(--count) * 25em);
+}
+.fs-board li {
+  position: relative;
+  border-radius: 1em;
+  opacity: 1;
+}
+/* The place that an item will take */
+.fs-board li::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px dashed rgba(226, 240, 236, 0.1);
+  border-radius: 0.9em;
+}
+.fs-board li > .fs-card {
+  position: relative;
+  display: flex;
+  gap: 1em;
+  height: 100%;
+  padding: 1.05em 1.25em;
+  opacity: 0;
+  transform: translateY(1.2em) scale(0.97);
+  transition: opacity 550ms ease, transform 800ms var(--fs-land);
+}
+.fs-board .is-here > .fs-card {
+  opacity: 1;
+  transform: none;
+}
+/* The words step back, not the card, or what drifts behind it would show through */
+.fs-board .fs-card > :not(.fs-lit) {
+  transition: opacity 500ms ease;
+}
+.fs-board .is-back > .fs-card > :not(.fs-lit) {
+  opacity: 0.75;
+}
+.fs-lit {
+  position: absolute;
+  inset: -1px;
+  border: 1px solid var(--fs-teal);
+  border-radius: inherit;
+  box-shadow: 0 0 2.2em rgba(87, 199, 187, 0.13), inset 0 0 2em rgba(87, 199, 187, 0.05);
+  opacity: 0;
+  transition: opacity 500ms ease;
+}
+.fs-board .is-now .fs-lit {
+  opacity: 1;
+}
+.fs-board .fs-card > div {
+  flex: 1;
+  min-width: 0;
+}
+.fs-board h3 {
+  font-size: 1.26em;
+  font-weight: 620;
+  line-height: 1.28;
+  letter-spacing: -0.008em;
+  text-wrap: balance;
+}
+.fs-board .fs-card p {
+  margin-top: 0.45em;
+  color: var(--fs-soft);
+  font-size: 1.06em;
+  line-height: 1.42;
+}
+.fs-number {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.9em;
+  height: 1.9em;
+  border: 1px solid rgba(87, 199, 187, 0.55);
+  border-radius: 50%;
+  color: var(--fs-teal);
+  font-weight: 650;
+  line-height: 1;
+}
+.fs-board.is-points .fs-number {
+  width: 0.55em;
+  height: 0.55em;
+  margin-top: 0.6em;
+  border: 0;
+  background: var(--fs-teal);
+}
+.fs-board.is-row .fs-card {
+  flex-direction: column;
+  padding: 1.5em;
+}
+.fs-board.is-row.is-questions .fs-card,
+.fs-board.is-row.is-steps .fs-card {
+  min-height: 15em;
+}
+.fs-board.is-row.is-steps .fs-card {
+  min-height: 12em;
+}
+/* An arrow from each step to the next */
+.fs-board.is-steps li:not(:last-child, .is-end)::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 0.45em);
+  left: 50%;
+  width: 0.62em;
+  height: 0.62em;
+  border: solid var(--fs-teal);
+  border-width: 0.13em 0.13em 0 0;
+  transform: translate(-50%, -50%) rotate(135deg);
+}
+.fs-board.is-row.is-steps li:not(:last-child, .is-end)::after {
+  top: 50%;
+  left: calc(100% + 0.72em);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.fs-verdict {
+  min-width: 5.4em;
+  font-size: 1.1em;
+  font-weight: 650;
+}
+.fs-board.is-row .fs-verdict {
+  min-height: 2.6em;
+  padding-top: 0.9em;
+  border-top: 1px solid transparent;
+}
+.fs-board.is-row .has-verdict .fs-verdict {
+  border-color: var(--fs-line);
+}
+/* Below each other, a verdict takes the place of the item's number */
+.fs-board:not(.is-row) .fs-number {
+  transition: opacity 300ms ease;
+}
+.fs-board:not(.is-row) .has-verdict .fs-number {
+  opacity: 0;
+}
+.fs-board:not(.is-row).is-questions .fs-number {
+  margin: 0 0.4em;
+}
+.fs-board:not(.is-row) .fs-verdict {
+  position: absolute;
+  top: 1em;
+  left: 0.55em;
+  width: 4.1em;
+  min-width: 0;
+  font-size: 0.86em;
+}
+.fs-board:not(.is-row) .fs-verdict > span {
+  flex-direction: column;
+  gap: 0.3em;
+}
+.fs-board:not(.is-row) .fs-verdict-mark {
+  width: 2.2em;
+  height: 2.2em;
+}
+.fs-verdict > span {
+  display: flex;
+  gap: 0.5em;
+  align-items: center;
+  white-space: nowrap;
+  animation: fs-stamp 600ms var(--fs-land);
+}
+@keyframes fs-stamp {
+  from {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+.fs-verdict-mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.5em;
+  height: 1.5em;
+  border: 1px solid var(--fs-line);
+  border-radius: 50%;
+  color: var(--fs-quiet);
+  font-weight: 700;
+  font-size: 1em;
+  line-height: 1;
+}
+.fs-verdict-mark svg {
+  width: 0.92em;
+  height: 0.92em;
+}
+.fs-verdict-mark.is-yes {
+  border-color: var(--fs-teal);
+  background: var(--fs-teal);
+  color: #06201d;
+}
+.fs-verdict-mark.is-no {
+  border-color: var(--fs-no);
+  background: var(--fs-no);
+  color: #2c0a05;
+}
+.fs-verdict-mark.is-partly {
+  border-color: var(--fs-gold);
+  background: var(--fs-gold);
+  color: #251b02;
+}
+.fs-verdict-mark.is-open {
+  border-color: var(--fs-soft);
+  color: var(--fs-ink);
+}
+.fs-board .has-verdict.is-yes .fs-verdict {
+  color: var(--fs-teal);
+}
+.fs-board .has-verdict.is-no .fs-verdict {
+  color: var(--fs-no);
+}
+.fs-board .has-verdict.is-partly .fs-verdict {
+  color: var(--fs-gold);
+}
+.fs.is-upright .fs-board .fs-heading,
+.fs.is-low .fs-board .fs-heading {
+  margin-bottom: 0.6em;
+  font-size: 1.5em;
+}
+.fs.is-upright .fs-board ol {
+  gap: 0.75em;
+}
+.fs.is-upright .fs-board li > .fs-card {
+  padding: 0.9em 1em;
+}
+.fs.is-low .fs-board.is-row ol {
+  gap: 0.9em;
+}
+.fs.is-low .fs-board.is-row li > .fs-card {
+  gap: 0.5em;
+  min-height: 0;
+  padding: 0.8em 0.95em;
+}
+.fs.is-low .fs-board.is-row .fs-verdict {
+  min-height: 2.1em;
+  padding-top: 0.5em;
+}
+.fs-board.is-dense h3 {
+  font-size: 1.08em;
+}
+.fs-board.is-dense .fs-card p {
+  font-size: 0.94em;
+  line-height: 1.36;
+}
+
+.fs.is-wide .fs-board {
+  font-size: 1.14em;
+}
+.fs.is-wide .fs-board .fs-heading {
+  font-size: 2em;
+}
+
+/* The same board, small at the side */
+.fs-small-board {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  transition: opacity 500ms 450ms ease;
+}
+.fs-small-board.is-away {
+  transition: opacity 250ms ease;
+}
+.fs-small-board strong {
+  padding-top: 0.9em;
+  border-top: 1px solid var(--fs-line);
+  color: var(--fs-soft);
+  font-size: 0.86em;
+  font-weight: 600;
+}
+.fs-small-board li {
+  display: flex;
+  gap: 0.6em;
+  align-items: center;
+  margin-top: 0.5em;
+  color: var(--fs-soft);
+  font-size: 1em;
+  line-height: 1.25;
+}
+.fs-small-board li > span:last-child {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.fs-small-board .fs-verdict-mark {
+  font-size: 0.9em;
+}
+.fs-small-board .is-ahead {
+  opacity: 0.4;
+}
+/* Without room for the items' names, their numbers and verdicts */
+.fs:is(.is-upright, .is-low) .fs-small-board ul {
+  display: flex;
+  gap: 0.45em;
+}
+.fs:is(.is-upright, .is-low) .fs-small-board li > span:last-child {
+  display: none;
+}
+.fs.is-upright .fs-small-board {
+  flex-direction: row;
+  gap: 1em;
+  align-items: center;
+  justify-content: space-between;
+  border: solid var(--fs-line);
+  border-width: 1px 0;
+}
+.fs.is-upright .fs-small-board :is(strong, li) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.fs.is-upright .fs-small-board strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* An equation */
+.fs-dock-card {
+  transition: opacity 500ms 500ms ease;
+}
+.fs-dock-card.is-away {
+  transition: opacity 200ms ease;
+}
+.fs-equation > .fs-heading {
+  text-align: center;
+  font-size: 1.9em;
+  transition: opacity 400ms ease;
+}
+.fs-equation.is-docked > .fs-heading {
+  opacity: 0;
+}
+.fs-formula {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  font-size: 2em;
+  transform-origin: 0 0;
+  transition: transform 1000ms var(--fs-move), opacity 300ms ease;
+}
+.fs-formula .katex-display {
+  margin: 0;
+}
+.fs-formula > div {
+  position: relative;
+  padding: 0.12em 0.05em;
+}
+/* The rest steps back while one part is lit */
+.fs-formula.has-lit {
+  color: rgba(242, 246, 245, 0.42);
+}
+.fs-formula.has-lit .is-lit {
+  color: var(--fs-ink);
+}
+.fs-marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100px;
+  height: 100px;
+  border-radius: 10px;
+  background: rgba(255, 196, 74, 0.2);
+  opacity: 0;
+  transform-origin: 0 0;
+  transition: transform 600ms var(--fs-move), opacity 400ms ease;
+}
+.fs-marker.is-on {
+  opacity: 1;
+}
+.fs-meaning {
+  position: absolute;
+  right: 0;
+  left: 0;
+  display: grid;
+  place-items: start center;
+}
+.fs-meaning p {
+  max-width: 34em;
+  color: #ffe2a3;
+  font-size: 1.45em;
+  font-weight: 550;
+  line-height: 1.35;
+  text-align: center;
+  text-wrap: balance;
+  animation: fs-rise 500ms 200ms var(--fs-land) backwards;
+}
+.fs.is-low .fs-equation > .fs-heading,
+.fs.is-upright .fs-equation > .fs-heading {
+  font-size: 1.5em;
+}
+.fs.is-low .fs-meaning p,
+.fs.is-upright .fs-meaning p {
+  font-size: 1.18em;
+}
+
+/* Numbers */
+.fs-numbers .fs-fit > div {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--size) * 0.62);
+}
+.fs-value {
+  opacity: 0;
+  transform: translateY(1em);
+  transition: opacity 600ms ease, transform 800ms var(--fs-land);
+}
+.fs-value.is-here {
+  opacity: 1;
+  transform: none;
+}
+.fs-value.is-back {
+  opacity: 0.85;
+}
+.fs-value p {
+  margin-top: 0.2em;
+  color: var(--fs-soft);
+  font-size: 1.2em;
+  line-height: 1.3;
+}
+.fs-rolling {
+  display: flex;
+  align-items: baseline;
+  color: var(--fs-ink);
+  font-size: var(--size);
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.fs-value.is-now .fs-rolling {
+  color: var(--fs-gold);
+}
+.fs-rolling span {
+  display: block;
+  overflow: hidden;
+  height: 1.1em;
+}
+.fs-rolling span i {
+  display: block;
+  font-style: normal;
+  white-space: pre;
+  transition: transform 1200ms cubic-bezier(0.2, 0.75, 0.15, 1);
+}
+.fs-rolling b {
+  font-weight: inherit;
+  white-space: pre;
+}
+.fs-rolling .is-unit {
+  font-size: 0.62em;
+  font-weight: 560;
+}
+.fs-value.is-here .fs-bar i {
+  transform: none;
+}
+.fs-bar {
+  position: relative;
+  height: 0.62em;
+  margin-top: 0.7em;
+  border-radius: 1em;
+  background: rgba(226, 240, 236, 0.09);
+}
+.fs-bar i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: inherit;
+  background: var(--fs-teal);
+  transform: scaleX(0);
+  transition: transform 1300ms cubic-bezier(0.2, 0.75, 0.15, 1);
+}
+.fs-value.is-now .fs-bar i {
+  background: var(--fs-gold);
+}
+
+.fs-numbers.is-table .fs-fit > div {
+  gap: 0;
+}
+.is-table .fs-value {
+  display: grid;
+  grid-template-columns: minmax(auto, 46%) 1fr;
+  gap: 2em;
+  align-items: center;
+  padding: calc(var(--size) * 0.34) 0;
+}
+.is-table .fs-value + .fs-value {
+  border-top: 1px solid var(--fs-line);
+}
+.is-table .fs-value p {
+  margin: 0;
+  font-size: 1.45em;
+}
+.fs.is-low .is-table .fs-value p {
+  font-size: 1.15em;
+}
+
+/* The page itself */
+.fs-quote article {
+  width: min(100%, 38em);
+  margin: 0 auto;
+  padding: 1.6em 2.2em 1.9em;
+  border-radius: 0.55em;
+  background: #fdfdfb;
+  box-shadow: 0 1.4em 4em rgba(0, 0, 0, 0.55);
+  color: #18211f;
+  font-family: var(--font-serif);
+  line-height: 1.52;
+}
+.fs-quote header {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 1em;
+  padding-bottom: 0.6em;
+  border-bottom: 1px solid #dde3e1;
+  color: #66736f;
+  font-family: var(--font-sans);
+  font-size: 0.68em;
+}
+.fs-quote p > span {
+  position: relative;
+}
+.fs-quote .has-quote > span:not(.is-quote) {
+  color: #8d9794;
+}
+.fs-quote p > span > span {
+  position: relative;
+}
+.fs-quote i {
+  position: absolute;
+  top: -0.06em;
+  right: -0.02em;
+  bottom: -0.06em;
+  left: -0.08em;
+  background: #ffe08a;
+  opacity: 0;
+  transform: scaleX(0.2);
+  transform-origin: 0 50%;
+  transition: opacity 200ms ease, transform 320ms ease-out;
+}
+.fs-quote .is-marked > i {
+  opacity: 1;
+  transform: none;
+}
+.fs.is-upright .fs-quote article {
+  padding: 1.1em 1.25em 1.3em;
+}
+.fs.is-low .fs-quote article {
+  width: min(100%, 44em);
+  padding: 0.8em 1.4em 1em;
+  line-height: 1.42;
+}
+.fs.is-low .fs-quote header {
+  margin-bottom: 0.6em;
+}
+
+/* Words alone on the stage */
+.fs-word {
+  display: inline-block;
+  animation: fs-rise 700ms var(--fs-land) backwards;
+}
+.fs-statement p {
+  max-width: 21em;
+  margin: 0 auto;
+  font-family: var(--font-serif);
+  font-weight: 420;
+  line-height: 1.24;
+  letter-spacing: -0.012em;
+  text-align: center;
+  text-wrap: balance;
+}
+.fs-statement em {
+  color: var(--fs-gold);
+  font-style: normal;
+}
+.fs-title {
+  display: grid;
+  align-items: center;
+  gap: 4em;
+}
+.fs-title.has-page {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.fs.is-upright .fs-title {
+  grid-template: auto auto / 1fr;
+  gap: 2.2em;
+  align-content: center;
+}
+.fs.is-upright .fs-page {
+  order: -1;
+}
+.fs.is-upright .fs-paper {
+  margin-top: 1.1em;
+  padding-top: 0.9em;
+}
+.fs.is-low .fs-paper {
+  margin-top: 1em;
+  padding-top: 0.8em;
+}
+.fs-title h1 {
+  font-family: var(--font-serif);
+  font-weight: 480;
+  line-height: 1.13;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+}
+.fs-paper {
+  max-width: 36em;
+  margin-top: 2em;
+  padding-top: 1.2em;
+  border-top: 1px solid var(--fs-line);
+  color: var(--fs-ink);
+  font-size: 1.15em;
+  line-height: 1.35;
+  animation: fs-rise 800ms 700ms var(--fs-land) backwards;
+}
+.fs-authors {
+  margin-top: 0.35em;
+  color: var(--fs-soft);
+  animation: fs-rise 800ms 850ms var(--fs-land) backwards;
+}
+.fs-page {
+  display: block;
+  border-radius: 0.4em;
+  box-shadow: 0 1.6em 4.5em rgba(0, 0, 0, 0.6);
+  transform: rotate(1.6deg);
+  animation: fs-page 1200ms 250ms var(--fs-land) backwards;
+}
+@keyframes fs-page {
+  from {
+    opacity: 0;
+    transform: translateY(3em) rotate(4deg);
+  }
+}
+
+/* The source and what is said */
+.fs-chip {
+  position: absolute;
+  z-index: 3;
+  display: inline-flex;
+  gap: 0.5em;
+  align-items: center;
+  margin: 0;
+  padding: 0.42em 0.85em 0.42em 0.7em;
+  border: 1px solid var(--fs-line);
+  border-radius: 2em;
+  background: rgba(20, 27, 26, 0.92);
+  color: var(--fs-soft);
+  font: 550 0.82em / 1.3 var(--font-sans);
+  white-space: nowrap;
+  transform: translateY(-100%);
+  animation: fs-appear 500ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Fingers need more room than the eye */
+.fs-chip::after {
+  content: '';
+  position: absolute;
+  inset: -0.8em -0.4em;
+}
+.fs-chip:hover {
+  color: var(--fs-ink);
+  border-color: rgba(87, 199, 187, 0.6);
+}
+.fs-chip:focus-visible {
+  outline: 2px solid var(--fs-teal);
+  outline-offset: 2px;
+}
+.fs-chip svg {
+  width: 1.15em;
+  height: 1.15em;
+  color: var(--fs-teal);
+}
+.fs-caption {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.fs-caption p {
+  color: rgba(242, 246, 245, 0.62);
+  font-weight: 520;
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+  animation: fs-appear 260ms ease;
+}
+.fs-caption .is-said,
+.fs-caption .is-word {
+  color: var(--fs-ink);
+}
+.fs-caption .is-word {
+  border-radius: 0.25em;
+  background: rgba(255, 196, 74, 0.34);
+  box-shadow: 0 0 0 0.12em rgba(255, 196, 74, 0.34);
+}
+
+/* A film that stands still has nothing that moves on its own */
+.is-still :is(.fs-drift, .fs-float) {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fs-drift,
+  .fs-float {
+    animation: none;
+  }
+  .fs :is(.fs-actor, .fs-word, .fs-page, .fs-ring, .fs-label, .fs-names, .fs-meaning p, .fs-verdict > span) {
+    animation-name: fs-appear;
+    animation-delay: 0ms;
+    animation-duration: 250ms;
+  }
+  .fs .fs-actor.is-leaving {
+    animation-name: fs-fade;
+  }
+  .fs-ring i {
+    display: none;
+  }
+  .fs-wait {
+    animation-duration: 1ms;
+  }
+  .fs :is(.fs-place, .fs-sheet, .fs-formula, .fs-marker, .fs-card, .fs-value, .fs-rolling i, .fs-bar i, .fs-side li) {
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+  }
+}
+@keyframes fs-fade {
+  to {
+    opacity: 0;
+  }
+}
