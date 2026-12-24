@@ -123,7 +123,7 @@ function createMiniRouter() {
   return {
     get: (p, ...h) => register('GET', p, ...h),
     post: (p, ...h) => register('POST', p, ...h),
-    async dispatch(request, url, body) {
+    async dispatch(request, url, body, extras = {}) {
       const match = routes.find((r) => r.method === request.method && r.path === url.pathname);
       if (!match) return null;
 
@@ -133,7 +133,7 @@ function createMiniRouter() {
       request.headers.forEach((v, k) => {
         headers[k.toLowerCase()] = v;
       });
-      const req = { method: request.method, query, body, headers, params: {} };
+      const req = { method: request.method, query, body, headers, params: {}, ...extras };
 
       let statusCode = 200;
       const resHeaders = new Headers();
@@ -178,6 +178,22 @@ registerArxivSourceRoute(sharedRouter);
 registerOpenPaperRoute(sharedRouter);
 registerSuggestionRoute(sharedRouter);
 registerFeedRoutes(sharedRouter);
+
+const KEEP_FEED_SECONDS = 30 * 86_400;
+
+/** The home page's articles in KV, where every instance of this Worker finds them. They are the same for every reader. */
+function createAnswerStore(env, ctx) {
+  const at = (key) => `feed/v1/${key}`;
+  return {
+    async read(key) {
+      const { value, metadata } = await env.BLOBS.getWithMetadata(at(key), 'text');
+      return value && metadata ? { ...metadata, body: value } : null;
+    },
+    write: (key, { body, ...metadata }) =>
+      env.BLOBS.put(at(key), body, { expirationTtl: KEEP_FEED_SECONDS, metadata }),
+    finish: (work) => ctx?.waitUntil(work.catch(() => {})),
+  };
+}
 
 /* ------------------------------------------- AI / TTS helpers (identical semantics to server.js) */
 
@@ -569,7 +585,7 @@ async function verifyAgentPreviewToken(request, env, store) {
 export function createWorkerHandler(options = {}) {
   const verifyAuth = options.verifyAuth || verifyAccessRequest;
 
-  return async function handleRequest(request, env) {
+  return async function handleRequest(request, env, ctx) {
     const url = new URL(request.url);
     const { pathname } = url;
     const isAgentPreviewHost = String(env?.AGENT_PREVIEW_HOST || '').toLowerCase() === 'true';
@@ -655,7 +671,8 @@ export function createWorkerHandler(options = {}) {
           pathname.startsWith('/api/feed/')
         ) {
           const body = request.method === 'POST' ? await readJsonBody(request) : undefined;
-          const sharedResp = await sharedRouter.dispatch(request, url, body);
+          const extras = pathname.startsWith('/api/feed/') && env.BLOBS ? { answerStore: createAnswerStore(env, ctx) } : {};
+          const sharedResp = await sharedRouter.dispatch(request, url, body, extras);
           if (sharedResp) return sharedResp;
         }
 

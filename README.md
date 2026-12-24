@@ -31,6 +31,7 @@ Smart Paper runs on **Cloudflare Pages** (`smart-paper.pages.dev`) with a bundle
 
 - **Worker & storage code:** `cloudflare/worker.js`, `cloudflare/auth.js`, `cloudflare/store.js`, `cloudflare/schema.sql`, and `wrangler.toml`.
 - **Shared archive routes:** `server/archives.js`, `server/arxivSource.js`, `server/feed.js`, `server/openPaper.js`, and `server/suggestions.js` are mounted directly by both `cloudflare/worker.js` and `server.js`.
+- **Home page articles:** ChemRxiv's list takes several seconds to arrive, so `server/feed.js` answers with the articles kept in KV (`feed/v1/…`, shared by every instance, gone after 30 days) or with what the quicker archives give. When those are due (2 hours for For you, 6 for a topic), the page shows them and asks once more with `wait` for the newest.
 - **Build & deploy:**
 
 ```bash
