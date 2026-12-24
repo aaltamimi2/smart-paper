@@ -1,0 +1,59 @@
+// How the sources of a question across a project are picked and laid out
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { chooseModel, layOutSources, passagesOf, searchWords } from '../cloudflare/ask.js';
+
+const prose = (chapterTitle, displayText) => ({ type: 'prose', chapterTitle, displayText });
+
+test('the chosen model answers when it has a key, else another one that does', () => {
+  const headers = new Headers({ 'x-gemini-key': 'g', 'x-openai-key': 'o' });
+  assert.equal(chooseModel(headers, {}, 'openai').provider, 'openai');
+  assert.equal(chooseModel(headers, {}, 'openrouter').provider, 'gemini');
+  assert.equal(chooseModel(headers, { OPENROUTER_API_KEY: 'r' }, 'openrouter').key, 'r');
+  assert.equal(chooseModel(new Headers(), {}, 'gemini'), null);
+});
+
+test('words are compared without plurals, capitals and filler', () => {
+  assert.deepEqual(searchWords('What do the Force fields of these analyses use?'), ['force', 'field', 'analyse']);
+});
+
+test('passages keep their section and the number of their first segment', () => {
+  const passages = passagesOf({
+    segments: [
+      { type: 'heading', chapterTitle: 'Methods', displayText: 'Methods' },
+      prose('Methods', 'One.'),
+      { type: 'equation', chapterTitle: 'Methods', latex: 'E=mc^2' },
+      { type: 'figure', chapterTitle: 'Methods', figureLabel: 'Figure 1', figureCaption: 'A box.' },
+      prose('Results', 'Two.'),
+      { ...prose('Results', 'Page 3 of 9'), isBoilerplate: true },
+    ],
+  });
+  assert.deepEqual(passages.map((p) => [p.at, p.label]).toSorted((a, b) => a[0] - b[0]), [
+    [1, 'Methods'],
+    [3, 'Figure 1'],
+    [4, 'Results'],
+  ]);
+  assert.match(passages.find((p) => p.at === 1).text, /One\. \$E=mc\^2\$/);
+});
+
+test('of a project too long to send, what fits the question goes along, and something of every paper', () => {
+  const paper = (id, special) => ({
+    id,
+    title: `Paper ${id}`,
+    abstract: 'Short.',
+    notes: [],
+    exchanges: [],
+    passages: Array.from({ length: 300 }, (_, i) => ({
+      at: i,
+      label: i === 299 ? 'Conclusions' : 'Body',
+      text: `${i === 150 ? special : 'Ordinary filler text about nothing in particular.'} ${'x'.repeat(800)}`,
+    })),
+  });
+  const papers = [paper('a', 'The dielectric constant is 80.'), paper('b', 'Pressure is held at one bar.')];
+  const { text, sources } = layOutSources(papers, 'What dielectric constant do they use?');
+  assert.ok(text.length < 130_000);
+  assert.match(text, /The dielectric constant is 80/);
+  assert.ok(sources.some((s) => s.paperId === 'b' && s.label === 'Conclusions'));
+  assert.equal(new Set(sources.map((s) => s.key)).size, sources.length);
+});

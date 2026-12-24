@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { ExchangeSource } from '../types/paper.ts';
+import { readAnswer } from './answer.ts';
+
+const source = (key: string): ExchangeSource => ({ key, kind: 'passage', paperId: 'p', title: key, label: '' });
+
+test('sources are numbered in the order they are cited, and unknown ones are left out', () => {
+  const { blocks, cited } = readAnswer('First [S9]. Second [S2, S9]; see Figure S2 [S77].', [source('S2'), source('S9')]);
+  assert.deepEqual(cited.map((s) => [s.key, s.number]), [['S9', 1], ['S2', 2]]);
+  assert.equal(blocks.length, 1);
+  const parts = blocks[0].kind === 'paragraph' ? blocks[0].parts : [];
+  assert.ok(parts.some((p) => p.kind === 'text' && p.text.includes('Figure S2')));
+});
+
+test('lists, bold words, headings and every way to write mathematics are read', () => {
+  const { blocks } = readAnswer('## Result\n- **One** \\(a_1\\)\n- Two $$b$$\n1. Three');
+  assert.deepEqual(blocks.map((b) => b.kind), ['paragraph', 'list', 'list']);
+  assert.deepEqual(blocks[1], {
+    kind: 'list',
+    ordered: false,
+    items: [
+      [{ kind: 'bold', text: 'One' }, { kind: 'text', text: ' $a_1$' }],
+      [{ kind: 'text', text: 'Two $b$' }],
+    ],
+  });
+});

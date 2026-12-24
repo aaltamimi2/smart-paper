@@ -3044,6 +3044,7 @@
 }
 
 .asked-row summary .quiet {
+  display: block;
   font-weight: 400;
 }
 
