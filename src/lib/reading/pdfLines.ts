@@ -79,7 +79,6 @@ export interface Float {
 
 export const BOLD_FONT = /bold|medi\b|-medi|black|heavy|demi|CMBX|-B$|semibold|smbd|\.B$|SFBX|\bBd\b/i;
 export const MATH_CHAR = /[\ue100=<>≤≥≈≠≡∼≃∝∈∉⊂⊆∪∩∑∏∫√∂∇∞±×·⋅∗∘⊙⊗⊕→←↦⇒⇔∀∃‖∥⟨⟩α-ωΑ-Ωϵϕϑ𝐀-𝟿ℝℒℓ−+]/u;
-export const CAPTION = /^(Figure|Fig\.|FIGURE|FIG\.|Table|TABLE|Tab\.|Algorithm|Scheme|Chart|Listing|Extended Data Fig\.?|(?:Supplementary|Supporting|SI|ESI) (?:Figure|Fig\.|Table))\s*((?:S|[A-Z]\.?)?\d+(?:\.\d+)*[a-zA-Z]?|[IVXL]+)\s*([:.|–—)]|\s|$)/;
 export const EQ_NUMBER = /\(\s*(?:[A-Z]\.?)?\d+(?:\.\d+)*[a-z]?\s*\)\s*$/;
 export const NUMBERED_HEADING = /^(?!I\s)(?:\d+(?:\.\d+)*\.?|[A-Z](?:\.\d+)+\.?|[A-Z]\.?|[IVX]+\.|S\d+(?:\.\d+)*\.?)\s+\S/;
 export const NAMED_HEADING = /^(abstract|summary|introduction|background|related works?|preliminaries|methods?|materials and methods|(?:computational|experimental) (?:methods?|details|section|procedures?)|methodology|approach|experiments?|results(?: and discussion)?|discussion|conclusions?|conclusions? and future work|limitations|references|bibliography|literature cited|acknowledge?ments?|author contributions?|competing interests?|conflicts? of interest|data availability|code availability|funding|supplementary (?:material|information)|appendix|appendices|contents|table of contents|checklist|broader impacts?|ethics statement|reproducibility statement)\s*:?\.?$/i;
@@ -90,6 +89,7 @@ export const BACK_MATTER = /^(?:(?:\d+|[A-Z])\.?\s*)?(acknowledge?ments?|declara
 export const median = (v: number[]) => (v.length ? [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] : 0);
 /** Ordinary words in small letters, which names and addresses hardly have */
 export const plainWords = (s: string) => (s.match(/(?<![\p{L}\d])\p{Ll}{3,}(?![\p{L}])/gu) || []).length;
+export const isSentenceEnd = (s: string) => /[.!?:]\^?[\d,–-]*["”’)\]]*\s*$/.test(s);
 export const countWords = (s: string) => (s.match(/\S+/g) || []).length;
 
 export function isMathItem(it: PdfTextItem): boolean {

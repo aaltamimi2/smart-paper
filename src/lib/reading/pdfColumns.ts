@@ -38,7 +38,9 @@ export function assignColumns(lines: Line[], page: PdfPageText, count: number, b
   };
   if (count === 1) {
     lines.forEach((l) => (l.col = 0));
-    const whole = span(prose, { x0: page.width * 0.12, x1: page.width * 0.88 });
+    // Where the captions are wider than the text, the text tells the column
+    const text = prose.filter((l) => Math.abs(l.size - bodySize) < 0.3);
+    const whole = span(text.length > 4 ? text : prose, { x0: page.width * 0.12, x1: page.width * 0.88 });
     return [whole, whole, whole];
   }
   for (const l of lines) {

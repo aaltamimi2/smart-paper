@@ -1,65 +1,14 @@
+import { findCaptions } from './pdfCaptions.ts';
 import { type Column, isProseLine, looksLikeHeading } from './pdfColumns.ts';
-import { BOLD_FONT, CAPTION, EQ_NUMBER, extent, type Float, type Line, type PdfGraphic, type PdfPageText, type Rect, toBox, union } from './pdfLines.ts';
+import { EQ_NUMBER, extent, type Float, type Line, type PdfGraphic, type PdfPageText, type Rect, toBox, union } from './pdfLines.ts';
 
 /**
  * Finds figures, tables and algorithms by their captions, then claims the text around each one
  * (axis labels, cells) up to the nearest running text. That text is shown as a picture, not read.
  */
 export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], bodySize: number, leading: number, earlier: Float[] | null): Float[] {
-  const floats: Float[] = [];
-  const taken = new Set<Line>();
-  const byTop = [...lines].sort((a, b) => b.y - a.y || a.x0 - b.x0);
+  const floats = findCaptions(lines, page, columns, bodySize, leading, earlier || []);
   const overlapsX = (a: Line, x0: number, x1: number) => a.x1 > x0 + 2 && a.x0 < x1 - 2;
-
-  for (const start of byTop) {
-    const m = start.text.match(CAPTION);
-    if (!m || taken.has(start)) continue;
-    // "Figure 2 shows that …" at the start of a sentence is prose, not a caption
-    const isAlgorithm = /^Algorithm/.test(m[1]);
-    const punct = /[:.|–—)]/.test(m[3]);
-    const rest = start.text.slice(m[0].length).trim();
-    // Some journals set the label apart by its typeface alone
-    const follows = start.items.slice(1).find((it) => it.str.trim());
-    const labelApart = new RegExp(`^${m[0].trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`).test(start.items[0].str.trim()) && follows !== undefined && follows.font !== start.items[0].font && /^[\p{Lu}(]/u.test(rest);
-    const labelBold = BOLD_FONT.test(start.items[0].font) || labelApart;
-    if (!punct && !labelBold && !(isAlgorithm && rest) && rest) continue;
-    if (!punct && !rest && !labelBold && start.words > 1) continue;
-    // A line of a paragraph that happens to begin with "Table 1."
-    const flows = lines.some((o) => o !== start && o.col === start.col && o.words >= 3 && Math.abs(o.size - start.size) < 0.6 && Math.abs(o.x0 - start.x0) < start.size * 2 && o.y > start.y && o.y - start.y < Math.min(leading, start.size * 1.35) * 1.12);
-    if (flows && !labelBold) continue;
-    const kind: Float['kind'] = /^(?:(?:supplementary|supporting|e?si) )?tab/i.test(m[1]) ? 'table' : 'figure';
-    const word = isAlgorithm || /^(Scheme|Chart|Listing)/.test(m[1]) ? m[1] : kind === 'table' ? 'Table' : 'Figure';
-    // The paper itself can have a figure of the same number
-    const series = /^S/.test(m[2]) ? '' : /^(supp|e?si\b)/i.test(m[1]) ? 'S' : /^extended/i.test(m[1]) ? 'E' : '';
-    const f: Float = { kind, label: `${word} ${series}${m[2]}`, page: page.pageNumber, caption: [start], lines: [], col: start.col };
-    // The caption runs until a gap, a size change or a new caption
-    let last = start;
-    if (!isAlgorithm) {
-      const minX = start.x0;
-      // Manuscripts are often set with wide line spacing, captions included
-      let gapLimit = Math.max(start.size * 1.62, Math.min(leading * 1.08, start.size * 2.2));
-      for (const l of byTop) {
-        if (l === start || taken.has(l) || l.y >= last.y - 1) continue;
-        if (!overlapsX(l, start.x0, Math.max(start.x1, minX + 60)) || (l.col !== start.col && start.col !== 0)) continue;
-        const gap = last.y - l.y;
-        if (gap > gapLimit || Math.abs(l.size - start.size) > start.size * 0.08 || CAPTION.test(l.text)) break;
-        if (page.graphics.some((g) => g.y1 - g.y0 < 3 && g.x1 - g.x0 > 70 && g.y0 < last.y && g.y0 > l.y + l.size * 0.4 && g.x0 < l.x1 && g.x1 > l.x0)) break;
-        if (l.x0 < minX - start.size * 1.6 && last === start) break;
-        if (looksLikeHeading(l, columns, bodySize)) break;
-        const full = last.x1 > Math.max(start.x1, last.x1) - start.size * 4;
-        if (!full) break;
-        f.caption.push(l);
-        gapLimit = Math.max(gap * 1.25, start.size * 1.25);
-        last = l;
-      }
-    }
-    f.caption.forEach((l) => {
-      l.role = 'caption';
-      l.float = f;
-      taken.add(l);
-    });
-    floats.push(f);
-  }
 
   // Lines that belong to running text, and so bound a float
   const isBoundary = (l: Line) => l.role !== 'body' || isProseLine(l, columns, bodySize) || looksLikeHeading(l, columns, bodySize);

@@ -409,6 +409,7 @@ function audit(pages: PdfPageText[], raw: Line[][], ordered: Line[][]): ReadingD
     header: 'page numbers and running headers',
     front: 'title and authors',
     float: 'inside figures and tables',
+    margin: 'notes of the journal',
     toc: 'table of contents',
     references: 'references',
     equation: 'displayed equations',
