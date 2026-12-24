@@ -3,6 +3,8 @@
  * looking things up. The same notes always give the same files, so nothing changed means no commit.
  */
 
+import { FETCH_FILE, FETCH_SCRIPT } from './fetchScript.ts';
+
 /** Where in a paper something was said or marked. */
 export interface NotePlace {
   /** The paper's own words, exactly as they stand in it */
@@ -34,6 +36,8 @@ export interface NotePaper {
   venue: string;
   sourceType: 'pdf' | 'arxiv';
   sourceRef: string;
+  /** The app keeps the uploaded file, for agents with a key to the library */
+  hasFile?: boolean;
 }
 
 export interface NoteMark {
@@ -83,6 +87,8 @@ export interface ProjectNotes {
   /** In the order they are shown */
   marks: NoteMark[];
   conversations: NoteConversation[];
+  /** Where agents with a key can get uploaded files */
+  site?: string;
 }
 
 /** Paths inside the folder, and their text. */
@@ -92,6 +98,8 @@ export const INDEX_FILE = 'index.json';
 const INDEX_FORMAT = 'smart-paper-notes';
 /** For coding agents to write in. The app never touches it. */
 const CHECKS_FILE = 'checks.md';
+/** PDFs are downloaded into this folder, which git ignores. */
+const PDF_FOLDER = 'pdfs';
 
 const KIND_NAMES: Record<NoteConversation['kind'], string> = {
   chat: 'Chat while reading',
@@ -158,6 +166,13 @@ function paperLink({ sourceType, sourceRef }: NotePaper): string | null {
   return /^PMC\d+$/.test(sourceRef) ? `https://europepmc.org/article/PMC/${sourceRef}` : null;
 }
 
+/** Where anyone can download the PDF, or 'app' when only the app has it. */
+function pdfSource({ sourceType, sourceRef, hasFile }: NotePaper): { url: string } | { pmcid: string } | { from: 'app' } | null {
+  if (sourceType === 'arxiv') return { url: `https://arxiv.org/pdf/${sourceRef}` };
+  if (/^PMC\d+$/.test(sourceRef)) return { pmcid: sourceRef };
+  return hasFile && /\.pdf$/i.test(sourceRef) ? { from: 'app' } : null;
+}
+
 const SOURCE_KINDS: Record<NoteSource['kind'], string> = {
   passage: '',
   note: ' (the reader’s own note)',
@@ -204,6 +219,13 @@ export function notesFolder(project: ProjectNotes): FolderFiles {
     return `${day(c.startedAt)}-${c.kind}-${slug(first.text, 'untitled').slice(0, 40).replace(/-+$/, '')}`;
   });
   const conversationFiles = new Map(conversations.map((c) => [c.id, `conversations/${conversationNames.get(c)}.md`]));
+
+  const pdfs = new Map(
+    papers.flatMap((p) => {
+      const source = pdfSource(p);
+      return source ? [[p.id, { file: `${PDF_FOLDER}/${paperNames.get(p)}.pdf`, ...source }] as const] : [];
+    })
+  );
 
   /** A paper's title, linked to its file. `up` leads from the file being written to the folder. */
   const paperRef = (id: string | undefined, up: string) => {
@@ -254,6 +276,8 @@ export function notesFolder(project: ProjectNotes): FolderFiles {
     if (paper.authors) lines.push(`- Authors: ${plain(paper.authors)}`);
     if (paper.venue) lines.push(`- Venue: ${plain(paper.venue)}`);
     lines.push(link ? `- Source: <${link}>` : `- Source: ${plain(paper.sourceRef)}`);
+    const pdf = pdfs.get(paper.id);
+    lines.push(pdf ? `- PDF: ${code(`../${pdf.file}`)}, once downloaded (see the README)` : '- PDF: not kept by the app');
     lines.push(`- ID: ${code(paper.id)}`, '', '## Notes and highlights', '');
     if (own.length === 0) lines.push('None yet.', '');
     for (const mark of own) {
@@ -309,6 +333,9 @@ export function notesFolder(project: ProjectNotes): FolderFiles {
     '- `papers/` has one file per paper: its citation, then the reader’s notes and highlights with the exact passage.',
     '- `conversations/` has the chats, calls and project questions in full.',
     `- \`${INDEX_FILE}\` holds the same content as data. Every note, highlight and message has a fixed \`id\`.`,
+    `- \`${PDF_FOLDER}/\` is not in git. Run \`node ${FETCH_FILE}\` in this folder to download the papers’ PDFs into it.`,
+    '  Papers uploaded by hand also need `SMART_PAPER_KEY`, the reader’s library link or its code. Keep it out of git.',
+    '- `git log -p -- .` in this folder shows what is new since a given day, with `--since`.',
     '- “Reader” is the person. Those words are theirs, as written or spoken, and so are notes not marked “AI note”.',
     '- “AI” is a model’s output and may be wrong. Check it against the quoted passage and the sources before',
     '  relying on it. An answer without sources had only the passage that was open, if one is shown above it.',
@@ -340,11 +367,20 @@ export function notesFolder(project: ProjectNotes): FolderFiles {
       : []),
   ].join('\n');
 
+  files['.gitignore'] = `${PDF_FOLDER}/\n`;
+  files[FETCH_FILE] = FETCH_SCRIPT;
+
   const index = {
     format: INDEX_FORMAT,
     version: 1,
     project: { id: project.id, name: project.name },
-    papers: papers.map((p) => ({ ...p, link: paperLink(p), file: paperFiles.get(p.id) })),
+    site: project.site,
+    papers: papers.map(({ hasFile, ...p }) => ({
+      ...p,
+      link: paperLink(p),
+      file: paperFiles.get(p.id),
+      pdf: pdfs.get(p.id) ?? null,
+    })),
     marks: marks.map((m) => ({ ...m, at: new Date(m.at).toISOString(), file: paperFiles.get(m.paperId) ?? null })),
     conversations: conversations.map((c) => ({
       ...c,

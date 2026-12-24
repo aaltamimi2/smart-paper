@@ -1,16 +1,16 @@
 import { useMemo, useState } from 'react';
 import { Check, FolderOpen, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { Exchange, ExchangeSource, PaperDocument, Project } from '../../types/paper';
-import { plural, searchPapers, shortAuthors } from '../../lib/paperView';
+import { hasPages, plural, searchPapers, shortAuthors } from '../../lib/paperView';
 import { inPaperOrder } from '../../lib/reader/notes';
 import { go, goBack } from '../../lib/route';
 import { useProjectNotebook, type ProjectNotebook } from '../../lib/useProjects';
 import { AnswerText } from '../AnswerText';
 import { labelOf, NoteRow } from '../NotesPanel';
 import { Cover } from './Cover';
+import { GitFolderLine } from './GitFolderLine';
 import { ErrorNote } from './PageHead';
 import { ProjectAsk, type AskSetup } from './ProjectAsk';
-import { ProjectGit } from './ProjectGit';
 import { ProjectNameForm, useAllProjects } from './projects';
 import { LoadFailed } from './ProjectsPage';
 import { Sheet } from './Sheet';
@@ -82,7 +82,7 @@ function OpenProject({
         <ErrorNote message={errorMessage || problem} onDismiss={() => (onDismissError(), setProblem(''))} />
       )}
 
-      <ProjectGit projectId={project.id} projectName={project.name} />
+      <GitFolderLine projectId={project.id} hasWordFile={inside.some((p) => !hasPages(p))} />
 
       <div className="pill-switch project-tabs" role="group" aria-label="Part of the project">
         {(['papers', 'notes', 'ask'] as const).map((id) => (

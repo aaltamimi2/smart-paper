@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import { after, beforeEach, test } from 'node:test';
-import { readFolder, readRepo, syncFolder } from '../src/lib/git/github.ts';
+import { syncFolder } from '../src/lib/git/github.ts';
 import { nested, notesFolder } from '../src/lib/git/notesFolder.ts';
+import { cleanText, filesWithSecrets, withoutSecrets } from '../src/lib/git/private.ts';
 import { projectNotes } from '../src/lib/git/projectNotes.ts';
 import { githubOnGit } from './support/githubOnGit.js';
 
@@ -37,7 +43,7 @@ const saved = (extra = {}) => ({
   ],
   ...extra,
 });
-const folderOf = (notebook) => notesFolder(projectNotes(notebook, PAPERS));
+const folderOf = (notebook, papers = PAPERS, isPublic = false) => notesFolder(withoutSecrets(projectNotes(notebook, papers, isPublic)));
 
 test('every note says where it stands in its paper, with the passage word for word', () => {
   const paper = folderOf(saved())['papers/attention-is-all-you-need.md'];
@@ -114,13 +120,95 @@ test('text inside a note cannot take over the file around it', () => {
   assert.equal(nested('```py\n# comment'), '```py\n# comment\n```');
 });
 
-test('repositories and folders are read as people write them', () => {
-  assert.equal(readRepo('https://github.com/me/md-tools.git'), 'me/md-tools');
-  assert.equal(readRepo('me/md-tools'), 'me/md-tools');
-  assert.equal(readRepo('md-tools'), null);
-  assert.equal(readFolder('/notes//papers/'), 'notes/papers');
-  assert.equal(readFolder('../up'), null);
-  assert.equal(readFolder('.git/hooks'), null);
+test('a text with a key or a private link is held back whole, and email addresses are taken out', () => {
+  // Put together here, so that no scanner takes them for real ones
+  const keys = [
+    ['sk', 'or', 'v1', 'a1b2c3d4e5f6a7b8c9d0e1f2'].join('-'), `ghp_${'a1B2'.repeat(9)}`, `github_pat_${'a1B2'.repeat(9)}`,
+    `AIza${'Sy1b'.repeat(9)}`, `AKIA${'ABCD'.repeat(4)}`, `eyJhbGciOiJI.eyJzdWIiOiIx.${'x1'.repeat(9)}`,
+    `https://x.pages.dev/?preview=${'ab12'.repeat(8)}`, `https://x.pages.dev/preview-api/${'ab12'.repeat(8)}/papers`,
+    'https://me:hunter2@x.org/a', 'my password is hunter22', `Bearer ${'a1b2'.repeat(5)}`, '0123456789abcdef'.repeat(2),
+  ];
+  for (const key of keys) {
+    const files = folderOf(saved({
+      notes: [{ id: 'n1', paperId: 'p1', quote: `see ${key}`, note: `Use ${key} here`, said: key, place: { from: [1, 0], to: [1, 2] }, createdAt: AT, updatedAt: AT }],
+      paperExchanges: [{ id: 'e1', model: 'm', question: `Is ${key} ok?`, answer: key, paperId: 'p1', createdAt: AT }],
+    }));
+    assert.ok(!JSON.stringify(files).includes(key), key);
+    assert.ok(files['papers/attention-is-all-you-need.md'].includes('[Not sent: this looked like a key or a private link]'));
+    assert.deepEqual(filesWithSecrets(files), []);
+  }
+  assert.equal(cleanText('Write to a.b+c@chem.example.edu.'), 'Write to [email address removed].');
+  assert.deepEqual(filesWithSecrets({ a: 'fine', b: 'x@y.org', c: keys[0] }), ['b', 'c']);
+});
+
+test('ordinary scientific text is left as it is', () => {
+  const texts = [
+    'The secret: attention is all you need', 'token = word piece', 'See https://doi.org/10.1021/acs.jctc.6b00778 and arXiv:1706.03762v5',
+    'sk-learn-compatible-estimators', '$\\sum_{i=1}^{N} k_{B}T \\ln Z_i$', 'POPC/POPE @ 310 K, 0.5 nm', 'CC(=O)Oc1ccccc1C(=O)O',
+  ];
+  for (const text of texts) assert.equal(cleanText(text), text);
+});
+
+test('in a public repository, the reader’s own Word documents and what was said about them stay out', () => {
+  const papers = [...PAPERS, { id: 'w', title: 'Draft on lipids', authors: 'Me', venue: '', sourceType: 'pdf', sourceRef: 'draft.docx', segments: [segment(0)] }];
+  const about = (id, extra) => ({ id, model: 'm', question: `${id} asks`, answer: `${id} answers`, createdAt: AT, ...extra });
+  const cites = (key) => [{ key: 'S1', kind: 'passage', paperId: key, title: 'Draft on lipids', label: '', at: '0', quote: 'unpublished result' }];
+  const note = (id, extra) => ({ id, paperId: 'p1', quote: `${id} quote`, note: `${id} text`, place: { from: [0, 0], to: [0, 1] }, createdAt: AT, updatedAt: AT, ...extra });
+  const call = (id, paperId, sources) => ({
+    id, paperId, startedAt: AT, summary: `${id} summary`, findings: [],
+    turns: [{ id: `${id}-1`, role: 'assistant', text: `${id} text`, at: AT, sources }],
+  });
+  const notebook = saved({
+    paperIds: ['p1', 'w'],
+    notes: [note('open-note'), note('own-note', { paperId: 'w' }), note('citing-note', { by: 'ai', sources: cites('w') })],
+    paperExchanges: [about('open-chat', { paperId: 'p1' }), about('own-chat', { paperId: 'w' })],
+    exchanges: [about('across', { projectId: 'project-1', sources: cites('p1') })],
+    calls: [call('open-call', 'p1'), call('own-call', 'w'), call('citing-call', 'p1', cites('w'))],
+  });
+  const text = JSON.stringify(folderOf(notebook, papers, true));
+  for (const kept of ['open-note', 'open-chat', 'open-call']) assert.ok(text.includes(kept), kept);
+  for (const held of ['own-', 'citing-', 'across', 'raft', 'lipids', 'unpublished']) assert.ok(!text.includes(held), held);
+
+  const all = JSON.stringify(folderOf(notebook, papers, false));
+  for (const kept of ['own-note', 'citing-call', 'across', 'Draft on lipids']) assert.ok(all.includes(kept), kept);
+  assert.ok(JSON.stringify(folderOf({ ...notebook, paperIds: ['p1'] }, papers, true)).includes('across'));
+});
+
+test('PDFs stay out of git, and the script beside the notes downloads them', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fetch-pdfs-'));
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    seen.push(req.url);
+    res.end(req.url.includes('/paper-1/') ? '%PDF-1.7 one' : 'not one');
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  try {
+    const site = `http://127.0.0.1:${server.address().port}`;
+    const papers = ['paper-1', 'paper-2', 'paper-3'].map((id) => ({
+      id, title: id, authors: '', venue: '', sourceType: 'pdf', sourceRef: `${id}.pdf`, hasFile: id !== 'paper-3', segments: [],
+    }));
+    const notes = projectNotes({ id: 'x', name: 'X', updatedAt: AT, paperIds: papers.map((p) => p.id), notes: [], paperExchanges: [], exchanges: [] }, papers, true);
+    const files = notesFolder({ ...notes, site });
+    assert.equal(files['.gitignore'], 'pdfs/\n');
+    fs.writeFileSync(path.join(dir, 'fetch-pdfs.mjs'), files['fetch-pdfs.mjs']);
+    fs.writeFileSync(path.join(dir, 'index.json'), files['index.json']);
+    const run = (key) =>
+      new Promise((done) => {
+        const env = { ...process.env, SMART_PAPER_KEY: key };
+        execFile(process.execPath, [path.join(dir, 'fetch-pdfs.mjs')], { env }, (err, out) => done([err?.code ?? 0, out]));
+      });
+    assert.match((await run(''))[1], /missing {3}paper-1: uploaded by hand, set SMART_PAPER_KEY/);
+    assert.deepEqual(seen, []);
+    const [code, out] = await run('https://site.example/?preview=the-code&x=1');
+    assert.equal(code, 1);
+    assert.match(out, /missing {3}paper-2: the answer was not a PDF[\s\S]*not kept {2}paper-3/);
+    assert.deepEqual(seen, ['/preview-api/the-code/papers/paper-1/original', '/preview-api/the-code/papers/paper-2/original']);
+    assert.equal(fs.readFileSync(path.join(dir, 'pdfs/paper-1.pdf'), 'utf8'), '%PDF-1.7 one');
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'pdfs')), ['paper-1.pdf']);
+  } finally {
+    server.close();
+    fs.rmSync(dir, { recursive: true });
+  }
 });
 
 /* ----------------------------------------------------------- Commits, on real git */

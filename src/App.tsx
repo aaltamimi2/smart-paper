@@ -15,6 +15,7 @@ import {
   loadSavedAudio,
   PicturesUnsavedError,
   saveCompiledPaper,
+  saveOriginal,
   saveHeldPictures,
   savePaperAudioChunk,
   setCachedAudioLocal,
@@ -30,7 +31,6 @@ import { forgetTopics } from './lib/feed/useTopics';
 import { forgetSuggestions } from './lib/recommend/useRecommendations';
 import { forgetUpNext, useUpNext } from './lib/recommend/useUpNext';
 import { moveToShelf, toDay } from './lib/shelves';
-import { GitFoldersContext, useGitFolders } from './lib/git/useGitFolders';
 import { useProjects } from './lib/useProjects';
 import { useQueueIds } from './lib/useQueueIds';
 import {
@@ -520,13 +520,13 @@ export function App() {
   );
 
   const runCompilationPipeline = useCallback(
-    async (bytes: ArrayBuffer, filename: string, sourceType: 'pdf' | 'arxiv', sourceRef: string, isWord = false) => {
+    async (bytes: ArrayBuffer, filename: string, sourceType: 'pdf' | 'arxiv', sourceRef: string, upload?: File) => {
       setErrorMessage(null);
       const signedUser = await ensureSignedInUser();
       if (!signedUser) return;
 
       try {
-        const { paper, assets } = isWord
+        const { paper, assets } = upload && isWordFile(upload)
           ? await compileWordIntoPaper({
               bytes,
               filename,
@@ -557,10 +557,13 @@ export function App() {
         );
 
         // The paper is already open; a failed save must never take it away
-        void saveCompiledPaper(paper, assets).catch((err) => {
-          console.error('Saving the paper failed', err);
-          setErrorMessage(describeSaveFailure(err));
-        });
+        void saveCompiledPaper(paper, assets).then(
+          () => (upload && paper.sourceType !== 'arxiv' ? saveOriginal(paper.id, upload) : undefined),
+          (err) => {
+            console.error('Saving the paper failed', err);
+            setErrorMessage(describeSaveFailure(err));
+          }
+        );
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'This file could not be read.';
         setErrorMessage(msg);
@@ -573,7 +576,7 @@ export function App() {
   const handleUploadFile = useCallback(
     async (file: File) => {
       const buffer = await file.arrayBuffer();
-      await runCompilationPipeline(buffer, file.name, 'pdf', file.name, isWordFile(file));
+      await runCompilationPipeline(buffer, file.name, 'pdf', file.name, file);
     },
     [runCompilationPipeline]
   );
@@ -897,9 +900,6 @@ export function App() {
     setErrorMessage('That change to your project could not be saved. Check your connection and try again.')
   );
 
-  // An agent looking at the library never sends the reader's notes anywhere
-  const gitFolders = useGitFolders(user && user.authMode !== 'agent-preview' ? user.uid : null, papers);
-
   // Kept here, above the reading screen, because the play bar and the page both show it
   const notebook = useNotebook(
     activePaper?.id ?? '',
@@ -1162,7 +1162,6 @@ export function App() {
   return (
     <ReadingContext.Provider value={reading}>
       <ProjectsContext.Provider value={projects}>
-      <GitFoldersContext.Provider value={gitFolders}>
       <NowPlayingContext.Provider value={nowPlaying}>
         <QueueContext.Provider value={queueValue}>
         <div className="app-shell">
@@ -1349,7 +1348,6 @@ export function App() {
         </div>
         </QueueContext.Provider>
       </NowPlayingContext.Provider>
-      </GitFoldersContext.Provider>
       </ProjectsContext.Provider>
     </ReadingContext.Provider>
   );

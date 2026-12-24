@@ -17,3 +17,8 @@ ALLOWED_EMAILS = "altamimialim1@gmail.com;aaltamimi2@wisc.edu"
 CF_ACCESS_TEAM_DOMAIN = "wispy-cloud-1792.cloudflareaccess.com"
 CF_ACCESS_AUD = "bd6f61dc39a0c7ddfc0bde92225e40b76456e940bbbc58b5007d804ec0f51c29"
 PREVIEW_ORIGIN = "https://smart-paper-preview.pages.dev"
+# Where the notes of every project go. The access is the secret GITHUB_NOTES_TOKEN, which only this site has.
+NOTES_REPO = "aaltamimi2/smart-paper"
+NOTES_FOLDER = "projects"
+# Allows a public repository. Word files, and what was said about them, stay out of one either way.
+NOTES_PUBLIC = "true"

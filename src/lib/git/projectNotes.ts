@@ -1,4 +1,4 @@
-import type { Exchange, ExchangeSource, PaperDocument, PaperNote } from '../../types/paper';
+import type { Exchange, ExchangeSource, PaperDocument, PaperNote, PaperSegment } from '../../types/paper';
 import { hasPages } from '../paperView.ts';
 import { inPaperOrder, placeKey } from '../reader/notes.ts';
 import type { NoteConversation, NoteMessage, NotePlace, NoteSource, ProjectNotes } from './notesFolder.ts';
@@ -55,8 +55,14 @@ export interface SavedNotebook {
   calls?: SavedCall[];
 }
 
+/** What is needed of a paper: its citation, and where its passages stand */
+export type CitedPaper = Pick<PaperDocument, 'id' | 'title' | 'authors' | 'venue' | 'sourceType' | 'sourceRef'> & {
+  segments: Pick<PaperSegment, 'chapterTitle' | 'pageNumber' | 'equationLabel' | 'figureLabel'>[];
+  hasFile?: boolean;
+};
+
 /** What the paper says about where a passage is. `at` is a passage's number, or the key of a block without one. */
-function placeIn(paper: PaperDocument | undefined, at: string | number | undefined): Omit<NotePlace, 'quote'> {
+function placeIn(paper: CitedPaper | undefined, at: string | number | undefined): Omit<NotePlace, 'quote'> {
   const number = at === undefined || at === '' ? NaN : Number(at);
   const segment = paper?.segments[number];
   if (!paper || !segment) return {};
@@ -75,8 +81,30 @@ const ORIGINS: Record<ExchangeSource['kind'], NoteSource['kind']> = {
   outside: 'outside',
 };
 
+/** Word files are the reader's own writing, and may not be published yet. */
+const isOwnWriting = (paper: CitedPaper) => !hasPages(paper);
+
+/**
+ * The project as anyone may read it: without the reader's own documents, and without what was said about them.
+ * Questions across the project had those documents to answer from, whether or not the answer says so.
+ */
+function publicPart(saved: SavedNotebook, papers: CitedPaper[]): SavedNotebook {
+  const own = saved.paperIds.flatMap((id) => papers.find((p) => p.id === id) ?? []);
+  const open = new Set(own.filter((p) => !isOwnWriting(p)).map((p) => p.id));
+  const citesOpen = (sources: ExchangeSource[] = []) => sources.every((s) => !s.paperId || open.has(s.paperId));
+  return {
+    ...saved,
+    paperIds: [...open],
+    notes: saved.notes.filter((n) => open.has(n.paperId) && citesOpen(n.sources)),
+    paperExchanges: saved.paperExchanges.filter((e) => open.has(e.paperId ?? '') && citesOpen(e.sources)),
+    exchanges: own.length === open.size ? saved.exchanges.filter((e) => citesOpen(e.sources)) : [],
+    calls: saved.calls?.filter((c) => open.has(c.paperId) && [...c.turns, ...c.findings].every((t) => citesOpen(t.sources))),
+  };
+}
+
 /** Turns what the app saved into what the folder is made from. `papers` holds at least the project's own. */
-export function projectNotes(saved: SavedNotebook, papers: PaperDocument[]): ProjectNotes {
+export function projectNotes(notebook: SavedNotebook, papers: CitedPaper[], isPublic: boolean): ProjectNotes {
+  const saved = isPublic ? publicPart(notebook, papers) : notebook;
   const byId = new Map(papers.map((p) => [p.id, p]));
   const own = saved.paperIds.flatMap((id) => byId.get(id) ?? []);
 
@@ -163,8 +191,8 @@ export function projectNotes(saved: SavedNotebook, papers: PaperDocument[]): Pro
   return {
     id: saved.id,
     name: saved.name,
-    papers: own.map(({ id, title, authors, venue, sourceType, sourceRef }) => ({
-      id, title, authors, venue, sourceType, sourceRef,
+    papers: own.map(({ id, title, authors, venue, sourceType, sourceRef, hasFile }) => ({
+      id, title, authors, venue, sourceType, sourceRef, hasFile,
     })),
     marks: own.flatMap((paper) =>
       inPaperOrder(saved.notes.filter((n) => n.paperId === paper.id)).map((n) => ({
