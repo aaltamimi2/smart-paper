@@ -36,8 +36,8 @@ test('the sentence the voice is in is found from its spoken word, and back', () 
 
 test('a note over several passages marks each of them', () => {
   const marks = marksOf([note('a', { from: [0, 4], to: [2, 1] }), note('b', { block: 'ref3' }), note('c', undefined)]);
-  assert.deepEqual(marks.get(0), [{ id: 'a', from: 4, to: Infinity }]);
-  assert.deepEqual(marks.get(1), [{ id: 'a', from: 0, to: Infinity }]);
+  assert.deepEqual(marks.get(0), [{ id: 'a', hasWords: false, from: 4, to: Infinity }]);
+  assert.deepEqual(marks.get(1), [{ id: 'a', hasWords: false, from: 0, to: Infinity }]);
   assert.deepEqual(marks.get(2), [{ id: 'a', hasWords: false, from: 0, to: 1 }]);
   assert.equal(marks.get('ref3')?.length, 1);
 });
