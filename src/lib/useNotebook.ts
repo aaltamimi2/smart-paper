@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Exchange, NotePlace, PaperNote } from '../types/paper';
+import type { Exchange, LabState, NotePlace, PaperNote } from '../types/paper';
 import type { PaperCall } from '../types/call';
 import { deleteCall, exchangesOf, keepCall, withHeldCalls, withoutExchange } from './call/callStore';
 import { apiJson } from './paperStore';
@@ -7,7 +7,7 @@ import { apiJson } from './paperStore';
 export type NotebookStatus = 'loading' | 'ready' | 'error';
 
 /** What a reader writes. With an `id` it changes an earlier note. */
-export interface NoteDraft extends Pick<PaperNote, 'via' | 'by' | 'said' | 'callId' | 'sources'> {
+export interface NoteDraft extends Pick<PaperNote, 'via' | 'by' | 'lab' | 'replyTo' | 'said' | 'callId' | 'sources'> {
   id?: string;
   quote: string;
   note: string;
@@ -26,9 +26,16 @@ export interface PaperNotebook {
   conversation: Exchange[];
   /** Voice calls about the paper, the one going on included */
   calls: PaperCall[];
+  /** How far the AI labs that read along are */
+  labs: LabState[];
   retry: () => void;
+  /** Fetches what the AI labs have done meanwhile for another device */
+  refreshLabs: () => Promise<void>;
+  /** What an AI lab wrote just now. The server has saved it already. */
+  addLabTurn: (paperId: string, turn: LabTurn) => void;
   /** Shows the note at once. Rejects, and takes it back, when it can't be saved. */
   save: (draft: NoteDraft) => Promise<void>;
+  /** Takes the answers to the note along */
   remove: (note: PaperNote) => Promise<void>;
   /** An answer that has arrived. The server has saved it already. */
   addExchange: (exchange: Exchange) => void;
@@ -38,7 +45,21 @@ export interface PaperNotebook {
   removeCall: (call: PaperCall) => Promise<void>;
 }
 
+export interface LabTurn {
+  notes: PaperNote[];
+  state: LabState;
+}
+
+interface SavedNotebook {
+  notes: PaperNote[];
+  exchanges: Exchange[];
+  calls?: PaperCall[];
+  labs?: LabState[];
+}
+
 const pathOf = (paperId: string) => `/api/papers/${encodeURIComponent(paperId)}`;
+
+const loadNotebook = (paperId: string) => apiJson<SavedNotebook>(`${pathOf(paperId)}/notebook`);
 
 export const deleteExchange = (id: string) => apiJson(`/api/exchanges/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
@@ -48,6 +69,7 @@ export function useNotebook(paperId: string, enabled: boolean): PaperNotebook {
   const [notes, setNotes] = useState<PaperNote[]>([]);
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const [calls, setCalls] = useState<PaperCall[]>([]);
+  const [labs, setLabs] = useState<LabState[]>([]);
   const [attempt, setAttempt] = useState(0);
   const current = useRef(paperId);
   current.current = paperId;
@@ -56,18 +78,20 @@ export function useNotebook(paperId: string, enabled: boolean): PaperNotebook {
     setNotes([]);
     setExchanges([]);
     setCalls([]);
+    setLabs([]);
   }, [paperId]);
 
   useEffect(() => {
     if (!enabled) return;
     let active = true;
     setStatus('loading');
-    apiJson<{ notes: PaperNote[]; exchanges: Exchange[]; calls?: PaperCall[] }>(`${pathOf(paperId)}/notebook`).then(
+    loadNotebook(paperId).then(
       (saved) => {
         if (!active) return;
         setNotes(saved.notes);
         setExchanges(saved.exchanges);
         setCalls(withHeldCalls(paperId, saved.calls ?? []));
+        setLabs(saved.labs ?? []);
         setStatus('ready');
       },
       (err) => {
@@ -82,6 +106,25 @@ export function useNotebook(paperId: string, enabled: boolean): PaperNotebook {
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
+  const addLabNotes = useCallback(
+    (written: PaperNote[]) => setNotes((list) => [...list, ...written.filter((n) => !list.some((other) => other.id === n.id))]),
+    []
+  );
+  const addLabTurn = useCallback(
+    (ofPaper: string, { notes: written, state }: LabTurn) => {
+      if (ofPaper !== current.current) return;
+      addLabNotes(written);
+      setLabs((list) => [...list.filter((l) => l.lab !== state.lab), state]);
+    },
+    [addLabNotes]
+  );
+  const refreshLabs = useCallback(async () => {
+    const saved = await loadNotebook(paperId);
+    if (current.current !== paperId) return;
+    addLabNotes(saved.notes.filter((n) => n.lab));
+    setLabs(saved.labs ?? []);
+  }, [addLabNotes, paperId]);
+
   /** Changes the shown list only while the same paper is open */
   const change = useCallback(
     (fn: (list: PaperNote[]) => PaperNote[]) => {
@@ -91,16 +134,18 @@ export function useNotebook(paperId: string, enabled: boolean): PaperNotebook {
   );
 
   const save = useCallback(
-    async ({ id = crypto.randomUUID(), quote, note, place, via, by, said, callId, sources }: NoteDraft) => {
+    async ({ id = crypto.randomUUID(), quote, note, place, via, by, lab, replyTo, said, callId, sources }: NoteDraft) => {
       let before: PaperNote | undefined;
-      const now = Date.now();
       change((list) => {
         before = list.find((n) => n.id === id);
-        const next: PaperNote = { createdAt: now, via, by, said, callId, sources, ...before, id, paperId, quote, note, place, updatedAt: now };
+        // The library's clock says when it was changed. Until then the AI labs don't take it for something new.
+        const next: PaperNote = { createdAt: Date.now(), updatedAt: 0, via, by, lab, replyTo, said, callId, sources, ...before, id, paperId, quote, note, place };
         return before ? list.map((n) => (n.id === id ? next : n)) : [...list, next];
       });
       try {
-        await apiJson(`${pathOf(paperId)}/notes/${id}`, { method: 'PUT', body: JSON.stringify({ quote, note, place, via, by, said, callId, sources }) });
+        const saved = await apiJson<{ note: PaperNote }>(`${pathOf(paperId)}/notes/${id}`, { method: 'PUT', body: JSON.stringify({ quote, note, place, via, by, lab, replyTo, said, callId, sources }) });
+        const { createdAt, updatedAt } = saved.note;
+        change((list) => list.map((n) => (n.id === id ? { ...n, createdAt, updatedAt } : n)));
       } catch (err) {
         change((list) => list.flatMap((n) => (n.id === id ? (before ?? []) : n)));
         throw err;
@@ -111,11 +156,15 @@ export function useNotebook(paperId: string, enabled: boolean): PaperNotebook {
 
   const remove = useCallback(
     async (note: PaperNote) => {
-      change((list) => list.filter((n) => n.id !== note.id));
+      let gone: PaperNote[] = [];
+      change((list) => {
+        gone = list.filter((n) => n.id === note.id || n.replyTo === note.id);
+        return list.filter((n) => !gone.includes(n));
+      });
       try {
         await apiJson(`${pathOf(paperId)}/notes/${encodeURIComponent(note.id)}`, { method: 'DELETE' });
       } catch (err) {
-        change((list) => [...list, note]);
+        change((list) => [...list, ...gone]);
         throw err;
       }
     },
@@ -159,7 +208,7 @@ export function useNotebook(paperId: string, enabled: boolean): PaperNotebook {
   );
 
   return useMemo(
-    () => ({ enabled, status, notes, exchanges, conversation, calls, retry, save, remove, addExchange, removeExchange, putCall, removeCall }),
-    [addExchange, calls, conversation, enabled, exchanges, notes, putCall, remove, removeCall, removeExchange, retry, save, status]
+    () => ({ enabled, status, notes, exchanges, conversation, calls, labs, retry, refreshLabs, addLabTurn, save, remove, addExchange, removeExchange, putCall, removeCall }),
+    [addExchange, addLabTurn, calls, conversation, enabled, exchanges, labs, notes, putCall, refreshLabs, remove, removeCall, removeExchange, retry, save, status]
   );
 }

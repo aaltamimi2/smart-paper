@@ -2,6 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, Mic, Play, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import type { ExchangeSource } from '../../types/paper';
 import type { Annotations, Meter, PageNote } from '../../lib/annotate/useAnnotations';
+import { plural } from '../../lib/paperView';
+import { labName } from '../../lib/readers/roster';
+import { isOwn, threadsOf, type NoteThread } from '../../lib/readers/threads';
 import { textHtml } from '../../lib/reader/render';
 import { AnswerText } from '../AnswerText';
 import { LevelBars } from './LevelBars';
@@ -20,50 +23,117 @@ export function PaperNotes({ notes, page }: { notes?: PageNote[]; page?: NotesOn
   if (!notes?.length || !page) return null;
   return (
     <div className="rd-notes">
-      {notes.map((note) => (
-        <PaperNote key={note.id} note={note} page={page} />
-      ))}
+      {threadsOf(notes).map((thread) =>
+        thread.root.lab || thread.replies.length ? (
+          <Discussion key={thread.root.id} {...thread} page={page} />
+        ) : (
+          <PaperNote key={thread.root.id} note={thread.root} page={page} />
+        )
+      )}
     </div>
   );
 }
 
+const nameOf = (note: PageNote) => (note.lab ? labName(note.lab) : note.by === 'ai' ? 'AI note' : 'You');
+
 function PaperNote({ note, page }: { note: PageNote; page: NotesOnPage }) {
-  const { state, problem } = note;
   const isByAi = note.by === 'ai';
   return (
-    <aside className={`rd-note is-${state}${isByAi ? ' is-by-ai' : ''}`} data-note-id={note.id} aria-label={isByAi ? 'Note by the AI' : 'Your note'}>
+    <aside className={`rd-note is-${note.state}${isByAi ? ' is-by-ai' : ''}`} data-note-id={note.id} aria-label={isByAi ? 'Note by the AI' : 'Your note'}>
       {isByAi && (
         <span className="rd-note-by">
           <Sparkles size={13} aria-hidden="true" /> AI note
         </span>
       )}
-      {state === 'writing' ? (
-        <Writing note={note} page={page} />
-      ) : (
-        <>
-          <Words note={note} page={page} />
-          {state === 'listening' && page.recording && <Listening meter={page.recording.meter} onStop={page.stopSpeaking} />}
-          {state === 'hearing' && <p className="rd-note-status" role="status">Writing down what you said…</p>}
-          {state === 'unsaved' && (
-            <div className="rd-note-status is-problem" role="alert">
-              {problem}
-              <span className="rd-note-tools">
-                <button type="button" onClick={() => page.retry(note.id)}>
-                  <RotateCcw size={15} /> Try again
-                </button>
-                <button type="button" onClick={() => page.remove(note.id)} aria-label="Delete this note">
-                  <Trash2 size={15} />
-                </button>
-              </span>
-            </div>
+      <NoteBody note={note} page={page} />
+    </aside>
+  );
+}
+
+/** A note with its answers. One between AI labs starts folded, and one the reader takes part in open. */
+function Discussion({ root, replies, page }: NoteThread<PageNote> & { page: NotesOnPage }) {
+  const [chosen, setOpen] = useState<boolean>();
+  const all = [root, ...replies];
+  const isOpen = chosen ?? all.some(isOwn);
+  // While someone writes, the margin keeps this card at its line
+  const active = all.find((n) => n.state === 'writing' || n.state === 'listening');
+  const others = [...new Set(replies.map(nameOf))];
+  const answer = () => {
+    setOpen(true);
+    page.write({ quote: root.quote, note: '', place: root.place, replyTo: root.id });
+  };
+  const discard = () => {
+    if (replies.some(isOwn) && !window.confirm('Delete this note and everything written under it, your own words included?')) return;
+    page.remove(root.id);
+  };
+  return (
+    <aside
+      className={`rd-note rd-thread is-${active?.state ?? 'saved'}${isOpen ? '' : ' is-closed'}`}
+      data-note-id={root.id}
+      data-lab={root.lab}
+      aria-label={`Note by ${root.lab ? nameOf(root) : 'you'}, with ${plural(replies.length, 'answer')}`}
+    >
+      <Entry note={root} page={page} onPress={root.lab && (() => setOpen(!isOpen))} />
+      {isOpen && replies.map((reply) => <Entry key={reply.id} note={reply} page={page} isReply />)}
+      {!active && (
+        <span className="rd-thread-foot">
+          {replies.length > 0 && (
+            <button type="button" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
+              {isOpen ? 'Fold' : `${plural(replies.length, 'answer')} from ${others.join(' and ')}`}
+            </button>
           )}
-        </>
+          {(isOpen || !replies.length) && (
+            <button type="button" onClick={answer}>
+              Answer
+            </button>
+          )}
+          {(isOpen || !replies.length) && (
+            <button type="button" onClick={discard} aria-label="Delete this note and its answers" title="Delete">
+              <Trash2 size={14} />
+            </button>
+          )}
+        </span>
       )}
     </aside>
   );
 }
 
-function Words({ note, page }: { note: PageNote; page: NotesOnPage }) {
+function Entry({ note, page, isReply = false, onPress }: { note: PageNote; page: NotesOnPage; isReply?: boolean; onPress?: () => void }) {
+  return (
+    <div className={`rd-entry${note.by ? ' is-by-ai' : ''}${isReply ? ' is-reply' : ''}`} data-lab={note.lab}>
+      {(isReply || note.by) && <span className="rd-note-by">{nameOf(note)}</span>}
+      <NoteBody note={note} page={page} onPress={onPress} />
+    </div>
+  );
+}
+
+function NoteBody({ note, page, onPress }: { note: PageNote; page: NotesOnPage; onPress?: () => void }) {
+  const { state, problem } = note;
+  if (state === 'writing') return <Writing note={note} page={page} />;
+  return (
+    <>
+      <Words note={note} page={page} onPress={onPress} />
+      {state === 'listening' && page.recording && <Listening meter={page.recording.meter} onStop={page.stopSpeaking} />}
+      {state === 'hearing' && <p className="rd-note-status" role="status">Writing down what you said…</p>}
+      {state === 'unsaved' && (
+        <div className="rd-note-status is-problem" role="alert">
+          {problem}
+          <span className="rd-note-tools">
+            <button type="button" onClick={() => page.retry(note.id)}>
+              <RotateCcw size={15} /> Try again
+            </button>
+            <button type="button" onClick={() => page.remove(note.id)} aria-label="Delete this note">
+              <Trash2 size={15} />
+            </button>
+          </span>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** What a note says. A press opens it for a change, or does `onPress`. What an AI lab wrote can't be changed. */
+function Words({ note, page, onPress }: { note: PageNote; page: NotesOnPage; onPress?: () => void }) {
   const [unfolded, setUnfolded] = useState(false);
   if (!note.note) return null;
   const canFold = note.note.length > LONG_NOTE;
@@ -77,14 +147,15 @@ function Words({ note, page }: { note: PageNote; page: NotesOnPage }) {
     </div>
   );
   const isBusy = note.state === 'listening' || note.state === 'hearing';
+  const press = onPress ?? (note.lab ? undefined : () => page.write(note));
   return (
     <>
       <div
         className="rd-note-words"
         // A link or a source inside keeps its own press
         onClick={(e) => {
-          if (isBusy || window.getSelection()?.isCollapsed === false || (e.target as Element).closest('button, a')) return;
-          page.write(note);
+          if (isBusy || !press || window.getSelection()?.isCollapsed === false || (e.target as Element).closest('button, a')) return;
+          press();
         }}
       >
         {words}
@@ -94,7 +165,7 @@ function Words({ note, page }: { note: PageNote; page: NotesOnPage }) {
           {unfolded ? 'Show less' : 'Show all'}
         </button>
       )}
-      {!isBusy && (
+      {!isBusy && !note.lab && (
         <button type="button" className="rd-note-edit" onClick={() => page.write(note)}>
           Change this note
         </button>

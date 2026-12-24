@@ -4,11 +4,13 @@ import type { ExchangeSource, PaperAudioRecord, PaperDocument, PaperNote } from 
 import { placeKey, spokenWordAt } from '../../lib/reader/notes';
 import { go } from '../../lib/route';
 import type { Annotations } from '../../lib/annotate/useAnnotations';
+import type { Labs } from '../../lib/readers/useLabs';
 import type { NoteDraft, PaperNotebook } from '../../lib/useNotebook';
 import type { NotesOnPage } from '../annotate/PaperNotes';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { ContentsPanel, type ContentsTab } from '../contents/ContentsPanel';
+import { LabsMenu } from '../labs/LabsMenu';
 import { ContentsIcon } from '../playbar/icons';
 import type { TheaterExtra } from '../video/TheaterControls';
 import { useDownloads } from '../video/useDownloads';
@@ -28,6 +30,9 @@ interface PaperScreenProps {
   onJump: (index: number) => void;
   notebook: PaperNotebook;
   annotations: Annotations;
+  /** The AI labs that read along */
+  labs: Labs;
+  onOpenSettings: () => void;
   /** What stays at hand in a phone's full screen, such as a call */
   extras?: (TheaterExtra | undefined)[];
   /** A passage to show first, from a link to it */
@@ -36,7 +41,7 @@ interface PaperScreenProps {
 }
 
 /** An open paper: the full text by default, or the video, with contents and notes beside it. */
-export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, onJump, notebook, annotations, extras, showAt, onBack }: PaperScreenProps) {
+export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, onJump, notebook, annotations: allAnnotations, labs, onOpenSettings, extras, showAt, onBack }: PaperScreenProps) {
   const [chosen, setView] = useState<PaperView>('read');
   const view = useAfterPaint(chosen);
   // The video starts with the whole screen to itself
@@ -66,7 +71,12 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
     if (window.matchMedia(NARROW_SCREEN).matches) showPanel(false);
   };
 
+  const { shown } = labs;
+  const annotations = useMemo(() => ({ ...allAnnotations, notes: shown(allAnnotations.notes) }), [allAnnotations, shown]);
   const { notes, write, notice, dismissNotice } = annotations;
+  /** A film has room for the reader's own notes only */
+  const filmNotes = useMemo(() => notes.filter((n) => !n.lab && !n.replyTo), [notes]);
+  const listed = useMemo(() => ({ ...notebook, notes: shown(notebook.notes) }), [notebook, shown]);
   const [visit, setVisit] = useState<{ at: string } | null>(null);
   const show = useCallback((at: string) => {
     setView('read');
@@ -124,7 +134,8 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
     <div ref={rootRef} className={`reader-layout${hasPanel ? ' has-panel' : ''}`}>
       {isVideo ? (
         <VideoView
-          {...{ paper, pictures, player, look, subtitles, notes, isTheater, extras }}
+          {...{ paper, pictures, player, look, subtitles, isTheater, extras }}
+          notes={filmNotes}
           page={{ ...page, write: writeAt }}
           panelOpen={hasPanel}
           onStage={isFull}
@@ -157,17 +168,21 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
           )
         }
         buttons={
-          (document.fullscreenEnabled || isTheater) && (
-            <button type="button" className="rd-round vd-fullscreen" aria-label={isTheater ? 'Leave the video' : isFull ? 'Leave full screen' : 'Full screen'} title="Full screen (F)" onClick={toggleFull}>
-              {isFull ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-            </button>
-          )
+          <>
+            {!isVideo && <LabsMenu labs={labs} notes={notebook.notes} onOpenSettings={onOpenSettings} />}
+            {(document.fullscreenEnabled || isTheater) && (
+              <button type="button" className="rd-round vd-fullscreen" aria-label={isTheater ? 'Leave the video' : isFull ? 'Leave full screen' : 'Full screen'} title="Full screen (F)" onClick={toggleFull}>
+                {isFull ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+              </button>
+            )}
+          </>
         }
       />
       {downloads.status}
       {hasPanel && (
         <ContentsPanel
-          {...{ paper, notebook, tab, activeIndex }}
+          {...{ paper, tab, activeIndex }}
+          notebook={listed}
           onChangeTab={setTab}
           lengthOf={(index) => player.durationOf(index)}
           assets={pictures.pictures}

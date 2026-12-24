@@ -1,6 +1,9 @@
 import { NotebookPen, Pencil } from 'lucide-react';
 import type { PaperDocument, PaperNote } from '../types/paper';
 import { inPaperOrder, placeKey, quoteBetween, sentenceAt } from '../lib/reader/notes';
+import { plural } from '../lib/paperView';
+import { labName } from '../lib/readers/roster';
+import { threadsOf } from '../lib/readers/threads';
 import { textHtml } from '../lib/reader/render';
 import type { NoteDraft, PaperNotebook } from '../lib/useNotebook';
 
@@ -42,8 +45,15 @@ export function NotesPanel({ paper, notebook, spot, onNote, onShow }: NotesPanel
       {status === 'ready' && notes.length === 0 && (
         <p className="panel-note">Select any text in the paper to highlight it or write a note on it.</p>
       )}
-      {inPaperOrder(notes).map((note) => (
-        <NoteRow key={note.id} note={note} label={labelOf(paper, note)} onShow={onShow} onEdit={() => onNote(note)} />
+      {threadsOf(inPaperOrder(notes)).map(({ root, replies }) => (
+        <NoteRow
+          key={root.id}
+          note={root}
+          label={labelOf(paper, root)}
+          answers={replies.length}
+          onShow={onShow}
+          onEdit={root.lab ? undefined : () => onNote(root)}
+        />
       ))}
     </>
   );
@@ -59,18 +69,22 @@ export function labelOf(paper: PaperDocument | undefined, { place }: PaperNote):
 interface NoteRowProps {
   note: PaperNote;
   label: string;
+  /** How many answers stand under it */
+  answers?: number;
   onShow: (at: string) => void;
   onEdit?: () => void;
 }
 
-export function NoteRow({ note, label, onShow, onEdit }: NoteRowProps) {
+export function NoteRow({ note, label, answers = 0, onShow, onEdit }: NoteRowProps) {
   const at = placeKey(note.place);
   return (
-    <article className="note-row">
+    <article className="note-row" data-lab={note.lab}>
       <button type="button" className="note-open" disabled={at === undefined} onClick={() => at !== undefined && onShow(at)}>
         {label && <span className="quiet one-line">{label}</span>}
         {note.quote && <span className="note-quote clamped" dangerouslySetInnerHTML={{ __html: textHtml(note.quote) }} />}
+        {note.lab && <span className="note-lab">{labName(note.lab)}</span>}
         {note.note && <span className="note-words">{note.note}</span>}
+        {answers > 0 && <span className="quiet">{plural(answers, 'answer')}</span>}
       </button>
       {onEdit && (
         <button type="button" className="round-btn" onClick={onEdit} aria-label={note.note ? 'Change this note' : 'Add words to this highlight'}>

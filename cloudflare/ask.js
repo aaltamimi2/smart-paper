@@ -3,6 +3,7 @@
 // picked here. The reader's own notes and what they asked while reading go along with them.
 
 import { captionOf, isTable, tableForModel, tablePassages } from '../server/tableText.js';
+import { labName } from '../src/lib/readers/roster.ts';
 import { StoreError } from './store.js';
 
 /** In the order they are used when the reader's choice has no key */
@@ -27,7 +28,7 @@ export function chooseModel(headers, env, wanted) {
   return usable.find((p) => p.provider === wanted) ?? usable[0] ?? null;
 }
 
-function requireModel(headers, env, wanted) {
+export function requireModel(headers, env, wanted) {
   const model = chooseModel(headers, env, wanted);
   if (!model) throw new StoreError(400, 'Add an OpenRouter, Gemini or OpenAI key in Settings to ask questions.');
   return model;
@@ -43,24 +44,25 @@ function describeFailure(name, status, detail) {
   return `${name} could not answer (error ${status}).`;
 }
 
-/** `turns` alternate between the reader and the model, and end with the reader's question. */
-async function askModel(model, instructions, turns) {
+/** `turns` alternate between the reader and the model, and end with the reader's question. `asJson` is for answers that code reads. */
+export async function askModel(model, instructions, turns, { asJson = false } = {}) {
   const { provider, maker, key } = model;
   const isGemini = provider === 'gemini';
   const messages = [
     { role: 'system', content: instructions },
     ...turns.map((t) => ({ role: t.role === 'reader' ? 'user' : 'assistant', content: t.text })),
   ];
+  const format = asJson ? { response_format: { type: 'json_object' } } : {};
   const request = {
     openrouter: () => ({
       url: 'https://openrouter.ai/api/v1/chat/completions',
       headers: { Authorization: `Bearer ${key}` },
-      body: { model: model.name, reasoning: { effort: 'low' }, max_tokens: MAX_OUTPUT_TOKENS, messages },
+      body: { model: model.name, reasoning: { effort: 'low' }, max_tokens: MAX_OUTPUT_TOKENS, messages, ...format },
     }),
     openai: () => ({
       url: 'https://api.openai.com/v1/chat/completions',
       headers: { Authorization: `Bearer ${key}` },
-      body: { model: model.name, reasoning_effort: 'low', max_completion_tokens: MAX_OUTPUT_TOKENS, messages },
+      body: { model: model.name, reasoning_effort: 'low', max_completion_tokens: MAX_OUTPUT_TOKENS, messages, ...format },
     }),
     gemini: () => ({
       url: `https://generativelanguage.googleapis.com/v1beta/models/${model.name}:generateContent`,
@@ -68,7 +70,11 @@ async function askModel(model, instructions, turns) {
       body: {
         systemInstruction: { parts: [{ text: instructions }] },
         contents: turns.map((t) => ({ role: t.role === 'reader' ? 'user' : 'model', parts: [{ text: t.text }] })),
-        generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS, thinkingConfig: { thinkingLevel: 'low' } },
+        generationConfig: {
+          maxOutputTokens: MAX_OUTPUT_TOKENS,
+          thinkingConfig: { thinkingLevel: 'low' },
+          ...(asJson ? { responseMimeType: 'application/json' } : {}),
+        },
       },
     }),
   }[provider]();
@@ -194,7 +200,7 @@ export function tablesMeant(segments, open, question) {
 }
 
 /** The abstract and the passages of one paper that fit a question, in the paper's order, without the tables given already. */
-function textFor(paper, question, previousQuestion = '', given = []) {
+export function textFor(paper, question, previousQuestion = '', given = []) {
   const passages = passagesOf(paper).filter((p) => !given.includes(paper.segments[p.at]));
   const picked = pickPassages([{ title: '', passages }], wordsAsked(question, previousQuestion), PAPER_BUDGET);
   return [
@@ -399,8 +405,8 @@ export function layOutSources(papers, question, previousQuestion = '') {
 /** The place of a note as the reading page knows it: a passage's number, or the key of a block. */
 const placeOf = (place) => place?.from?.[0] ?? place?.block;
 
-function describeNote({ quote, note, via, by }) {
-  if (by === 'ai') return `the AI noted "${note}"${quote ? ` on "${quote}"` : ''}`;
+function describeNote({ quote, note, via, by, lab }) {
+  if (by === 'ai') return `${lab ? `an AI in the role of the ${labName(lab)}` : 'the AI'} noted "${note}"${quote ? ` on "${quote}"` : ''}`;
   return [quote && `highlighted "${quote}"`, note && `${via ? 'said' : 'wrote'} "${note}"`].filter(Boolean).join(' and ');
 }
 

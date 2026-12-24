@@ -16,7 +16,7 @@ const RETRY_MS = 10 * 60_000;
 /** Marked so that notes don't start a build or a deploy */
 const MESSAGE = 'Update reading notes from Smart Paper [skip ci]';
 
-const CHANGES = /^\/api\/(?:papers\/[^/]+\/(?:notes|calls|original)|papers\/[^/]+$|exchanges|projects|ask)/;
+const CHANGES = /^\/api\/(?:papers\/[^/]+\/(?:notes|labs|calls|original)|papers\/[^/]+$|exchanges|projects|ask)/;
 
 /** Where notes go, from wrangler.toml, or null when the repository or the access to it is missing. */
 export function notesTarget(env) {

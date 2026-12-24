@@ -140,6 +140,19 @@ CREATE TABLE IF NOT EXISTS paper_notes (
 CREATE INDEX IF NOT EXISTS idx_paper_notes_owner_paper
   ON paper_notes (owner_id, paper_id, created_at);
 
+-- How far each AI lab that reads along is with a paper. Its notes are in paper_notes.
+CREATE TABLE IF NOT EXISTS paper_labs (
+  paper_id TEXT NOT NULL,
+  lab TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  -- When it had read the paper, and the time of the latest note by others that it has read
+  read_at INTEGER NOT NULL DEFAULT 0,
+  heard_at INTEGER NOT NULL DEFAULT 0,
+  -- Until when nobody else may give it a turn
+  busy_until INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (paper_id, lab)
+);
+
 -- Questions and the answers they got, asked about one paper or across one project.
 CREATE TABLE IF NOT EXISTS exchanges (
   id TEXT PRIMARY KEY,

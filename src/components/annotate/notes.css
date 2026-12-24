@@ -7,11 +7,12 @@
 .rd-frame,
 .vd,
 .rd-swatch {
-  --rd-pen: #075955;
+  --rd-own-pen: #075955;
+  --rd-pen: var(--rd-own-pen);
 }
 .rd-frame[data-theme='dark'],
 .vd[data-theme='dark'] {
-  --rd-pen: #83d3c9;
+  --rd-own-pen: #83d3c9;
 }
 
 /* The marked text. With words beside it a line is enough, as it is on paper. */
