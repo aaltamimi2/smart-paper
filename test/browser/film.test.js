@@ -119,6 +119,16 @@ browserTests('An explainer film', () => {
     await until(() => screen.isPlaying(), 'the film plays');
   });
 
+  browserTest('opens from the page of its paper', async (reader) => {
+    const paper = await reader.addPaper();
+    await reader.addFilm(paper, FILM);
+    const device = await reader.device({ films: true });
+    const screen = new FilmScreen(await device.visit(`paper/${paper}`), device);
+    await screen.page.getByRole('button', { name: 'Watch', exact: true }).click();
+    await screen.stage.waitFor();
+    await screen.assertPlace({ beat: 0, word: 0 });
+  });
+
   browserTest('goes on being made after a reload, and without a signal in between', async (reader) => {
     const { screen } = await openFilm(reader, {}, { film: null, isWatching: false });
     reader.services.film = FILM;

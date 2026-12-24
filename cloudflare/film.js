@@ -935,13 +935,49 @@ export function finishFilm(paper, work) {
   for (let round = 0; round < 4; round++) {
     const missing = problems.filter((p) => p.kind === 'figure' && p.where === 'film').length > 0;
     const isClean = problems.every((p) => p.kind === 'style');
-    if (isClean) return film;
+    if (isClean) return withVerdictsAsSaid(film, work);
     film = withoutFailed(film, problems, paper);
     if (round > 0 && missing) film = withCaptions(film, paper, work, leftOut);
     ({ film, problems } = checkFilm(film, paper, leftOut));
     if (!film.claims.length) break;
   }
   throw new StoreError(502, 'Too little of this film held up when it was checked against the paper. Try again, and it is written anew.');
+}
+
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth'];
+/** What a sentence says became of an idea. Those that deny it are first, since "does not hold" has "hold" in it. */
+const SAID = [
+  ['no', /\b(?:fails|(?:does|did) ?n[o’']t hold|is ruled out|finds? no support|is not supported)\b/i],
+  ['partly', /\b(?:in part|partly|partially)\b/i],
+  ['open', /\b(?:(?:was|were|is) not (?:tested|measured)|untested|(?:stays|remains) open)\b/i],
+  ['yes', /\bholds(?: up)?\b/i],
+];
+
+/**
+ * A model sometimes says "The second idea also fails" and forgets to mark it on the board. The sentence has passed
+ * the check, so the board says the same. A mark that was judged wrong stays away.
+ */
+function withVerdictsAsSaid(film, work) {
+  const judgedWrong = work.chapters.flatMap((c) => c.failed).filter((id) => /\.verdict\d+$/.test(id));
+  const boards = new Map();
+  for (const scene of film.scenes) if (scene.kind === 'board' && scene.style === 'questions') boards.set(scene.board, [...(boards.get(scene.board) ?? []), scene]);
+  const added = new Map();
+  for (const [name, scenes] of boards) {
+    // With an item gone, "the second" may be another one
+    if (scenes.length < 2 || scenes[0].items.length !== work.plan.boards[name]?.items.length) continue;
+    const marked = new Set(scenes.flatMap((s) => s.beats.flatMap((b) => (b.cues ?? []).flatMap((c) => (c.do === 'verdict' ? [c.item] : [])))));
+    scenes[0].items.forEach((_, item) => {
+      if (marked.has(item) || scenes.some((s) => judgedWrong.includes(`${s.id}.verdict${item + 1}`))) return;
+      const named = new RegExp(`\\b${ORDINALS[item]} (?:idea|explanation|hypothesis|possibility)\\b[^.?!]*[.?!]`, 'i');
+      for (const beat of scenes.slice(1).flatMap((s) => s.beats)) {
+        const sentence = beat.say.match(named)?.[0];
+        const is = sentence && SAID.find(([, words]) => words.test(sentence))?.[0];
+        if (is) return void added.set(beat, [...(added.get(beat) ?? []), { do: 'verdict', item, is, at: sentence.split(' ').slice(0, 2).join(' ') }]);
+      }
+    });
+  }
+  if (!added.size) return film;
+  return { ...film, scenes: film.scenes.map((s) => ({ ...s, beats: s.beats.map((b) => (added.has(b) ? { ...b, cues: [...(b.cues ?? []), ...added.get(b)] } : b)) })) };
 }
 
 /** Gives every figure whose scene is gone a short one with its caption */

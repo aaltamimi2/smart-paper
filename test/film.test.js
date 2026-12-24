@@ -392,6 +392,25 @@ test('a board without its verdict is sent back, and a verdict is judged and can 
   assert.deepEqual(stepsOf('review').at(-1).ids, ['c3s3.verdict2']);
 });
 
+test('a board says what a checked sentence says of an idea, unless that mark was judged wrong', async () => {
+  await addPaper();
+  const say = 'The second idea holds in part, since nobody measured the binding itself.';
+  const answers = gelAnswers();
+  const beat = answers.chapters[2][2].beats[0];
+  Object.assign(beat, { say, cues: [] });
+  // The model is asked for the mark, and forgets it again
+  ai = filmAi({ answers, changes: { c3s3: { scene: answers.chapters[2][2] } } });
+  const { film: made } = await make();
+  const told = made.scenes.flatMap((s) => s.beats).find((b) => b.say === say);
+  assert.deepEqual(told.cues, [{ do: 'verdict', item: 1, is: 'partly', at: 'second idea' }]);
+
+  await film('DELETE');
+  beat.cues = [{ do: 'verdict', item: 2, is: 'partly' }];
+  ai = filmAi({ answers, verdicts: (id) => (id === 'c3s3.verdict2' ? 'unsupported: nothing says so' : null) });
+  const { film: next } = await make();
+  assert.equal(next.scenes.flatMap((s) => s.beats).find((b) => b.say === say).cues, undefined);
+});
+
 test('what still fails after a correction gets one more, and a picture that never fits is shown whole', async () => {
   await addPaper();
   let left = 2;

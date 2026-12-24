@@ -3,9 +3,9 @@ import { Clapperboard, Loader2 } from 'lucide-react';
 import type { FilmScreen } from '../../lib/film/useFilmScreen';
 import './film.css';
 
-/** What it costs and how long it takes. Measured on papers of ten to thirty pages. */
-const COST = 'a few cents';
-const TIME = 'a few minutes';
+/** What it costs and how long it takes. Measured on six papers of 8 to 44 pages: 3 to 12 cents, 47 to 119 seconds. */
+const COST = '3 to 12 cents';
+const TIME = 'about two minutes';
 
 /** What Video shows before there is a film, and while the paper is being read aloud. */
 export function FilmCard({ screen, onOpenSettings }: { screen: FilmScreen; onOpenSettings: () => void }) {

@@ -1633,6 +1633,10 @@ export function App() {
               previewToken={previewToken}
               isPreview={isPreview}
               onDelete={handleDeletePaper}
+              onWatch={(paper) => {
+                keepLeftInVideo(paper.id, true);
+                go({ screen: 'read', paperId: paper.id });
+              }}
               errorMessage={errorMessage}
               onDismissError={() => setErrorMessage(null)}
             />
