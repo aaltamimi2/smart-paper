@@ -23,7 +23,6 @@ import {
   updatePaperProgress,
   updatePaperReading,
 } from './lib/paperStore';
-import { forgetAllCovers, forgetCover } from './lib/covers';
 import { dequeue, enqueue, queuedPapers, reorder, resumeIndex } from './lib/queue';
 import { forgetFeed } from './lib/feed/useFeed';
 import { forgetTopics } from './lib/feed/useTopics';
@@ -38,6 +37,7 @@ import {
 import { go, goBack, useRoute } from './lib/route';
 import { compilePdfIntoPaper } from './lib/pdfProcessor';
 import { compileWordIntoPaper, isWordFile } from './lib/wordProcessor';
+import { forgetPaperTexts } from './lib/paperTexts';
 import { picturesThatFit } from './lib/pictureKeys';
 import { SAMPLE_PAPER } from './lib/samplePaper';
 import { forgetHeldPictures } from './lib/unsavedPictures';
@@ -795,7 +795,6 @@ export function App() {
       if (!window.confirm(`Delete "${paper.title}" from your library?${loss}`)) return;
       try {
         await deletePaperCascade(auth.currentUser.uid, paper.id);
-        forgetCover(paper.id);
         changeQueue((q) => dequeue(q, paper.id));
         if (activePaper?.id === paper.id) {
           setActivePaper(null);
@@ -874,12 +873,11 @@ export function App() {
   const handleSignOut = useCallback(() => {
     setSettingsOpen(false);
     setActivePaper(null);
-    forgetAllCovers();
     forgetSuggestions();
     forgetFeed();
     forgetTopics();
     go({ screen: 'home' });
-    void forgetHeldPictures().then(signOutUser);
+    void Promise.all([forgetHeldPictures(), forgetPaperTexts()]).then(signOutUser);
   }, []);
 
   const importArxiv = useCallback(
@@ -908,7 +906,6 @@ export function App() {
     setPreviewToken(null);
     setActivePaper(null);
     setPapers([]);
-    forgetAllCovers();
     go({ screen: 'home' }, { replace: true });
   }, []);
 

@@ -29,11 +29,17 @@ export function FitMath({ latex, className }: { latex: string; className: string
   );
 }
 
-export function CoverImage({ paper, cover }: { paper: PaperDocument; cover: PaperCover | null }) {
+interface CoverImageProps {
+  paper: PaperDocument;
+  cover: PaperCover | null;
+  onMissing?: () => void;
+}
+
+export function CoverImage({ paper, cover, onMissing }: CoverImageProps) {
   if (cover) {
     return (
       <span className={`cover cover-${cover.kind}`}>
-        <img src={cover.url} alt="" loading="lazy" />
+        <img src={cover.url} alt="" loading="lazy" onError={onMissing} />
       </span>
     );
   }
@@ -43,5 +49,6 @@ export function CoverImage({ paper, cover }: { paper: PaperDocument; cover: Pape
 }
 
 export function Cover({ paper }: { paper: PaperDocument }) {
-  return <CoverImage paper={paper} cover={useCover(paper)} />;
+  const [cover, onMissing] = useCover(paper);
+  return <CoverImage paper={paper} cover={cover} onMissing={onMissing} />;
 }
