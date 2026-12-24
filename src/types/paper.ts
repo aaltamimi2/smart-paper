@@ -35,6 +35,18 @@ export interface PaperChapter {
   isBoilerplate?: boolean;
 }
 
+/** The cells of a table, as text */
+export interface TableText {
+  /** All rows from the top. Every row has the same number of cells; what spans several is in each of them. */
+  rows: string[][];
+  /** Which rows are headings, by number: mostly the first. A later one counts for the rows below it. */
+  headers: number[];
+  /** What is printed under the table */
+  notes?: string;
+  /** Top and bottom of every row as fractions of the height of the picture under `assetKey`, where they are known */
+  rowBands?: [number, number][];
+}
+
 export interface PaperSegment {
   id: string;
   index: number;
@@ -63,6 +75,8 @@ export interface PaperSegment {
   /** Normalized [x, y, w, h] on the PDF page */
   cropBox?: [number, number, number, number];
   callouts?: FigureCallout[];
+  /** The text of a table. Null when it can't be read with certainty, missing in papers added before tables were read. */
+  table?: TableText | null;
   /** The same on every segment cut from one paragraph */
   blockId?: string;
   /** The paragraph resumes after a displayed equation */

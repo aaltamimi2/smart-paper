@@ -1,7 +1,7 @@
 import type { CompileProgress, MathMode, PaperAssetRecord, PaperDocument } from '../types/paper';
 import { release, toPicture, type Picture } from './pdfProcessor';
-import type { ReadingBlock } from './reading/blocks';
-import { openWordParts, readDocx, type CellRun, type TableCell, type WordImage, type WordTable } from './reading/docx';
+import type { ReadingBlock, TableCells } from './reading/blocks';
+import { cellsOfWordTable, openWordParts, readDocx, type CellRun, type TableCell, type WordImage, type WordTable } from './reading/docx';
 import { buildScript, planCrops } from './reading/script';
 import { openZip, type ZipFiles } from './reading/zip';
 
@@ -41,9 +41,9 @@ export async function compileWordIntoPaper(params: CompileWordParams): Promise<{
   doc.blocks = doc.blocks.flatMap((block) => {
     const picture = pictures.get(block);
     if (picture?.kind !== 'table') return [block];
-    return drawTable(picture.table).map((canvas, i) => {
+    return drawTable(picture.table).map(({ canvas, cells }, i) => {
       const name = block.label ?? 'Table';
-      const part: ReadingBlock = i ? { ...block, text: `${name}, continued`, label: `${name} (continued)` } : block;
+      const part: ReadingBlock = { ...block, cells, ...(i ? { text: `${name}, continued`, label: `${name} (continued)` } : {}) };
       tables.set(part, canvas);
       return part;
     });
@@ -54,6 +54,11 @@ export async function compileWordIntoPaper(params: CompileWordParams): Promise<{
 
   const assets: PaperAssetRecord[] = [];
   const crops = [...planCrops(doc)];
+  for (const [block, { assetKey }] of crops) {
+    const table = script.segments.find((s) => s.assetKey === assetKey)?.table;
+    // The picture is the whole canvas, so the bands need no change
+    if (table && block.cells?.pageBands) table.rowBands = block.cells.pageBands;
+  }
   const unshown = new Set<string>();
   for (const [i, [block, { assetKey, kind }]] of crops.entries()) {
     report('rendering', `Preparing picture ${i + 1} of ${crops.length}`, 'Getting figures and tables ready…', 45 + Math.round((i / crops.length) * 50));
@@ -208,8 +213,8 @@ interface Word {
   width: number;
 }
 
-/** Draws a table, on as many canvases as it needs */
-function drawTable(table: WordTable): HTMLCanvasElement[] {
+/** Draws a table, on as many canvases as it needs, each with the text of the rows on it */
+function drawTable(table: WordTable): { canvas: HTMLCanvasElement; cells: TableCells | null }[] {
   const [probe, measure] = newCanvas(1, 1);
   const fontOf = (run: CellRun, header: boolean) => `${run.bold || header ? '600 ' : ''}${run.script ? SIZE * 0.7 : SIZE}px ${FONT}`;
   const space = SIZE * 0.28;
@@ -307,7 +312,9 @@ function drawTable(table: WordTable): HTMLCanvasElement[] {
     const [canvas, ctx] = newCanvas(total + 2, height + 4);
     ctx.textBaseline = 'alphabetic';
     let y = 2;
+    const bands: [number, number][] = [];
     for (const r of rows) {
+      bands.push([y / canvas.height, (y + heights[r]) / canvas.height]);
       const header = table.rows[r].isHeader;
       if (header) {
         ctx.fillStyle = '#f3f1ec';
@@ -328,7 +335,7 @@ function drawTable(table: WordTable): HTMLCanvasElement[] {
     ctx.fillStyle = '#8a857b';
     ctx.fillRect(1, 0, total, 2);
     ctx.fillRect(1, height + 1, total, 2);
-    return canvas;
+    return { canvas, cells: cellsOfWordTable(table, rows, bands) };
   });
 }
 

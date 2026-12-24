@@ -278,6 +278,19 @@ function paperSummary(row) {
   return paper;
 }
 
+/** A table's text as the app sends it, or null when it couldn't be read or isn't one */
+function cleanTable(table) {
+  const isText = (row) => Array.isArray(row) && row.every((cell) => typeof cell === 'string');
+  if (!Array.isArray(table?.rows) || !table.rows.every(isText)) return null;
+  const { rows, notes, rowBands } = table;
+  return {
+    rows,
+    headers: (Array.isArray(table.headers) ? table.headers : []).filter((n) => Number.isInteger(n) && n >= 0 && n < rows.length),
+    ...(typeof notes === 'string' ? { notes } : {}),
+    ...(Array.isArray(rowBands) && rowBands.length === rows.length ? { rowBands } : {}),
+  };
+}
+
 export function withoutText(paper) {
   const { chapters, symbolRegistry, pronunciationGlossary, segments, unread, ...summary } = paper;
   return summary;
@@ -510,6 +523,36 @@ export function createCloudflareStore(env) {
       );
       const { rev: _rev, ...text } = bodyPayload;
       return { ...paperSummary(row), ...text };
+    },
+
+    /** Adds the text of tables to a paper that was saved before tables were read. The rest of it stays as it is. */
+    async saveTables(ownerId, paperId, input) {
+      const row = await db
+        .prepare('SELECT * FROM papers WHERE id = ? AND owner_id = ?')
+        .bind(sanitizeId(paperId, 'paper ID'), ownerId)
+        .first();
+      if (!row) throw new StoreError(404, 'Paper not found.');
+      const tables = new Map((Array.isArray(input?.tables) ? input.tables : []).map((t) => [t?.id, cleanTable(t?.table)]));
+      const body = safeJsonParse(row.body_in_kv ? await blobs.getText(paperBodyKvKey(ownerId, paperId)) : row.body_json, null);
+      if (!Array.isArray(body?.segments)) throw new StoreError(409, 'The text of this paper is not ready.');
+      const rev = Date.now();
+      const text = JSON.stringify({
+        ...body,
+        rev,
+        segments: body.segments.map((s) =>
+          tables.has(s.id) && (s.type === 'table' || s.type === 'figure') ? { ...s, table: tables.get(s.id) } : s
+        ),
+      });
+      const size = new TextEncoder().encode(text).byteLength;
+      if (size > MAX_PAPER_BODY_BYTES) throw new StoreError(413, 'These tables are too large to keep.');
+      const inKv = row.body_in_kv || size > D1_BODY_THRESHOLD_BYTES;
+      if (inKv) await blobs.putText(paperBodyKvKey(ownerId, paperId), text);
+      // Without a new time for the paper, since nobody read it just now
+      await db
+        .prepare('UPDATE papers SET body_in_kv = ?, body_json = ? WHERE id = ? AND owner_id = ?')
+        .bind(inKv ? 1 : 0, inKv ? JSON.stringify({ rev }) : text, paperId, ownerId)
+        .run();
+      return { textRev: rev };
     },
 
     /**

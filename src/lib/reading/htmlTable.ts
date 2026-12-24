@@ -273,12 +273,12 @@ function matchRows(table: HtmlTable, lines: PrintedLine[]): { bands: [number, nu
 /** Sentences fill their column from side to side, so one word of them shows little */
 const SHORT = 6;
 
-/** Whether the cells of a column stand below each other in print */
+/** Whether the numbers of a column stand below each other and below its heading in print */
 function columnsAgree(table: HtmlTable, own: PrintedCell[][], found: PrintedLine[][]): boolean {
   // A second grid can stand anywhere, so each has columns of its own
   const parts = table.headers.map((h, i) => ({ from: i ? h : 0, to: table.headers[i + 1] ?? own.length }));
   return parts.every(({ from, to }) => {
-    const places: { page: number; column: number; x: number; isNumber: boolean }[] = [];
+    const places: { page: number; column: number; x: number; counts: boolean }[] = [];
     for (let r = from; r < to; r++) {
       const words = found[r].flatMap((l) => l.words.map((w) => ({ ...w, page: l.page })));
       const cells = own[r].map((c) => ({ ...c, words: wordsIn(c.text) })).filter((c) => c.columns === 1 && c.words.length <= SHORT);
@@ -287,14 +287,14 @@ function columnsAgree(table: HtmlTable, own: PrintedCell[][], found: PrintedLine
         // A word that stands in the row more than once says nothing about its place
         const sure = c.words.flatMap((w) => (all.filter((o) => o === w).length === 1 ? words.filter((o) => o.text === w) : []));
         const once = sure.filter((w) => sure.filter((o) => o.text === w.text).length === 1);
-        if (once.length) places.push({ page: once[0].page, column: c.column, x: once.reduce((s, w) => s + w.x, 0) / once.length, isNumber: numbersIn(c.text).length > 0 });
+        if (once.length) places.push({ page: once[0].page, column: c.column, x: once.reduce((s, w) => s + w.x, 0) / once.length, counts: r === from || numbersIn(c.text).length > 0 });
       }
     }
     return [...new Set(places.map((p) => p.page))].every((page) => {
       const here = places.filter((p) => p.page === page);
       const middles = new Map([...new Set(here.map((p) => p.column))].map((c) => [c, median(here.filter((p) => p.column === c).map((p) => p.x))]));
       const astray = here.filter((p) => [...middles].some(([c, x]) => c !== p.column && Math.abs(x - p.x) < Math.abs((middles.get(p.column) as number) - p.x) - 0.004));
-      return !astray.some((p) => p.isNumber);
+      return !astray.some((p) => p.counts);
     });
   });
 }

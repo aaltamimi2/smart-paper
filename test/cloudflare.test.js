@@ -994,3 +994,36 @@ test('notes go to a folder per project by themselves, and a deleted project is t
     hub.remove();
   }
 });
+
+test('the tables of a paper that was saved without them are added, and nothing else changes', async () => {
+  const worker = makeWorker();
+  const env = makeEnv();
+  const as = (email) => async (path, method = 'GET', body) => {
+    const resp = await worker(
+      new Request(`https://smart-paper.pages.dev${path}`, {
+        method,
+        headers: { 'Cf-Access-Jwt-Assertion': signAccessJwt({ email }), 'Content-Type': 'application/json' },
+        body: body && JSON.stringify(body),
+      }),
+      env
+    );
+    return { status: resp.status, ...(await resp.json()) };
+  };
+  const mine = as(OWNER_A);
+  const segments = [
+    { id: 's0', index: 0, type: 'prose', displayText: 'x'.repeat(5000) },
+    { id: 's1', index: 1, type: 'table', displayText: 'Table 1: Areas.', figureLabel: 'Table 1' },
+    { id: 's2', index: 2, type: 'table', displayText: 'Table 2: Volumes.', figureLabel: 'Table 2' },
+  ];
+  await mine('/api/papers', 'POST', { paper: { id: 'p1', title: 'A paper', sourceType: 'arxiv', createdAt: 1, segments } });
+  const before = (await mine('/api/papers?fields=summary')).papers[0];
+  const table = { rows: [['Lipid', 'Area'], ['POPC', '64.3']], headers: [0], rowBands: [[0, 0.5], [0.5, 1]] };
+  const tables = [{ id: 's1', table }, { id: 's2', table: null }, { id: 's0', table }];
+  assert.equal((await as(OWNER_B)('/api/papers/p1/tables', 'PATCH', { tables })).status, 404);
+
+  const { textRev } = await mine('/api/papers/p1/tables', 'PATCH', { tables });
+  const [paper] = (await mine('/api/papers')).papers;
+  assert.equal(paper.textRev, textRev);
+  assert.deepEqual(paper.segments, [segments[0], { ...segments[1], table }, { ...segments[2], table: null }]);
+  assert.deepEqual({ ...(await mine('/api/papers?fields=summary')).papers[0], textRev: 0 }, { ...before, textRev: 0 });
+});

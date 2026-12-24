@@ -1,5 +1,5 @@
-import type { PaperChapter, PaperSegment, UnreadText } from '../../types/paper';
-import type { Box, ReadingBlock, ReadingDocument } from './blocks.ts';
+import type { PaperChapter, PaperSegment, TableText, UnreadText } from '../../types/paper';
+import type { Box, ReadingBlock, ReadingDocument, TableCells } from './blocks.ts';
 import { proseToSpeech } from './proseToSpeech.ts';
 import { texToSpeech } from './texToSpeech.ts';
 
@@ -37,6 +37,10 @@ export function planCrops(doc: Pick<ReadingDocument, 'blocks'>): Map<ReadingBloc
   }
   return crops;
 }
+
+/** Bands of the page as bands of the picture that shows it from `top` to `bottom` */
+export const bandsIn = (bands: [number, number][], top: number, bottom: number): [number, number][] =>
+  bands.map(([from, to]) => [from, to].map((y) => Math.round(Math.min(1, Math.max(0, (y - top) / (bottom - top))) * 1e4) / 1e4) as [number, number]);
 
 /** Turns a paper's blocks into the narration script. Every block ends up in it or in `unread`. */
 export function buildScript(source: ReadingDocument, options: { skipBackMatter: boolean }): PaperScript {
@@ -155,6 +159,7 @@ function lay(doc: ReadingDocument, crops: Map<ReadingBlock, Crop>, clip: number,
         figureLabel: b.label || (b.kind === 'table' ? 'Table' : 'Figure'),
         figureCaption: caption,
         assetKey: crops.get(b)?.assetKey ?? `page_${b.page}`,
+        ...(b.kind === 'table' || b.cells ? { table: b.cells ? textOfTable(b.cells) : null } : {}),
       });
     } else {
       const note = b.kind === 'footnote';
@@ -177,6 +182,9 @@ function lay(doc: ReadingDocument, crops: Map<ReadingBlock, Crop>, clip: number,
   });
   return { segments, unread };
 }
+
+/** Where the rows stand in the picture is added once the picture has been cut */
+const textOfTable = ({ rows, headers, notes }: TableCells): TableText => ({ rows, headers, ...(notes ? { notes } : {}) });
 
 function previousText(blocks: ReadingBlock[], i: number): ReadingBlock | undefined {
   for (let k = i - 1; k >= 0; k--) if (!['figure', 'table', 'footnote'].includes(blocks[k].kind)) return blocks[k];

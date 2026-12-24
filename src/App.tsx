@@ -41,7 +41,9 @@ import {
 } from './lib/previewClient';
 import { paperProgress } from './lib/paperView';
 import { go, goBack, useRoute } from './lib/route';
+import { NoFileError } from './lib/oldTables';
 import { compilePdfIntoPaper } from './lib/pdfProcessor';
+import { useOldTables } from './lib/useOldTables';
 import { compileWordIntoPaper, isWordFile } from './lib/wordProcessor';
 import { forgetKeptNotes } from './lib/annotate/keptNotes';
 import { useAnnotations } from './lib/annotate/useAnnotations';
@@ -142,6 +144,17 @@ async function downloadPaper(user: User, ref: string): Promise<DownloadedPaper> 
   if (isPmc) return { pdfBytes, filename: `${ref}.pdf`, sourceType: 'pdf', sourceRef: ref };
   const arxivId = resp.headers.get('X-Arxiv-Id') || ref;
   return { pdfBytes, filename: `arXiv-${arxivId}.pdf`, sourceType: 'arxiv', sourceRef: arxivId };
+}
+
+/** The file of a paper in the library: from where it is published, or else as it was uploaded. */
+async function downloadAgain(user: User, paper: PaperDocument): Promise<DownloadedPaper> {
+  const { id, sourceType, sourceRef } = paper;
+  if (sourceType === 'arxiv' || /^PMC\d+$/i.test(sourceRef)) return downloadPaper(user, sourceRef);
+  const resp = await fetch(`/api/papers/${encodeURIComponent(id)}/original`, { headers: { Authorization: `Bearer ${await user.getIdToken()}` } });
+  if (resp.status === 404) throw new NoFileError('The uploaded file was not kept.');
+  if (!resp.ok) throw new Error(`The paper could not be downloaded (${resp.status}).`);
+  if (!/pdf/.test(resp.headers.get('Content-Type') ?? '')) throw new NoFileError('Not a PDF.');
+  return { pdfBytes: await resp.arrayBuffer(), filename: sourceRef, sourceType, sourceRef };
 }
 
 function describeSaveFailure(err: unknown): string {
@@ -825,6 +838,15 @@ export function App() {
 
   // Downloads the recommended paper that is next once its turn comes near. The others stay online.
   const toDownload = nextItem && !nextItem.paper && !nextItem.adding ? nextItem.pick : undefined;
+  useOldTables({
+    enabled: Boolean(user) && libraryReady,
+    papers,
+    openPaperId: activePaper?.id,
+    isPlaying: () => Boolean(player?.getSnapshot().isPlaying),
+    getIdToken: () => (auth.currentUser as User).getIdToken(),
+    download: (paper) => downloadAgain(auth.currentUser as User, paper),
+  });
+
   const latestDownload = useRef(toDownload);
   latestDownload.current = toDownload;
   useEffect(() => {
