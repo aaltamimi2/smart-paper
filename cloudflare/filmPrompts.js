@@ -33,18 +33,18 @@ const VOICE = `NARRATION
   Spoken: "Without the coating, the tip moves by 4 nanometres. With it, only by 2. The coated surface gives way less."
   Stiff: "Experimental work showed that the additive reduces corrosion-induced failure."
   Spoken: "Experiments had shown that steel lasts longer with the additive."
-- Sentences of at most 20 words, one thing at a time, that follow from each other. A short one is good. Never fill one up with "here", "at all" or "completely". Use the small words that speech is held together by: "but", "here", "this one", "so far", "that leaves". Never telegraph style: keep every article, every apostrophe and every verb. And no lists of half-sentences behind commas.
+- Sentences of at most 20 words, one thing at a time, that follow from each other. A short one is good. Use the small words that speech is held together by, where they mean something: "but", "this one", "so far", "that leaves". Never fill a sentence up with them. Never telegraph style: keep every article, apostrophe, hyphen and verb. And no lists of half-sentences behind commas.
   Telegraph: "Direction runs below, velocity above. Orange squares show fast stage."
   Half-sentences: "Here time runs along the bottom, weight up the side, blue for salt and grey without."
-  Spoken: "Time runs along the bottom, and the weight goes up. The blue curve is the gel with salt."
+  Spoken: "This plot follows the weight of the gel for two days. The blue curve is the one with salt."
 - Never speak of the film itself, its board, items, verdicts or scenes. Not "The second item is supported", but "So the second idea holds, at least in part".
 - Prefer verbs to nouns: "the curve falls faster", not "a faster decay is observed". Say "with salt" and "without it", not "the salted condition". Say "it" and "they" where it is clear what is meant.
 - Terms, hedges and numbers stay the paper's own. One word for one thing through the whole film. Explain in half a sentence what this paper built itself, and not what the field uses daily.
 - A beat is mostly two or three sentences, and at most 40 words.
 - The authors are "the authors" or "they", also when there is only one, since nobody knows more about them.
 - No symbols, formulas, brackets, citations or abbreviated units. Digits for all measured values, with the unit as a word: "2.5 angstroms", "60 percent", never "two point five". Few numbers: only those that carry the point.
-- With a figure, in this order: in one clause why it comes now. What the viewer looks at, so what runs along the bottom and what goes up, or what the colours mean. Then where to look, and what it shows. Then what that means for the question, which leads on. Leave out what the viewer can see without being told, and what was the same in the figure before. Don't name panels by their letters: say "on the left", "this map", "the red curve". Where each panel is stands with the figure, so don't guess.
-- Why a figure comes next: Good: "If the pump were blocked, the dye should stay inside. Here is the dye." Bad: "Next, Figure 5 shows the dye assay."
+- With a figure, in this order: in one clause why it comes now. What the viewer looks at, told by what the plot does ("This plot follows the weight for two days", "Each point is one gel, and further right means more salt") and what each colour means that you speak of. Say what runs along the bottom and what goes up only where the axes are unusual, and at most twice in a film. Then where to look, and what it shows. Then what that means for the question, which leads on. Leave out what the viewer can see without being told, and what was the same in the figure before. Don't name panels by their letters: say "on the left", "this map", "the red curve". Where each panel is stands with the figure, so don't guess.
+- Why a figure comes next. Good: "So the pump works. But does the dye stay inside?" Bad: "Next, Figure 5 shows the dye assay." What an idea predicts ("If the pump were blocked, the dye should stay") is said for one or two figures in a film, not for each.
 - Vary the beats. A figure that only backs up another gets one. Never the same three steps of axis, trend and "this suggests" for every figure.
 - No hosts and no hype. Not: "let's", "we", "fascinating", "crucially", "not just this but that". A question is fine if the next sentence answers it.`;
 
@@ -143,9 +143,9 @@ ${MATERIAL}
 
 HOW TO TELL IT
 - Understand the paper first, then put it aside and tell its story, from the question at the start to its answer at the end. Each scene takes up what the one before it left open. Whoever only listens must be able to follow.
-- The title scene says what one would like to know and why it wasn't known, then what the authors conclude. It never reads out the title or the names.
-- Every scene begins where the one before it stopped. Write that down first, as "follows", and let the first beat begin with it, in a clause of its own: "If the pump were blocked, the dye should stay inside. Here is the dye." No figure begins with its axes.
-- A board of explanations is told one item at a time, each with its direction. When it comes back, say what the evidence did to that explanation, in the strength of the plan's verdict, and where that leaves the question.
+- The title scene says what one would like to know and why it wasn't known, then what the authors conclude. Nothing was said before it, so it points back to nothing, and it never reads out the title or the names.
+- Every scene after the first begins where the one before it stopped. Write that down first, as "follows", and let the first beat begin with it, in a few words of its own that lead over from the scene before: "So the pump works. But does the dye stay inside?", "That was one temperature. The same cells were warmed next.", "One worry remains, and that is the light itself." No figure begins with its axes, and no two in a row begin the same way.
+- A board of explanations is told one item at a time, each as a whole sentence with its direction: "The first is about the water: salt might hold it back", never just a name ("The first idea is water retention"). When it comes back, say what the evidence did to that explanation, in the strength of the plan's verdict, and where that leaves the question.
 - An equation is told in words: what goes in, what comes out, and what makes it large or small.
 - Tell every result on the list of awkward ones, in its place. Say plainly what is unexpected about it, but "surprisingly" only where the authors are surprised, and don't call it awkward.
 - Say what happens to whom: whose curve, whose claim, who mixes with what. "It" and "they" need a word that they stand for in the sentence before.
