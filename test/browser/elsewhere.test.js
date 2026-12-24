@@ -75,8 +75,13 @@ browserTests('Reading here and there', () => {
     await reader.waitUntilSaved(paper, spot);
     // And once more when the app is left, without waiting
     [isDown, failures] = [true, 0];
+    const refused = [];
+    screen.page.on('requestfinished', (request) => {
+      if (isDown && request.url().endsWith('/progress')) refused.push(request.postDataJSON().position);
+    });
     const next = await listenFrom(screen, 51);
-    await until(() => failures >= 1, 'the save failed');
+    // The page has to know, not only the server
+    await until(() => refused.some((p) => p.segmentIndex === next.passage && p.word === next.word), 'the last save failed');
     isDown = false;
     await screen.close();
     await reader.waitUntilSaved(paper, next);
