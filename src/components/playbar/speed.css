@@ -1,0 +1,104 @@
+/* The speed: small steps, with the usual speeds under them */
+.speed {
+  display: grid;
+  gap: 8px;
+  color: var(--text-primary);
+}
+.speed-steps,
+.speed-usual {
+  display: flex;
+  align-items: center;
+}
+.speed-steps {
+  justify-content: space-between;
+}
+.speed button {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  /* Quick taps don't zoom in */
+  touch-action: manipulation;
+}
+.speed-steps button {
+  width: 56px;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+}
+.speed-steps button:disabled {
+  opacity: 0.3;
+}
+.speed-steps output {
+  min-width: 72px;
+  font-size: 1.3rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  text-align: center;
+}
+.speed-usual button {
+  flex: 1;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+@media (hover: hover) {
+  .speed-steps button:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--text-primary) 14%, transparent);
+  }
+  .speed-usual button:hover {
+    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  }
+}
+.speed-usual button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+/* Above its button in the play bar */
+.speed-menu {
+  position: relative;
+}
+.speed-menu .speed {
+  position: absolute;
+  z-index: 5;
+  /* Clear of the timeline, which lies above the buttons */
+  bottom: calc(100% + 28px);
+  left: 0;
+  width: 276px;
+  padding: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  background: var(--pb-back);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+}
+/* The button is on the right where the bar is a single row, as in playbar.css */
+@container play-bar-area (min-width: 700px) {
+  .speed-menu .speed {
+    right: 0;
+    bottom: calc(100% + 8px);
+    left: auto;
+  }
+}
+
+/* In the options of a phone's video, as one of the rows */
+.rd-look-menu .speed {
+  padding: 0 10px;
+}
+.rd-look-menu .speed-steps > span {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.92rem;
+}
+.rd-look-menu .speed-steps button {
+  width: 48px;
+}
+.rd-look-menu .speed-steps output {
+  min-width: 66px;
+  font-size: 1.05rem;
+}

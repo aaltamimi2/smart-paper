@@ -107,6 +107,7 @@
   background: var(--accent);
 }
 .transport-speed {
+  width: 48px;
   font-size: 0.98rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -365,6 +366,10 @@
   }
   .pb-deck .pb-tools .pb-tool {
     width: 34px;
+  }
+  .pb-deck .pb-tools .transport-speed {
+    width: 42px;
+    font-size: 0.9rem;
   }
   .transport-main .pb-tool {
     width: 38px;
