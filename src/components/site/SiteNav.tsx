@@ -1,4 +1,4 @@
-import type { User } from 'firebase/auth';
+import type { User } from '../../lib/firebase';
 import { AudioLines, House, Library, Plus, Settings2 } from 'lucide-react';
 import { go, type Route } from '../../lib/route';
 import { QueueButton } from './queue';

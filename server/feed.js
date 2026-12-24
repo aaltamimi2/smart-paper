@@ -275,11 +275,25 @@ export function registerFeedRoutes(app, ...guards) {
     return send(res, `topic ${topic.toLowerCase()}`, () => collectTopic(topic));
   });
 
+  const isWorkers =
+    typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
   const figures = new Map();
   const inFigureTurn = createTurns(FIGURE_GAP_MS);
   app.post('/api/feed/figure', ...guards, async (req, res) => {
     const ref = String(req.body?.ref ?? '');
     if (!/^\d{4}\.\d{4,5}$/.test(ref)) return res.status(400).json({ error: 'Send an arXiv ID.' });
+    if (isWorkers) {
+      if (figures.has(ref)) return res.json({ figure: figures.get(ref) });
+      try {
+        const figure = await findArxivFigure(ref);
+        figures.set(ref, figure);
+        if (figures.size > CACHE_FIGURES) figures.delete(figures.keys().next().value);
+        return res.json({ figure });
+      } catch (err) {
+        console.warn('A figure could not be found:', err?.message);
+        return res.json({ figure: null });
+      }
+    }
     if (!figures.has(ref)) {
       figures.set(ref, inFigureTurn(() => findArxivFigure(ref)));
       if (figures.size > CACHE_FIGURES) figures.delete(figures.keys().next().value);

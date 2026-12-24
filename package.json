@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/build-worker.mjs",
+    "build:worker": "node scripts/build-worker.mjs",
     "start": "node server.js",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"test/*.test.js\" \"tests/**/*.test.ts\" \"src/**/*.test.ts\"",

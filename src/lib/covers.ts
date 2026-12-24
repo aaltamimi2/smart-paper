@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, getDocs, limit, query, where } from 'firebase/firestore';
-import { auth, db } from './firebase';
+import { auth } from './firebase';
 import { getActivePreviewToken, previewAssetImageUrl } from './previewClient';
 import { SAMPLE_PAPER_ASSETS } from './samplePaper';
 import type { PaperAssetRecord, PaperDocument } from '../types/paper';
@@ -11,8 +10,6 @@ export interface PaperCover {
   url: string;
 }
 
-const DB_NAME = 'smart_paper_covers_v1';
-const STORE = 'covers';
 const loaded = new Map<string, Promise<PaperCover | null>>();
 
 function coverKeys(paper: PaperDocument): string[] {
@@ -34,47 +31,13 @@ export function pickCover(
   return key ? toCover(assets[key]) : null;
 }
 
-function openDb(): Promise<IDBDatabase | null> {
-  return new Promise((resolve) => {
-    try {
-      const request = indexedDB.open(DB_NAME, 1);
-      request.onupgradeneeded = () => request.result.createObjectStore(STORE);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
-}
-
-async function withStore<T>(
-  mode: IDBTransactionMode,
-  run: (store: IDBObjectStore) => IDBRequest<T>
-): Promise<T | null> {
-  const database = await openDb();
-  if (!database) return null;
-  return new Promise((resolve) => {
-    try {
-      const request = run(database.transaction(STORE, mode).objectStore(STORE));
-      request.onsuccess = () => resolve(request.result ?? null);
-      request.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    } finally {
-      database.close();
-    }
-  });
-}
-
 async function fetchCover(paper: PaperDocument): Promise<PaperCover | null> {
   const ownerId = auth.currentUser?.uid;
-  if (!ownerId) {
-    const token = getActivePreviewToken();
-    if (!token) return null;
+  if (ownerId) {
     for (const assetKey of coverKeys(paper)) {
-      const url = previewAssetImageUrl(token, paper.id, assetKey);
+      const url = `/api/papers/${encodeURIComponent(paper.id)}/assets/${encodeURIComponent(assetKey)}`;
       try {
-        const resp = await fetch(url, { method: 'HEAD' });
+        const resp = await fetch(url, { method: 'HEAD', credentials: 'same-origin' });
         if (resp.ok) {
           return { kind: assetKey === 'page_1' ? 'page' : 'figure', url };
         }
@@ -84,36 +47,30 @@ async function fetchCover(paper: PaperDocument): Promise<PaperCover | null> {
     }
     return null;
   }
-  const cached = await withStore<PaperCover>('readonly', (store) => store.get(paper.id));
-  if (cached) return cached;
+
+  const token = getActivePreviewToken();
+  if (!token) return null;
   for (const assetKey of coverKeys(paper)) {
-    const found = await getDocs(
-      query(
-        collection(db, 'paper_assets'),
-        where('ownerId', '==', ownerId),
-        where('paperId', '==', paper.id),
-        where('assetKey', '==', assetKey),
-        limit(1)
-      )
-    );
-    if (!found.empty) {
-      const cover = toCover(found.docs[0].data() as PaperAssetRecord);
-      await withStore('readwrite', (store) => store.put(cover, paper.id));
-      return cover;
+    const url = previewAssetImageUrl(token, paper.id, assetKey);
+    try {
+      const resp = await fetch(url, { method: 'HEAD' });
+      if (resp.ok) {
+        return { kind: assetKey === 'page_1' ? 'page' : 'figure', url };
+      }
+    } catch {
+      // try next fallback key
     }
   }
   return null;
 }
 
-/** Covers of a deleted paper must not stay on the device, nor may anyone's after signing out. */
+/** Covers of a deleted paper must not stay cached in memory after deletion or sign-out. */
 export function forgetCover(paperId: string): void {
   loaded.delete(paperId);
-  void withStore('readwrite', (store) => store.delete(paperId));
 }
 
 export function forgetAllCovers(): void {
   loaded.clear();
-  void withStore('readwrite', (store) => store.clear());
 }
 
 export function useCover(paper: PaperDocument): PaperCover | null {

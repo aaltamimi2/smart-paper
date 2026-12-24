@@ -1,4 +1,4 @@
-import type { User } from 'firebase/auth';
+import type { User } from '../../lib/firebase';
 import { ArrowRight, Search, X } from 'lucide-react';
 import { readArxivId, readChemrxivLink } from '../../lib/paperView';
 import { ChemrxivHint } from './ChemrxivHint';

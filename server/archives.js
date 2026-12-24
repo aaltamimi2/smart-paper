@@ -39,10 +39,14 @@ export async function get(url) {
   return response;
 }
 
+const IS_WORKERS =
+  typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
+
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Runs tasks one at a time, with a pause after each, however many are waiting. */
 export function createTurns(gapMs) {
+  if (IS_WORKERS) return (task) => Promise.resolve().then(task);
   let last = Promise.resolve();
   return (task) => {
     const result = last.then(task);
@@ -68,6 +72,20 @@ export async function getTwice(url, pauseMs) {
  */
 export function createAnswers(keepMs, entries, keepIncompleteMs = 0) {
   const kept = new Map();
+  if (IS_WORKERS) {
+    return async (key, collect) => {
+      const entry = kept.get(key);
+      if (entry && Date.now() - entry.at < entry.keepMs) return entry.value;
+      kept.delete(key);
+      const found = await collect();
+      const ttl = found.complete ? keepMs : keepIncompleteMs;
+      if (ttl > 0) {
+        kept.set(key, { at: Date.now(), keepMs: ttl, value: found });
+        if (kept.size > entries) kept.delete(kept.keys().next().value);
+      }
+      return found;
+    };
+  }
   return async (key, collect) => {
     let entry = kept.get(key);
     if (!entry || Date.now() - entry.at >= entry.keepMs) {

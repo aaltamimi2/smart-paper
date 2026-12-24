@@ -23,15 +23,33 @@ Recorded audio (ElevenLabs, or the sample paper's own recording) keeps playing w
 
 The sample recording in `public/sample-audio` was made with the open Kokoro-82M voice model (Apache 2.0).
 
+## Cloudflare Deployment (Primary)
+
+Smart Paper runs on **Cloudflare Pages** (`smart-paper.pages.dev`) with a bundled Pages Worker (`dist/_worker.js`), **Cloudflare Access** email login, **D1** (`smart-paper-db`) for structured library metadata, and **Workers KV** (`smart-paper-blobs`) for cropped figure/page images, audio chunks, and large paper bodies:
+
+- **Worker & storage code:** `cloudflare/worker.js`, `cloudflare/auth.js`, `cloudflare/store.js`, `cloudflare/schema.sql`, and `wrangler.toml`.
+- **Shared archive routes:** `server/archives.js`, `server/arxivSource.js`, `server/feed.js`, `server/openPaper.js`, and `server/suggestions.js` are mounted directly by both `cloudflare/worker.js` and `server.js`.
+- **Build & deploy:**
+
+```bash
+npm install
+npm test
+npm run typecheck
+npm run build        # builds Vite SPA into dist/ and bundles dist/_worker.js
+npx --yes wrangler@4 d1 execute smart-paper-db --remote --file=cloudflare/schema.sql --yes   # when schema changes
+npx --yes wrangler@4 pages deploy dist --project-name smart-paper --branch main
+```
+
+- **Access & security:** Cloudflare Access gates `smart-paper.pages.dev` and `*.smart-paper.pages.dev` to the allow-listed owner emails (`ALLOWED_EMAILS`), and `_worker.js` also cryptographically verifies `Cf-Access-Jwt-Assertion` / `CF_Authorization` against the Access JWKS + `CF_ACCESS_AUD`. Only `/preview-api/*` bypasses Access, where `_worker.js` enforces 192-bit revocable read-only preview tokens. No LLM or ElevenLabs keys are stored on the server; enter optional keys in **Settings** (kept only in the browser).
+
 ## Local Development
 
 ```bash
 npm install
-cp .env.example .env   # set ALLOWED_EMAILS to your Google account; API keys are optional
+cp .env.example .env   # set ALLOWED_EMAILS; API keys are optional
 npm run build
 npm start
 ```
 
-Only the Google accounts in `ALLOWED_EMAILS` can use the server. If it is empty, the server refuses every API request, so set it on the hosted service before deploying. Run `npm test` to check the access rules.
+Run `npm test` to verify access rules, Cloudflare Worker + D1 SQLite storage, archive feeds, reading scripts, and preview links. Open `http://localhost:8080`.
 
-Open `http://localhost:8080`. You can also enter your Gemini, OpenAI, and ElevenLabs API keys directly in the in-app **Settings** screen (stored only in your browser).

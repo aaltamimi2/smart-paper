@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   auth,
   ensureLocalhostOrigin,
   isEmbeddedWebview,
+  onAuthStateChanged,
   signInWithGoogle,
   signOutUser,
+  type User,
 } from './lib/firebase';
 import {
   deletePaperCascade,
@@ -184,17 +185,19 @@ export function App() {
     try {
       const token = await candidate.getIdToken();
       const resp = await fetch('/api/auth/check', {
+        credentials: 'same-origin',
+        cache: 'no-store',
         headers: { Authorization: `Bearer ${token}` },
       });
       if (resp.ok) return true;
       const errBody = await resp.json().catch(() => ({}));
-      await signOutUser().catch(() => {});
+      auth.currentUser = null;
       setUser(null);
       setPapers([]);
       setAuthNotice({
         message:
           errBody.error ||
-          'This private Smart Paper instance is restricted to the owner account. You have been signed out.',
+          'This private Smart Paper instance is restricted to the owner account.',
       });
       return false;
     } catch {

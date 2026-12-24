@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { User } from 'firebase/auth';
+import type { User } from '../../lib/firebase';
 import { Library } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
 import { searchPapers } from '../../lib/paperView';

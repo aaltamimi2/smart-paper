@@ -1,0 +1,18 @@
+name = "smart-paper"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = "./dist"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "smart-paper-db"
+database_id = "d0e7cbc1-5e95-47aa-9fdb-c60f213fada4"
+
+[[kv_namespaces]]
+binding = "BLOBS"
+id = "949b1e6f15e74a58a6001f86e85e20d5"
+
+[vars]
+ALLOWED_EMAILS = "altamimialim1@gmail.com;aaltamimi2@wisc.edu"
+CF_ACCESS_TEAM_DOMAIN = "wispy-cloud-1792.cloudflareaccess.com"
+CF_ACCESS_AUD = "bd6f61dc39a0c7ddfc0bde92225e40b76456e940bbbc58b5007d804ec0f51c29"
