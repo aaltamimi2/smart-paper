@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { browserTest, browserTests, makePdf, until } from './support/app.js';
 import { archiveTitles, madeUpArxiv } from './support/archive.js';
-import { shortPaper } from './support/paper.js';
+import { longPaper, shortPaper } from './support/paper.js';
 
 const TITLES = ['Molecular simulation of lipid membranes', 'Learned forces for molecular simulation', 'Membrane simulation with fewer beads'];
 const DIVIDER = '---';
@@ -122,5 +122,41 @@ browserTests('The queue', () => {
     assert.deepEqual(opened.slice(0, 2), [first, second], 'own picks come first');
     const { papers } = await reader.api('papers');
     assert(papers.some((p) => p.id === opened[2]), 'the recommended paper is in the library');
+  });
+
+  browserTest('the end of a paper leaves the next one in view, and in the same view', async (reader) => {
+    const first = await reader.addPaper(shortPaper, { title: 'The paper that ends' });
+    const second = await reader.addPaper(longPaper, { title: 'The paper after it' });
+    await reader.api('queue', { method: 'PUT', body: { paperIds: [second] } });
+    const screen = await (await reader.device({ desktop: true })).open(first);
+    const { page } = screen;
+    await screen.show('Video');
+    await page.locator('.vd-scroll [data-segment="2"]').first().click();
+    if (!(await screen.isPlaying())) await screen.play();
+    const strip = page.locator('.finish-strip');
+    await strip.waitFor({ timeout: 20_000 });
+    await page.waitForFunction((id) => location.hash.includes(id), second);
+    assert.equal(await page.locator('dialog[open]').count(), 0, 'a sheet lies over the next paper');
+    await page.locator('.vd-scroll').waitFor();
+    assert.equal(await page.locator('.rd-scroll').count(), 0, 'the video ended with the paper');
+    const stars = strip.getByRole('slider', { name: 'Your rating' });
+    const { width, height } = await stars.boundingBox();
+    await stars.click({ position: { x: width * 0.77, y: height / 2 } });
+    await until(async () => (await reader.api('papers')).papers.find((p) => p.id === first).rating === 4, 'the rating is saved');
+    await until(async () => (await strip.count()) === 0, 'the strip goes away');
+    assert(await screen.isPlaying(), 'the next paper stopped');
+  });
+
+  browserTest('a tapped paper that has to be fetched first says that it plays when it is ready', async (reader) => {
+    const [first] = await fillLibrary(reader);
+    reader.services.outside = madeUpArxiv(await makePdf(DOWNLOADED));
+    const screen = await (await reader.device({ desktop: true })).open(first);
+    const { page } = screen;
+    await openQueue(page);
+    await until(async () => (await rows(page)).length > 4, 'recommendations');
+    const picked = (await rows(page)).at(-1);
+    await page.getByRole('button', { name: `Play ${picked} now` }).click();
+    await page.locator('.queue-row', { hasText: picked }).getByText('Plays when it’s ready').waitFor();
+    await page.waitForFunction((id) => !location.hash.includes(id), first, { timeout: 30_000 });
   });
 });

@@ -248,7 +248,7 @@ interface QueueRowProps {
 }
 
 function QueueRow({ item, editing, carried, offset, onGrab, onStep }: QueueRowProps) {
-  const { play, remove, retry } = useQueue();
+  const { play, remove, retry, awaited } = useQueue();
   const { paper, pick, adding } = item;
   const title = paper?.title ?? pick?.title ?? adding?.title ?? '';
   const facts = [paper ? formatListenTime(listenMs(paper)) : pick?.venue, shortAuthors((paper ?? pick)?.authors ?? '', 1)]
@@ -271,7 +271,7 @@ function QueueRow({ item, editing, carried, offset, onGrab, onStep }: QueueRowPr
           <Prose text={title} />
         </button>
         <span className="quiet one-line" aria-live={adding ? 'polite' : undefined}>
-          {adding?.label ?? facts}
+          {adding && !adding.failed && adding.ref === awaited ? `Plays when it’s ready. ${adding.label}…` : (adding?.label ?? facts)}
         </span>
       </span>
       {adding?.failed && !editing && (

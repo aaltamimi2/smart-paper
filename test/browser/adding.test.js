@@ -59,4 +59,39 @@ browserTests('Adding a paper', () => {
     await page.getByRole('button', { name: 'Add from arXiv' }).click();
     await assertListens(reader, page, 'first paragraph of this paper');
   });
+
+  browserTest('from a journal, whose link says what to do instead', async (reader) => {
+    const page = await (await reader.device()).visit();
+    await openAddSheet(page);
+    await page.fill('#arxiv-url-input', 'https://www.nature.com/articles/s41586-021-03819-2');
+    await page.getByRole('button', { name: 'Add from arXiv' }).click();
+    assert.match(await page.locator('#arxiv-problem').innerText(), /save the paper’s PDF/);
+  });
+
+  browserTest('a dropped file of another kind is refused with words', async (reader) => {
+    const page = await (await reader.device({ desktop: true })).visit('library');
+    await page.getByText('No papers yet').waitFor();
+    await page.evaluate(() => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(['x'], 'photo.png', { type: 'image/png' }));
+      for (const type of ['dragenter', 'dragover', 'drop']) document.body.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }));
+    });
+    await page.getByText('Smart Paper takes PDF and Word files').waitFor();
+  });
+
+  browserTest('whose figure opens whole on a phone, larger after a tap', async (reader) => {
+    const page = await (await reader.device()).visit();
+    await openAddSheet(page);
+    await page.setInputFiles('#paper-file-input', { name: 'tiny.pdf', mimeType: 'application/pdf', buffer: await makePdf() });
+    await page.waitForFunction(() => location.hash.startsWith('#/paper/'), null, { timeout: 30_000 });
+    if (!page.url().endsWith('/read')) await page.getByRole('button', { name: /^(listen|resume)/i }).first().click();
+    await page.locator('.rd-page img').first().tap();
+    const opened = page.locator('.rd-zoom img');
+    const whole = await opened.boundingBox();
+    assert(whole.x >= 0 && whole.x + whole.width <= page.viewportSize().width, `it goes from ${whole.x} to ${whole.x + whole.width}`);
+    await opened.tap();
+    assert((await opened.boundingBox()).width > whole.width * 1.5, 'it did not grow');
+    await opened.tap();
+    assert.equal((await opened.boundingBox()).width, whole.width);
+  });
 });

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { ArrowRight, FileUp } from 'lucide-react';
-import type { UserSettings } from '../../types/paper';
+import type { Project, UserSettings } from '../../types/paper';
 import { readArxivId, readChemrxivLink } from '../../lib/paperView';
 import { ChemrxivHint } from './ChemrxivHint';
 import { WORD_ACCEPT } from '../../lib/wordFile';
@@ -8,27 +8,38 @@ import { Sheet } from './Sheet';
 
 interface AddSheetProps {
   settings: UserSettings;
+  /** The project that is open. The paper goes into it unless the reader says no. */
+  project?: Project;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
-  onUploadFile: (file: File) => void;
-  onImportArxiv: (input: string) => void;
+  onUploadFile: (file: File, projectId: string | null) => void;
+  onImportArxiv: (input: string, projectId: string | null) => void;
   onClose: () => void;
 }
 
-export function AddSheet({ settings, onUpdateSettings, onUploadFile, onImportArxiv, onClose }: AddSheetProps) {
+/** A web address or a DOI, and not a title */
+const isLink = (text: string) => /^\s*(https?:\/\/|www\.|doi:|10\.\d{4,}\/)|^\s*[\w-]+(\.[\w-]+)+\/\S*\s*$/i.test(text);
+
+export function AddSheet({ settings, project, onUpdateSettings, onUploadFile, onImportArxiv, onClose }: AddSheetProps) {
   const fileInput = useRef<HTMLInputElement | null>(null);
   const [link, setLink] = useState('');
   const [problem, setProblem] = useState('');
+  const [isInto, setInto] = useState(true);
+  const into = project && isInto ? project.id : null;
   const chemrxiv = readChemrxivLink(link);
 
   const submitLink = (e: React.FormEvent) => {
     e.preventDefault();
     if (chemrxiv) return;
     if (!readArxivId(link)) {
-      setProblem('That is not an arXiv link or ID. Try something like 1706.03762.');
+      setProblem(
+        isLink(link)
+          ? 'Only arXiv papers can be added by their link. Open the page, save the paper’s PDF, then add that file below.'
+          : 'That is not an arXiv link or number. Paste one like 1706.03762, or save the paper’s PDF and add that file below.'
+      );
       return;
     }
     onClose();
-    onImportArxiv(link.trim());
+    onImportArxiv(link.trim(), into);
   };
 
   return (
@@ -72,7 +83,7 @@ export function AddSheet({ settings, onUpdateSettings, onUploadFile, onImportArx
           e.target.value = '';
           if (!file) return;
           onClose();
-          onUploadFile(file);
+          onUploadFile(file, into);
         }}
       />
       <button type="button" className="pick-file" onClick={() => fileInput.current?.click()}>
@@ -81,6 +92,15 @@ export function AddSheet({ settings, onUpdateSettings, onUploadFile, onImportArx
         <span className="only-wide">You can also drop one anywhere on the page.</span>
       </button>
 
+      {project && (
+        <label className="switch-row">
+          <span>
+            Add to “{project.name}”
+            <small>The project you have open.</small>
+          </span>
+          <input type="checkbox" role="switch" checked={isInto} onChange={(e) => setInto(e.target.checked)} />
+        </label>
+      )}
       <label className="switch-row">
         <span>
           Skip acknowledgements

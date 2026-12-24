@@ -42,6 +42,16 @@ export interface Recording {
   since: number;
 }
 
+/** What just happened to a note. The note itself may be out of sight, or gone. */
+export interface NoteNews {
+  /** The note to look for on the page */
+  id: string;
+  title: string;
+  text: string;
+  /** Brings a deleted note back */
+  undo?: () => void;
+}
+
 export interface Annotations {
   /** False where nothing can be saved */
   enabled: boolean;
@@ -68,6 +78,8 @@ export interface Annotations {
   /** Something that went wrong and has no note to stand on */
   notice: string;
   dismissNotice: () => void;
+  news: NoteNews | null;
+  dismissNews: () => void;
 }
 
 interface Options {
@@ -100,6 +112,8 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
   const [open, setOpen] = useState<{ paperId: string; notes: OpenNote[] }>({ paperId, notes: [] });
   const [recording, setRecording] = useState<Recording | null>(null);
   const [notice, setNotice] = useState('');
+  const [news, setNews] = useState<NoteNews | null>(null);
+  useEffect(() => setNews(null), [paperId]);
   const latest = useRef({ paper, library, notebook, player, voiceKeys, open: [] as OpenNote[] });
   const openHere = open.paperId === paperId ? open.notes : [];
   latest.current = { paper, library, notebook, player, voiceKeys, open: openHere };
@@ -114,7 +128,7 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
     });
   }, []);
 
-  /** Saves a note, or leaves it on the page and on the device when that fails. */
+  /** Saves a note, or leaves it on the page and on the device when that fails. Answers whether it was saved. */
   const store = useCallback(
     async (note: OpenNote, ofPaper: string) => {
       underWay.current.add(note.id);
@@ -125,8 +139,10 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
       try {
         await saving;
         await letGoOfNote(note.id);
+        return true;
       } catch {
         change(note.id, { ...note, state: 'unsaved', problem: NOT_SAVED }, ofPaper);
+        return false;
       } finally {
         underWay.current.delete(note.id);
       }
@@ -141,16 +157,21 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
       if (!note.sound?.length || heardIn?.id !== ofPaper) return;
       change(note.id, { ...note, state: 'hearing', problem: undefined }, ofPaper);
       underWay.current.add(note.id);
+      const tell = (title: string, text: string) => latest.current.paper?.id === ofPaper && setNews({ id: note.id, title, text });
       try {
         const text = await wordsOf(note, heardIn, keys);
         if (!text) {
+          tell('Your note', 'No words were heard.');
           change(note.id, { ...note, state: 'unsaved', problem: 'No words were heard.' }, ofPaper);
           return;
         }
-        await store({ ...note, sound: undefined, draft: { ...note.draft, note: text } }, ofPaper);
+        const isSaved = await store({ ...note, sound: undefined, draft: { ...note.draft, note: text } }, ofPaper);
+        tell(isSaved ? 'Note saved' : NOT_SAVED, text);
       } catch (err) {
         const why = err instanceof Error && navigator.onLine ? err.message : 'There is no connection.';
-        change(note.id, { ...note, state: 'unsaved', problem: `${why} Your recording is kept on this device.` }, ofPaper);
+        const problem = `${why} Your recording is kept on this device.`;
+        change(note.id, { ...note, state: 'unsaved', problem }, ofPaper);
+        tell('Your note', problem);
       } finally {
         underWay.current.delete(note.id);
       }
@@ -238,12 +259,36 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
   const remove = useCallback(
     (id: string) => {
       window.clearTimeout(jotting.current);
-      const saved = latest.current.notebook.notes.find((n) => n.id === id);
+      const { notebook: library, open: unsaved } = latest.current;
+      const saved = library.notes.find((n) => n.id === id);
+      const own = unsaved.find((n) => n.id === id);
       change(id, null, paperId);
-      void letGoOfNote(id);
-      if (saved) latest.current.notebook.remove(saved).catch(() => setNotice('That could not be deleted. Check your connection and try again.'));
+      let gone: Promise<unknown> = letGoOfNote(id);
+      if (saved) {
+        gone = library.remove(saved).catch(() => {
+          setNews(null);
+          setNotice('That could not be deleted. Check your connection and try again.');
+        });
+      }
+      // The library deletes a note together with its answers, so they come back together too
+      const lost: OpenNote[] = saved
+        ? [saved, ...library.notes.filter((n) => n.replyTo === id)].map((n) => ({ id: n.id, draft: n, state: 'unsaved', at: n.createdAt }))
+        : own && (own.sound || own.draft.note) ? [own] : [];
+      if (!lost.length) return;
+      const undo = async () => {
+        setNews(null);
+        await gone;
+        for (const note of lost) {
+          if (note.sound) {
+            await keepNote({ id, paperId, draft: note.draft, sound: note.sound });
+            change(id, { ...note, state: 'unsaved', problem: note.problem ?? NOT_SAVED }, paperId);
+          } else await store(note, paperId);
+        }
+      };
+      const { note, quote } = lost[0].draft;
+      setNews({ id, title: note || lost[0].sound ? 'Note deleted' : 'Highlight removed', text: note || quote, undo: () => void undo() });
     },
-    [change, paperId]
+    [change, paperId, store]
   );
 
   const finish = useCallback(
@@ -373,6 +418,7 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
   useEffect(() => () => mic.current?.end(true), [paperId]);
 
   const dismissNotice = useCallback(() => setNotice(''), []);
+  const dismissNews = useCallback(() => setNews(null), []);
   const saved = notebook.notes;
   const notes = useMemo((): PageNote[] => {
     const shown = saved.filter((n) => !openHere.some((o) => o.id === n.id)).map((n): PageNote => ({ ...n, state: 'saved' }));
@@ -386,7 +432,7 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
   }, [open, paperId, saved]);
 
   return useMemo(
-    () => ({ enabled, notes, write, jot, finish, highlight, remove, retry, recording, speak, stopSpeaking, cancelSpeaking, waitingIn, notice, dismissNotice }),
-    [cancelSpeaking, dismissNotice, enabled, finish, highlight, jot, notes, notice, recording, remove, retry, speak, stopSpeaking, waitingIn, write]
+    () => ({ enabled, notes, write, jot, finish, highlight, remove, retry, recording, speak, stopSpeaking, cancelSpeaking, waitingIn, notice, dismissNotice, news, dismissNews }),
+    [cancelSpeaking, dismissNews, dismissNotice, enabled, finish, highlight, jot, news, notes, notice, recording, remove, retry, speak, stopSpeaking, waitingIn, write]
   );
 }

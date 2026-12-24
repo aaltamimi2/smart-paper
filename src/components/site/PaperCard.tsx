@@ -26,7 +26,7 @@ export function PlayIcon({ playing, size }: { playing: boolean; size: number }) 
 function TitleLink({ paper }: { paper: PaperDocument }) {
   return (
     <button type="button" className="cover-link" onClick={() => go({ screen: 'paper', paperId: paper.id })}>
-      {paper.title}
+      <span>{paper.title}</span>
     </button>
   );
 }

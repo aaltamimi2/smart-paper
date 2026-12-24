@@ -415,6 +415,7 @@ export class CallSession {
     this.retryWait = FIRST_RETRY_MS;
     if (!text) {
       this.mic.turns.distrust();
+      this.update({ notice: 'I didn’t catch that. Please say it again.' });
       return this.wasNothing();
     }
     if (saidBefore && isEcho(text, saidBefore)) {

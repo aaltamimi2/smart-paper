@@ -25,14 +25,16 @@ interface ProjectPageProps {
   ask: AskSetup;
   errorMessage: string | null;
   onDismissError: () => void;
+  /** Opens the sheet for a paper that isn't in the library yet */
+  onAddNew: () => void;
 }
 
 const back = () => goBack({ screen: 'projects' });
 
-export function ProjectPage({ projectId, papers, ready, ask, errorMessage, onDismissError }: ProjectPageProps) {
+export function ProjectPage({ projectId, papers, ready, ask, errorMessage, onDismissError, onAddNew }: ProjectPageProps) {
   const { status, projects, retry } = useAllProjects();
   const project = projects.find((p) => p.id === projectId);
-  if (project && ready) return <OpenProject {...{ project, papers, ask, errorMessage, onDismissError }} />;
+  if (project && ready) return <OpenProject {...{ project, papers, ask, errorMessage, onDismissError, onAddNew }} />;
   return (
     <main className="page">
       <BackTitle title={project?.name ?? 'Project'} fallback={back} />
@@ -62,6 +64,7 @@ function OpenProject({
   ask,
   errorMessage,
   onDismissError,
+  onAddNew,
 }: Omit<ProjectPageProps, 'projectId' | 'ready'> & { project: Project }) {
   const { rename, remove } = useAllProjects();
   const notebook = useProjectNotebook(project.id, project.updatedAt);
@@ -116,10 +119,10 @@ function OpenProject({
             <ProjectPapers project={project} papers={inside} notebook={notebook} onAdd={() => setSheet('papers')} />
           )}
         </div>
-        <ProjectAsk project={project} papers={inside} notebook={notebook} setup={ask} onOpenSource={openSource} list={answers} isBack={left !== null} />
+        <ProjectAsk project={project} papers={inside} notebook={notebook} setup={ask} onOpenSource={openSource} list={answers} isBack={left !== null} isShown={tab === 'ask'} />
       </div>
 
-      {sheet === 'papers' && <AddPapersSheet project={project} papers={papers} onClose={() => setSheet(null)} />}
+      {sheet === 'papers' && <AddPapersSheet project={project} papers={papers} onAddNew={() => (setSheet(null), onAddNew())} onClose={() => setSheet(null)} />}
       {sheet === 'name' && (
         <Sheet title="Rename project" onClose={() => setSheet(null)}>
           <ProjectNameForm label="Project name" name={project.name} onSave={async (name) => (await rename(project, name), setSheet(null))} />
@@ -253,13 +256,17 @@ function AskedRow({ exchange: e, onShow }: { exchange: Exchange; onShow: (at: st
   );
 }
 
-function AddPapersSheet({ project, papers, onClose }: { project: Project; papers: PaperDocument[]; onClose: () => void }) {
+function AddPapersSheet({ project, papers, onAddNew, onClose }: { project: Project; papers: PaperDocument[]; onAddNew: () => void; onClose: () => void }) {
   const { setPaper } = useAllProjects();
   const [query, setQuery] = useState('');
   const own = papers.filter((p) => !p.isSample);
   const found = searchPapers(own, query) ?? own;
   return (
     <Sheet title="Add papers" onClose={onClose}>
+      <button type="button" className="btn" onClick={onAddNew}>
+        <Plus size={18} />
+        Add a new paper by link or file
+      </button>
       {own.length > 6 && (
         <div className="link-field">
           <input
@@ -290,7 +297,7 @@ function AddPapersSheet({ project, papers, onClose }: { project: Project; papers
         })}
       </ul>
       {found.length === 0 && (
-        <p className="quiet">{own.length ? 'No papers match.' : 'Your library is empty. Add a paper there first.'}</p>
+        <p className="quiet">{own.length ? 'No papers match.' : 'Your library is empty.'}</p>
       )}
       <button type="button" className="btn btn-primary btn-lg" onClick={onClose}>
         Done

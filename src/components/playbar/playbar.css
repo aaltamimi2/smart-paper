@@ -208,7 +208,7 @@
 .timeline-track::after {
   content: '';
   position: absolute;
-  inset: -5px 0 -8px;
+  inset: -13px 0 -10px;
 }
 .timeline-rail {
   position: relative;

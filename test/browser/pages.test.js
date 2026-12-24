@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { browserTest, browserTests, makePdf, until } from './support/app.js';
 import { madeUpArxiv } from './support/archive.js';
-import { shortPaper } from './support/paper.js';
+import { longPaper, shortPaper } from './support/paper.js';
 
 const SIDEWAYS = { viewport: { width: 750, height: 340 } };
 /** An iPhone whose page also has the space beside the camera */
@@ -183,5 +183,15 @@ browserTests('The pages', () => {
     await until(async () => (await page.locator('.topic-search .article').count()) === 0, 'the articles go');
     await page.locator('.search-field input').press('Enter');
     await page.getByRole('heading', { name: 'New articles on “lipid”' }).waitFor();
+  });
+
+  browserTest('a paper’s page on a phone shows Listen without scrolling, and a way into a project', async (reader) => {
+    const paper = await reader.addPaper(longPaper, { title: 'A title long enough to take two or three lines on a phone, as titles do' });
+    const page = await (await reader.device()).visit(`paper/${paper}`);
+    const listen = page.getByRole('button', { name: /^listen/i }).first();
+    const { y, height } = await listen.boundingBox();
+    assert(y + height < page.viewportSize().height - 80, `Listen is at ${y}`);
+    await page.getByRole('button', { name: 'Add to project' }).click();
+    await page.locator('dialog[open]').waitFor();
   });
 });

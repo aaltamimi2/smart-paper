@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Maximize2, Minimize2, X } from 'lucide-react';
+import { Gauge, ListMusic, Maximize2, Minimize2, X } from 'lucide-react';
 import type { ExchangeSource, PaperAudioRecord, PaperDocument, PaperNote } from '../../types/paper';
 import { passageAt } from '../../lib/reader/document';
 import { placeKey, spokenWordAt } from '../../lib/reader/notes';
@@ -8,18 +8,21 @@ import type { Annotations } from '../../lib/annotate/useAnnotations';
 import type { Labs } from '../../lib/readers/useLabs';
 import type { ChatDoor } from '../../lib/useChatDoor';
 import type { NoteDraft, PaperNotebook } from '../../lib/useNotebook';
+import { NoteStrip } from '../annotate/NoteStrip';
 import type { NotesOnPage } from '../annotate/PaperNotes';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
+import { nextSpeed } from '../../lib/playback/speeds';
 import { ContentsPanel, type ContentsTab } from '../contents/ContentsPanel';
 import { LabsMenu } from '../labs/LabsMenu';
 import { ContentsIcon } from '../playbar/icons';
+import { useQueue } from '../site/queue';
 import type { TheaterExtra } from '../video/TheaterControls';
 import { useDownloads } from '../video/useDownloads';
 import { useTheater } from '../video/useTheater';
 import { VideoView } from '../video/VideoView';
 import { ReaderToolbar, NARROW_SCREEN, useReaderLook, WIDE_SCREEN, type PaperView } from './ReaderToolbar';
-import { ReaderView } from './ReaderView';
+import { noteLink, ReaderView } from './ReaderView';
 
 interface PaperScreenProps {
   paper: PaperDocument;
@@ -40,13 +43,18 @@ interface PaperScreenProps {
   /** A passage to show first, from a link to it */
   showAt?: string;
   chat: ChatDoor;
+  playbackRate: number;
+  onChangePlaybackRate: (rate: number) => void;
+  /** Read or Video. It stays when the next paper of the queue begins. */
+  view: PaperView;
+  onChangeView: (view: PaperView) => void;
   onBack: () => void;
 }
 
 /** An open paper: the full text by default, or the video, with contents and notes beside it. */
-export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, onJump, notebook, annotations: allAnnotations, labs, onOpenSettings, extras, showAt, chat, onBack }: PaperScreenProps) {
-  const [chosen, setView] = useState<PaperView>('read');
+export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, onJump, notebook, annotations: allAnnotations, labs, onOpenSettings, extras, showAt, chat, playbackRate, onChangePlaybackRate, view: chosen, onChangeView: setView, onBack }: PaperScreenProps) {
   const view = useAfterPaint(chosen);
+  const queue = useQueue();
   // The video starts with the whole screen to itself
   const [panelOpen, setPanelOpen] = useState(() => ({ read: window.matchMedia(WIDE_SCREEN).matches, video: false }));
   const [tab, setTab] = useState<ContentsTab>('sections');
@@ -82,7 +90,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
 
   const { shown } = labs;
   const annotations = useMemo(() => ({ ...allAnnotations, notes: shown(allAnnotations.notes) }), [allAnnotations, shown]);
-  const { notes, write, notice, dismissNotice } = annotations;
+  const { notes, write, notice, dismissNotice, news, dismissNews } = annotations;
   /** A film has room for the reader's own notes only */
   const filmNotes = useMemo(() => notes.filter((n) => !n.lab && !n.replyTo), [notes]);
   const listed = useMemo(() => ({ ...notebook, notes: shown(notebook.notes) }), [notebook, shown]);
@@ -90,7 +98,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
   const show = useCallback((at: string) => {
     setView('read');
     setVisit({ at });
-  }, []);
+  }, [setView]);
   useEffect(() => {
     if (!showAt) return;
     show(showAt);
@@ -171,6 +179,22 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
         menuRows={
           isVideo && (
             <>
+              {isTheater && (
+                <>
+                  <button type="button" className="vd-row" onClick={() => onChangePlaybackRate(nextSpeed(playbackRate))}>
+                    <Gauge size={18} />
+                    Speed
+                    <small>{playbackRate}x</small>
+                  </button>
+                  {queue.enabled && (
+                    <button type="button" className="vd-row" onClick={queue.openSheet}>
+                      <ListMusic size={18} />
+                      Queue
+                      <small>{queue.papers.length ? `${queue.papers.length} waiting` : ''}</small>
+                    </button>
+                  )}
+                </>
+              )}
               <label className="vd-switch">
                 Subtitles for equations
                 <input type="checkbox" role="switch" checked={subtitles} onChange={(e) => setSubtitles(e.target.checked)} />
@@ -207,6 +231,16 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
           onShow={pick(show)}
           onJump={pick(onJump)}
           onClose={() => showPanel(false)}
+        />
+      )}
+      {news && !notice && (
+        <NoteStrip
+          news={news}
+          onShow={() => {
+            show(noteLink(news.id));
+            dismissNews();
+          }}
+          onClose={dismissNews}
         />
       )}
       {notice && (

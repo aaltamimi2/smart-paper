@@ -82,4 +82,58 @@ browserTests('The video on a phone', () => {
     assert.equal(await page.locator('.is-theater').count(), 0);
     assert.equal(await menu.count(), 0, 'the menu lies over the contents');
   });
+
+  browserTest('a second tap on the picture hides the buttons again, and the voice stays where it is', async (reader) => {
+    const paper = await reader.addPaper();
+    const screen = await (await reader.device()).open(paper);
+    const { page } = screen;
+    await screen.show('Video');
+    await page.waitForSelector('.is-theater .vd-scroll');
+    await screen.tapSentence(6);
+    await until(async () => (await screen.isPlaying()) && (await screen.spot()).passage === 6, 'it reads');
+    const isIdle = () => page.locator('.is-theater.is-idle, .is-idle .is-theater, .is-idle').count();
+    await until(isIdle, 'the buttons go by themselves');
+    const picture = async () => {
+      const { x, y, width, height } = await page.locator('.vd-scroll').boundingBox();
+      await page.touchscreen.tap(x + width / 2, y + height * 0.6);
+      await screen.wait(250);
+    };
+    await picture();
+    assert(!(await isIdle()), 'the first tap brings the buttons');
+    const before = await screen.spot();
+    await picture();
+    assert(await isIdle(), 'the second tap puts them away');
+    const after = await screen.spot();
+    assert(after.passage === before.passage && after.word >= before.word, `the tap moved the voice from ${JSON.stringify(before)} to ${JSON.stringify(after)}`);
+    assert(await screen.isPlaying());
+  });
+
+  browserTest('sideways, the whole menu can be reached', async (reader) => {
+    const screen = await (await reader.device()).open(await reader.addPaper());
+    const { page } = screen;
+    await screen.show('Video');
+    await page.waitForSelector('.is-theater .vd-scroll');
+    await page.setViewportSize(SIDEWAYS);
+    await screen.button('Video options').tap();
+    const last = page.locator('.rd-look-menu button').last();
+    await last.scrollIntoViewIfNeeded();
+    for (const what of [last, page.locator('.rd-look-menu')]) {
+      const { y, height } = await what.boundingBox();
+      assert(y >= 0 && y + height <= SIDEWAYS.height, `it goes from ${y} to ${y + height} of ${SIDEWAYS.height}`);
+    }
+  });
+
+  browserTest('the menu changes the speed and opens the queue', async (reader) => {
+    const [paper, next] = [await reader.addPaper(), await reader.addPaper()];
+    await reader.api('queue', { method: 'PUT', body: { paperIds: [next] } });
+    const screen = await (await reader.device()).open(paper);
+    const { page } = screen;
+    await screen.show('Video');
+    await page.waitForSelector('.is-theater .vd-scroll');
+    await screen.button('Video options').tap();
+    await page.getByRole('button', { name: 'Speed 1x' }).tap();
+    await page.getByRole('button', { name: 'Speed 1.25x' }).waitFor();
+    await page.getByRole('button', { name: 'Queue 1 waiting' }).tap();
+    await page.locator('dialog[open]').getByRole('heading', { name: 'Queue' }).waitFor();
+  });
 });

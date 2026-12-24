@@ -74,6 +74,7 @@ import type { NoteToSave } from './lib/call/CallSession';
 import { answerNote, noteHere } from './lib/reader/notes';
 import { NO_SIGNAL } from './lib/noSignal';
 import { useChatDoor } from './lib/useChatDoor';
+import type { PaperView } from './components/reader/ReaderToolbar';
 import { VoiceNoteButton, VoiceNoteStrip } from './components/annotate/VoiceNote';
 import { SettingsModal } from './components/SettingsModal';
 import { AddSheet } from './components/site/AddSheet';
@@ -81,6 +82,7 @@ import { AppBanner } from './components/site/AppBanner';
 import { AuthNotice, DropAnywhere } from './components/site/Overlays';
 import { ChallengePage } from './components/site/Challenge';
 import { FinishSheet } from './components/site/FinishSheet';
+import { FinishStrip } from './components/site/FinishStrip';
 import { HomePage } from './components/site/HomePage';
 import { LibraryPage } from './components/site/LibraryPage';
 import { LibraryTrouble } from './components/site/LibraryTrouble';
@@ -463,10 +465,13 @@ export function App() {
 
   /** The paper to play as soon as it is downloaded */
   const wantedRef = useRef<string | null>(null);
+  /** The same, to be said in the queue */
+  const [awaited, setAwaited] = useState<string | null>(null);
   const startPaper = useCallback(
     (paper: PaperDocument, segmentIndex?: number) => {
       unlockVoice();
       wantedRef.current = null;
+      setAwaited(null);
       setPlayWhenReady({ from: segmentIndex });
       handleOpenPaper(paper);
     },
@@ -474,6 +479,9 @@ export function App() {
   );
   /** Starts a paper from the queue. The reading screen follows along when it shows the current one. */
   const readingId = route.screen === 'read' ? route.paperId : null;
+  // The next paper of the queue goes on in the view the last one was in. Coming back later starts with the text.
+  const [readingView, setReadingView] = useState<PaperView>('read');
+  if (!readingId && readingView !== 'read') setReadingView('read');
   const switchTo = useCallback(
     (paper: PaperDocument) => {
       startPaper(paper);
@@ -553,6 +561,9 @@ export function App() {
     [settings.figureInterludes, settings.mathMode, settings.skipBoilerplate]
   );
 
+  /** The project that the paper being added goes into, and what puts it there once it is in the library */
+  const addInto = useRef<string | null>(null);
+  const putInProject = useRef<(paperId: string) => void>(() => {});
   const runCompilationPipeline = useCallback(
     async (bytes: ArrayBuffer, filename: string, sourceType: 'pdf' | 'arxiv', sourceRef: string, upload?: File) => {
       setErrorMessage(null);
@@ -576,6 +587,7 @@ export function App() {
         const owned = paper.sourceType === 'arxiv' ? ownedCopy(papersRef.current, paper.sourceRef) : undefined;
         if (owned) {
           setCompileProgress({ stage: 'idle', label: '', detail: '', percent: 0 });
+          putInProject.current(owned.id);
           go({ screen: 'paper', paperId: owned.id });
           return;
         }
@@ -599,7 +611,10 @@ export function App() {
 
         // The paper is already open; a failed save must never take it away
         void saveCompiledPaper(paper, assets).then(
-          () => (upload && paper.sourceType !== 'arxiv' ? saveOriginal(paper.id, upload) : undefined),
+          () => {
+            putInProject.current(paper.id);
+            return upload && paper.sourceType !== 'arxiv' ? saveOriginal(paper.id, upload) : undefined;
+          },
           (err) => {
             console.error('Saving the paper failed', err);
             setErrorMessage(describeSaveFailure(err));
@@ -633,6 +648,7 @@ export function App() {
           setCompileProgress({ stage: 'reading', label: 'Adding this paper', detail: 'It is on its way to your queue already.', percent: 30 });
           const { id } = await forQueue;
           setCompileProgress({ stage: 'idle', label: '', detail: '', percent: 0 });
+          putInProject.current(id);
           go({ screen: 'paper', paperId: id });
           return;
         }
@@ -994,6 +1010,12 @@ export function App() {
   const projects = useProjects(user?.uid ?? null, () =>
     setErrorMessage('That change to your project could not be saved. Check your connection and try again.')
   );
+  const openProject = route.screen === 'project' ? projects.projects.find((p) => p.id === route.projectId) : undefined;
+  putInProject.current = (paperId) => {
+    const project = projects.projects.find((p) => p.id === addInto.current);
+    addInto.current = null;
+    if (project && !project.paperIds.includes(paperId)) projects.setPaper(project, paperId, true);
+  };
 
   // Kept here, above the reading screen, because the play bar, the page and calls all use it
   const notebook = useNotebook(
@@ -1199,8 +1221,10 @@ export function App() {
       const wanted = item.pick ?? item.adding;
       if (!wanted) return;
       wantedRef.current = wanted.ref;
+      setAwaited(wanted.ref);
       unlockVoice();
       void importRequested(wanted).then((paper) => {
+        setAwaited((ref) => (ref === wanted.ref ? null : ref));
         if (paper && wantedRef.current === wanted.ref) latestSwitch.current(paper);
       });
     },
@@ -1249,6 +1273,7 @@ export function App() {
       recommended,
       recommendations: { status: nextStatus, retry: retryNext },
       adding,
+      awaited,
       has: (paperId: string) => queue.includes(paperId),
       toggle: (paper: PaperDocument) =>
         changeQueue((q) => (q.includes(paper.id) ? dequeue(q, paper.id) : enqueue(q, paper.id))),
@@ -1262,6 +1287,7 @@ export function App() {
     }),
     [
       adding,
+      awaited,
       changeQueue,
       handleQueueByRef,
       moveItem,
@@ -1278,6 +1304,13 @@ export function App() {
     ]
   );
   const finishedPaper = papers.find((p) => p.id === finishedId);
+  /** The paper that plays on after it. The sheet would hide its player, so then a strip asks for the rating. */
+  const followedBy = activePaper && activePaper.id !== finishedId ? activePaper : null;
+  const [finishOpen, setFinishOpen] = useState(false);
+  const closeFinished = useCallback(() => {
+    setFinishedId(null);
+    setFinishOpen(false);
+  }, []);
 
   const handleSignOut = useCallback(() => {
     setSettingsOpen(false);
@@ -1293,9 +1326,11 @@ export function App() {
   }, []);
 
   const importArxiv = useCallback(
-    (input: string) => {
+    (input: string, projectId: string | null = null) => {
+      addInto.current = projectId;
       const owned = ownedCopy(papersRef.current, readArxivId(input) ?? input);
       if (owned) {
+        putInProject.current(owned.id);
         go({ screen: 'paper', paperId: owned.id });
         return;
       }
@@ -1305,7 +1340,8 @@ export function App() {
     [handleSubmitArxiv]
   );
   const uploadFile = useCallback(
-    (file: File) => {
+    (file: File, projectId: string | null = null) => {
+      addInto.current = projectId;
       goToProgress();
       void handleUploadFile(file);
     },
@@ -1380,6 +1416,10 @@ export function App() {
                 extras={[callControls, voiceNote]}
                 showAt={route.at}
                 chat={chatDoor}
+                playbackRate={settings.playbackRate}
+                onChangePlaybackRate={(rate) => updateSettings({ playbackRate: rate })}
+                view={readingView}
+                onChangeView={setReadingView}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
                 audioMap={audioMap}
                 activeIndex={activeIndex}
@@ -1465,6 +1505,7 @@ export function App() {
               ask={{ provider: settings.llmProvider, keys: askKeys, isReady: canAsk, onOpenSettings: () => setSettingsOpen(true) }}
               errorMessage={errorMessage}
               onDismissError={() => setErrorMessage(null)}
+              onAddNew={() => setAddOpen(true)}
             />
           )}
           {!noLibrary && route.screen === 'challenge' && canTrack && (
@@ -1492,7 +1533,13 @@ export function App() {
           {!isReading && activePaper && player && routePaper?.id !== activePaper.id && (
             <MiniPlayer paper={activePaper} overTabs={route.screen !== 'paper'} />
           )}
-          {!isReading && !isPreview && <DropAnywhere disabled={isAdding} onUploadFile={uploadFile} />}
+          {!isReading && !isPreview && (
+            <DropAnywhere
+              disabled={isAdding}
+              onUploadFile={(file) => uploadFile(file, openProject?.id)}
+              onRefuse={() => setErrorMessage('Smart Paper takes PDF and Word files. That file is neither.')}
+            />
+          )}
 
           {!isReading && (call.active || call.problem) && (
             <div className="call-floating">
@@ -1507,13 +1554,10 @@ export function App() {
               if (!url) call.show(null);
             }}
           />
-          {finishedPaper && (
-            <FinishSheet
-              paper={finishedPaper}
-              next={activePaper && activePaper.id !== finishedPaper.id ? activePaper : null}
-              onClose={() => setFinishedId(null)}
-            />
+          {finishedPaper && followedBy && !finishOpen && (
+            <FinishStrip paper={finishedPaper} onOpen={() => setFinishOpen(true)} onClose={closeFinished} />
           )}
+          {finishedPaper && (!followedBy || finishOpen) && <FinishSheet paper={finishedPaper} next={followedBy} onClose={closeFinished} />}
           {queueOpen && (
             <QueueSheet
               current={activePaper}
@@ -1528,6 +1572,7 @@ export function App() {
           {addOpen && (
             <AddSheet
               settings={settings}
+              project={openProject}
               onUpdateSettings={updateSettings}
               onUploadFile={uploadFile}
               onImportArxiv={importArxiv}

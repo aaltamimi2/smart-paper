@@ -17,7 +17,8 @@ import { afterRequest, describeFolders } from './notesSync.js';
 import { createCloudflareStore, StoreError, withoutText } from './store.js';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{24,96}$/;
-const MAX_ARXIV_PDF_BYTES = 35 * 1024 * 1024;
+/** The PDF only passes through here. This is what a phone can still open. */
+const MAX_ARXIV_PDF_BYTES = 100 * 1024 * 1024;
 
 function json(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
@@ -681,7 +682,7 @@ export function createWorkerHandler(options = {}) {
           if (sharedResp) return sharedResp;
         }
 
-        // Streaming arXiv PDF proxy (avoids buffering 35 MB in Worker memory)
+        // Streaming arXiv PDF proxy (avoids buffering it in Worker memory)
         if (pathname === '/api/fetch-arxiv' && request.method === 'POST') {
           const body = await readJsonBody(request);
           const raw = String(body?.input || '').trim();
@@ -706,7 +707,7 @@ export function createWorkerHandler(options = {}) {
           const contentLength = Number(upstream.headers.get('content-length') || 0);
           if (contentLength > MAX_ARXIV_PDF_BYTES) {
             await upstream.body?.cancel();
-            return json({ error: 'PDF exceeds 35 MB limit.' }, 413);
+            return json({ error: 'This paper is larger than 100 MB. Save its PDF on a computer and add that file there.' }, 413);
           }
           return new Response(upstream.body, {
             status: 200,

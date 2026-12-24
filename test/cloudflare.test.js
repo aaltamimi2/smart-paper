@@ -1139,3 +1139,25 @@ test('the tables of a paper that was saved without them are added, and nothing e
   assert.deepEqual(paper.segments, [segments[0], { ...segments[1], table }, { ...segments[2], table: null }]);
   assert.deepEqual({ ...(await mine('/api/papers?fields=summary')).papers[0], textRev: 0 }, { ...before, textRev: 0 });
 });
+
+test('a large arXiv paper is passed on, and one too large for a phone is refused with a way out', async (t) => {
+  const worker = makeWorker();
+  let megabytes = 37;
+  t.mock.method(globalThis, 'fetch', async () =>
+    new Response('%PDF-', { headers: { 'Content-Type': 'application/pdf', 'Content-Length': String(megabytes * 1024 * 1024) } })
+  );
+  const ask = () =>
+    worker(
+      new Request('https://smart-paper.pages.dev/api/fetch-arxiv', {
+        method: 'POST',
+        headers: { 'Cf-Access-Jwt-Assertion': signAccessJwt({ email: OWNER_A }), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input: '2501.10000' }),
+      }),
+      makeEnv()
+    );
+  assert.equal(await (await ask()).text(), '%PDF-');
+  megabytes = 120;
+  const refused = await ask();
+  assert.equal(refused.status, 413);
+  assert.match((await refused.json()).error, /add that file/);
+});

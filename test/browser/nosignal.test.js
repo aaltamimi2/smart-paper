@@ -30,10 +30,8 @@ browserTests('Without a signal', () => {
     await screen.wait(500);
     await device.context.setOffline(true);
     await screen.tapSentence(2);
-    await page.getByText('You finished this paper').waitFor({ timeout: 20_000 });
-    await page.getByText('No connection right now').waitFor();
+    await page.locator('.finish-strip').getByText('No connection right now').waitFor({ timeout: 20_000 });
     await page.waitForFunction((id) => location.hash.includes(id), second);
-    await page.getByRole('button', { name: 'Done', exact: true }).click();
     // Meanwhile another device adds a paper
     await setQueue(reader, [second, third, first]);
     assert.equal((await shelves(reader))[first], undefined);

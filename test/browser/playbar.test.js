@@ -163,4 +163,18 @@ browserTests('The play bar', () => {
     await page.click('.pb-chat-button');
     await page.locator('.pb-answer', { hasText: 'keeps it small' }).waitFor();
   });
+
+  browserTest('a finger that lands a little above the timeline moves it too', async (reader) => {
+    const screen = await (await reader.device()).open(await reader.addPaper());
+    const { x, y, width } = await screen.page.locator('.timeline-track').boundingBox();
+    await screen.page.touchscreen.tap(x + width / 2, y - 10);
+    await until(async () => (await screen.spot()).passage > 20, 'the voice is in the middle of the paper');
+  });
+
+  browserTest('every button fits on the smallest phone', async (reader) => {
+    const device = await reader.device({ context: { viewport: { width: 320, height: 568 } } });
+    const screen = await device.open(await reader.addPaper());
+    const last = await screen.page.locator('.rd-toolbar button').last().boundingBox();
+    assert(last.x + last.width <= 320, `the last button ends at ${last.x + last.width}`);
+  });
 });

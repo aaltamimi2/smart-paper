@@ -1,7 +1,7 @@
 // Projects: papers grouped, their notes and questions gathered, and questions asked across them.
 
 import assert from 'node:assert/strict';
-import { browserTest, browserTests, until } from './support/app.js';
+import { browserTest, browserTests, makePdf, until } from './support/app.js';
 import { longPaper } from './support/paper.js';
 
 const TITLES = ['Coarse simulations of lipid membranes', 'Learned force fields for proteins'];
@@ -41,6 +41,7 @@ browserTests('Projects', () => {
       const question = page.getByPlaceholder('Ask about these papers');
       await question.fill('How do their methods differ?');
       await question.press('Enter');
+      await page.locator('.project-ask').getByText('2 sources').click();
       await page.locator('.project-ask .sources li').first().waitFor();
       const asked = JSON.stringify(reader.services.asked.at(-1));
       for (const text of ['Is this per bead?', ...TITLES]) assert(asked.includes(text), `the AI was not told: ${text}`);
@@ -105,5 +106,51 @@ browserTests('Projects', () => {
     await page.getByText('No projects yet').waitFor();
     assert.equal((await reader.api('papers')).papers.length, 2);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'the page is wider than the phone');
+  });
+
+  browserTest('takes a paper that is not in the library yet, unless the reader says no', async (reader) => {
+    const page = await (await reader.device()).visit('library');
+    await createProject(reader, page);
+    const project = page.url();
+    const papersIn = async () => (await reader.api('projects')).projects[0].paperIds.length;
+    for (const [wanted, total] of [[true, 3], [false, 3]]) {
+      await page.goto(project);
+      await page.getByRole('button', { name: 'Add papers' }).click();
+      await page.getByRole('button', { name: 'Add a new paper by link or file' }).click();
+      const into = page.getByRole('switch', { name: 'Membrane review' });
+      assert(await into.isChecked());
+      if (!wanted) await into.uncheck();
+      await page.setInputFiles('#paper-file-input', { name: `${wanted}.pdf`, mimeType: 'application/pdf', buffer: await makePdf(`A new paper, ${wanted}`) });
+      await until(async () => (await reader.api('papers')).papers.some((p) => p.title === `A new paper, ${wanted}`), 'the paper is in the library', 30_000);
+      if (wanted) await until(async () => (await papersIn()) === total, 'the paper is in the project');
+      await page.waitForFunction(() => location.hash.startsWith('#/paper/'), null, { timeout: 30_000 });
+      await page.waitForTimeout(500);
+      assert.equal(await papersIn(), total);
+    }
+  });
+
+  browserTest('the field for a question stays in sight under long answers', async (reader) => {
+    const page = await (await reader.device()).visit('library');
+    await createProject(reader, page);
+    reader.services.answers = 'They agree on the method.\n\n'.repeat(20);
+    const id = (await reader.api('projects')).projects[0].id;
+    for (const question of ['First?', 'Second?', 'Third?']) await reader.api(`projects/${id}/ask`, { method: 'POST', body: { question } });
+    await page.reload();
+    await page.locator('.tab-ask').click();
+    await page.getByText('Third?').waitFor();
+    await page.waitForTimeout(500);
+    const inSight = async (what) => {
+      const { y, height } = await what.boundingBox();
+      return y >= 0 && y + height <= page.viewportSize().height;
+    };
+    assert(await inSight(page.getByText('Third?')), 'it does not open at the newest question');
+    const field = page.getByPlaceholder('Ask about these papers');
+    assert(await inSight(field), 'the field is out of sight');
+    await page.evaluate(() => document.querySelector('.project-ask').scrollIntoView({ block: 'start' }));
+    assert(await inSight(field), 'the field is at the end of all answers');
+    assert(await field.evaluate((el) => {
+      const { left, width, top, height } = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    }), 'something lies over the field');
   });
 });

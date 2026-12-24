@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bookmark, Check, ChevronLeft, ExternalLink, Share2, Trash2, X } from 'lucide-react';
+import { Bookmark, Check, FolderPlus, ChevronLeft, ExternalLink, Share2, Trash2, X } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
 import { auth } from '../../lib/firebase';
 import { pickCover } from '../../lib/covers';
@@ -297,7 +297,7 @@ function PaperOverview({
 function YourReading({ paper }: { paper: PaperDocument }) {
   const { onChange } = useReading();
   const [editing, setEditing] = useState(false);
-  const { projects } = useAllProjects();
+  const { enabled: hasProjects, projects } = useAllProjects();
   const inside = projects.filter((p) => p.paperIds.includes(paper.id)).map((p) => p.name);
   const details = [datesLine(paper), ...inside, ...(paper.tags ?? [])].filter(Boolean);
   return (
@@ -306,6 +306,12 @@ function YourReading({ paper }: { paper: PaperDocument }) {
         <Bookmark size={18} fill="currentColor" />
         {shelfLabel(shelfOf(paper))}
       </button>
+      {hasProjects && inside.length === 0 && (
+        <button type="button" className="btn" onClick={() => setEditing(true)} aria-haspopup="dialog">
+          <FolderPlus size={18} />
+          Add to project
+        </button>
+      )}
       <StarInput value={paper.rating} onRate={(rating) => onChange(paper, { rating })} />
       {details.length > 0 && <p className="quiet">{details.join(' · ')}</p>}
       {editing && <ReadingSheet paper={paper} onClose={() => setEditing(false)} />}

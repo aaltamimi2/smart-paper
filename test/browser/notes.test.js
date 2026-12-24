@@ -265,4 +265,70 @@ browserTests('Notes', () => {
     const open = await screen.page.evaluate(() => window.testMicrophones.filter((m) => m.getTracks()[0].readyState === 'live').length);
     assert.equal(open, 1, 'only the call listens');
   });
+
+  browserTest('what was understood shows for a moment when the note is out of sight, and leads there', async (reader) => {
+    reader.services.hears = SPOKEN;
+    const paper = await reader.addPaper();
+    const screen = await (await reader.device()).open(paper);
+    const { page } = screen;
+    const strip = page.locator('.rd-notice.is-news');
+    // One that is in sight needs no message
+    await screen.select(4, 10, 60);
+    await screen.button('Say it').click();
+    await screen.talk();
+    await waitForNotes(reader, paper, 1);
+    await screen.wait(500);
+    assert.equal(await strip.count(), 0, 'the message repeats what is on the page');
+
+    await screen.select(3, 10, 60);
+    await screen.button('Say it').click();
+    await screen.talk();
+    await screen.scrollTo(0.7);
+    await strip.getByText(SPOKEN).waitFor();
+    await strip.getByText('Note saved').waitFor();
+    await waitForNotes(reader, paper, 2);
+    await strip.getByText(SPOKEN).click();
+    await screen.wait(700);
+    const { y, height } = await page.locator('.rd-note', { hasText: SPOKEN }).first().boundingBox();
+    assert(y > 0 && y + height < page.viewportSize().height, `the note is at ${y}`);
+    assert.equal(await strip.count(), 0);
+  });
+
+  browserTest('a deleted one comes back with its answers', async (reader) => {
+    const paper = await reader.addPaper();
+    await reader.addNote(paper, 'Is this per bead?', { passage: 3, from: 0, to: 3 });
+    const [mine] = await notesOn(reader, paper);
+    const answer = { quote: mine.quote, note: 'Yes, see the table.', place: mine.place, by: 'ai', lab: 'md', replyTo: mine.id };
+    await reader.api(`papers/${paper}/notes/${reader.id}-answer`, { method: 'PUT', body: answer });
+    const before = await notesOn(reader, paper);
+    const screen = await (await reader.device({ desktop: true })).open(paper);
+    const { page } = screen;
+    page.on('dialog', (dialog) => dialog.accept());
+    await screen.button('Delete this note and its answers').click();
+    await waitForNotes(reader, paper, 0);
+    await screen.button('Undo').click();
+    const now = await waitForNotes(reader, paper, 2);
+    const told = (list) => list.map(({ id, note, quote, place, by, lab, replyTo }) => ({ id, note, quote, place, by, lab, replyTo })).sort((a, b) => a.id.localeCompare(b.id));
+    assert.deepEqual(told(now), told(before));
+    await page.locator('.rd-note', { hasText: 'Is this per bead?' }).waitFor();
+  });
+
+  browserTest('written beside a gap between two paragraphs, at the nearest line', async (reader) => {
+    const paper = await reader.addPaper();
+    const screen = await (await reader.device({ desktop: true, context: { viewport: { width: 1440, height: 900 } } })).open(paper);
+    const { page } = screen;
+    const margin = await page.locator('.rd-margin').boundingBox();
+    const y = await page.evaluate(() => {
+      const edge = (passage, side) => [...document.querySelectorAll(`.rd-run[data-segment="${passage}"]`)].at(side === 'top' ? 0 : -1).getBoundingClientRect()[side];
+      // Passages 1 and 2 are one paragraph, and 3 begins the next
+      return (edge(2, 'bottom') + edge(3, 'top')) / 2;
+    });
+    await page.mouse.move(margin.x + 80, y);
+    await page.mouse.click(margin.x + 80, y);
+    await page.locator('.rd-note-writing textarea').waitFor();
+    await page.keyboard.type('between the lines');
+    await page.keyboard.press('Enter');
+    const [note] = await waitForNotes(reader, paper, 1);
+    assert([2, 3].includes(note.place.from[0]), JSON.stringify(note.place));
+  });
 });

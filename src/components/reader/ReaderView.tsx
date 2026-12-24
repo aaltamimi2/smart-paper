@@ -1,4 +1,5 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
 import { buildReaderBlocks, captionText, type PlacedSegment, type ReaderBlock } from '../../lib/reader/document';
@@ -33,6 +34,10 @@ interface ReaderViewProps {
   onAsk: (about: NoteDraft) => void;
 }
 
+const NOTE = 'note:';
+/** A place to visit: a note's own card, which stands below its paragraph where there is no margin */
+export const noteLink = (id: string) => NOTE + id;
+
 /** The whole paper as one page. The part being read is highlighted where it stands. */
 export function ReaderView({ paper, pictures, player, look, annotations, page, visit, onAsk }: ReaderViewProps) {
   const { segmentIndex } = useCurrentWord(player);
@@ -61,7 +66,9 @@ export function ReaderView({ paper, pictures, player, look, annotations, page, v
     const box = scrollRef.current;
     if (!visit || !box) return;
     const at = CSS.escape(visit.at);
-    const passage = box.querySelector<HTMLElement>(/^\d+$/.test(visit.at) ? `[data-segment="${at}"]` : `[data-block="${at}"]`);
+    const passage = visit.at.startsWith(NOTE)
+      ? box.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(visit.at.slice(NOTE.length))}"]`)
+      : box.querySelector<HTMLElement>(/^\d+$/.test(visit.at) ? `[data-segment="${at}"]` : `[data-block="${at}"]`);
     if (!passage) return;
     goTo(passage);
     passage.animate([{ outline: '3px solid var(--accent)', outlineOffset: '4px' }, { outline: '3px solid transparent', outlineOffset: '4px' }], {
@@ -499,14 +506,29 @@ export function useCue(cues: { spokenCue?: string }[] | undefined, segment: Pape
 
 export function Zoom({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement | null>(null);
+  const [isLarge, setLarge] = useState(false);
   useEffect(() => ref.current?.showModal(), []);
+  /** Larger around the place that was tapped, or back to all of it */
+  const zoom = (e: React.MouseEvent<HTMLImageElement>) => {
+    const img = e.currentTarget;
+    const box = img.parentElement!;
+    const { left, top, width, height } = img.getBoundingClientRect();
+    // The picture is in the middle of its box, with room left over on two sides
+    const scale = Math.min(width / img.naturalWidth, height / img.naturalHeight);
+    const part = (at: number, size: number, drawn: number) => (at - (size - drawn) / 2) / drawn;
+    const x = part(e.clientX - left, width, img.naturalWidth * scale);
+    const y = part(e.clientY - top, height, img.naturalHeight * scale);
+    if (Math.min(x, y) < 0 || Math.max(x, y) > 1) return ref.current?.close();
+    flushSync(() => setLarge(!isLarge));
+    box.scrollTo(img.offsetLeft + x * img.offsetWidth - box.clientWidth / 2, img.offsetTop + y * img.offsetHeight - box.clientHeight / 2);
+  };
   return (
-    <dialog ref={ref} className="rd-zoom" onClose={onClose} aria-label={alt}>
+    <dialog ref={ref} className={`rd-zoom${isLarge ? ' is-large' : ''}`} onClose={onClose} aria-label={alt}>
       <button type="button" className="rd-zoom-close" onClick={() => ref.current?.close()} aria-label="Close">
         <X size={20} />
       </button>
       <div className="rd-zoom-scroll" onClick={(e) => e.target === e.currentTarget && ref.current?.close()}>
-        <img src={src} alt={alt} />
+        <img src={src} alt={alt} onClick={zoom} />
       </div>
     </dialog>
   );
