@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState, type RefObject } from 'react';
 
-/** Below this height, as on a phone on its side, a chat in the margin would show little more than its own frame */
+/** Below this height, as on a phone on its side, a chat in the margin would show little more than its own frame, so it stands under the paragraph */
 const CHAT_PX = 420;
 
 /**

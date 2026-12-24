@@ -93,7 +93,11 @@ browserTests('The play bar', () => {
         await screen.wait(300);
         await page.click('.pb-chat-button');
         await screen.wait(700);
-        await assertLineInTheClear(screen, 'with the chat open');
+        // On its side, a phone has room for the chat or for the line, which is back when the chat is closed
+        const isLow = view === 'Read' && size(page).height < 400;
+        if (isLow) await page.getByRole('button', { name: 'Close chat' }).click();
+        await screen.wait(isLow ? 700 : 0);
+        await assertLineInTheClear(screen, isLow ? 'after the chat' : 'with the chat open');
       });
     }
   }

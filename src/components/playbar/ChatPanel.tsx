@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUp, Check, ChevronDown, NotebookPen, Trash2, X } from 'lucide-react';
 import type { Exchange, PaperDocument, PaperSegment } from '../../types/paper';
@@ -58,13 +58,13 @@ const promptsFor = (s?: PaperSegment) => [
 ];
 
 /**
- * Questions about the paper. The voice reads on while one is asked and answered. With a margin beside the text the
- * chat stands there and holds what was asked about one place. Otherwise the play bar has it, with every question.
+ * Questions about the paper. The voice reads on while one is asked and answered. Beside or under the
+ * paper's text it holds what was asked about one place. In the play bar it has every question.
  */
 export function ChatPanel({ paper, player, notebook, door, figureAt, onAsk, onShow, onKeep, onOpenExchange, onOpenSettings, onNews, onClose }: ChatPanelProps) {
-  const { isOpen, quote, dropQuote, margin } = door;
+  const { isOpen, quote, dropQuote, isOnPage, place } = door;
   const passageInView = usePassageInView(player);
-  const topic = margin && door.topic;
+  const topic = isOnPage ? door.topic : null;
   const segmentIndex = topic?.segmentIndex ?? passageInView;
   const isHere = (question: string, at?: number) => !topic || topicKey(topicOf({ question, segmentIndex: at })) === topicKey(topic);
   const { enabled, status, retry, notes, addExchange, removeExchange } = notebook;
@@ -86,10 +86,11 @@ export function ChatPanel({ paper, player, notebook, door, figureAt, onAsk, onSh
   latest.current = { isHere, isOpen, onNews };
   const openKey = topic && topicKey(topic);
 
-  useEffect(() => {
+  // Inside the tap that opened it, or phones don't bring up the keyboard
+  useLayoutEffect(() => {
     // On a phone the keyboard would cover the conversation before it has been seen
     if (isOpen && (quote || window.matchMedia('(pointer: fine)').matches)) input.current?.focus({ preventScroll: true });
-  }, [isOpen, openKey, quote]);
+  }, [isOpen, openKey, place, quote]);
 
   // The latest question is at the top of the view, with its answer under it
   useEffect(() => {
@@ -268,14 +269,14 @@ export function ChatPanel({ paper, player, notebook, door, figureAt, onAsk, onSh
   );
   const onKeyDown = (e: React.KeyboardEvent) => e.key === 'Escape' && onClose();
 
-  if (topic && margin) {
-    const place = placeName(segment);
+  if (isOnPage) {
+    if (!isOpen || !topic || !place) return null;
     return createPortal(
-      isOpen && (
+      (
         <section className="mc" aria-label="Chat about this paper" onKeyDown={onKeyDown}>
           <header>
             <button type="button" className="mc-place one-line" onClick={() => onShow(String(topic.segmentIndex))} title="Show this place in the paper">
-              {place}
+              {placeName(segment)}
             </button>
             <button type="button" className="pb-tool" onClick={onClose} aria-label="Close chat" title="Close chat">
               <X size={16} />
@@ -285,7 +286,7 @@ export function ChatPanel({ paper, player, notebook, door, figureAt, onAsk, onSh
           {chat}
         </section>
       ),
-      margin
+      place
     );
   }
   return (

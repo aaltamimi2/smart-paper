@@ -1,6 +1,7 @@
 /*
- * What stands in the margin besides notes: the open chat, what was asked before, and on wide screens whatever
- * else would float over the text. The margin itself is laid out in notes.css.
+ * What stands in the margin besides notes, or under a paragraph where there is no margin: the open chat and what
+ * was asked before. On wide screens also whatever else would float over the text. The margin itself is laid out
+ * in notes.css.
  */
 
 /* Stays at the top of the view while the paper scrolls. It takes no room, so the text never moves for it. */
@@ -11,23 +12,42 @@
   height: 0;
 }
 .rd-chat {
+  /* The colours of the page, whatever those of the app are */
+  --text-primary: var(--rd-ink);
+  --text-secondary: var(--rd-soft);
+  --text-muted: var(--rd-soft);
+  --bg-surface: var(--rd-paper);
+  --border-subtle: var(--rd-line);
+  --accent: var(--rd-own-pen);
+  --accent-bright: var(--rd-own-pen);
+  --accent-soft: color-mix(in srgb, var(--rd-own-pen) 11%, var(--rd-paper));
+  --accent-line: color-mix(in srgb, var(--rd-own-pen) 45%, transparent);
+  --on-accent: var(--rd-paper);
+  --pb-press: color-mix(in srgb, var(--rd-ink) 8%, transparent);
+}
+.rd-chat-rail > .rd-chat {
   display: none;
+}
+/* Without a margin it stands in the text, under the paragraph it is about */
+.rd-chat.is-under {
+  max-width: 640px;
+  text-indent: 0;
+  hyphens: manual;
+}
+.rd-chat.is-under + .rd-asked:not([data-open]) {
+  margin-top: 0.9em;
+}
+.rd-chat.is-under .pb-messages {
+  overflow: visible;
+  mask-image: none;
+}
+.rd-chat.is-under .pb-answer,
+.rd-chat.is-under .pb-question {
+  font-size: 15px;
 }
 
 @container rd-scroll (min-width: 44em) {
-  .can-note .rd-chat {
-    /* The colours of the page, whatever those of the app are */
-    --text-primary: var(--rd-ink);
-    --text-secondary: var(--rd-soft);
-    --text-muted: var(--rd-soft);
-    --bg-surface: var(--rd-paper);
-    --border-subtle: var(--rd-line);
-    --accent: var(--rd-own-pen);
-    --accent-bright: var(--rd-own-pen);
-    --accent-soft: color-mix(in srgb, var(--rd-own-pen) 11%, var(--rd-paper));
-    --accent-line: color-mix(in srgb, var(--rd-own-pen) 45%, transparent);
-    --on-accent: var(--rd-paper);
-    --pb-press: color-mix(in srgb, var(--rd-ink) 8%, transparent);
+  .can-note .rd-chat-rail > .rd-chat {
     position: absolute;
     top: calc(72px + var(--rd-chat-shift, 0px));
     left: calc(var(--rd-notes-left) - 13px);
@@ -39,7 +59,7 @@
     pointer-events: none;
   }
   /* Holds the chat down at the line it is about, and gives way as the answer needs room */
-  .can-note .rd-chat::before {
+  .can-note .rd-chat-rail > .rd-chat::before {
     content: '';
     flex: 0 100000 var(--rd-chat-down, 0px);
   }
@@ -152,12 +172,14 @@
 
 /* Something asked before, at its place */
 .rd-asked {
+  cursor: pointer;
+}
+.rd-asked[data-open] {
   display: none;
 }
 @container rd-scroll (min-width: 44em) {
-  .can-note .rd-asked {
+  .can-note .rd-asked[data-open] {
     display: block;
-    cursor: pointer;
   }
   .can-note .rd-asked[data-open] {
     visibility: hidden;

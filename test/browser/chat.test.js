@@ -6,7 +6,7 @@ import { browserTest, browserTests, until } from './support/app.js';
 const SIDEWAYS = { context: { viewport: { width: 750, height: 340 } } };
 const ANSWER = 'It **falls steadily** as $n$ grows.';
 
-/** The open chat: in the margin where there is one, else in the play bar */
+/** The open chat: beside or under the text in the Read view, in the play bar in the Video view */
 const IN_VIEW = '.rd-chat .mc, .transport-bar[data-chat]';
 
 const lastAsked = (reader) => reader.services.asked.at(-1);
@@ -58,12 +58,11 @@ browserTests('The chat', () => {
       assert.equal(saved.placeLabel, 'Part 6');
       assert.match(String(lastAsked(reader)[0].content), /"chapterTitle": "Part 6"/);
 
-      // In the margin it stays with its passage, and opens anew at the voice
-      if (desktop) await page.getByRole('button', { name: 'Close chat' }).click();
-      else assert.equal(await page.locator('.rd-chat .mc').count(), 0);
+      // It stays with its passage, and opens anew at the voice
+      await page.getByRole('button', { name: 'Close chat' }).click();
       // Back at the voice it goes by the voice again
       await page.locator('.rd-scroll').evaluate((el) => el.scrollTo(0, 0));
-      if (desktop) await openChat(screen);
+      await openChat(screen);
       await until(async () => (await placeholder()) === 'Ask about Part 1', 'the chat is about the voice');
     });
 
@@ -78,7 +77,7 @@ browserTests('The chat', () => {
       const bar = await page.locator('.rd-select').boundingBox();
       assert(bar.x >= 0 && bar.x + bar.width <= page.viewportSize().width, 'the buttons are wider than the screen');
       await page.locator('.rd-select').getByText('Ask', { exact: true }).click();
-      const about = page.locator(desktop ? '.rd-chat .mc > blockquote' : '.transport-bar[data-chat] .pb-about p');
+      const about = page.locator('.rd-chat .mc > blockquote');
       await about.waitFor();
       const words = (await about.textContent()).trim();
       assert(words.length > 20);
@@ -86,21 +85,20 @@ browserTests('The chat', () => {
       await ask(screen, 'What does this mean?');
       await page.locator('.pb-answer').waitFor();
       assert.equal(askedOf(reader), `“${words}”\n\nWhat does this mean?`);
-      if (!desktop) {
-        assert.equal((await page.locator('.pb-question blockquote').textContent()).trim(), words);
-        assert.equal(await page.locator('.pb-about').count(), 0, 'the next question is still about these words');
-      }
 
       await page.getByRole('button', { name: 'Copy' }).click();
       await page.getByRole('button', { name: 'Copied' }).waitFor();
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), ANSWER);
 
-      // In the margin the answer itself stays beside the words
-      if (desktop) {
-        await page.getByRole('button', { name: 'Close chat' }).click();
-        await page.locator('.rd-asked', { hasText: 'What does this mean?' }).getByText('falls steadily').waitFor();
-        return;
-      }
+      // The answer itself stays by the words
+      await page.getByRole('button', { name: 'Close chat' }).click();
+      await page.locator('.rd-asked', { hasText: 'What does this mean?' }).getByText('falls steadily').waitFor();
+
+      // The Video view has no place for that, but an answer can be kept as a note there. On a phone its buttons fade.
+      if (!desktop) return;
+      await screen.show('Video');
+      await page.click('.pb-chat-button');
+      assert.equal((await page.locator('.pb-question blockquote').textContent()).trim(), words);
       await page.getByRole('button', { name: 'Keep as a note' }).click();
       await page.getByRole('button', { name: 'Kept as a note' }).waitFor();
       const [note] = await until(async () => {
@@ -147,6 +145,6 @@ browserTests('The chat', () => {
     assert.equal(await contents.count(), 0);
     await page.getByRole('button', { name: /contents/i }).first().click();
     await contents.waitFor();
-    assert.equal(await page.locator('.transport-bar[data-chat]').count(), 0);
+    assert.equal(await page.locator(IN_VIEW).count(), 0);
   });
 });

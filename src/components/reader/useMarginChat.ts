@@ -28,43 +28,46 @@ export function useAskedLines(threads: AskedThread[], segments: PaperSegment[]):
   }, [segments, threads]);
 }
 
-/** Puts the open chat in the margin at the height of the words it is about. It stays there while the paper moves on. */
-export function useMarginChat(scroller: RefObject<HTMLElement | null>, segments: PaperSegment[], chat: ChatDoor, activeIndex: number): void {
-  const { isOpen, margin, topic } = chat;
+/**
+ * Marks the words that the open chat is about. In the margin, also puts the chat at their height, where it stays
+ * while the paper moves on.
+ */
+export function useMarginChat(scroller: RefObject<HTMLElement | null>, segments: PaperSegment[], chat: ChatDoor, isInMargin: boolean, activeIndex: number): void {
+  const { isOpen, place, topic } = chat;
   const key = topic && topicKey(topic);
 
   useLayoutEffect(() => {
     const box = scroller.current;
     const page = box?.querySelector<HTMLElement>('.rd-page');
-    if (!isOpen || !margin || !topic || !box || !page) return;
+    if (!isOpen || !isInMargin || !place || !topic || !box || !page) return;
     const view = box.getBoundingClientRect();
     const inView = (line?: DOMRect) => (line && line.bottom > view.top + TOP && line.top < view.bottom ? line : undefined);
     // Of a passage that began above the page, the sentence that is being read
     const spoken = topic.text ? undefined : page.querySelector(`[data-segment="${topic.segmentIndex}"] .is-now`)?.getClientRects()[0];
     const line = inView(spoken) ?? inView(lineOf(page, segments, topic, wordsOf(topic, segments)));
-    margin.style.setProperty('--rd-chat-down', `${Math.round(Math.max(0, line ? line.top - view.top - 14 - TOP : 0))}px`);
+    place.style.setProperty('--rd-chat-down', `${Math.round(Math.max(0, line ? line.top - view.top - 14 - TOP : 0))}px`);
     // Only a new topic moves it, not the page that scrolls under it
-  }, [isOpen, key, margin]);
+  }, [isInMargin, isOpen, key, place]);
 
   // A tablet's keyboard lies over the page, and the browser may move the page up under it
   useEffect(() => {
     const view = window.visualViewport;
     const box = scroller.current;
-    if (!isOpen || !margin || !view || !box) return;
-    const place = () => {
+    if (!isOpen || !isInMargin || !place || !view || !box) return;
+    const fit = () => {
       const isPinched = view.scale > 1.01;
       const covered = box.getBoundingClientRect().bottom - view.offsetTop - view.height;
-      margin.style.setProperty('--rd-chat-shift', `${isPinched ? 0 : Math.round(view.offsetTop)}px`);
-      margin.style.setProperty('--rd-chat-covered', `${isPinched ? 0 : Math.max(0, Math.round(covered))}px`);
+      place.style.setProperty('--rd-chat-shift', `${isPinched ? 0 : Math.round(view.offsetTop)}px`);
+      place.style.setProperty('--rd-chat-covered', `${isPinched ? 0 : Math.max(0, Math.round(covered))}px`);
     };
-    place();
-    view.addEventListener('resize', place);
-    view.addEventListener('scroll', place);
+    fit();
+    view.addEventListener('resize', fit);
+    view.addEventListener('scroll', fit);
     return () => {
-      view.removeEventListener('resize', place);
-      view.removeEventListener('scroll', place);
+      view.removeEventListener('resize', fit);
+      view.removeEventListener('scroll', fit);
     };
-  }, [isOpen, margin, scroller]);
+  }, [isInMargin, isOpen, place, scroller]);
 
   // The words it is about are marked without a change to the page. The voice's own marks rewrite the passage it enters.
   const isHere = topic?.segmentIndex === activeIndex;
@@ -72,7 +75,7 @@ export function useMarginChat(scroller: RefObject<HTMLElement | null>, segments:
     const marks = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights;
     const page = scroller.current?.querySelector<HTMLElement>('.rd-page');
     const words = topic && wordsOf(topic, segments);
-    if (!marks || !isOpen || !margin || !page || !topic || !words) return;
+    if (!marks || !isOpen || !place || !page || !topic || !words) return;
     const runs = Array.from({ length: words.to[0] - words.from[0] + 1 }, (_, i) => words.from[0] + i);
     const ranges = runs.flatMap((at) => {
       const run = page.querySelector<HTMLElement>(`.rd-run[data-segment="${at}"]`);
@@ -81,5 +84,51 @@ export function useMarginChat(scroller: RefObject<HTMLElement | null>, segments:
     });
     marks.set('rd-asked', new Highlight(...ranges));
     return () => void marks.delete('rd-asked');
-  }, [isHere, isOpen, key, margin, segments]);
+  }, [isHere, isOpen, key, place, segments]);
+}
+
+/** Room that the floating buttons and the play bar's edge need above and below the chat */
+const ABOVE = 72;
+const BELOW = 10;
+
+/** Keeps a chat that stands in the text in sight when it opens and as it grows, until the reader scrolls on. */
+export function useChatInSight(scroller: RefObject<HTMLElement | null>, { isOpen, place, topic }: ChatDoor, isInText: boolean): void {
+  const key = topic && topicKey(topic);
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    if (!isOpen || !isInText || !place || !box) return;
+    let questions = -1;
+    let isLeft = false;
+    const show = () => {
+      const card = place.firstElementChild;
+      if (!card) return;
+      const all = card.querySelectorAll('.exchange');
+      // Asking again brings a reader who scrolled off back to the answer
+      if (all.length > questions) isLeft = false;
+      questions = all.length;
+      if (isLeft) return;
+      const view = box.getBoundingClientRect();
+      const seen = window.visualViewport;
+      const top = view.top + ABOVE;
+      const bottom = Math.min(view.bottom, seen ? seen.offsetTop + seen.height : Infinity) - BELOW;
+      // The latest question with its answer, down to where the next one is written
+      const from = ([...all].at(-1) ?? card).getBoundingClientRect().top;
+      const to = card.getBoundingClientRect().bottom;
+      const by = from < top || to - from > bottom - top ? from - top : Math.max(0, to - bottom);
+      if (Math.abs(by) > 1) box.scrollTo({ top: box.scrollTop + by, behavior: 'auto' });
+    };
+    const leave = () => (isLeft = true);
+    show();
+    const resized = new ResizeObserver(show);
+    resized.observe(place);
+    window.visualViewport?.addEventListener('resize', show);
+    box.addEventListener('wheel', leave, { passive: true });
+    box.addEventListener('touchmove', leave, { passive: true });
+    return () => {
+      resized.disconnect();
+      window.visualViewport?.removeEventListener('resize', show);
+      box.removeEventListener('wheel', leave);
+      box.removeEventListener('touchmove', leave);
+    };
+  }, [isInText, isOpen, key, place, scroller]);
 }

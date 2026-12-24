@@ -101,6 +101,8 @@ export function useFollowScroll(
   const held = useRef<PagePlace | null>(null);
   /** The page was put back there by itself, and the reader has not touched it since */
   const isRestored = useRef(false);
+  /** How many things on the page want it to stay where it is */
+  const holding = useRef(0);
   /** The player's page when last looked at, so that only a new one moves the page */
   const seenPage = useRef<PagePlace | null>(null);
   /** The passage the voice moved to together with a place on the page */
@@ -149,6 +151,12 @@ export function useFollowScroll(
     updateAway();
   }, [player, updateAway]);
 
+  const isVoiceInView = useCallback(() => {
+    const line = spoken.current?.line.getBoundingClientRect();
+    const view = scroller.current?.getBoundingClientRect();
+    return Boolean(line && view && line.top >= view.top && line.bottom <= view.bottom);
+  }, [scroller]);
+
   const returnToVoice = useCallback(() => {
     resume();
     place(true);
@@ -180,18 +188,24 @@ export function useFollowScroll(
 
   /** Keeps the page still, as while a note is being typed. The function it gives lets the page go on. */
   const hold = useCallback(() => {
-    if (!following.current) return () => {};
-    camera.release?.();
-    following.current = false;
-    isRestored.current = true;
+    holding.current++;
+    const wasFollowing = following.current;
+    if (wasFollowing) {
+      camera.release?.();
+      following.current = false;
+      isRestored.current = true;
+    }
     return () => {
-      // Someone who scrolled in the meantime stays where they are
-      if (following.current || !isRestored.current) return;
-      following.current = true;
-      updateAway();
-      place(false);
+      holding.current--;
+      if (following.current || holding.current) return;
+      if (wasFollowing && isRestored.current) {
+        following.current = true;
+        updateAway();
+        place(false);
+      } else if (!isRestored.current && isVoiceInView()) resume();
+      // Someone who scrolled off in the meantime stays where they are
     };
-  }, [camera, place, updateAway]);
+  }, [camera, isVoiceInView, place, resume, updateAway]);
 
   useEffect(() => {
     const box = scroller.current;
@@ -232,7 +246,7 @@ export function useFollowScroll(
     if (!box) return;
     const leave = (e?: Event) => {
       // Scrolling an answer in the margin isn't leaving the voice
-      const list = e && (e.target as Element).closest?.('.rd-chat .pb-messages');
+      const list = e && (e.target as Element).closest?.('.rd-chat:not(.is-under) .pb-messages');
       if (list && list.scrollHeight > list.clientHeight) return;
       following.current = false;
       isRestored.current = false;
@@ -265,10 +279,7 @@ export function useFollowScroll(
       // A small nudge that leaves the voice on screen isn't leaving
       window.clearTimeout(settled);
       settled = window.setTimeout(() => {
-        if (isRestored.current) return;
-        const line = spoken.current?.line.getBoundingClientRect();
-        const view = box.getBoundingClientRect();
-        if (line && line.top >= view.top && line.bottom <= view.bottom) resume();
+        if (!isRestored.current && !holding.current && isVoiceInView()) resume();
       }, 1500);
     };
     // Turning the phone, changing the text size and pictures that arrive late move every line
@@ -303,7 +314,7 @@ export function useFollowScroll(
       box.removeEventListener('keydown', onKey);
       box.removeEventListener('scroll', onScroll);
     };
-  }, [camera, place, player, resume, scroller, updateAway]);
+  }, [camera, isVoiceInView, place, player, resume, scroller, updateAway]);
 
   return { away, returnToVoice, voiceJumped, resume, follow, visit, hold };
 }

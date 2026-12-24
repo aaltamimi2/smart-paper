@@ -190,19 +190,92 @@ browserTests('The margin', () => {
     assert.equal(await page.locator('.rd-chat .mc').count(), 0);
   });
 
-  browserTest('goes with the page: the Video view and a narrow window have the chat in the play bar', async (reader) => {
+  browserTest('goes with the page: under the paragraph in a narrow window, and in the play bar in the Video view', async (reader) => {
     reader.services.answers = 'An answer.';
     const screen = await (await reader.device(WIDE)).open(await reader.addPaper());
     const { page } = screen;
     await askAbout(screen, 3, 'Why?');
     await page.locator('.rd-chat .pb-answer').waitFor();
     await page.setViewportSize({ width: 700, height: 900 });
-    await page.locator('.transport-bar[data-chat] .pb-answer').waitFor();
+    await page.locator('.rd-chat.is-under .pb-answer').waitFor();
+    assert.equal(await page.locator('.transport-bar[data-chat]').count(), 0);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.locator('.rd-chat .pb-answer').waitFor();
+    await page.locator('.rd-chat-rail .pb-answer').waitFor();
     await screen.show('Video');
     assert.equal(await page.locator('.transport-bar[data-chat]').count(), 0, 'the chat covers the video');
     await page.click('.pb-chat-button');
     await page.locator('.transport-bar[data-chat] .pb-answer').waitFor();
+    // Open in the play bar, it goes on by the passage that the page then shows
+    await screen.show('Read');
+    await page.locator('.rd-chat .mc').waitFor();
+    assert.equal(await page.locator('.transport-bar[data-chat]').count(), 0);
+  });
+
+  for (const [name, options] of Object.entries({ 'a phone': {}, 'a phone held sideways': { context: { viewport: { width: 844, height: 390 } } } })) {
+    browserTest(`makes room under the paragraph where there is none beside it, on ${name}`, async (reader) => {
+      reader.services.answers = 'It **falls steadily**. '.repeat(60);
+      const paper = await reader.addPaper();
+      const screen = await (await reader.device(options)).open(paper);
+      const { page } = screen;
+      /** The chat or the card, in relation to the paragraph it is about and to what follows */
+      const layout = (selector) =>
+        page.evaluate((selector) => {
+          const card = document.querySelector(selector).getBoundingClientRect();
+          const about = document.querySelector('.rd-run[data-segment="12"]').closest('p');
+          const lines = [...document.querySelectorAll('.rd-page > p, .rd-page > h2')].flatMap((p) => [...p.getClientRects()]);
+          return {
+            under: Math.round(card.top - about.getBoundingClientRect().bottom),
+            over: lines.filter((r) => r.height && r.left < card.right && r.right > card.left && r.top < card.bottom - 1 && r.bottom > card.top + 1).length,
+          };
+        }, selector);
+      await screen.select(12, 30, 70);
+      await page.locator('.rd-select').getByText('Ask', { exact: true }).click();
+      await page.waitForFunction(() => document.activeElement?.matches('.rd-chat textarea'));
+      await screen.wait(200);
+      const open = await layout('.mc');
+      assert(open.under >= 0 && open.under < 40 && open.over === 0, JSON.stringify(open));
+      await page.fill('.rd-chat textarea', 'Why?');
+      await page.click('.rd-chat .pb-send');
+      await page.locator('.rd-chat .pb-answer').waitFor();
+      await screen.wait(300);
+      const answered = await layout('.mc');
+      assert.equal(answered.over, 0, 'the answer lies over the text');
+      const question = await page.locator('.rd-chat .pb-question').boundingBox();
+      assert(question.y > 56 && question.y < page.viewportSize().height / 2, `the question is at ${question.y}`);
+
+      await page.getByRole('button', { name: 'Close chat' }).click();
+      await screen.reload();
+      const card = page.locator('.rd-asked', { hasText: 'Why?' });
+      await card.getByText('falls steadily').first().waitFor();
+      assert.equal((await layout('.rd-asked')).over, 0);
+      await card.getByRole('button', { name: 'Why?' }).click();
+      await page.locator('.rd-chat .pb-answer').waitFor();
+    });
+  }
+
+  browserTest('keeps the page still while the chat is open in the text, and then brings the voice back', async (reader) => {
+    reader.services.answers = 'Short.';
+    const screen = await (await reader.device()).open(await reader.addPaper());
+    const { page } = screen;
+    await screen.tapSentence(3);
+    await screen.wait(600);
+    await page.click('.pb-chat-button');
+    await page.fill('.rd-chat textarea', 'Why?');
+    await page.click('.rd-chat .pb-send');
+    await page.locator('.rd-chat .pb-answer').waitFor();
+    await screen.wait(300);
+    const top = () => page.locator('.rd-scroll').evaluate((el) => el.scrollTop);
+    const at = await top();
+    const said = await screen.wordsSaid();
+    await until(async () => (await screen.wordsSaid()) > said + 25, 'the voice reads on');
+    assert.equal(await top(), at, 'the page moved away from the chat');
+    // A finger that moves the page a little doesn't send it after the voice either
+    await page.locator('.rd-scroll').dispatchEvent('touchmove');
+    await page.locator('.rd-scroll').evaluate((el) => el.scrollBy(0, 20));
+    await screen.wait(1800);
+    assert(Math.abs((await top()) - at - 20) < 3, 'the page moved away from the chat');
+    await page.getByRole('button', { name: 'Close chat' }).click();
+    if (await screen.backToVoice.count()) await screen.backToVoice.click();
+    await screen.assertVisible('the voice is out of sight after the chat');
   });
 });

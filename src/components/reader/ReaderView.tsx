@@ -6,7 +6,7 @@ import { marksOf, notesByBlock, type Mark, type Marks } from '../../lib/reader/n
 import { equationHtml, sentencesHtml, textHtml } from '../../lib/reader/render';
 import { activeCue, mapSpokenToDisplay, spokenWords, tokenizeDisplay } from '../../lib/reader/wordMap';
 import type { Annotations, PageNote } from '../../lib/annotate/useAnnotations';
-import { threadsAsked } from '../../lib/reader/asked';
+import { threadsAsked, type AskedThread } from '../../lib/reader/asked';
 import type { ChatDoor } from '../../lib/useChatDoor';
 import type { NoteDraft } from '../../lib/useNotebook';
 import type { PaperPictures } from '../../lib/usePaperPictures';
@@ -20,7 +20,7 @@ import { useNoteLayout } from '../annotate/useNoteLayout';
 import { SelectionBar } from './SelectionBar';
 import { useFollowScroll } from './useFollowScroll';
 import { useMargin } from './useMargin';
-import { useAskedLines, useMarginChat } from './useMarginChat';
+import { useAskedLines, useChatInSight, useMarginChat } from './useMarginChat';
 import { Zoom } from './Zoom';
 import type { ReaderLook } from './ReaderToolbar';
 import '../../lib/reader/copyFormulas';
@@ -121,44 +121,64 @@ export function ReaderView({ paper, pictures, player, look, annotations, page: n
     [hasMargin, onLabNote, write]
   );
 
-  // Without a margin the questions stay in the chat of the play bar, and the text is left as it is
-  const threads = useMemo(() => (hasMargin ? threadsAsked(conversation, paper.segments) : []), [conversation, hasMargin, paper.segments]);
+  // In the margin beside their words, or like notes under the paragraph where there is none
+  const threads = useMemo(() => (canNote ? threadsAsked(conversation, paper.segments) : []), [canNote, conversation, paper.segments]);
   const lineOf = useAskedLines(threads, paper.segments);
   useNoteLayout(scrollRef, notes, { lineOf, shown: shownNote?.id });
-  const [chatPlace, setChatPlace] = useState<HTMLDivElement | null>(null);
-  const { setMargin, close: closeChat } = chat;
-  useLayoutEffect(() => setMargin(fitsChat ? chatPlace : null), [chatPlace, fitsChat, setMargin]);
-  const wasInMargin = useRef(false);
-  wasInMargin.current = Boolean(chat.margin);
+  const [marginPlace, setMarginPlace] = useState<HTMLDivElement | null>(null);
+  const [textPlace, setTextPlace] = useState<HTMLDivElement | null>(null);
+  const { setPlace, close: closeChat } = chat;
+  useLayoutEffect(() => setPlace(canNote, fitsChat ? marginPlace : textPlace), [canNote, fitsChat, marginPlace, setPlace, textPlace]);
+  const wasOnPage = useRef(false);
+  wasOnPage.current = chat.isOnPage;
   // It is a part of this page, so it doesn't go on in the play bar when the page is left for the video
   useEffect(
     () => () => {
-      setMargin(null);
-      if (wasInMargin.current) closeChat();
+      setPlace(false, null);
+      if (wasOnPage.current) closeChat();
     },
-    [closeChat, setMargin]
+    [closeChat, setPlace]
   );
-  useMarginChat(scrollRef, paper.segments, chat, segmentIndex);
+  useMarginChat(scrollRef, paper.segments, chat, fitsChat, segmentIndex);
+  const openTopic = chat.isOpen ? chat.topic : null;
+  const isInText = canNote && !fitsChat;
+  useChatInSight(scrollRef, chat, isInText);
+  // It stands in the text, so the page can't go on with the voice while it is open
+  const holdsPage = isInText && Boolean(openTopic);
+  useLayoutEffect(() => (holdsPage ? hold() : undefined), [hold, holdsPage]);
 
   useLinkedMarks(scrollRef);
 
   // The page doesn't run off with the voice while someone writes on it
   const isWriting = notes.some((n) => n.state === 'writing');
   useLayoutEffect(() => (isWriting ? hold() : undefined), [hold, isWriting]);
-  // The margin is for one thing at a time
+  // One thing at a time
   const isNoting = isWriting || notes.some((n) => n.state === 'listening');
   useEffect(() => {
-    if (isNoting && wasInMargin.current) closeChat();
+    if (isNoting && wasOnPage.current) closeChat();
   }, [closeChat, isNoting]);
+
+  const cardsOf = (threads: AskedThread[]) => <AskedCards threads={threads} open={openTopic} figureAt={page.figureAt} onOpen={chat.openAt} onOpenSource={page.onOpenSource} />;
+  const under = (block: ReaderBlock) => {
+    const here = hasMargin ? [] : threads.filter((t) => holds(block, t.topic.segmentIndex));
+    const hasChat = isInText && openTopic && holds(block, openTopic.segmentIndex);
+    if (!here.length && !hasChat) return null;
+    return (
+      <div className="rd-notes">
+        {hasChat && <div ref={setTextPlace} className="rd-chat is-under" />}
+        {cardsOf(here)}
+      </div>
+    );
+  };
 
   return (
     <div className="rd-frame" data-theme={look.theme} style={{ '--rd-size': `${look.size}px` } as React.CSSProperties}>
       <div className={`rd-scroll${canNote ? ' can-note' : ''}`} ref={scrollRef} tabIndex={0} aria-label={`Full text of ${paper.title}`}>
         <div className="rd-chat-rail">
-          <div ref={setChatPlace} className="rd-chat" />
+          <div ref={setMarginPlace} className="rd-chat" />
         </div>
-        <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} notes={notes} page={page} onOpenNote={openNote}>
-          <AskedCards threads={threads} open={chat.isOpen ? chat.topic : null} figureAt={page.figureAt} onOpen={chat.openAt} onOpenSource={page.onOpenSource} />
+        <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} notes={notes} page={page} onOpenNote={openNote} under={under}>
+          {hasMargin && cardsOf(threads)}
         </PaperArticle>
         {canNote && <MarginPen scroller={scrollRef} paper={paper} onWrite={write} />}
       </div>
@@ -202,16 +222,19 @@ interface PaperArticleProps extends Pick<BlockProps, 'player' | 'onPlayFrom' | '
   notes?: PageNote[];
   page?: NotesOnPage;
   onOpenNote?: (id: string) => void;
+  /** Stands below a block, before its notes */
+  under?: (block: ReaderBlock) => ReactNode;
   /** Stands in the margin */
   children?: ReactNode;
 }
 
 /** The paper's title, text, equations and figures in order, with the passage being read marked. */
-export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, page, children, ...shared }: PaperArticleProps) {
+export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, page, under, children, ...shared }: PaperArticleProps) {
   const blocks = useMemo(() => buildReaderBlocks(paper), [paper]);
   const marks = useMemo(() => marksOf(notes), [notes]);
   const written = useMemo(() => notesByBlock(notes.filter((n) => n.note || n.state !== 'saved'), blocks), [blocks, notes]);
-  const titleKey = blocks.find((b) => b.kind === 'heading' && b.isTitle)?.key ?? '';
+  const title = blocks.find((b) => b.kind === 'heading' && b.isTitle);
+  const titleKey = title?.key ?? '';
   const hasTitle = blocks.some((b) => b.kind === 'heading' && b.isTitle);
   const readsAbstract = blocks.some((b) => b.kind === 'paragraph' && b.isAbstract);
 
@@ -242,6 +265,7 @@ export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, 
         {paper.authors && <p className="rd-authors">{paper.authors}</p>}
         {paper.venue && <p className="rd-venue">{paper.venue}</p>}
       </header>
+      {title && under?.(title)}
       {titleKey && <PaperNotes notes={written.get(titleKey)} page={page} />}
       <PaperNotes notes={written.get('')} page={page} />
       {!readsAbstract && paper.abstract && (
@@ -254,6 +278,7 @@ export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, 
         b.kind === 'heading' && b.isTitle ? null : (
           <Fragment key={b.key}>
             <Block block={b} active={holds(b, segmentIndex) ? segmentIndex : -1} marks={marksIn(b)} {...pictureOf(b)} {...shared} />
+            {under?.(b)}
             <PaperNotes notes={written.get(b.key)} page={page} />
           </Fragment>
         )

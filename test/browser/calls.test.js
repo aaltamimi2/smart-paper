@@ -221,7 +221,7 @@ browserTests('A call', () => {
     await page.fill('.pb-compose textarea', QUESTION);
     await page.click('.pb-send');
     await page.locator('.pb-answer', { hasText: 'falls steadily' }).first().waitFor();
-    await page.click('.pb-chat-close');
+    await page.getByRole('button', { name: 'Close chat' }).click();
     await page.evaluate(() => (location.hash = '#/library'));
     await page.waitForSelector('.call-floating .call-strip');
     await page.click('.call-floating .call-end');
