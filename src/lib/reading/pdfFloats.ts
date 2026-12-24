@@ -1,27 +1,36 @@
 import { findCaptions } from './pdfCaptions.ts';
 import { type Column, isProseLine, looksLikeHeading } from './pdfColumns.ts';
-import { EQ_NUMBER, extent, type Float, type Line, median, type PdfGraphic, type PdfPageText, type Rect, toBox, union } from './pdfLines.ts';
+import { EQ_NUMBER, extent, type Float, type Line, median, type PdfGraphic, type PdfPageText, type Rect, startsWithMark, toBox, union } from './pdfLines.ts';
 
 /**
  * Finds figures, tables and algorithms by their captions, then claims the text around each one
  * (axis labels, cells) up to the nearest running text. That text is shown as a picture, not read.
  */
-export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], bodySize: number, leading: number, earlier: Float[] | null): Float[] {
+export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], bodySize: number, leading: number, earlier: Float[] | null, notices: Line[] = []): Float[] {
   const floats = findCaptions(lines, page, columns, bodySize, leading, earlier || []);
   const overlapsX = (a: Line, x0: number, x1: number) => a.x1 > x0 + 2 && a.x0 < x1 - 2;
 
   // Lines that belong to running text, and so bound a float
   // "Method" in bold at the head of a column of a table is no section title
   const isCell = (l: Line) => l.words < 2 && lines.some((o) => o.x0 > l.x1 + l.size && o.col === l.col && Math.abs(o.y - l.y) < 2 && o.words < 3);
+  // Biophysical Journal prints its methods as small as its captions
+  const isSmallMethods = (l: Line) => l.role === 'body' && !l.styled && l.size > bodySize * 0.7 && l.x1 - l.x0 > (columns[l.col].x1 - columns[l.col].x0) * 0.9 && Math.abs(l.x1 - columns[l.col].x1) < 3;
+  // The notes under a table are as small, and begin with a mark
+  const isTableNote = (l: Line): boolean => {
+    const above = lines.find((o) => o !== l && o.col === l.col && o.font === l.font && Math.abs(o.size - l.size) < 0.2 && o.y > l.y && o.y - l.y < l.size * 1.6);
+    const [first] = l.items;
+    const isLettered = /^[a-z]$/.test(first.str.trim()) && (first.size < l.size * 0.88 || first.y > l.y + 1);
+    return isLettered || startsWithMark(l) || (above !== undefined && isTableNote(above));
+  };
   // An abstract in smaller print, above a figure on the first page
-  const isAbstract = (l: Line) => page.pageNumber === 1 && l.words >= 5 && l.size > bodySize * 0.8 && l.y > page.height * 0.4
+  const isSmallText = (l: Line) => l.words >= 5 && ((page.pageNumber === 1 && l.size > bodySize * 0.8 && l.y > page.height * 0.4) || (isSmallMethods(l) && !isTableNote(l)))
     && lines.filter((o) => o.words >= 5 && Math.abs(o.size - l.size) < 0.2 && l.x0 - o.x0 < l.size * 2.5 && l.x0 - o.x0 > -2 && Math.abs(o.x1 - l.x1) < 3 && Math.abs(o.y - l.y) < l.size * 5).length >= 4;
-  const isBoundary = (l: Line) => l.role !== 'body' || isAbstract(l) || isProseLine(l, columns, bodySize) || (looksLikeHeading(l, columns, bodySize) && !isCell(l));
+  const isBoundary = (l: Line) => l.role !== 'body' || isSmallText(l) || isProseLine(l, columns, bodySize) || (looksLikeHeading(l, columns, bodySize) && !isCell(l));
   // The last short line of a paragraph sits right under full lines
   const isParagraphTail = (l: Line) => l.role === 'body' && l.words >= 1 && l.math < 0.6 && ((Math.abs(l.size - bodySize) < 0.6 && Math.abs(l.x0 - columns[l.col].x0) < 3
     && lines.some((o) => o.role === 'body' && isProseLine(o, columns, bodySize) && o.col === l.col && o.y > l.y && o.y - l.y < leading * 1.3))
     // An abstract is often indented, and in its own size
-    || lines.some((o) => o.role === 'body' && isAbstract(o) && o.font === l.font && Math.abs(o.size - l.size) < 0.2 && Math.abs(o.x0 - l.x0) < 1.5 && o.y > l.y && o.y - l.y < l.size * 1.4));
+    || lines.some((o) => o.role === 'body' && isSmallText(o) && o.font === l.font && Math.abs(o.size - l.size) < 0.2 && Math.abs(o.x0 - l.x0) < 1.5 && o.y > l.y && o.y - l.y < l.size * 1.4));
   // Title, authors and addresses above a picture on the first page
   const isFrontMatter = (l: Line, art: Rect) => page.pageNumber === 1 && l.y > art.y1 && (l.words > 3 || l.size > bodySize * 1.25 || /\p{L}{3}.*,\s/u.test(l.text));
   const neighbours = (f: Float, up: boolean): Line[] => {
@@ -203,6 +212,7 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
       if (inside.some((l) => /\bcontents\b|homepage|https?:|www\./i.test(l.text))) inside.forEach((l) => (l.role = 'header'));
       continue;
     }
+    if (!inside.length && notices.some((l) => l.y > d.y0 && l.y < d.y1 && l.x0 > d.x0 - 12 && l.x1 < d.x1 + 12)) continue; // the frame of the small print
     if (isTextBox(inside)) {
       if (!isFrame(d, page)) continue;
       // Who wrote what and who owns it stands in a box on the first page; "Significance" is worth reading

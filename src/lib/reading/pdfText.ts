@@ -41,7 +41,10 @@ export function lineText(l: Line): { display: string } {
     // A raised number after a word or full stop is a footnote mark; after mathematics it is a power
     const next = nextInk(items, i);
     const overDenominator = next && next.size < l.size * 0.88 && next.y < l.y && next.x < it.x + it.width;
-    const noteMark = raised && /^(?:[\d∗*†‡§¶,\s]+|\d[\d,\s−–-]*)$/.test(s) && !overDenominator && !(prev && isMathItem(prev)) && !(cur?.math && prev && (prev.size < l.size * 0.88 || /[\d)\]]$/.test(prev.str.trim())));
+    // The charge of an ion, "Ca2+", in two pieces; "9−" at the end of a line can go on as "9−11"
+    const isCharge = raised && /^\d$/.test(s.trim()) && next !== undefined && next.size < l.size * 0.88 && next.y - l.y > l.size * 0.18 && next.x - (it.x + it.width) < l.size * 0.3
+      && (/^\+/.test(next.str.trim()) || (/^[−–-]$/.test(next.str.trim()) && prev !== undefined && /(?:^|[^\p{L}])\p{Lu}\p{Ll}?$|[\d\])]$/u.test(prev.str.trim()) && !isRaisedDigit(items, items.indexOf(next), l)));
+    const noteMark = raised && !isCharge && /^(?:[\d∗*†‡§¶,\s]+|\d[\d,\s−–-]*)$/.test(s) && !overDenominator && !(prev && isMathItem(prev)) && !(cur?.math && prev && (prev.size < l.size * 0.88 || /[\d)\]]$/.test(prev.str.trim())));
     const mathy = !noteMark && ((small && Math.abs(dy) > l.size * 0.06) || isMathItem(it) || (cur?.math ? continuesMath(it, items, i, l.size) : opensMath(it, items, i)));
     // "4−11" can arrive in three pieces, and a table's notes are marked with letters
     const range = raised && cur?.note && prev !== undefined && prev.size < l.size * 0.88 && (/^\d[\d,\s−–-]*$/.test(s.trim()) || (/^[−–,-]$/.test(s.trim()) && next !== undefined && next.size < l.size * 0.88 && /^\d/.test(next.str.trim())));
@@ -120,6 +123,11 @@ export function lineText(l: Line): { display: string } {
 function previousInk(items: PdfTextItem[], i: number): PdfTextItem | undefined {
   for (let j = i - 1; j >= 0; j--) if (items[j].str.trim()) return items[j];
   return undefined;
+}
+
+function isRaisedDigit(items: PdfTextItem[], after: number, l: Line): boolean {
+  const it = nextInk(items, after);
+  return it !== undefined && it.size < l.size * 0.88 && it.y > l.y && /^\d/.test(it.str.trim());
 }
 
 function nextInk(items: PdfTextItem[], i: number): PdfTextItem | undefined {
