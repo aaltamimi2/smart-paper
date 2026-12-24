@@ -3,7 +3,7 @@ import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 
 const HIDE_AFTER_MS = 3200;
 /** Something is open, or a key press has put the focus on a control */
-const IN_USE = '[aria-expanded="true"], .companion-panel, .transport-notice, .rd-toolbar :focus-visible, .transport-bar :focus-visible, .timeline-track.dragging';
+const IN_USE = '[aria-expanded="true"], .companion-panel, .transport-notice, .rd-toolbar :focus-visible, .transport-bar :focus-visible, .timeline-track.dragging, .is-dragged, .pb-live';
 
 /**
  * Fades the buttons and the playback bar out while the paper plays and nobody touches the screen.
