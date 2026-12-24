@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUp, Check, ChevronDown, NotebookPen, Trash2, X } from 'lucide-react';
 import type { Exchange, PaperDocument, PaperSegment } from '../../types/paper';
-import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
+import type { Reading } from '../../lib/playback/PaperPlayer';
 import { usePassageInView } from '../../lib/playback/usePaperPlayer';
 import { describeFailure } from '../../lib/noSignal';
 import { readQuestion, withQuote } from '../../lib/question';
@@ -17,7 +17,8 @@ import { CopyAnswer } from '../CopyAnswer';
 
 export interface ChatPanelProps {
   paper: PaperDocument;
-  player: PaperPlayer;
+  /** Where the reader is, for questions about "this" */
+  player: Reading;
   notebook: PaperNotebook;
   door: ChatDoor;
   /** Null when the question went into a call, which adds it to the list itself */

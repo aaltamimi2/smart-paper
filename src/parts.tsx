@@ -14,8 +14,7 @@ const project = later(() => import('./components/site/ProjectPage'));
 const answer = later(() => import('./components/AnswerText'));
 const tex = later(() => import('./lib/tex'));
 
-export const PaperScreen = lazy(async () => ({ default: (await reading()).PaperScreen }));
-export const PlayBar = lazy(async () => ({ default: (await reading()).PlayBar }));
+export const ReadingScreen = lazy(async () => ({ default: (await reading()).ReadingScreen }));
 const LazyProjectPage = lazy(async () => ({ default: (await project()).ProjectPage }));
 const LazyAnswerText = lazy(async () => ({ default: (await answer()).AnswerText }));
 

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Gauge, ListMusic, Maximize2, Minimize2, X } from 'lucide-react';
+import { Captions, Clapperboard, Gauge, ListMusic, Maximize2, Minimize2, Play, RefreshCw, Text, X } from 'lucide-react';
 import type { ExchangeSource, PaperAudioRecord, PaperDocument, PaperNote } from '../../types/paper';
 import { passageAt } from '../../lib/reader/document';
+import type { FilmScreen } from '../../lib/film/useFilmScreen';
 import { placeKey, spokenWordAt } from '../../lib/reader/notes';
+import { placeQuote } from '../../lib/readers/placeQuote';
 import { go } from '../../lib/route';
 import type { Annotations } from '../../lib/annotate/useAnnotations';
 import type { Labs } from '../../lib/readers/useLabs';
@@ -16,6 +18,8 @@ import { SpeedPicker } from '../playbar/Speed';
 import { ContentsPanel, type ContentsTab } from '../contents/ContentsPanel';
 import { LabNoteStrip } from '../labs/LabNoteStrip';
 import { LabsMenu } from '../labs/LabsMenu';
+import { FilmCard } from '../film/FilmCard';
+import { FilmView } from '../film/FilmView';
 import { ContentsIcon } from '../playbar/icons';
 import { FinishButton } from '../site/FinishButton';
 import { useQueue } from '../site/queue';
@@ -23,10 +27,10 @@ import type { TheaterExtra } from '../video/TheaterControls';
 import { useDownloads } from '../video/useDownloads';
 import { useTheater } from '../video/useTheater';
 import { VideoView } from '../video/VideoView';
-import { ReaderToolbar, NARROW_SCREEN, useReaderLook, WIDE_SCREEN, type PaperView } from './ReaderToolbar';
-import { noteLink, ReaderView } from './ReaderView';
+import { ReaderToolbar, NARROW_SCREEN, useReaderLook, WIDE_SCREEN } from './ReaderToolbar';
+import { LOOKED_UP, noteLink, ReaderView } from './ReaderView';
 
-interface PaperScreenProps {
+export interface PaperScreenProps {
   paper: PaperDocument;
   pictures: PaperPictures;
   audioMap: Record<string, PaperAudioRecord>;
@@ -47,19 +51,20 @@ interface PaperScreenProps {
   chat: ChatDoor;
   playbackRate: number;
   onChangePlaybackRate: (rate: number) => void;
-  /** Read or Video. It stays when the next paper of the queue begins. */
-  view: PaperView;
-  onChangeView: (view: PaperView) => void;
+  /** Which view is open, and the explainer film that Video shows */
+  screen: FilmScreen;
   onBack: () => void;
 }
 
-/** An open paper: the full text by default, or the video, with contents and notes beside it. */
-export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, onJump, notebook, annotations: allAnnotations, labs, onOpenSettings, extras, showAt, chat, playbackRate, onChangePlaybackRate, view: chosen, onChangeView: setView, onBack }: PaperScreenProps) {
-  const view = useAfterPaint(chosen);
+/** An open paper: the full text by default, or its film, or its text as a video, with contents and notes beside it. */
+export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, onJump, notebook, annotations: allAnnotations, labs, onOpenSettings, extras, showAt, chat, playbackRate, onChangePlaybackRate, screen, onBack }: PaperScreenProps) {
+  const { shown: drawn, changeView: setView, isOn: isFilm, open: lookUp, visit: lookUpAt } = screen;
+  const view = drawn === 'read' ? 'read' : 'video';
   const queue = useQueue();
   // The video starts with the whole screen to itself
   const [panelOpen, setPanelOpen] = useState(() => ({ read: window.matchMedia(WIDE_SCREEN).matches, video: false }));
   const [tab, setTab] = useState<ContentsTab>('sections');
+  const { captions, setCaptions } = screen;
   const looks = { read: useReaderLook('read'), video: useReaderLook('video') };
   const [look, changeLook] = looks[view];
   const [subtitles, setSubtitles] = useState(true);
@@ -67,17 +72,18 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [isFullscreen, toggleFullscreen] = useFullscreen(rootRef);
   const isVideo = view === 'video';
-  const { isPhone, isTheater } = useTheater(rootRef, isVideo);
+  const isCard = drawn === 'film' && !isFilm;
+  const { isPhone, isTheater } = useTheater(rootRef, isVideo && (!isCard || (screen.stage === 'loading' && !screen.isAloud)));
   const isFull = isTheater || isFullscreen;
   // On a phone the video always has the whole window, and leaving that means reading
   const toggleFull = isTheater ? () => setView('read') : toggleFullscreen;
   const hasPanel = panelOpen[view] && !isTheater;
   /** The contents were opened from the video, which goes on once they are closed */
-  const fromVideo = useRef(false);
+  const fromVideo = useRef<false | 'text' | 'film'>(false);
   const showPanel = (open: boolean) => {
     // Nothing lies over the video on a phone, so there the contents open beside the text
     if (isTheater) setView('read');
-    if (open) fromVideo.current = isTheater;
+    if (open) fromVideo.current = isTheater && (drawn === 'film' ? 'film' : 'text');
     else if (fromVideo.current) {
       fromVideo.current = false;
       setView('video');
@@ -88,6 +94,9 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
 
   /** On a phone the contents make way for the place that was picked in them */
   const pick = <T,>(goTo: (place: T) => void) => (place: T) => {
+    // The film knows nothing of the paper's sections, so the voice reads from there and the text is shown
+    if (fromVideo.current === 'film') fromVideo.current = false;
+    if (isFilm) setView('read');
     goTo(place);
     if (fromVideo.current || window.matchMedia(NARROW_SCREEN).matches) showPanel(false);
   };
@@ -105,9 +114,17 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
   const listed = useMemo(() => ({ ...notebook, notes: shown(notebook.notes) }), [notebook, shown]);
   const [visit, setVisit] = useState<{ at: string } | null>(null);
   const show = useCallback((at: string) => {
+    if (isFilm) return lookUp({ at });
     setView('read');
     setVisit({ at });
-  }, [setView]);
+  }, [isFilm, lookUp, setView]);
+  /** The passage that is looked up from the film, with the words that the film rests on */
+  const lookedUp = useMemo(() => {
+    const source = lookUpAt?.source;
+    const found = source && placeQuote(paper.segments, source.segment, source.quote);
+    if (!lookUpAt) return null;
+    return { at: (found && placeKey(found.place)) || lookUpAt.at, words: { id: LOOKED_UP, paperId: paper.id, quote: '', note: '', place: found?.place, createdAt: 0, updatedAt: 0 } };
+  }, [lookUpAt, paper.id, paper.segments]);
   useEffect(() => {
     if (!showAt) return;
     show(showAt);
@@ -161,16 +178,21 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (e.metaKey || e.ctrlKey || e.altKey || target.closest('input, textarea, select, dialog')) return;
-      if (e.key === 'c' && isVideo) setSubtitles((on) => !on);
+      if (e.key === 'c' && isFilm) setCaptions(!captions);
+      else if (e.key === 'c' && isVideo) setSubtitles((on) => !on);
       if (e.key === 'f') toggleFull();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isVideo, toggleFull]);
+  }, [captions, isFilm, isVideo, setCaptions, toggleFull]);
 
   return (
     <div ref={rootRef} className={`reader-layout${hasPanel ? ' has-panel' : ''}`}>
-      {isVideo ? (
+      {isFilm ? (
+        <FilmView {...{ paper, screen, isTheater, extras, pictures }} />
+      ) : isCard ? (
+        <FilmCard screen={screen} onOpenSettings={onOpenSettings} />
+      ) : isVideo ? (
         <VideoView
           {...{ paper, pictures, player, look, subtitles, isTheater, extras }}
           notes={filmNotes}
@@ -179,13 +201,25 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
           onStage={isFull}
         />
       ) : (
-        <ReaderView {...{ paper, pictures, player, look, annotations, page, visit, chat }} conversation={notebook.conversation} onAsk={askAbout} onLabNote={setTappedNote} />
+        <ReaderView {...{ paper, pictures, player, look, annotations, page, chat }} visit={lookedUp ?? visit} lookedUp={lookedUp?.words} conversation={notebook.conversation} onAsk={askAbout} onLabNote={setTappedNote} />
       )}
-      {isPhone && chosen === 'video' && !isVideo && <div className="vd-curtain" />}
+      {!isVideo && (screen.wanted === 'film' || (isPhone && screen.wanted === 'text')) && <div className="vd-curtain" />}
+      {lookUpAt && !isVideo && (
+        <div className="fv-back-bar">
+          <button type="button" onClick={screen.backToFilm}>
+            <Play size={17} fill="currentColor" strokeWidth={1} />
+            Back to the film
+          </button>
+          <button type="button" onClick={screen.stayInText} aria-label="Stay in the text">
+            <X size={18} />
+          </button>
+        </div>
+      )}
       <ReaderToolbar
         onBack={onBack}
-        view={chosen}
+        view={screen.view}
         onChangeView={setView}
+        hasLook={drawn !== 'film'}
         look={look}
         onChangeLook={changeLook}
         panelOpen={panelOpen[view]}
@@ -214,20 +248,46 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
                   )}
                 </>
               )}
-              <label className="vd-switch">
-                Subtitles for equations
-                <input type="checkbox" role="switch" checked={subtitles} onChange={(e) => setSubtitles(e.target.checked)} />
-              </label>
+              {drawn === 'text' && (
+                <label className="vd-switch">
+                  Subtitles for equations
+                  <input type="checkbox" role="switch" checked={subtitles} onChange={(e) => setSubtitles(e.target.checked)} />
+                </label>
+              )}
+              {isFilm && (
+                <button type="button" className="vd-row" onClick={() => window.confirm('Make a new film of this paper? It takes the place of this one and costs about as much again.') && screen.makeAgain()}>
+                  <RefreshCw size={18} />
+                  Make the film again
+                </button>
+              )}
+              {drawn === 'film' ? (
+                <button type="button" className="vd-row" onClick={() => screen.followText(true)}>
+                  <Text size={18} />
+                  Follow the text instead
+                </button>
+              ) : (
+                screen.options.isPossible && (
+                  <button type="button" className="vd-row" onClick={screen.leaveText}>
+                    <Clapperboard size={18} />
+                    Watch the film instead
+                  </button>
+                )
+              )}
               <button type="button" className="vd-contents" onClick={() => showPanel(true)}>
                 <ContentsIcon size={18} />
                 Contents and notes
               </button>
-              {downloads.rows()}
+              {drawn === 'text' && downloads.rows()}
             </>
           )
         }
         buttons={
           <>
+            {isFilm && (
+              <button type="button" className="rd-round" aria-pressed={captions} aria-label="Captions" title="Captions (C)" onClick={() => setCaptions(!captions)}>
+                <Captions size={19} />
+              </button>
+            )}
             {!isTheater && <FinishButton paper={paper} round />}
             {!isVideo && <LabsMenu labs={labs} notes={notebook.notes} onOpenSettings={onOpenSettings} />}
             {(document.fullscreenEnabled || isTheater) && (
@@ -246,7 +306,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
           onChangeTab={setTab}
           lengthOf={(index) => player.durationOf(index)}
           assets={pictures.pictures}
-          spot={player.getSnapshot}
+          spot={(isFilm && screen.guide ? screen.guide : player).getSnapshot}
           onNote={writeAt}
           onShow={pick((at: string) => {
             // A note stands in the text
@@ -294,23 +354,6 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
       )}
     </div>
   );
-}
-
-/**
- * A long paper takes a moment to build. The switch answers first, and the other view follows once that is
- * on the screen. Not useDeferredValue: the words that light up as they are read would hold it up.
- */
-function useAfterPaint<T>(value: T): T {
-  const [shown, setShown] = useState(value);
-  useEffect(() => {
-    let timer = 0;
-    const frame = requestAnimationFrame(() => (timer = window.setTimeout(() => setShown(value))));
-    return () => {
-      cancelAnimationFrame(frame);
-      window.clearTimeout(timer);
-    };
-  }, [value]);
-  return shown;
 }
 
 function useFullscreen(inside: React.RefObject<HTMLElement | null>): [boolean, () => void] {

@@ -59,13 +59,15 @@ interface ReaderToolbarProps {
   onChangeLook: (patch: Partial<ReaderLook>) => void;
   panelOpen: boolean;
   onTogglePanel: () => void;
+  /** False where text size and page colour change nothing */
+  hasLook?: boolean;
   /** More rows for the menu, which then is about more than the look */
   menuRows?: ReactNode;
   /** More buttons, before the one for the contents */
   buttons?: ReactNode;
 }
 
-export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, panelOpen, onTogglePanel, menuRows, buttons }: ReaderToolbarProps) {
+export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, panelOpen, onTogglePanel, hasLook = true, menuRows, buttons }: ReaderToolbarProps) {
   const [lookOpen, setLookOpen] = useState(false);
   const menuName = menuRows ? 'Video options' : 'Text size and page colour';
   const { min, max } = LOOKS[view];
@@ -92,21 +94,25 @@ export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, 
           </button>
           {lookOpen && (
             <div className="rd-look-menu">
-              <div className="rd-look-row">
-                <button type="button" className="btn" aria-label="Smaller text" disabled={look.size <= min} onClick={() => onChangeLook({ size: look.size - 1 })}>
-                  <AArrowDown size={18} />
-                </button>
-                <button type="button" className="btn" aria-label="Larger text" disabled={look.size >= max} onClick={() => onChangeLook({ size: look.size + 1 })}>
-                  <AArrowUp size={18} />
-                </button>
-              </div>
-              <div className="rd-look-row">
-                {THEMES.map((t) => (
-                  <button key={t.id} type="button" className="rd-swatch" data-theme={t.id} aria-pressed={look.theme === t.id} onClick={() => onChangeLook({ theme: t.id })}>
-                    {t.name}
-                  </button>
-                ))}
-              </div>
+              {hasLook && (
+                <>
+                  <div className="rd-look-row">
+                    <button type="button" className="btn" aria-label="Smaller text" disabled={look.size <= min} onClick={() => onChangeLook({ size: look.size - 1 })}>
+                      <AArrowDown size={18} />
+                    </button>
+                    <button type="button" className="btn" aria-label="Larger text" disabled={look.size >= max} onClick={() => onChangeLook({ size: look.size + 1 })}>
+                      <AArrowUp size={18} />
+                    </button>
+                  </div>
+                  <div className="rd-look-row">
+                    {THEMES.map((t) => (
+                      <button key={t.id} type="button" className="rd-swatch" data-theme={t.id} aria-pressed={look.theme === t.id} onClick={() => onChangeLook({ theme: t.id })}>
+                        {t.name}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
               {menuRows}
             </div>
           )}

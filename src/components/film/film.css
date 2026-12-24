@@ -1,0 +1,235 @@
+/* The explainer film and what comes before it. Always dark, so that nothing flashes on the way there. */
+.fv {
+  --fv-back: radial-gradient(110% 80% at 50% 42%, #17211f, #0b100f 78%);
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: var(--fv-back);
+  color: #f4f8f7;
+}
+.vd.fv {
+  --vd-back: var(--fv-back);
+}
+.reader-layout:has(> .fv) {
+  background: #0b100f;
+}
+
+/* The buttons at the top and the controls below, which take their room also while they are faded out */
+.fv-stage {
+  --film-head: var(--rd-bar);
+  --film-foot: calc(var(--transport-height, 0px) + 8px);
+  --film-side: 0px;
+  position: absolute;
+  inset: 0;
+}
+.is-theater .fv-stage {
+  --film-head: var(--vd-head);
+  --film-foot: calc(var(--vd-edge) + var(--vd-row) + var(--vd-live) + 4px);
+  --film-side: max(62px, env(safe-area-inset-left) + 52px, env(safe-area-inset-right) + 52px);
+}
+@media (orientation: portrait) {
+  .is-theater .fv-stage {
+    --film-side: 0px;
+  }
+}
+.fv .vd-where {
+  color: rgba(238, 245, 243, 0.62);
+}
+
+.fv-cover {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 20px;
+}
+/* Below the film's question, and above the caption */
+.fv-cover:not(.is-end) {
+  align-content: start;
+  padding-top: calc(62cqh - 44px);
+  pointer-events: none;
+}
+.fv-cover > * {
+  pointer-events: auto;
+}
+.fv-cover.is-end {
+  background: rgba(8, 12, 11, 0.86);
+  animation: fv-in 600ms ease;
+}
+.fv-cover h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+@media (max-height: 480px) {
+  .fv-cover:not(.is-end) {
+    padding-top: calc(60cqh - 32px);
+  }
+  .fv-cover .fv-play {
+    width: 64px;
+    height: 64px;
+  }
+}
+.fv-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+.fv-play {
+  display: grid;
+  place-items: center;
+  width: 88px;
+  height: 88px;
+  padding: 0 0 0 5px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(244, 248, 247, 0.94);
+  color: #0b100f;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+}
+@keyframes fv-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* One more button stands beside the menu's */
+@media (max-width: 480px) {
+  .is-theater .fv ~ .rd-toolbar .rd-look-menu {
+    right: -52px;
+  }
+}
+
+/* Before there is a film */
+.fv.is-card {
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  overflow-y: auto;
+  padding: calc(var(--rd-bar) + 8px) 24px calc(var(--transport-height, 0px) + 20px);
+}
+.fv-card {
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  width: 100%;
+  max-width: 440px;
+  text-align: center;
+}
+.fv-card > svg:first-child {
+  color: #5cc9bd;
+}
+.fv-card h2,
+.fv-card p {
+  margin: 0;
+}
+.fv-card h2 {
+  font-size: 1.55rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.fv-card p {
+  color: rgba(238, 245, 243, 0.78);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.fv-card .fv-small {
+  color: rgba(238, 245, 243, 0.6);
+  font-size: 0.86rem;
+}
+.fv .btn {
+  min-height: 48px;
+  padding-inline: 24px;
+}
+.fv-quiet {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  color: rgba(238, 245, 243, 0.72);
+  font-size: 0.9rem;
+  text-decoration: underline;
+  text-decoration-color: rgba(238, 245, 243, 0.3);
+  text-underline-offset: 4px;
+}
+.fv-progress {
+  width: 100%;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(238, 245, 243, 0.14);
+}
+.fv-progress i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #45b8ac;
+  transform-origin: left;
+  transition: transform 900ms ease;
+}
+/* A phone on its side has little height */
+@media (max-height: 480px) {
+  .fv-card {
+    gap: 10px;
+    max-width: 560px;
+  }
+  .fv-card > svg:first-child {
+    display: none;
+  }
+  .fv-card h2 {
+    font-size: 1.25rem;
+  }
+}
+
+/* Over the text, while a passage is looked up from the film */
+.fv-back-bar {
+  position: absolute;
+  z-index: 27;
+  bottom: calc(var(--transport-height, 0px) + 16px);
+  left: 50%;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #121817;
+  color: #f4f8f7;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.fv-back-bar button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 48px;
+  padding: 0 14px 0 20px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.fv-back-bar button + button {
+  padding: 0 16px 0 14px;
+  border-left: 1px solid rgba(235, 245, 242, 0.16);
+}
+
+/* The words that the film rests on */
+.rd-mark[data-note='film-source'] {
+  background: color-mix(in srgb, #45b8ac 34%, transparent);
+  cursor: inherit;
+}
+.rd-marked[data-note='film-source'] {
+  box-shadow: 0 0 0 2px #45b8ac;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fv-cover,
+  .fv-progress i {
+    animation: none;
+    transition: none;
+  }
+}
