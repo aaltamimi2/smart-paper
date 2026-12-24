@@ -91,17 +91,20 @@ function* analyse(pages: PdfPageText[]) {
   }
 
   // A paragraph line that begins "Table 1." repeats a label that has its own caption elsewhere
-  for (const f of floats.filter((q) => q.label && !q.box)) {
-    if (!floats.some((o) => o !== f && o.label === f.label && o.box)) continue;
+  const isLikeText = (f: Float) => f.caption[0].font === bodyFont && Math.abs(f.caption[0].size - bodySize) < 0.6;
+  for (const f of floats.filter((q) => q.label && (!q.box || isLikeText(q)))) {
+    if (!floats.some((o) => o !== f && o.label === f.label && o.box && (!f.box || !isLikeText(o)))) continue;
     [...f.caption, ...f.lines].forEach((l) => (l.role = 'body'));
     floats.splice(floats.indexOf(f), 1);
   }
 
-  const { title, authors: names } = markFrontMatter((ordered[opening] || []).filter((l) => !l.inBox), bodySize, pages[opening]);
+  const isAbstract = (l: Line) => /^(?:abstract|summary)\s*:?$/i.test(l.text);
+  // A long list of authors can go on overleaf, above the abstract
+  const above = ordered[opening]?.some(isAbstract) ? 0 : Math.max(0, (ordered[opening + 1] ?? []).findIndex(isAbstract));
+  const { title, authors: names } = markFrontMatter((ordered[opening] || []).filter((l) => !l.inBox), bodySize, pages[opening], ordered[opening + 1]?.slice(0, above));
   if (ordered[opening]) ordered[opening] = asidesFirst(ordered[opening]);
   const authors = names.replace(/[\s,;]+$/, '');
   // A title page of its own: names and addresses go on until the abstract on the next page
-  const isAbstract = (l: Line) => /^(?:abstract|summary)\s*:?$/i.test(l.text);
   const overleaf = title && !ordered[opening].some(isAbstract) ? (ordered[opening + 1] ?? []).findIndex((l, i, all) => l.role === 'body' && (isAbstract(l) || (/^(?:abstract|summary)\b/i.test(l.text) && all.slice(0, i).every((o) => o.role !== 'body')))) : -1;
   if (overleaf >= 0) for (const l of [...ordered[opening], ...ordered[opening + 1].slice(0, overleaf)]) if (l.role === 'body' || l.role === 'footnote') l.role = 'front';
   markReferences(ordered, bodySize);

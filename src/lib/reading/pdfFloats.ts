@@ -22,6 +22,8 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
     && lines.some((o) => o.role === 'body' && isProseLine(o, columns, bodySize) && o.col === l.col && o.y > l.y && o.y - l.y < leading * 1.3))
     // An abstract is often indented, and in its own size
     || lines.some((o) => o.role === 'body' && isAbstract(o) && o.font === l.font && Math.abs(o.size - l.size) < 0.2 && Math.abs(o.x0 - l.x0) < 1.5 && o.y > l.y && o.y - l.y < l.size * 1.4));
+  // Title, authors and addresses above a picture on the first page
+  const isFrontMatter = (l: Line, art: Rect) => page.pageNumber === 1 && l.y > art.y1 && (l.words > 3 || l.size > bodySize * 1.25 || /\p{L}{3}.*,\s/u.test(l.text));
   const neighbours = (f: Float, up: boolean): Line[] => {
     const cap = f.caption;
     const x0 = Math.min(...cap.map((l) => l.x0));
@@ -85,7 +87,18 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
         }
         if (found > 3 || (found > 0 && isFull)) art.y0 = edge - 2;
       }
-      const ruled = (art.rules ?? 0) > 1;
+      // The axes of plots side by side look like the rules of a table
+      const ruled = (f.kind === 'table' || algorithm) && (art.rules ?? 0) > 1;
+      // A panel made of letters and thin lines, such as a molecule, beside the drawing that was found
+      const zone = { x0: Math.min(c.x0, cap.x0), x1: Math.max(c.x1, cap.x1) };
+      const besideArt = lines.filter((l) => l.y > art.y0 && l.y < art.y1 && l.x0 < zone.x1 && l.x1 > zone.x0 && (l.x1 < art.x0 || l.x0 > art.x1));
+      const hasPanel = f.kind === 'figure' && !algorithm && !f.beside && besideArt.length > 5 && besideArt.every((l) => l.role === 'body' && !isBoundary(l) && l.words < 4 && !EQ_NUMBER.test(l.text))
+        && ![...claimed].some(([o, ds]) => o !== f && ds.some((d) => d.y0 < art.y1 && d.y1 > art.y0));
+      if (hasPanel) {
+        const parts = drawings.filter((d) => !own.includes(d) && !d.rules && d.y0 < art.y1 && d.y1 > art.y0 && d.x0 > zone.x0 - 5 && d.x1 < zone.x1 + 5);
+        claimed.set(f, [...own, ...parts]);
+        Object.assign(art, parts.reduce(union, art));
+      }
       const inside = lines.filter((l) => {
         if (f.caption.includes(l) || l.role === 'caption' || l.role === 'float') return false;
         if (f.col !== 0 && l.col !== 0 && l.col !== f.col && (l.x0 > art.x1 || l.x1 < art.x0)) return false;
@@ -93,6 +106,8 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
         const cx = (l.x0 + l.x1) / 2;
         // The white margin of a picture can reach over the end of the text above it
         if (f.kind === 'figure' && cy > art.y1 - leading * 1.5 && isParagraphTail(l)) return false;
+        if (f.kind === 'figure' && isFrontMatter(l, art)) return false;
+        if (hasPanel && besideArt.includes(l)) return true;
         const slack = ruled || isBoundary(l) ? 0 : 13;
         const side = ruled ? 8 : f.kind === 'figure' && !isBoundary(l) ? 45 : 30;
         return cy > art.y0 - slack && cy < art.y1 + slack && cx > art.x0 - side && cx < art.x1 + side;
@@ -106,7 +121,9 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
           // "(b) Φ = D for every 0 < p ≤ 1." belongs to the text above
           const row = lines.filter((o) => o.role === 'body' && Math.abs(o.y - l.y) < 2 && o.col === l.col);
           const isSentence = row.some((o) => o.words > 0 && /[.,;:]$/.test(o.text)) && Math.abs(l.size - bodySize) < 0.4 && Math.min(...row.map((o) => o.x0)) - c.x0 < bodySize * 3;
-          if (l.role !== 'body' || inside.includes(l) || !near(l) || isSentence) continue;
+          // Nor does a note under a table
+          const isNote = l.words > 7 && drawings.some((d) => d.rules && !own.includes(d) && d.y0 > l.y && d.y0 - l.y < leading * 4 && d.x0 < l.x1 && d.x1 > l.x0);
+          if (l.role !== 'body' || inside.includes(l) || !near(l) || isSentence || isNote || isFrontMatter(l, art)) continue;
           loose.push(l);
           reach = union(reach, extent([l]));
         }
@@ -175,6 +192,7 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
     if (beside) Object.assign(f, { box: beside.box, up: beside.up });
   }
 
+  const unnamed = new Map<Float, Rect>();
   // Drawings without a caption still show as pictures, unless they frame running text
   for (const d of drawings) {
     if ([...claimed.values()].some((ds) => ds.includes(d)) || d.y1 - d.y0 < 40 || d.x1 - d.x0 < 60) continue;
@@ -199,14 +217,24 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
     if (d.rules && (!inside.length || inside.some((l) => l.size > bodySize * 1.25))) continue; // rules around the title
     const columnsOfText = new Set(inside.map((l) => Math.round(l.x0 / 12))).size;
     if (inside.some(isBoundary) && !(d.rules && d.rules > 2 && columnsOfText > 1 && inside.filter(isBoundary).length < inside.length * 0.5)) continue;
-    const f: Float = { kind: d.rules ? 'table' : 'figure', label: '', page: page.pageNumber, caption: [], lines: inside, col: 0, box: toBox(page, d.x0 - 5, d.y1 + 4, d.x1 + 5, d.y0 - 4) };
+    // The parts of a graphical abstract, side by side, are one picture
+    const half = page.pageNumber === 1 && !d.rules ? [...unnamed].find(([, art]) => isBeside(art, d, page)) : undefined;
+    const art = half ? union(half[1], d) : d;
+    const box = toBox(page, art.x0 - 5, art.y1 + 4, art.x1 + 5, art.y0 - 4);
+    const f: Float = half ? Object.assign(half[0], { box, lines: [...half[0].lines, ...inside] }) : { kind: d.rules ? 'table' : 'figure', label: '', page: page.pageNumber, caption: [], lines: inside, col: 0, box };
+    if (!d.rules) unnamed.set(f, art);
     inside.forEach((l) => {
       l.role = 'float';
       l.float = f;
     });
-    floats.push(f);
+    if (!half) floats.push(f);
   }
   return floats;
+}
+
+function isBeside(a: Rect, b: Rect, page: PdfPageText): boolean {
+  const shared = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+  return shared > Math.min(a.y1 - a.y0, b.y1 - b.y0) * 0.7 && Math.max(a.x0, b.x0) - Math.min(a.x1, b.x1) < page.width * 0.06;
 }
 
 /** Sentences set one below the other, in a frame or on a tint */

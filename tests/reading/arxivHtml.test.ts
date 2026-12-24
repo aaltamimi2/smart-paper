@@ -81,6 +81,17 @@ test('title, author names and headings', () => {
   assert.equal(d.audit.unaccounted, 0);
 });
 
+test('a note inside the title is no part of it, and links are no authors', () => {
+  const d = read(
+    `<h1 class="ltx_title ltx_title_document">On Widgets<span class="ltx_note ltx_role_pubnotes ltx_pubnotes"><span class="ltx_note_type">Thanks: </span>A. Lee is with the lab.</span></h1>
+     <div class="ltx_authors"><span class="ltx_creator"><span class="ltx_personname">Ada B. Lee</span></span>
+       <span class="ltx_creator"><span class="ltx_personname">Member, IEEE</span></span></div>
+     <section class="ltx_section"><h2 class="ltx_title ltx_title_section"><span class="ltx_tag">1 </span>Method</h2>${para('Text.')}</section>`
+  );
+  assert.equal(d.title, 'On Widgets');
+  assert.equal(d.authors, 'Ada B. Lee');
+});
+
 test('inline maths, citations, raised numbers and dollars', () => {
   const d = read(para(`The size ${math('\\displaystyle d_{k}')} is 10<sup class="ltx_sup">-5</sup> of $3, see <cite class="ltx_cite">[<a href="#b5" class="ltx_ref">5</a>, <a href="#b2" class="ltx_ref">2</a>]</cite> and <cite class="ltx_cite">(<a class="ltx_ref">Lee et al.,</a>, <a class="ltx_ref">2017</a>)</cite>.`));
   assert.deepEqual(show(d), ['prose: The size $d_{k}$ is $10^{-5}$ of ＄3, see [5, 2] and (Lee et al., 2017).']);

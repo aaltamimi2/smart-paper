@@ -198,6 +198,37 @@ class Device {
   }
 }
 
+/** A page of a journal that names Times without bringing the font along, with a table between rules */
+export function makePdfWithoutFonts() {
+  const text = (x, y, size, words) => `BT /F1 ${size} Tf ${x} ${y} Td (${words}) Tj ET`;
+  const line = 'the sample was held in water until every part of it had settled and the reading was steady again in';
+  const rows = [['Drop', 'Cold', 'Warm', 'Hot'], ['One', '11.7', '22.5', '113.8'], ['Two', '23.4', '40.6', '69.0'], ['Three', '31.2', '48.8', '75.1']];
+  const content = [
+    text(60, 740, 18, 'How drops of honey settle in water'),
+    ...Array.from({ length: 12 }, (_, i) => text(60, 700 - i * 12, 10, line)),
+    text(60, 520, 9, 'Table 1. Times for the drops in seconds.'),
+    ...rows.flatMap((row, r) => row.map((cell, i) => text(80 + i * 100, 490 - r * 16, 9, cell))),
+    ...[505, 484, 434].map((y) => `60 ${y} m 480 ${y} l S`),
+    ...Array.from({ length: 20 }, (_, i) => text(60, 400 - i * 12, 10, line)),
+  ].join('\n');
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>',
+  ];
+  let file = '%PDF-1.4\n';
+  const starts = objects.map((object, i) => {
+    const start = file.length;
+    file += `${i + 1} 0 obj\n${object}\nendobj\n`;
+    return start;
+  });
+  const index = file.length;
+  file += `xref\n0 6\n0000000000 65535 f \n${starts.map((s) => `${String(s).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${index}\n%%EOF`;
+  return Buffer.from(file, 'latin1');
+}
+
 /** A small paper as a PDF: a title, an abstract, two sections and a figure */
 export async function makePdf(title = 'A tiny made-up paper') {
   const page = await browser.newPage();

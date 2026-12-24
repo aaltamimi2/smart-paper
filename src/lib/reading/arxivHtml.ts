@@ -1,4 +1,5 @@
 import type { ReadingBlock, ReadingDocument } from './blocks.ts';
+import { tidyNames } from './authors.ts';
 import { attr, classes, ELEMENT, find, has, isInvisible, isMath, kids, leaves, tag, TEXT } from './dom.ts';
 import { pairFloats } from './floatPairs.ts';
 import { cellText, isGrid, plainCell, readHtmlTable } from './htmlTable.ts';
@@ -249,6 +250,11 @@ class PageReader {
       return ' ';
     }
     if (tag(n) === 'br') return ' ';
+    if (has(n, 'ltx_pubnotes')) {
+      // "Thanks: …" inside the title says where the authors work
+      this.mark(n, FRONT);
+      return ' ';
+    }
     if (has(n, 'ltx_rule', 'ltx_pagination')) {
       this.mark(n, 'page decoration');
       return ' ';
@@ -817,7 +823,7 @@ export function* arxivHtmlSteps(html: string, parse?: (html: string) => Document
   const pageTitle = find(root, (n) => tag(n) === 'title')[0]?.textContent?.replace(/^\s*\[[^\]]*\]\s*/, '').replace(/\s+/g, ' ').trim() ?? '';
   // A page without a title element is named after its first section
   const isSection = (name: string) => blocks.some((b) => b.kind === 'heading' && b.text.replace(/[^\p{L}]/gu, '') === name.replace(/[^\p{L}]/gu, ''));
-  const result: ReadingDocument = { title: reader.title || (isSection(pageTitle) ? '' : pageTitle), authors: reader.authors.join(', '), blocks, references, audit };
+  const result: ReadingDocument = { title: reader.title || (isSection(pageTitle) ? '' : pageTitle), authors: tidyNames(reader.authors.flatMap((a) => a.split(','))).join(', '), blocks, references, audit };
   setAside.set(result, aside.join(' '));
   return result;
 }

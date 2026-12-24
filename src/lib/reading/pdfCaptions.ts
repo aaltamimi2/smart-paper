@@ -4,6 +4,12 @@ import { BOLD_FONT, type Float, isSentenceEnd, type Line, makeLine, type PdfPage
 /** "Figure 2.", "Fig 2", "TABLE II", "Appendix 3—figure 1.", "Figure 2—figure supplement 1." */
 const CAPTION = /^(?!Appendix \d+\s?[—–-]\s?(?:figure|table)\s*\d+[a-zA-Z](?:\s|$))(Figure|Fig\.?|FIGURE|FIG\.?|Table|TABLE|Tab\.|Algorithm|Scheme|SCHEME|Chart|CHART|Listing|Extended Data (?:Fig\.?|Table)|(?:Supplementary|Supporting|SI|ESI) (?:Figure|Fig\.?|Table)|Appendix \d+\s?[—–-]\s?(?:figure|table)|Author response (?:image|table))\s*((?:S|[A-Z]\.?)?\d+(?:\.\d+)*[a-zA-Z]?|[IVXL]+)((?:\s?[—–-]\s?figure supplement \d+)?)\s*([:.|)]|[–—](?=\s|\p{Lu}\p{Ll}|$)|\s|$)/u;
 
+/** "Figure 1 shows the contour lines …" is a sentence, however its first words are printed */
+const SAYS = /^(?:shows?|is|are|was|were|has|have|and|also|illustrates?|depicts?|presents?|displays?|compares?|plots?|summari[sz]es?|lists?|gives?|demonstrates?|reports?|contains?|provides?|indicates?|reveals?|suggests?)\b/;
+
+/** The end of a line that a reference to a figure completes */
+const BREAKS_OFF = /(?:^|\s)(?:and|or|in|of|see|from|by|to|with|the|cf\.|see also)$|[,;(]$/;
+
 export const isCaptionLike = (text: string): boolean => CAPTION.test(text);
 
 /** What journals add under a figure: its own address, the list of files that go with it */
@@ -27,8 +33,23 @@ function lineAbove(l: Line, lines: Line[], reach: number): Line | undefined {
     .sort((a, b) => a.y - b.y)[0];
 }
 
+/** The last line of the column before, for a line at the top of its own */
+function lastBefore(l: Line, lines: Line[]): Line | undefined {
+  const isText = (o: Line) => o.role === 'body' && o.words >= 3 && o.font === l.font;
+  if (lines.some((o) => o.col === l.col && o.y > l.y + 1 && isText(o))) return undefined;
+  return lines.filter((o) => o.col === l.col - 1 && isText(o)).sort((a, b) => a.y - b.y)[0];
+}
+
+/** Where the row of a line ends, when a formula in it has cut it into pieces */
+function rowEnd(l: Line, lines: Line[]): number {
+  return lines
+    .filter((o) => o.x0 > l.x0 && Math.abs(o.y - l.y) < l.size * 0.5)
+    .sort((a, b) => a.x0 - b.x0)
+    .reduce((end, o) => (o.x0 - end < l.size * 2 ? Math.max(end, o.x1) : end), l.x1);
+}
+
 /** The caption that starts on this line, or null when the line only mentions a figure. */
-function openCaption(start: Line, lines: Line[], columns: Column[], leading: number): { float: Float; isAlgorithm: boolean; isAlone: boolean } | null {
+function openCaption(start: Line, lines: Line[], columns: Column[], bodySize: number, leading: number): { float: Float; isAlgorithm: boolean; isAlone: boolean } | null {
   const m = start.text.match(CAPTION);
   if (!m) return null;
   const [whole, name, number, supplement, sign] = m;
@@ -42,10 +63,16 @@ function openCaption(start: Line, lines: Line[], columns: Column[], leading: num
   const isBold = BOLD_FONT.test(start.items[0].font) || isApart;
   // "Figure 2 shows that …" at the start of a sentence is prose, not a caption
   if (!isPunctuated && !isBold && !isCapital && !(isAlgorithm && rest) && rest) return null;
+  if (!isPunctuated && SAYS.test(rest)) return null;
+  // The end of "(Fig. 5B and / Supplementary Fig. S5B). A fit …" and of "… as illustrated in / Figure 1b. The …"
+  if (!isCapital && !start.styled && (sign === ')' || /\d[a-zA-Z]$/.test(number)) && Math.abs(start.size - bodySize) < 0.4) return null;
   if (!isPunctuated && !rest && !isBold && start.words > 1) return null;
   // A line of a paragraph that happens to begin with "Table 1."
   const wide = lineAbove(start, lines, leading * 1.15);
   const c = columns[start.col];
+  // "… correspond to the errors shown in / Supplementary Figure S6.", also from one column to the next
+  const before = wide ?? (start.col > 1 && !isBold && (/^S/.test(number) || sign === ')') ? lastBefore(start, lines) : undefined);
+  if (before && before.font === start.font && Math.abs(before.size - start.size) < 0.3 && BREAKS_OFF.test(before.text)) return null;
   if (wide && wide.font === start.font && wide.x1 > c.x1 - start.size * 6 && !isSentenceEnd(wide.text)) return null;
   if (!isBold && lineAbove(start, lines, Math.min(leading, start.size * 1.35) * 1.12)) return null;
 
@@ -72,7 +99,7 @@ export function findCaptions(lines: Line[], page: PdfPageText, columns: Column[]
 
   for (const start of byTop) {
     if (taken.has(start)) continue;
-    const opened = openCaption(start, lines, columns, leading);
+    const opened = openCaption(start, lines, columns, bodySize, leading);
     if (!opened) continue;
     const { float: f, isAlgorithm } = opened;
     let { isAlone } = opened;
@@ -106,13 +133,23 @@ export function findCaptions(lines: Line[], page: PdfPageText, columns: Column[]
   /** A caption at the foot of the page before can go on at the top of this one. */
   function continueOverPage(f: Float): void {
     let last = f.caption[f.caption.length - 1];
-    if (f.kind !== 'figure' || !last || isRunningText(last) || last.y > last.sheet.height * 0.2) return;
-    const isSame = (l: Line) => l.font === last.font && Math.abs(l.size - last.size) < 0.2;
-    const top = byTop.findIndex((l) => l.words > 1);
-    if (top < 0 || !isSame(byTop[top]) || byTop[top].y < page.height * 0.8 || CAPTION.test(byTop[top].text) || FURNITURE.test(byTop[top].text)) return;
+    if (f.kind !== 'figure' || !last || last.y > last.sheet.height * 0.2) return;
+    const isSame = (l: Line) => l.font === last.font && Math.abs(l.size - last.size) < (isRunningText(l) ? 0.6 : 0.2);
+    let top = byTop.findIndex((l) => l.words > 1);
+    // "Figure 1. continued" stands above the rest
+    const again = byTop[top]?.text.match(/^(?:fig(?:ure|\.)?|scheme|chart)\s*(\w+)[.:]?\s*\(?(?:continued|cont\.)\)?\.?$/i);
+    const isNamed = again !== null && again !== undefined && f.label.endsWith(` ${again[1]}`);
+    if (isNamed) {
+      byTop[top].role = 'margin';
+      taken.add(byTop[top++]);
+    }
+    if (top < 0 || !byTop[top] || !isSame(byTop[top]) || byTop[top].y < page.height * 0.8 || CAPTION.test(byTop[top].text) || FURNITURE.test(byTop[top].text)) return;
+    // Manuscripts set captions like their text: only one that breaks off goes on
+    const isLikeText = isRunningText(last);
+    if (isLikeText && !isNamed && (isSentenceEnd(last.text) || last.x1 < Math.max(...f.caption.map((l) => l.x1)) - last.size * 4)) return;
     let previous: Line | null = null;
     for (const l of byTop.slice(top)) {
-      if (previous && (previous.y - l.y > last.size * 1.6 || !isSame(l) || FURNITURE.test(l.text) || CAPTION.test(l.text))) break;
+      if (previous && (previous.y - l.y > last.size * (isLikeText ? 1.75 : 1.6) || !isSame(l) || FURNITURE.test(l.text) || CAPTION.test(l.text))) break;
       f.caption.push(l);
       taken.add(l);
       Object.assign(l, { role: 'caption', float: f });
@@ -136,7 +173,7 @@ export function findCaptions(lines: Line[], page: PdfPageText, columns: Column[]
   function continueCaption(f: Float, isAlone: boolean): void {
     const [start] = f.caption;
     let last = f.caption[f.caption.length - 1];
-    const x0 = start.x0;
+    let x0 = start.x0;
     let right = last.x1;
     let { size } = last;
     /** The label or a bold title may be set in another size than the text */
@@ -147,26 +184,31 @@ export function findCaptions(lines: Line[], page: PdfPageText, columns: Column[]
       if (f.caption.includes(l) || taken.has(l) || l.y >= last.y - Math.min(size, l.size) * 0.6) continue;
       if (l.x1 <= x0 + 2 || l.x0 >= Math.max(right, x0 + 60) - 2 || (l.col !== f.col && f.col !== 0 && !(last === start && l.col === 0 && (isAlone || (l.font === start.font && Math.abs(l.x0 - x0) < 2))))) continue;
       // The pieces of a formula are gathered afterwards
+      if (l.size < size * 0.85 && l.words < 2 && last !== start && last.y - l.y < size * 0.85) continue;
       if (l.words === 0 && l.x0 > x0 + size && l.x1 - l.x0 < size * 6 && !/\p{L}{3}/u.test(l.text)) continue;
       const gap = last.y - l.y;
       const isFirst = last === start && isAlone;
-      const isFull = last.x1 > right - size * 4;
+      const isFull = rowEnd(last, lines) > right - size * 4;
       if (gap > gapLimit * (isFull && l.font === last.font ? 1.35 : 1)) break;
       // "… in Supplementary / Figure S4. (C) …" goes on with the sentence
-      if (CAPTION.test(l.text) && (isFirst || !isFull || isSentenceEnd(last.text))) break;
+      if (CAPTION.test(l.text) && (isFirst || isSentenceEnd(last.text) || (!isFull && !BREAKS_OFF.test(last.text)))) break;
       const turns = mayChange && (isFirst || !l.bold);
-      if (Math.abs(l.size - size) > size * 0.08 && !(turns && l.size > size * 0.7 && l.size < size * 1.45)) break;
+      const largest = Math.max(...l.items.map((it) => it.size));
+      if (Math.abs(l.size - size) > size * 0.08 && Math.abs(largest - size) > size * 0.02 && !(turns && l.size > size * 0.7 && l.size < size * 1.45)) break;
       if (page.graphics.some((g) => g.y1 - g.y0 < 3 && g.x1 - g.x0 > 70 && g.y0 < last.y && g.y0 > l.y + l.size * 0.4 && g.x0 < l.x1 && g.x1 > l.x0)) break;
-      if (last === start && l.x0 < x0 - size * 1.6) break;
+      // "TABLE I." can stand in the middle, over a caption as wide as the page
+      const isCentred = isFirst && l.x1 > start.x1 && Math.abs(start.x0 + start.x1 - columns[start.col].x0 - columns[start.col].x1) < size * 6;
+      if (last === start && l.x0 < x0 - size * 1.6 && !isCentred) break;
       if (!isFirst && looksLikeHeading(l, columns, bodySize)) break;
       const isOwnType = f.kind === 'figure' && !isRunningText(l) && l.words > 1 && Math.abs(l.x0 - x0) < size * 1.6;
       if (!isFirst && !isFull && !isOwnType && !(turns && last.bold && gap < size * 1.5)) break;
       if (!l.bold) mayChange = false;
+      if (isCentred) x0 = Math.min(x0, l.x0);
       f.caption.push(l);
       // A label or a short title can't tell whether its caption spans the columns
       if (last === start) f.col = l.col;
       right = Math.max(right, l.x1);
-      size = l.size;
+      if (Math.abs(largest - size) > size * 0.02) size = l.size;
       gapLimit = Math.max(gap * 1.25, size * (isFirst ? 1.45 : 1.25));
       last = l;
     }
