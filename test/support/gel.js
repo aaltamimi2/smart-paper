@@ -120,6 +120,16 @@ export const gelAnswers = () => ({
       },
     ],
   },
+  notes: {
+    opening: { what: 'A gel is a net of strands that holds water.', why: '', riddle: 'With salt it keeps its shape, and without salt it sags.' },
+    names: [{ paper: 'gels prepared in saline', say: 'salted gels', is: 'gels made in salt water' }],
+    ideas: [{ item: 1, reason: 'Salt could hold the water back.' }],
+    preview: 'It leads to the strands.',
+    figures: [{ passage: 11, asks: 'Does the water leave more slowly?', expect: '', read: 'Each curve is one gel getting lighter.', look: ['the two curves', 'where they part'], found: 'They lose water alike for 20 hours.', but: '', means: 'Water explains little.', next: 'What about the strands?' }],
+    turn: '',
+    untested: 'The binding itself was not measured.',
+    answer: 'Salt seems to bind the strands.',
+  },
   looks: {
     11: {
       panels: [
@@ -242,6 +252,8 @@ export function filmStepOf([system, user]) {
   if (is('You plan such a film')) return { step: 'plan', text, pictures };
   if (is('You look at one figure')) return { step: 'look', at: Number(text.match(/CAPTION\n\[(\d+)\]/)[1]), text, pictures };
   if (is('You measure where things are')) return { step: 'find', at: Number(user.content[1].text.match(/passage (\d+)/)[1]), text, pictures };
+  if (is('You study the paper for the narrator')) return { step: 'study', text, pictures };
+  if (is('You are the editor of such a film')) return { step: 'edit', at: Number(text.match(/Rewrite chapter (\d+)/)[1]) - 1, text, pictures };
   if (is('You write all that the narrator says')) return { step: 'tell', text, pictures };
   if (is('You write one chapter')) return { step: 'write', at: Number(text.match(/WRITE CHAPTER (\d+)/)[1]) - 1, text, pictures };
   if (is('You check the script')) return { step: 'review', ids: [...text.split('TO JUDGE')[1].matchAll(/^(title|claim\d+|c\d+s\w+\.\w+)$/gm)].map((m) => m[1]), text, pictures };
@@ -267,6 +279,11 @@ export function filmAi({ answers = gelAnswers(), verdicts = () => null, changes 
         const { panels, marks } = answers.looks[asked.at];
         const named = [...panels.map((p) => [`panel ${p.id}`, p]), ...marks.map((m, i) => [`spot ${i + 1}`, m])];
         return { boxes: named.map(([id, { left, top, right, bottom }]) => ({ id, seen: true, left, top, right, bottom })) };
+      },
+      study: () => answers.notes,
+      edit: () => {
+        const first = answers.chapters.slice(0, asked.at).flat().length;
+        return { scenes: answers.chapters[asked.at].map((s, i) => ({ scene: first + i + 1, heading: s.heading, text: s.text, beats: s.beats.map((b) => ({ trouble: 'none', say: b.say })) })) };
       },
       tell: () => ({ scenes: answers.chapters.flat().map((s, i) => ({ scene: i + 1, heading: s.heading, text: s.text, beats: s.beats.map((b) => b.say) })) }),
       write: () => ({ scenes: answers.chapters[asked.at] }),

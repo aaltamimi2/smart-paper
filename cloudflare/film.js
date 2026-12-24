@@ -8,7 +8,7 @@ import { captionOf, isTable, tableForModel } from '../server/tableText.js';
 import { captionScene, checkClaims, checkFilm, checkScenes, cleanBox, figuresToShow, isEquation, isPicture, withoutFailed } from '../src/lib/film/check.ts';
 import { hasPages } from '../src/lib/paperView.ts';
 import { askModel, chooseModel } from './ask.js';
-import { FIND, LOOK, MEND, PLAN, REVIEW, TELL, WRITE } from './filmPrompts.js';
+import { EDIT, FIND, LOOK, MEND, PLAN, REVIEW, STUDY, TELL, WRITE } from './filmPrompts.js';
 import { numbered } from './labs.js';
 import { StoreError } from './store.js';
 
@@ -454,7 +454,10 @@ const saidBefore = (work, here) =>
 
 /** Scenes from the model with ids, and without what has no words */
 function draftOf(raw, here, plan, from = 1) {
-  return asList(raw).map((scene, i) => ({
+  const known = new Set(plan.chapters.slice(0, here).flatMap((c) => c.scenes.flatMap((s) => s.board ?? [])));
+  const scenesOfBoard = (name, chapters) => chapters.flatMap((c) => c.scenes).filter((s) => s.board === name);
+  const settledIn = (name, chapters) => scenesOfBoard(name, chapters).flatMap((s) => (s.settles ?? []).map(({ item }) => item));
+  return withoutEarlyVerdicts(asList(raw).map((scene, i) => ({
     ...scene,
     id: `c${here + 1}s${from + i}`,
     ...(scene.passage !== undefined ? { passage: numberOf(scene.passage) } : {}),
@@ -463,8 +466,21 @@ function draftOf(raw, here, plan, from = 1) {
     // The items are the plan's, so that chapters written at the same time have the same ones
     ...(scene.kind === 'board' ? { board: boardName(scene.board) || `board ${here + 1}`, ...plan.boards[boardName(scene.board)] } : {}),
     beats: asList(scene.beats).filter((beat) => cleanText(beat.say)),
-  }));
+  })), ({ kind, board }) => {
+    if (kind !== 'board') return () => false;
+    const isNew = !known.has(board) && scenesOfBoard(board, plan.chapters).length > 1;
+    known.add(board);
+    const [soFar, later] = [settledIn(board, plan.chapters.slice(0, here + 1)), settledIn(board, plan.chapters.slice(here + 1))];
+    return (item) => isNew || (later.includes(item) && !soFar.includes(item));
+  });
 }
+
+/** An idea that only just came in, or whose evidence is still to come, isn't settled yet, whatever the narrator says of it */
+const withoutEarlyVerdicts = (scenes, tooEarlyIn) =>
+  scenes.map((scene) => {
+    const isTooEarly = tooEarlyIn(scene);
+    return { ...scene, beats: scene.beats.map((beat) => (beat.cues ? { ...beat, cues: asList(beat.cues).filter((c) => c.do !== 'verdict' || !isTooEarly(numberOf(c.item))) } : beat)) };
+  });
 
 /** A scene as the model writes it, as one of the film: marks become circles, and counting starts at 0 */
 function sceneOf(draft, work, here) {
@@ -531,7 +547,7 @@ const catching = (work, step, problems, scenes = []) => {
 /* ------------------------------------------------------ The narration */
 
 /** Spoken words for a scene */
-const WORDS = { title: 45, statement: 35, figure: 75, equation: 55, numbers: 35, quote: 30 };
+const WORDS = { title: 60, statement: 35, figure: 65, equation: 50, numbers: 35, quote: 30 };
 const WORDS_OF_ITEM = 22;
 
 function wordsFor(plan, { kind, board, passage: at, settles }, paper) {
@@ -556,11 +572,22 @@ function describeScene(plan, scene, isBack) {
 
 const describeFindings = (figures) => figures.map((f) => `- passage ${f.passage}: ${f.finding}${f.leadsTo ? ` Leads to: ${f.leadsTo}` : ''}`).join('\n');
 
-/** Writes what is said in the whole film, scene by scene */
-async function tell(job) {
-  const { paper, work } = job;
+/** What the narration rests on: the paper, the plan, and what was seen in the figures */
+function groundFor({ paper, work }) {
   const { plan } = work;
   const figures = [...new Set(plan.chapters.flatMap(figuresOf))];
+  return [
+    `THE PAPER\n\n${paperFor(paper, [...figures, ...figures.flatMap((at) => mentionsOf(paper, at)), ...plan.claims.flatMap((c) => c.sources.map((s) => s.segment))], TELL_LENGTH)}`,
+    `THE QUESTION\n${plan.question}`,
+    `THE CLAIMS\n${plan.claims.map((c, i) => `${i + 1}. ${c.text}`).join('\n')}`,
+    figures.length && `WHAT IS SEEN IN THE FIGURES\n${figures.map((at) => describeLook(paper, work.looks[at], at)).join('\n\n')}`,
+    plan.figures.length && `THEIR FINDINGS\n${describeFindings(plan.figures)}`,
+    plan.awkward.length && `AWKWARD RESULTS, which have to be told\n${plan.awkward.map((a) => `- passage ${a.passage}: ${a.text}`).join('\n')}`,
+  ];
+}
+
+/** The scenes of the plan as a list, with how many words each has */
+function describeScenes(paper, plan) {
   const known = new Set();
   let number = 0;
   let words = 0;
@@ -574,25 +601,146 @@ async function tell(job) {
       return `  ${++number}. (about ${length} words) ${describeScene(plan, scene, isBack)}`;
     }),
   ]);
-  const text = [
-    `THE PAPER\n\n${paperFor(paper, [...figures, ...figures.flatMap((at) => mentionsOf(paper, at)), ...plan.claims.flatMap((c) => c.sources.map((s) => s.segment))], TELL_LENGTH)}`,
-    `THE QUESTION\n${plan.question}`,
-    `THE CLAIMS\n${plan.claims.map((c, i) => `${i + 1}. ${c.text}`).join('\n')}`,
-    figures.length && `WHAT IS SEEN IN THE FIGURES\n${figures.map((at) => describeLook(paper, work.looks[at], at)).join('\n\n')}`,
-    plan.figures.length && `THEIR FINDINGS\n${describeFindings(plan.figures)}`,
-    plan.awkward.length && `AWKWARD RESULTS, which have to be told\n${plan.awkward.map((a) => `- passage ${a.passage}: ${a.text}`).join('\n')}`,
-    `THE SCENES\n${scenes.join('\n')}`,
-    `Tell it in about ${words} spoken words, all ${number} scenes.`,
+  return { scenes: scenes.join('\n'), words, number };
+}
+
+const joined = (parts) => parts.filter(Boolean).join('\n\n');
+
+/** Works out what a listener has to be told, before anything is worded */
+async function study(job) {
+  const { paper, work } = job;
+  const { scenes } = describeScenes(paper, work.plan);
+  const notes = await ask(job, STUDY, joined([...groundFor(job), `THE SCENES OF THE PLAN\n${scenes}`]), { effort: 'medium' });
+  if (!notes || typeof notes !== 'object' || !cleanText(notes.opening?.what)) throw unreadable();
+  work.notes = notes;
+}
+
+/** The notes as the narrator gets them: what was left empty is left out. With `only`, those on other figures are too. */
+function describeNotes(paper, notes, only = null) {
+  if (!notes) return '';
+  const line = (label, value) => cleanText(value) && `- ${label}: ${cleanText(value)}`;
+  const { opening = {} } = notes;
+  const figures = asList(notes.figures).flatMap((f) => {
+    const at = numberOf(f.passage);
+    if (!paper.segments[at] || (only && !only.includes(at))) return [];
+    const look = [f.look ?? []].flat().map(cleanText).filter(Boolean).join(' Then: ');
+    const lines = [line('asks', f.asks), line('to expect', f.expect), line('how to read it', f.read), line('look', look), line('found', f.found), line('but', f.but), line('means', f.means), line('next one asks', f.next)];
+    return [[`${labelOf(paper, at)}, passage ${at}`, ...lines.filter(Boolean)].join('\n')];
+  });
+  const names = asList(notes.names).flatMap(({ paper: long, say, is }) => (cleanText(say) ? [`- "${cleanText(say)}"${cleanText(long) && ` for "${cleanText(long)}"`}${cleanText(is) && `: ${cleanText(is)}`}`] : []));
+  const ideas = asList(notes.ideas).flatMap(({ item, reason }) => (cleanText(reason) ? [`- idea ${numberOf(item) || '?'}: ${cleanText(reason)}`] : []));
+  return [
+    ['The opening', line('what it is', opening.what), line('why it matters', opening.why), line('the riddle', opening.riddle)].filter(Boolean).join('\n'),
+    names.length && `What to call things\n${names.join('\n')}`,
+    ideas.length && `Why each idea could be true\n${ideas.join('\n')}`,
+    ...figures,
+    [line('where it leads', notes.preview), line('the turn', notes.turn), line('not tested', notes.untested), line('the answer', notes.answer)].filter(Boolean).join('\n'),
   ]
     .filter(Boolean)
     .join('\n\n');
-  const raw = asList((await ask(job, TELL, text, { effort: 'medium' })).scenes);
-  const told = Array.from({ length: number }, (_, i) => {
-    const scene = raw.find((s) => numberOf(s.scene) === i + 1) ?? {};
+}
+
+function toldOf(raw, number) {
+  const scenes = asList(raw.scenes);
+  return Array.from({ length: number }, (_, i) => {
+    const scene = scenes.find((s) => numberOf(s.scene) === i + 1) ?? {};
     return { heading: cleanText(scene.heading), text: cleanText(scene.text), beats: [scene.beats ?? []].flat().map((b) => cleanText(b?.say ?? b)).filter(Boolean) };
   });
+}
+
+/** Writes what is said in the whole film, scene by scene */
+async function tell(job) {
+  const { paper, work } = job;
+  const { scenes, words, number } = describeScenes(paper, work.plan);
+  const text = joined([...groundFor(job), `THE NOTES\n${describeNotes(paper, work.notes)}`, `THE SCENES\n${scenes}`, `Tell it in about ${words} spoken words, all ${number} scenes.`]);
+  const told = toldOf(await ask(job, TELL, text, { effort: 'medium' }), number);
   if (told.filter((t) => t.beats.length).length < number * 0.7) throw unreadable();
-  work.told = told;
+  Object.assign(work, { told, edited: {}, isEdited: false });
+}
+
+/** The words that tell a text from others, without their endings */
+const stemsOf = (text) => new Set((text.toLowerCase().match(/[a-z]{5,}/g) ?? []).map((w) => w.slice(0, 5)));
+/** How much of one text is in another, from 0 to 1 */
+function likeness(a, b) {
+  const [x, y] = [stemsOf(a), stemsOf(b)];
+  return x.size && y.size ? [...x].filter((stem) => y.has(stem)).length / Math.min(x.size, y.size) : 0;
+}
+
+const wordsIn = (text) => text.split(/\s+/).filter(Boolean).length;
+const LONGEST_SENTENCE = 20;
+const LONGEST_BEAT = 34;
+/** So many sentences of so few words in a row sound like a telegram */
+const SHORT_SENTENCE = 7;
+const SHORT_IN_A_ROW = 3;
+/** Words that make a noun of something that somebody does */
+const NOUNY = /\b\w{4,}(?:tions?|ments?|ity|ities|ances?|ences?)\b/gi;
+/** A figure that comes in by its plot, and not by what one wants to know */
+const PLOT_FIRST = /^(?:(?:here|now|next|in|on|this|these|the)\b\W*){1,3}(?:\w+ ){0,2}(?:plots?|maps?|curves?|figures?|graphs?|panels?|charts?|tables?|images?|diagrams?)\b/i;
+
+/** What can be counted in a narration that reads stiffly, each with the scenes it is about, counted from 1 */
+export function stiffSpots(told, kinds) {
+  const spots = [];
+  const starts = new Map();
+  const plotFirst = [];
+  told.forEach(({ beats, heading }, i) => {
+    const add = (what, k) => spots.push({ scenes: [i + 1], what: `scene ${i + 1}${k === undefined ? '' : `, beat ${k + 1}`}: ${what}` });
+    if (heading && wordsIn(heading) > 8) add(`the heading has ${wordsIn(heading)} words`);
+    beats.forEach((beat, k) => {
+      const sentences = beat.split(/(?<=[.?!])\s+/);
+      if (sentences.length >= SHORT_IN_A_ROW && sentences.every((x) => wordsIn(x) <= SHORT_SENTENCE)) add(`${sentences.length} very short sentences and no longer one, "${sentences[0]} ..."`, k);
+      for (const sentence of sentences) {
+        if (wordsIn(sentence) > LONGEST_SENTENCE) add(`a sentence of ${wordsIn(sentence)} words, "${sentence.split(' ').slice(0, 6).join(' ')} ..."`, k);
+        const nouns = [...new Set((sentence.match(NOUNY) ?? []).map((w) => w.toLowerCase()))];
+        if (nouns.length > 2) add(`${nouns.length} heavy nouns in one sentence, ${nouns.join(', ')}`, k);
+      }
+      if (wordsIn(beat) > LONGEST_BEAT) add(`${wordsIn(beat)} words are too many for one beat`, k);
+    });
+    if (kinds[i] === 'figure' && beats[0]) {
+      if (PLOT_FIRST.test(beats[0])) plotFirst.push(i + 1);
+      const start = beats[0].toLowerCase().split(/\W+/).slice(0, 2).join(' ');
+      starts.set(start, [...(starts.get(start) ?? []), i + 1]);
+    }
+  });
+  if (plotFirst.length > 2) spots.push({ scenes: plotFirst.slice(2), what: `scenes ${plotFirst.join(', ')}: the figure comes in by what it plots, and not by what one wants to know` });
+  for (const [start, scenes] of starts) if (scenes.length > 1) spots.push({ scenes: scenes.slice(1), what: `scenes ${scenes.join(', ')}: they all begin with "${start}"` });
+  return spots;
+}
+
+/** Reads a chapter as a listener would, and writes it again. A beat that the editor loses stays as it was. */
+async function edit(job, here) {
+  const { paper, work } = job;
+  const { plan } = work;
+  const chapter = plan.chapters[here];
+  const figures = figuresOf(chapter);
+  const from = scenesBefore(work, here);
+  const isOurs = (i) => i >= from && i < from + chapter.scenes.length;
+  const words = chapter.scenes.reduce((sum, scene) => sum + wordsFor(plan, scene, paper), 0);
+  const said = wordsIn(work.told.filter((_, i) => isOurs(i)).flatMap((t) => t.beats).join(' '));
+  const spots = stiffSpots(work.told, plan.chapters.flatMap((c) => c.scenes.map((s) => s.kind))).filter(({ scenes }) => scenes.some((n) => isOurs(n - 1)));
+  const kinds = plan.chapters.flatMap((c) => c.scenes.map((s) => (s.board ? `board "${plan.boards[s.board]?.heading || s.board}"` : s.passage !== undefined ? labelOf(paper, s.passage) : s.kind)));
+  const narration = work.told.map(({ heading, text, beats }, i) => [`${i + 1}. [${kinds[i]}]${heading ? ` heading: ${heading}` : ''}${text ? ` text: ${text}` : ''}`, ...beats.map((b) => `   - ${b}`)].join('\n'));
+  const text = joined([
+    `THE QUESTION\n${plan.question}`,
+    figures.length && `WHAT IS SEEN IN THE FIGURES OF THIS CHAPTER\n${figures.map((at) => describeLook(paper, work.looks[at], at)).join('\n\n')}`,
+    figures.length && `THEIR FINDINGS\n${describeFindings(plan.figures.filter((f) => figures.includes(f.passage)))}`,
+    `THE NOTES\n${describeNotes(paper, work.notes, figures)}`,
+    `THE WHOLE NARRATION\n${narration.join('\n')}`,
+    `WHAT A MACHINE COUNTED IN THIS CHAPTER\n${spots.length ? spots.map(({ what }) => `- ${what}`).join('\n') : '- nothing'}`,
+    `Rewrite chapter ${here + 1}, "${chapter.name}": ${chapter.scenes.length > 1 ? `scenes ${from + 1} to ${from + chapter.scenes.length}` : `scene ${from + 1}`}, and no other scene. This is what it says now:\n${narration.slice(from, from + chapter.scenes.length).join('\n')}\n${said > words * 1.15 ? `It has ${said} words, and about ${Math.max(words, Math.round(said * 0.8))} are enough: leave out whole thoughts that the story doesn't need, and let the rest breathe.` : `Its length is right, about ${said} words.`}`,
+  ]);
+  const raw = await ask(job, EDIT, text, { effort: 'medium' });
+  const better = toldOf(raw, work.told.length);
+  if (!better.some((t, i) => isOurs(i) && t.beats.length)) throw unreadable();
+  const all = work.told.map((t) => t.beats.join(' '));
+  work.edited[here] = better.slice(from, from + chapter.scenes.length).map((t, i) => {
+    const was = work.told[from + i];
+    // An editor that lost count tells another scene here
+    const own = likeness(t.beats.join(' '), all[from + i]);
+    const isOther = all.some((other, k) => k !== from + i && likeness(t.beats.join(' '), other) > own + 0.25);
+    return t.beats.length && !isOther ? { heading: t.heading || was.heading, text: t.text || was.text, beats: t.beats } : was;
+  });
+  // Every chapter is edited next to the first version of the others, so the new ones come in together
+  if (plan.chapters.every((_, i) => work.edited[i])) Object.assign(work, { told: plan.chapters.flatMap((_, i) => work.edited[i]), isEdited: true });
 }
 
 /* ---------------------------------------------------------- The proof */
@@ -935,7 +1083,7 @@ export function finishFilm(paper, work) {
   for (let round = 0; round < 4; round++) {
     const missing = problems.filter((p) => p.kind === 'figure' && p.where === 'film').length > 0;
     const isClean = problems.every((p) => p.kind === 'style');
-    if (isClean) return withVerdictsAsSaid(film, work);
+    if (isClean) return withoutEmptyStage(withVerdictsAsSaid(film, work));
     film = withoutFailed(film, problems, paper);
     if (round > 0 && missing) film = withCaptions(film, paper, work, leftOut);
     ({ film, problems } = checkFilm(film, paper, leftOut));
@@ -947,7 +1095,7 @@ export function finishFilm(paper, work) {
 const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth'];
 /** What a sentence says became of an idea. Those that deny it are first, since "does not hold" has "hold" in it. */
 const SAID = [
-  ['no', /\b(?:fails|(?:does|did) ?n[o’']t hold|is ruled out|finds? no support|is not supported)\b/i],
+  ['no', /\b(?:fails|(?:does|did) ?n[o’']t hold|is ruled out|finds? no support|is not supported|goes the wrong way)\b/i],
   ['partly', /\b(?:in part|partly|partially)\b/i],
   ['open', /\b(?:(?:was|were|is) not (?:tested|measured)|untested|(?:stays|remains) open)\b/i],
   ['yes', /\bholds(?: up)?\b/i],
@@ -963,21 +1111,36 @@ function withVerdictsAsSaid(film, work) {
   for (const scene of film.scenes) if (scene.kind === 'board' && scene.style === 'questions') boards.set(scene.board, [...(boards.get(scene.board) ?? []), scene]);
   const added = new Map();
   for (const [name, scenes] of boards) {
+    const [{ items }] = scenes;
     // With an item gone, "the second" may be another one
-    if (scenes.length < 2 || scenes[0].items.length !== work.plan.boards[name]?.items.length) continue;
+    if (scenes.length < 2 || items.length !== work.plan.boards[name]?.items.length) continue;
     const marked = new Set(scenes.flatMap((s) => s.beats.flatMap((b) => (b.cues ?? []).flatMap((c) => (c.do === 'verdict' ? [c.item] : [])))));
-    scenes[0].items.forEach((_, item) => {
+    const stems = items.map((item) => stemsOf(item.title));
+    items.forEach((_, item) => {
       if (marked.has(item) || scenes.some((s) => judgedWrong.includes(`${s.id}.verdict${item + 1}`))) return;
-      const named = new RegExp(`\\b${ORDINALS[item]} (?:idea|explanation|hypothesis|possibility)\\b[^.?!]*[.?!]`, 'i');
+      const ordinal = new RegExp(`\\b${ORDINALS[item]} (?:idea|explanation|hypothesis|possibility)\\b`, 'i');
+      const own = [...stems[item]].filter((stem) => stems.every((others, i) => i === item || !others.has(stem)));
       for (const beat of scenes.slice(1).flatMap((s) => s.beats)) {
-        const sentence = beat.say.match(named)?.[0];
+        const sentence = beat.say.split(/(?<=[.?!])\s+/).find((x) => ordinal.test(x) || own.some((stem) => stemsOf(x).has(stem)));
         const is = sentence && SAID.find(([, words]) => words.test(sentence))?.[0];
-        if (is) return void added.set(beat, [...(added.get(beat) ?? []), { do: 'verdict', item, is, at: sentence.split(' ').slice(0, 2).join(' ') }]);
+        if (is) return void added.set(beat, [...(added.get(beat) ?? []), { do: 'verdict', item, is, at: sentence.split(' ').slice(0, 3).join(' ') }]);
       }
     });
   }
   if (!added.size) return film;
   return { ...film, scenes: film.scenes.map((s) => ({ ...s, beats: s.beats.map((b) => (added.has(b) ? { ...b, cues: [...(b.cues ?? []), ...added.get(b)] } : b)) })) };
+}
+
+/** Numbers come in one by one, so what is said before the first of them is said while the scene before still stands */
+function withoutEmptyStage(film) {
+  const scenes = [];
+  for (const scene of film.scenes) {
+    const from = scene.beats.findIndex((b) => b.cues?.some((c) => c.do === 'show'));
+    const before = scenes.at(-1);
+    if (scene.kind !== 'numbers' || from <= 0 || !before) scenes.push(scene);
+    else scenes.splice(-1, 1, { ...before, beats: [...before.beats, ...scene.beats.slice(0, from)] }, { ...scene, beats: scene.beats.slice(from) });
+  }
+  return { ...film, scenes };
 }
 
 /** Gives every figure whose scene is gone a short one with its caption */
@@ -1004,14 +1167,16 @@ function withCaptions(film, paper, work, leftOut) {
 
 /* ----------------------------------------------------------- The steps */
 
-const DO = { plan, look, tell, write, review, mend, again: reviewAgain };
+const DO = { plan, look, study, tell, edit, write, review, mend, again: reviewAgain };
 
 /** What can be done next, all at the same time */
 export function nextTasks(work) {
   if (!work.plan) return [{ step: 'plan', doing: 'Reading the paper' }];
   const unseen = [...new Set(work.plan.chapters.flatMap(figuresOf))].filter((at) => !work.looks[at]);
   if (unseen.length) return unseen.map((at) => ({ step: 'look', at, doing: `Looking at ${work.labels[at] || 'a figure'}` }));
+  if (!work.notes) return [{ step: 'study', doing: 'Working out how to explain it' }];
   if (!work.told) return [{ step: 'tell', doing: 'Writing the story' }];
+  if (!work.isEdited) return work.plan.chapters.flatMap((c, at) => (work.edited[at] ? [] : [{ step: 'edit', at, doing: `Reading “${c.name}” aloud` }]));
   const name = (i) => `“${work.plan.chapters[i].name}”`;
   const doing = { write: 'Finding the proof for', review: 'Checking', mend: 'Correcting', again: 'Checking' };
   return work.chapters.flatMap(({ stage }, i) => (stage === 'done' ? [] : [{ step: stage, at: i, doing: `${doing[stage]} ${name(i)}` }]));
@@ -1026,13 +1191,13 @@ export function progressOf(work) {
   const figures = [...new Set(work.plan.chapters.flatMap(figuresOf))];
   const seen = figures.length ? figures.filter((at) => work.looks[at]).length / figures.length : 1;
   const written = work.chapters.reduce((sum, c) => sum + STAGES[c.stage], 0) / work.chapters.length;
-  return { done: Math.round((0.1 + 0.2 * seen + (work.told ? 0.2 : 0) + 0.48 * written) * 100) / 100, doing };
+  return { done: Math.round((0.08 + 0.15 * seen + (work.notes ? 0.12 : 0) + (work.told ? 0.12 : 0) + (work.isEdited ? 0.12 : 0) + 0.39 * written) * 100) / 100, doing };
 }
 
 const stateOf = ({ film, work }) => (work ? { film: null, progress: progressOf(work) } : { film, progress: null });
 
 /** Goes up when steps that were kept can't be gone on with any more */
-const FORMAT = 2;
+const FORMAT = 3;
 
 const newWork = (paper, model) => ({
   format: FORMAT,
@@ -1041,8 +1206,13 @@ const newWork = (paper, model) => ({
   labels: Object.fromEntries(paper.segments.flatMap((s, i) => (isPicture(s) ? [[i, s.figureLabel || 'a figure']] : []))),
   plan: null,
   looks: {},
+  /** What a listener has to be told, before it is worded */
+  notes: null,
   /** What is said, for every scene of the plan */
   told: null,
+  /** The chapters of it that were read as a listener would and written again */
+  edited: {},
+  isEdited: false,
   chapters: [],
   tries: {},
   /** What the checks found, for whoever wants to know how well the model writes */
