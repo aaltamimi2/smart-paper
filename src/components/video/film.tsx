@@ -109,6 +109,8 @@ export async function recordFilm({ paper, pictures, audioMap, theme, range, sign
     const near = [...stage.querySelectorAll<HTMLElement>('figure[data-segment], .rd-equation')].filter((el) => Number(el.dataset.segment) >= range[0] - 3 && Number(el.dataset.segment) < range[1] + 3);
     const shots = near.flatMap((el) => [...el.querySelectorAll('img')]);
     shots.forEach((img) => (img.loading = 'eager'));
+    // A font is only asked for once the text is laid out
+    stage.getBoundingClientRect();
     await Promise.all([document.fonts.ready, ...shots.map((img) => img.decode().catch(() => {}))]);
 
     const scale = window.innerWidth >= 1000 ? 1.5 : 1;

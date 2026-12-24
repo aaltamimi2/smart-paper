@@ -81,19 +81,39 @@ browserTests('Moving around', () => {
     await screen.assertVisible('playing did not bring the page to the voice');
   });
 
-  browserTest('a section of the Video view is saved as a film', async (reader) => {
+  browserTest('a section of the Video view is saved as a film, every line in its place', async (reader) => {
     const brief = (id) => {
       const paper = longPaper(id);
       return { ...paper, segments: paper.segments.map((s) => ({ ...s, estimatedDurationMs: 500 })) };
     };
     const screen = await (await reader.device({ desktop: true })).open(await reader.addPaper(brief));
     await screen.show('Video');
+    // Words drawn over each other, frame by frame. After some frames the lines break elsewhere, as when a font arrives late.
+    await screen.page.evaluate(() => {
+      window.testOverlaps = new Set();
+      let frames = 0;
+      const { fillText, clearRect } = CanvasRenderingContext2D.prototype;
+      const drawn = new WeakMap();
+      CanvasRenderingContext2D.prototype.clearRect = function (...box) {
+        drawn.set(this, []);
+        if (++frames === 5) document.querySelector('.vd-film .rd-page').style.wordSpacing = '3px';
+        return clearRect.apply(this, box);
+      };
+      CanvasRenderingContext2D.prototype.fillText = function (text, x, y) {
+        const words = drawn.get(this);
+        const right = x + this.measureText(text).width;
+        for (const w of words ?? []) if (Math.abs(w.y - y) < 8 && Math.min(w.right, right) - Math.max(w.x, x) > 6) window.testOverlaps.add(`${w.text} / ${text}`);
+        words?.push({ text, x, y, right });
+        return fillText.call(this, text, x, y);
+      };
+    });
     await screen.button('Video options').click();
     const saved = screen.page.waitForEvent('download', { timeout: 60_000 });
     await screen.page.getByRole('button', { name: 'Save this section as a video' }).click();
     const file = await (await saved).path();
     const { size } = fs.statSync(file);
     assert(size > 10_000, `the film has ${size} bytes`);
+    assert.deepEqual(await screen.page.evaluate(() => [...window.testOverlaps]), []);
   });
 
   browserTest('jumping along the timeline and back', async (reader) => {

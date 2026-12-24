@@ -284,6 +284,9 @@
   display: grid;
   gap: 4px;
 }
+.lab-strip.is-low .lab-strip-tools {
+  grid-auto-flow: column;
+}
 .rd-notice .lab-strip-tools button {
   display: grid;
   place-items: center;
