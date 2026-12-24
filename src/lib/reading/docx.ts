@@ -1,4 +1,4 @@
-import type { ReadingBlock, ReadingDocument } from './blocks.ts';
+import type { ReadingBlock, ReadingDocument, TableCells } from './blocks.ts';
 import { ommlToTex } from './ommlToTex.ts';
 import type { ZipFiles } from './zip.ts';
 
@@ -30,6 +30,29 @@ export interface WordTable {
   columns: number;
   /** Cells by the grid column they start in */
   rows: { cells: { column: number; cell: TableCell }[]; isHeader: boolean }[];
+}
+
+/** The text of some rows of a table. Their places are given as parts of the picture's height. */
+export function cellsOfWordTable(table: WordTable, rows: number[], bands: [number, number][]): TableCells | null {
+  const all = table.rows.map(() => Array<string>(table.columns).fill(''));
+  table.rows.forEach((row, r) => {
+    for (const { column, cell } of row.cells) {
+      const text = cell.lines.map((line) => line.map((run) => (run.script && run.text.trim() ? `$${run.script === 'sup' ? '^' : '_'}{${run.text.trim()}}$` : run.text)).join('')).join(' ').replace(/\s+/g, ' ').trim();
+      // A cell across the whole table names the rows below it
+      const wide = cell.colSpan >= table.columns ? 1 : cell.colSpan;
+      for (let k = r; k < Math.min(all.length, r + cell.rowSpan); k++) for (let c = column; c < Math.min(table.columns, column + wide); c++) all[k][c] = text;
+    }
+  });
+  if (!rows.some((r) => all[r].some(Boolean))) return null;
+  const marked = rows.filter((r) => table.rows[r].isHeader).length;
+  const head = Math.max(1, Math.min(marked, rows.length - 1));
+  // Several lines of headings become one, as in tables from PDFs
+  const top = all[0].map((_, c) => [...new Set(rows.slice(0, head).map((r) => all[r][c]))].filter(Boolean).join(' '));
+  return {
+    rows: [top, ...rows.slice(head).map((r) => all[r])],
+    headers: [0],
+    pageBands: [[bands[0][0], bands[head - 1][1]], ...bands.slice(head)],
+  };
 }
 
 export interface WordImage {

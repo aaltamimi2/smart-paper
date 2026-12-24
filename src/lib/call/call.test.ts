@@ -108,6 +108,16 @@ test('passages are found by their telling words, and the model sees each with it
   assert.match(paperText(paper), /\[2\] Equation 1: \$E = mc\^2\$/);
 });
 
+test('the model gets the values of tables, and of a very long paper the text comes first', () => {
+  const table = { rows: [['Lipid', 'Area'], ['POPC', '64.3']], headers: [0] };
+  const segment = { ...paper.segments[0], type: 'table' as const, figureLabel: 'Table 1', figureCaption: 'Table 1: Areas.', table };
+  assert.match(paperText({ ...paper, segments: [segment] }), /\[0\] Table 1: Areas\.[\s\S]*Lipid: POPC; Area: 64\.3/);
+  const long = { ...paper.segments[0], type: 'prose' as const, displayText: 'x'.repeat(239_800) };
+  const text = paperText({ ...paper, segments: [segment, long] });
+  assert.match(text, /look_at_figure gives them/);
+  assert.ok(text.includes(long.displayText));
+});
+
 test('an answer and its tool calls are put together from pieces cut anywhere', () => {
   const event = (delta: object) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`;
   const stream = `: OPENROUTER PROCESSING\n\n${event({ content: 'I will ' })}${event({ content: 'check.', reasoning_details: [{ type: 'x', data: '1' }] })}${event({
