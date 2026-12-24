@@ -432,7 +432,7 @@
 @media (max-width: 1080px) {
   .has-panel .vd-scroll,
   .has-panel .has-figure .vd-scroll {
-    scroll-padding: calc(var(--rd-bar) + 8px) 0 calc(var(--transport-height, 0px) + 58dvh);
+    scroll-padding: calc(var(--vd-top) + var(--float-top, 0px) + 8px) 0 calc(var(--vd-bottom) + 58dvh);
   }
   .has-panel .vd-beside,
   .has-panel .vd-subtitles {
