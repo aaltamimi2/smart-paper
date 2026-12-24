@@ -77,11 +77,11 @@ browserTests('Reading here and there', () => {
     [isDown, failures] = [true, 0];
     const refused = [];
     screen.page.on('requestfinished', (request) => {
-      if (isDown && request.url().endsWith('/progress')) refused.push(request.postDataJSON().position);
+      if (isDown && request.method() === 'PATCH' && request.url().endsWith('/progress')) refused.push(request.postDataJSON()?.position);
     });
     const next = await listenFrom(screen, 51);
     // The page has to know, not only the server
-    await until(() => refused.some((p) => p.segmentIndex === next.passage && p.word === next.word), 'the last save failed');
+    await until(() => refused.some((p) => p?.segmentIndex === next.passage && p.word === next.word), 'the last save failed');
     isDown = false;
     await screen.close();
     await reader.waitUntilSaved(paper, next);
