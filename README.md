@@ -47,6 +47,7 @@ Smart Paper runs on **Cloudflare Pages** (`smart-paper.pages.dev`) with a bundle
 npm install
 npm test
 npm run typecheck
+npm run test:browser   # needs `npx playwright install chromium` once
 npm run build        # builds Vite SPA into dist/ and bundles dist/_worker.js
 npx --yes wrangler@4 d1 execute smart-paper-db --remote --file=cloudflare/schema.sql --yes   # when schema changes
 npm run deploy          # deploys primary private site (smart-paper.pages.dev)
@@ -76,3 +77,10 @@ npm start
 
 Run `npm test` to verify access rules, Cloudflare Worker + D1 SQLite storage, archive feeds, reading scripts, and preview links. Open `http://localhost:8080`.
 
+### Browser tests
+
+`npm run test:browser` builds the app and uses it the way a reader does, on a phone and on a computer, in Chromium through Playwright. `npm run test:browser -- spot pausing` runs only those files of `test/browser`. The reading spot has the most tests: pauses at random moments, reloads, a week away, no signal, two devices, the Video view and the queue.
+
+A new feature gets its own file there, written with the helpers in `test/browser/support`. The tests run against the real Cloudflare worker with an in-memory database (`test/browser/support/server.js`). Papers are made up and every outside service is a stand-in, so no key is needed. A failed test prints a `SEED`; `SEED=<number> npm run test:browser` repeats the same random moments, and pictures of the open pages are in `test/browser/.failures`.
+
+GitHub runs these, the unit tests and the type check on every pull request and on `main` (`.github/workflows/tests.yml`). The repository is public, and so are those logs and pictures: keep real papers, keys and preview links out of the tests.

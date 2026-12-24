@@ -1,0 +1,230 @@
+// The app as it is deployed, on this machine: the build in dist/ and the real Cloudflare worker, with SQLite
+// for D1 and a Map for KV. Every outside service is a stand-in, so nothing here needs a key or reaches the network.
+
+import { AsyncLocalStorage } from 'node:async_hooks';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { createWorkerHandler } from '../../../cloudflare/worker.js';
+
+const ROOT = path.resolve(import.meta.dirname, '../../..');
+const DIST = path.join(ROOT, 'dist');
+const SAMPLE_AUDIO = path.join(ROOT, 'public/sample-audio');
+const SCHEMA = fs.readFileSync(path.join(ROOT, 'cloudflare/schema.sql'), 'utf8');
+const TYPES = {
+  '.css': 'text/css',
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.json': 'application/json',
+  '.mjs': 'text/javascript',
+  '.mp3': 'audio/mpeg',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+};
+/** Says which test a request comes from. Each has its own library and its own stand-in services. */
+export const READER_COOKIE = 'test_reader';
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The services of the test whose request is being answered */
+const current = new AsyncLocalStorage();
+
+/**
+ * What the stand-in services do for one test, which changes these while it runs:
+ * - `studio`: whether there is a recorded voice, `studioDelay`: how long it takes to answer
+ * - `hears`: what speech recognition hears, null for no recognition, or an Error for one that fails
+ * - `answers`: what the AI answers, or null for a refused key
+ * - `outside(url, options)`: answers any other address, or nothing for an archive without papers
+ * - `refuses(request, pathname)`: true makes the app's own server fail that request
+ *
+ * And what reached the server: `savedSpots`, how often a reading spot was sent, and `asked`, the messages to the AI
+ */
+function createServices() {
+  return {
+    studio: false,
+    studioDelay: 0,
+    hears: null,
+    answers: 'An answer.',
+    outside: () => undefined,
+    refuses: () => false,
+    savedSpots: 0,
+    asked: [],
+  };
+}
+
+export async function startServer() {
+  if (!fs.existsSync(path.join(DIST, 'index.html'))) throw new Error('There is no build to test. Run `npm run test:browser`, which makes one.');
+
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(SCHEMA);
+  const storage = { DB: d1(sqlite), BLOBS: kv() };
+  /** By reader */
+  const servicesOf = new Map();
+  const readerOf = (cookies) => cookies?.match(new RegExp(`${READER_COOKIE}=([\\w-]+)`))?.[1];
+  const handle = createWorkerHandler({
+    verifyAuth: async (request) => {
+      const email = `${readerOf(request.headers.get('cookie'))}@example.com`;
+      return { ok: true, user: { uid: email, email } };
+    },
+  });
+  standInForServices();
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, origin);
+      if (!/^\/(api|preview-api)\//.test(url.pathname)) return sendFile(url.pathname, res);
+
+      const body = [];
+      for await (const chunk of req) body.push(chunk);
+      const services = servicesOf.get(readerOf(req.headers.cookie));
+      if (!services) return res.writeHead(401, { 'content-type': 'application/json' }).end('{"error":"This request is from no test."}');
+      if (services.refuses(req, url.pathname)) return res.writeHead(500, { 'content-type': 'application/json' }).end('{}');
+      if (req.method === 'PATCH' && url.pathname.endsWith('/progress')) services.savedSpots++;
+      const env = {
+        ...storage,
+        ELEVENLABS_API_KEY: services.studio || services.hears !== null ? 'stand-in' : '',
+        OPENROUTER_API_KEY: 'stand-in',
+      };
+      const request = new Request(url, { method: req.method, headers: req.headers, body: body.length ? Buffer.concat(body) : undefined });
+      const response = await current.run(services, () => handle(request, env, { waitUntil() {} }));
+      res.writeHead(response.status, Object.fromEntries(response.headers));
+      if (response.body) for await (const chunk of response.body) res.write(chunk);
+      res.end();
+    } catch (err) {
+      // A page that closes in the middle of a request is part of several tests
+      if (err?.code !== 'ECONNRESET') console.error(err);
+      res.destroy();
+    }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://localhost:${server.address().port}`;
+
+  return {
+    origin,
+    /** Lets a new reader in, and answers the services that this reader has */
+    admit(reader) {
+      const services = createServices();
+      servicesOf.set(reader, services);
+      return services;
+    },
+    /** The reading spot as the library has it */
+    savedSpot(paperId) {
+      const row = sqlite.prepare('SELECT position_json, updated_at FROM papers WHERE id = ?').get(paperId);
+      const spot = row?.position_json ? JSON.parse(row.position_json) : null;
+      return { spot, updatedAt: row?.updated_at };
+    },
+    /** Makes every passage of a paper be recorded anew */
+    forgetRecordings(paperId) {
+      sqlite.prepare('DELETE FROM paper_audio WHERE paper_id = ?').run(paperId);
+    },
+    async close() {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+      sqlite.close();
+    },
+  };
+}
+
+function sendFile(pathname, res) {
+  let file = path.join(DIST, path.normalize(pathname));
+  if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, 'index.html');
+  res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' });
+  fs.createReadStream(file).pipe(res);
+}
+
+/* ------------------------------------------------------------- storage */
+
+function d1(sqlite) {
+  const statement = (sql, values = []) => ({
+    bind: (...args) => statement(sql, args),
+    first: async () => sqlite.prepare(sql).get(...values) ?? null,
+    all: async () => ({ results: sqlite.prepare(sql).all(...values) }),
+    run: async () => ({ success: true, meta: { changes: sqlite.prepare(sql).run(...values).changes } }),
+  });
+  return {
+    prepare: (sql) => statement(sql),
+    batch: async (statements) => {
+      const results = [];
+      for (const s of statements) results.push(await s.run());
+      return results;
+    },
+  };
+}
+
+function kv() {
+  const kept = new Map();
+  const read = (key, type) => {
+    const value = kept.get(key)?.value;
+    if (value === undefined) return null;
+    return type === 'arrayBuffer' ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) : value;
+  };
+  return {
+    async put(key, value, options) {
+      const copy = value instanceof ArrayBuffer ? new Uint8Array(value.slice(0)) : ArrayBuffer.isView(value) ? value.slice() : String(value);
+      kept.set(key, { value: copy, metadata: options?.metadata ?? null });
+    },
+    get: async (key, type) => read(key, type?.type ?? type),
+    getWithMetadata: async (key, type) => ({ value: read(key, type?.type ?? type), metadata: kept.get(key)?.metadata ?? null }),
+    async delete(key) {
+      kept.delete(key);
+    },
+  };
+}
+
+/* ------------------------------------------------------------ services */
+
+/** For as long as the process lives, since the server may still have searches waiting when the tests are done */
+function standInForServices() {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input, options) => {
+    const url = String(input?.url ?? input);
+    if (url.startsWith('http://localhost:')) return realFetch(input, options);
+    const services = current.getStore();
+    if (!services) return new Response('', { status: 503 });
+    if (/\/speech-to-text|\/audio\/transcriptions/.test(url)) {
+      await wait(300);
+      if (services.hears instanceof Error) return new Response('', { status: 500 });
+      return Response.json({ text: services.hears ?? '' });
+    }
+    if (/elevenlabs\.io\/.*\/with-timestamps/.test(url)) {
+      await wait(services.studioDelay);
+      return record(JSON.parse(options.body).text);
+    }
+    if (/openrouter\.ai\/.*\/chat\/completions/.test(url)) {
+      services.asked.push(JSON.parse(options.body).messages);
+      await wait(300);
+      if (services.answers === null) return Response.json({}, { status: 401 });
+      return Response.json({ choices: [{ message: { content: services.answers } }] });
+    }
+    return (await services.outside(url, options)) ?? nothingFound(url);
+  };
+}
+
+/** An archive that has no papers on the subject. Anything else is not there. */
+function nothingFound(url) {
+  if (url.startsWith('https://export.arxiv.org/api/query')) return new Response('<feed></feed>');
+  if (url.startsWith('https://huggingface.co/api/daily_papers')) return Response.json([]);
+  if (/^https:\/\/(www\.ebi\.ac\.uk|api\.crossref\.org)\//.test(url)) return Response.json({});
+  return new Response('', { status: 404 });
+}
+
+const timings = JSON.parse(fs.readFileSync(path.join(SAMPLE_AUDIO, 'timings.json'), 'utf8'));
+
+/** A recording of something else with the text spread evenly over it, in the shape ElevenLabs answers with. */
+function record(text) {
+  const clip = `seg_${text.length % 10}`;
+  const seconds = timings[clip].durationMs / 1000;
+  // Numbers are timed as said in full, as the real service does
+  const characters = text.replace(/(\d),(\d+)/g, '$1 thousand $2').split('');
+  const at = (i) => (i / characters.length) * seconds;
+  return Response.json({
+    audio_base64: fs.readFileSync(path.join(SAMPLE_AUDIO, `${clip}.mp3`)).toString('base64'),
+    normalized_alignment: {
+      characters,
+      character_start_times_seconds: characters.map((_, i) => at(i)),
+      character_end_times_seconds: characters.map((_, i) => at(i + 1)),
+    },
+  });
+}
