@@ -59,7 +59,6 @@ export function ArticleCard({ article, onAdd }: { article: FeedArticle; onAdd: (
   const [open, setOpen] = useState(false);
   const [visited, setVisited] = useState(false);
   const { papers } = useReading();
-  const { open: openHere } = useQueue();
   const owned = papers.find((p) => p.sourceRef.replace(/v\d+$/, '') === article.ref);
 
   return (
@@ -70,19 +69,7 @@ export function ArticleCard({ article, onAdd }: { article: FeedArticle; onAdd: (
           <span className="quiet">{facts(article)}</span>
         </p>
         <h3>
-          <a
-            href={pageOf(article)}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => {
-              if (article.source === 'doi' && !owned) return setVisited(true);
-              // The keys that open a link in a new tab still lead to the article's own page
-              if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-              e.preventDefault();
-              if (owned) go({ screen: 'paper', paperId: owned.id });
-              else openHere(article);
-            }}
-          >
+          <a href={pageOf(article)} target="_blank" rel="noopener noreferrer">
             <Prose text={article.title} />
           </a>
         </h3>
@@ -108,13 +95,7 @@ export function ArticleCard({ article, onAdd }: { article: FeedArticle; onAdd: (
             Open at {publisherOf(article)}
           </a>
         ) : (
-          <>
-            <AddToQueue article={article} />
-            <a className="text-btn article-owned" href={pageOf(article)} target="_blank" rel="noopener noreferrer">
-              <ExternalLink size={18} />
-              Open at {publisherOf(article)}
-            </a>
-          </>
+          <AddToQueue article={article} />
         )}
       </div>
       {visited && !owned && (

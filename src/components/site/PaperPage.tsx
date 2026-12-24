@@ -41,12 +41,6 @@ function sourceLine(paper: PaperDocument): string {
   return paper.sourceType === 'arxiv' ? `arXiv ${paper.sourceRef}` : paper.sourceRef;
 }
 
-/** Where it was published, for a paper that came from there */
-function pageOfPaper({ sourceType, sourceRef }: PaperDocument): string | null {
-  if (sourceType === 'arxiv') return `https://arxiv.org/abs/${sourceRef}`;
-  return /^PMC\d+$/i.test(sourceRef) ? `https://pmc.ncbi.nlm.nih.gov/articles/${sourceRef}/` : null;
-}
-
 const back = () => goBack({ screen: 'home' });
 
 export function PaperPage({ paper, ready, isOpening, ...rest }: PaperPageProps) {
@@ -86,7 +80,6 @@ function PaperOverview({
   onDismissError,
 }: Omit<PaperPageProps, 'paper' | 'ready'> & { paper: PaperDocument }) {
   const playback = usePaperPlayback(paper);
-  const page = pageOfPaper(paper);
   const own = usePaperPictures(pictures ? null : paper, { userId, previewToken: previewToken ?? null });
   const assets = (pictures ?? own).pictures;
   const [fullAbstract, setFullAbstract] = useState(false);
@@ -139,13 +132,13 @@ function PaperOverview({
           <ChevronLeft size={24} />
         </button>
         <span className="float-bar-end">
-          {page && (
+          {paper.sourceType === 'arxiv' && (
             <a
               className="round-btn"
-              href={page}
+              href={`https://arxiv.org/abs/${paper.sourceRef}`}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={`Open on ${paper.sourceType === 'arxiv' ? 'arXiv' : 'PubMed Central'}`}
+              aria-label="Open on arXiv"
             >
               <ExternalLink size={20} />
             </a>

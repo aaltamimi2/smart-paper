@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import type { User } from '../../lib/firebase';
-import { Plus, X } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import type { CompileProgress, PaperDocument, Shelf } from '../../types/paper';
-import { plural, searchPapers } from '../../lib/paperView';
-import { go, type Route } from '../../lib/route';
+import { searchPapers } from '../../lib/paperView';
+import { go } from '../../lib/route';
 import { shelfOf } from '../../lib/shelves';
 import { SAMPLE_PAPER } from '../../lib/samplePaper';
 import { HomeFeed, TopicSearch } from './HomeFeed';
@@ -11,20 +11,12 @@ import { ErrorNote, PageHead } from './PageHead';
 import { FeaturedPaper, PaperGrid, RailCard } from './PaperCard';
 import { useQueue } from './queue';
 
-/** Several papers that have just been added, and where they are */
-export interface AddedPapers {
-  count: number;
-  to: Route;
-}
-
 interface HomePageProps {
   papers: PaperDocument[];
   ready: boolean;
   user: User | null;
   compileProgress: CompileProgress;
   isAdding: boolean;
-  added: AddedPapers | null;
-  onDismissAdded: () => void;
   errorMessage: string | null;
   onDismissError: () => void;
   onImportArxiv: (input: string) => void;
@@ -44,7 +36,7 @@ const EYEBROWS: Record<Shelf, string> = {
 };
 
 export function HomePage(props: HomePageProps) {
-  const { papers, ready, user, compileProgress, isAdding, added, onDismissAdded, errorMessage, onDismissError, onImportArxiv, onAdd } = props;
+  const { papers, ready, user, compileProgress, isAdding, errorMessage, onDismissError, onImportArxiv, onAdd } = props;
   const [query, setQuery] = useState('');
   /** The words that new articles are being looked for with */
   const [asked, setAsked] = useState<string | null>(null);
@@ -58,24 +50,6 @@ export function HomePage(props: HomePageProps) {
       <PageHead title={user ? 'Home' : 'Listen'} query={query} onQuery={setQuery} onSearch={search} {...props} />
       {errorMessage && <ErrorNote message={errorMessage} onDismiss={onDismissError} />}
       {isAdding && <AddingCard progress={compileProgress} />}
-      {added && !isAdding && (
-        <div className="notice" role="status">
-          <span>{plural(added.count, 'paper')} added.</span>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => {
-              onDismissAdded();
-              go(added.to);
-            }}
-          >
-            Show
-          </button>
-          <button type="button" className="round-btn" onClick={onDismissAdded} aria-label="Dismiss">
-            <X size={18} />
-          </button>
-        </div>
-      )}
 
       {found && <PaperGrid papers={found} empty={`No papers in your library match “${query.trim()}”.`} />}
       {found && user && <TopicSearch words={query} asked={asked} onAsk={search} ownerId={user.uid} onAdd={onAdd} />}

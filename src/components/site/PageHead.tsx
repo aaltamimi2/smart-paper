@@ -1,6 +1,6 @@
 import type { User } from '../../lib/firebase';
 import { ArrowRight, Search, X } from 'lucide-react';
-import { plural, readArxivIds, readChemrxivLink } from '../../lib/paperView';
+import { readArxivId, readChemrxivLink } from '../../lib/paperView';
 import { ChemrxivHint } from './ChemrxivHint';
 import { QueueButton } from './queue';
 import { AccountButton } from './SiteNav';
@@ -29,8 +29,7 @@ export function PageHead({
   onSignIn,
 }: PageHeadProps) {
   const chemrxiv = readChemrxivLink(query);
-  const arxivIds = chemrxiv ? [] : readArxivIds(query);
-  const isLink = arxivIds.length > 0;
+  const arxivId = chemrxiv ? null : readArxivId(query);
   return (
     <div className="page-head">
       <div className="page-title">
@@ -45,7 +44,7 @@ export function PageHead({
         role="search"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!isLink) return onSearch?.();
+          if (!arxivId) return onSearch?.();
           onQuery('');
           onImportArxiv(query.trim());
         }}
@@ -61,15 +60,15 @@ export function PageHead({
             value={query}
             onChange={(e) => onQuery(e.target.value)}
           />
-          {query && !isLink && (
+          {query && !arxivId && (
             <button type="button" className="clear-btn" onClick={() => onQuery('')} aria-label="Clear search">
               <X size={18} />
             </button>
           )}
         </label>
-        {isLink && (
+        {arxivId && (
           <button type="submit" className="btn btn-primary">
-            Add {arxivIds.length > 1 ? plural(arxivIds.length, 'paper') : arxivIds[0]}
+            Add {arxivId}
             <ArrowRight size={18} />
           </button>
         )}
