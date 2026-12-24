@@ -40,7 +40,7 @@ import {
   fetchPreviewPapers,
   getActivePreviewToken,
 } from './lib/previewClient';
-import { ownedCopy, paperProgress, readArxivId, withoutVersion } from './lib/paperView';
+import { ownedCopy, paperProgress, readArxivId, readArxivIds, withoutVersion } from './lib/paperView';
 import { go, goBack, useRoute } from './lib/route';
 import { NoFileError } from './lib/oldTables';
 import { useOldTables } from './lib/useOldTables';
@@ -83,11 +83,12 @@ import { AuthNotice, DropAnywhere } from './components/site/Overlays';
 import { ChallengePage } from './components/site/Challenge';
 import { FinishSheet } from './components/site/FinishSheet';
 import { FinishStrip } from './components/site/FinishStrip';
-import { HomePage } from './components/site/HomePage';
+import { HomePage, type AddedPapers } from './components/site/HomePage';
 import { LibraryPage } from './components/site/LibraryPage';
 import { LibraryTrouble } from './components/site/LibraryTrouble';
 import { MiniPlayer } from './components/site/MiniPlayer';
 import { NowPlayingContext } from './components/site/nowPlaying';
+import { OpeningSheet } from './components/site/OpeningSheet';
 import { PaperPage } from './components/site/PaperPage';
 import { ProjectsPage } from './components/site/ProjectsPage';
 import { ProjectsContext } from './components/site/projects';
@@ -101,6 +102,8 @@ import { loadSampleAudio } from './lib/playback/sampleAudio';
 import { usePaperPlayer } from './lib/playback/usePaperPlayer';
 import { readingVoiceFor } from './lib/readingVoice';
 import { latestPosition } from './lib/position';
+import { forgetLeftInVideo, keepLeftInVideo, wasLeftInVideo } from './lib/leftInVideo';
+import type { Article } from './lib/feed/articles';
 import { useKeptSpot } from './lib/useKeptSpot';
 import { forgetUnsent } from './lib/unsent';
 import { useLabs } from './lib/readers/useLabs';
@@ -479,9 +482,17 @@ export function App() {
   );
   /** Starts a paper from the queue. The reading screen follows along when it shows the current one. */
   const readingId = route.screen === 'read' ? route.paperId : null;
-  // The next paper of the queue goes on in the view the last one was in. Coming back later starts with the text.
+  // A paper opens in the view it was left in, and the next one of the queue goes on in the same view.
+  // A link to a passage shows it in the text.
   const [readingView, setReadingView] = useState<PaperView>('read');
-  if (!readingId && readingView !== 'read') setReadingView('read');
+  const [wasReading, setWasReading] = useState(false);
+  if (wasReading !== Boolean(readingId)) {
+    setWasReading(Boolean(readingId));
+    if (route.screen === 'read') setReadingView(!route.at && wasLeftInVideo(route.paperId) ? 'video' : 'read');
+  }
+  useEffect(() => {
+    if (readingId) keepLeftInVideo(readingId, readingView === 'video');
+  }, [readingId, readingView]);
   const switchTo = useCallback(
     (paper: PaperDocument) => {
       startPaper(paper);
@@ -563,7 +574,7 @@ export function App() {
 
   /** The project that the paper being added goes into, and what puts it there once it is in the library */
   const addInto = useRef<string | null>(null);
-  const putInProject = useRef<(paperId: string) => void>(() => {});
+  const putInProject = useRef<(paperId: string, projectId?: string | null) => void>(() => {});
   const runCompilationPipeline = useCallback(
     async (bytes: ArrayBuffer, filename: string, sourceType: 'pdf' | 'arxiv', sourceRef: string, upload?: File) => {
       setErrorMessage(null);
@@ -723,6 +734,65 @@ export function App() {
         return null;
       }),
     [importPaper]
+  );
+  /** The article from Home that opens as soon as it is in the library */
+  const [opening, setOpening] = useState<Article | null>(null);
+  const openingRef = useRef<string | null>(null);
+  const openArticle = useCallback(
+    (article: Article) => {
+      openingRef.current = article.ref;
+      setOpening(article);
+      importPaper(article).then(
+        ({ id }) => {
+          if (openingRef.current !== article.ref) return;
+          openingRef.current = null;
+          setOpening(null);
+          go({ screen: 'paper', paperId: id });
+        },
+        // The sheet says so
+        () => {}
+      );
+    },
+    [importPaper]
+  );
+  const closeOpening = useCallback(() => {
+    openingRef.current = null;
+    setOpening(null);
+  }, []);
+
+  const [added, setAdded] = useState<AddedPapers | null>(null);
+  const addSeveral = useCallback(
+    async (ids: string[], projectId: string | null) => {
+      setErrorMessage(null);
+      setAdded(null);
+      if (!(await ensureSignedInUser())) return;
+      const failed: string[] = [];
+      for (const [i, id] of ids.entries()) {
+        setCompileProgress({
+          stage: 'reading',
+          label: `Adding paper ${i + 1} of ${ids.length}`,
+          detail: `arXiv ${id}`,
+          percent: Math.round((i / ids.length) * 100),
+        });
+        try {
+          const paper = await importPaper({ ref: id, title: `arXiv ${id}` });
+          putInProject.current(paper.id, projectId);
+        } catch {
+          failed.push(id);
+        }
+      }
+      setCompileProgress({ stage: 'idle', label: '', detail: '', percent: 0 });
+      if (failed.length < ids.length) {
+        setAdded({
+          count: ids.length - failed.length,
+          to: projectId ? { screen: 'project', projectId } : { screen: 'shelf', shelf: 'want' },
+        });
+      }
+      if (failed.length > 0) {
+        setErrorMessage(`${failed.join(', ')} could not be added. Check the ${failed.length > 1 ? 'numbers' : 'number'}, or try again in a moment.`);
+      }
+    },
+    [ensureSignedInUser, importPaper]
   );
   const handleQueueByRef = useCallback(
     (wanted: { ref: string; title: string }) => {
@@ -1011,9 +1081,9 @@ export function App() {
     setErrorMessage('That change to your project could not be saved. Check your connection and try again.')
   );
   const openProject = route.screen === 'project' ? projects.projects.find((p) => p.id === route.projectId) : undefined;
-  putInProject.current = (paperId) => {
-    const project = projects.projects.find((p) => p.id === addInto.current);
-    addInto.current = null;
+  putInProject.current = (paperId, projectId = addInto.current) => {
+    const project = projects.projects.find((p) => p.id === projectId);
+    if (projectId === addInto.current) addInto.current = null;
     if (project && !project.paperIds.includes(paperId)) projects.setPaper(project, paperId, true);
   };
 
@@ -1278,6 +1348,7 @@ export function App() {
       toggle: (paper: PaperDocument) =>
         changeQueue((q) => (q.includes(paper.id) ? dequeue(q, paper.id) : enqueue(q, paper.id))),
       addByRef: handleQueueByRef,
+      open: openArticle,
       play: playItem,
       retry: retryItem,
       remove: removeItem,
@@ -1292,6 +1363,7 @@ export function App() {
       handleQueueByRef,
       moveItem,
       nextStatus,
+      openArticle,
       own,
       playItem,
       queue,
@@ -1321,23 +1393,30 @@ export function App() {
     forgetTopics();
     forgetHeldCalls();
     forgetUnsent();
+    forgetLeftInVideo();
     go({ screen: 'home' });
     void Promise.all([forgetHeldPictures(), forgetKeptNotes(), forgetPaperTexts()]).then(signOutUser);
   }, []);
 
   const importArxiv = useCallback(
     (input: string, projectId: string | null = null) => {
+      const ids = readArxivIds(input);
+      if (ids.length > 1) {
+        goToProgress();
+        void addSeveral(ids, projectId);
+        return;
+      }
       addInto.current = projectId;
-      const owned = ownedCopy(papersRef.current, readArxivId(input) ?? input);
+      const owned = ownedCopy(papersRef.current, ids[0] ?? input);
       if (owned) {
         putInProject.current(owned.id);
         go({ screen: 'paper', paperId: owned.id });
         return;
       }
       goToProgress();
-      void handleSubmitArxiv(input);
+      void handleSubmitArxiv(ids[0] ?? input);
     },
-    [handleSubmitArxiv]
+    [addSeveral, handleSubmitArxiv]
   );
   const uploadFile = useCallback(
     (file: File, projectId: string | null = null) => {
@@ -1461,6 +1540,8 @@ export function App() {
               user={user}
               compileProgress={compileProgress}
               isAdding={isAdding}
+              added={added}
+              onDismissAdded={() => setAdded(null)}
               errorMessage={errorMessage}
               onDismissError={() => setErrorMessage(null)}
               onImportArxiv={importArxiv}
@@ -1568,6 +1649,14 @@ export function App() {
                 setAdding((list) => list.filter((p) => !p.failed));
                 changeQueue((q) => (q.some((entry) => failed.includes(entry)) ? q.filter((entry) => !failed.includes(entry)) : q));
               }}
+            />
+          )}
+          {opening && (
+            <OpeningSheet
+              article={opening}
+              adding={adding.find((p) => p.ref === opening.ref)}
+              onRetry={() => openArticle(opening)}
+              onClose={closeOpening}
             />
           )}
           {addOpen && (
