@@ -1,0 +1,197 @@
+// An open paper, as a test sees and touches it.
+
+import assert from 'node:assert/strict';
+import { longPaper } from './paper.js';
+
+const PLAY = '#play-pause-btn';
+const PASSAGES = longPaper('').segments.map((s) => s.spokenText.trim().split(/\s+/));
+
+/** Numbers the words of the long paper from its beginning */
+export function wordNumber({ passage, word }) {
+  return PASSAGES.slice(0, passage).reduce((sum, words) => sum + words.length, 0) + Math.max(0, word);
+}
+
+/** Where a text the voice was given stands in the paper. Short ones stand in several places, so the nearest one counts. */
+function findText(text, near) {
+  const words = text.split(' ');
+  const places = PASSAGES.flatMap((passage, p) =>
+    passage.flatMap((_, w) => (words.every((word, i) => word === passage[w + i]) ? [wordNumber({ passage: p, word: w })] : []))
+  );
+  assert(places.length > 0, `The voice said something that is not in the paper: ${text}`);
+  return places.reduce((best, place) => (Math.abs(place - near) < Math.abs(best - near) ? place : best));
+}
+
+export class Screen {
+  constructor(page, device) {
+    this.page = page;
+    this.device = device;
+  }
+
+  async ready() {
+    await this.page.waitForSelector(PLAY);
+    await this.page.waitForFunction(() => document.querySelector('.rd-run, .vd [data-segment]'));
+    await this.wait(400);
+  }
+
+  wait(ms) {
+    return this.page.waitForTimeout(ms);
+  }
+
+  async reload() {
+    await this.page.reload();
+    await this.ready();
+  }
+
+  close() {
+    return this.page.close();
+  }
+
+  /** The highlighted passage and the word marked in it (-1 where a passage has no marked word), and whether they can be seen */
+  spot() {
+    return this.page.evaluate(() => {
+      const word = document.querySelector('.is-word');
+      const lit = word ?? document.querySelector('.rd-run .is-now, .rd-equation.is-active');
+      const passage = lit?.closest('[data-segment]');
+      const view = document.querySelector('.rd-scroll, .vd-scroll').getBoundingClientRect();
+      const box = lit?.getBoundingClientRect();
+      return {
+        passage: passage ? Number(passage.dataset.segment) : -1,
+        word: word ? Number(word.dataset.w) : -1,
+        isVisible: Boolean(box) && box.top >= view.top && box.bottom <= innerHeight,
+      };
+    });
+  }
+
+  async assertSpot(expected, message) {
+    const { passage, word } = await this.spot();
+    assert.deepEqual({ passage, word }, { passage: expected.passage, word: expected.word }, message);
+  }
+
+  async assertVisible(message) {
+    const spot = await this.spot();
+    // Equations have no word to look for
+    assert(spot.word < 0 || spot.isVisible, message);
+  }
+
+  async isPlaying() {
+    return (await this.page.getAttribute(PLAY, 'aria-label')) === 'Pause';
+  }
+
+  async play() {
+    assert(!(await this.isPlaying()), 'It is playing already');
+    await this.page.click(PLAY);
+  }
+
+  async pause() {
+    assert(await this.isPlaying(), 'It is not playing');
+    await this.page.click(PLAY);
+  }
+
+  waitUntilStopped(timeout = 15_000) {
+    return this.page.waitForFunction((play) => document.querySelector(play)?.getAttribute('aria-label') === 'Play', PLAY, { timeout });
+  }
+
+  /** Plays from the start of a sentence, the first of its passage unless told otherwise */
+  tapSentence(passage, which = 'first') {
+    return this.page.evaluate(
+      ([passage, which]) => {
+        const sentences = [...document.querySelectorAll(`.rd-run[data-segment="${passage}"] .rd-sentence`)];
+        const sentence = sentences.at(which === 'last' ? -1 : 0);
+        sentence.scrollIntoView();
+        sentence.click();
+      },
+      [passage, which]
+    );
+  }
+
+  /** On phones the bar is one line that unfolds to all its controls */
+  async unfoldBar() {
+    const line = this.page.locator('.pb-unfold');
+    if (!(await line.count())) return;
+    await line.click();
+    await line.waitFor({ state: 'detached' });
+    await this.wait(300);
+  }
+
+  async changeSpeed() {
+    await this.unfoldBar();
+    await this.page.click('.transport-speed');
+  }
+
+  /** The button that brings the page back to the voice, in whichever place this screen has it */
+  get backToVoice() {
+    return this.page.locator('.rd-return:visible, .pb-return[aria-label="Back to the voice"]:visible');
+  }
+
+  async show(view) {
+    // The buttons fade while a video plays
+    await this.page.mouse.move(200, 300);
+    await this.page.mouse.move(210, 310);
+    await this.page.getByRole('button', { name: view, exact: true }).click();
+    await this.page.waitForSelector(view === 'Video' ? '.vd-scroll' : '.rd-scroll');
+    await this.wait(900);
+  }
+
+  /** Scrolls as a finger would, to a part of the page from 0 to 1 */
+  async scrollTo(part) {
+    await this.page.evaluate((part) => {
+      const box = document.querySelector('.rd-scroll, .vd-scroll');
+      box.dispatchEvent(new Event('touchmove'));
+      box.scrollTop = box.scrollHeight * part;
+    }, part);
+    await this.wait(400);
+  }
+
+  /** What stands at the top of the page: a block, and how far into it the top is, from 0 to 1 */
+  pageTop() {
+    return this.page.evaluate(() => {
+      const box = document.querySelector('.rd-scroll, .vd-scroll');
+      const line = box.getBoundingClientRect().top + 64;
+      const block = [...document.querySelectorAll('[data-block]')].filter((b) => b.getBoundingClientRect().top <= line).at(-1);
+      const { top, height } = block.getBoundingClientRect();
+      return { block: block.dataset.block, part: (line - top) / height, isAtEnd: box.scrollTop + box.clientHeight >= box.scrollHeight - 2 };
+    });
+  }
+
+  /** Puts the app in the background, or brings it back */
+  hide(hidden) {
+    return this.page.evaluate((hidden) => {
+      Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
+      Object.defineProperty(document, 'visibilityState', { value: hidden ? 'hidden' : 'visible', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+  }
+
+  wordsSaid() {
+    return this.page.evaluate(() => window.testSaid.length);
+  }
+
+  /** The numbers of the words the device's voice said, leaving out the first `skip`. `near` is about where it began. */
+  async said(near, skip = 0) {
+    const list = await this.page.evaluate((skip) => window.testSaid.slice(skip), skip);
+    let text = null;
+    let start = 0;
+    let last = wordNumber(near);
+    return list.map((entry) => {
+      if (entry.text !== text || entry.word === 0) {
+        text = entry.text;
+        start = findText(text, last);
+      }
+      last = start + entry.word;
+      return last;
+    });
+  }
+
+  /** Does something that starts the voice, and answers the number of the first word it says */
+  async firstWordAfter(act, near) {
+    const skip = await this.wordsSaid();
+    await act();
+    await this.page.waitForFunction((skip) => window.testSaid.length > skip, skip);
+    return (await this.said(near, skip))[0];
+  }
+
+  /** The recorded voice */
+  sound() {
+    return this.page.evaluate(() => ({ time: window.testAudio?.currentTime, voice: document.querySelector('.transport-voice')?.textContent }));
+  }
+}

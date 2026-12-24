@@ -12,6 +12,7 @@
     "start": "node server.js",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"test/*.test.js\" \"tests/**/*.test.ts\" \"src/**/*.test.ts\"",
+    "test:browser": "node scripts/test-browser.mjs",
     "lint:rules": "eslint firestore.rules"
   },
   "dependencies": {
@@ -32,6 +33,7 @@
     "katex": "^0.16.21",
     "lucide-react": "^0.475.0",
     "pdfjs-dist": "^4.10.38",
+    "playwright": "1.63.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "typescript": "^5.7.3",

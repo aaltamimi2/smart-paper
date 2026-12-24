@@ -1,0 +1,197 @@
+// What the browser tests are written with. Each test file has its own server and browser, and each test its own
+// reader, with an empty library and services of their own, so all of them can run side by side.
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { after, describe, test } from 'node:test';
+import { chromium, devices } from 'playwright';
+import { longPaper } from './paper.js';
+import { Screen } from './screen.js';
+import { READER_COOKIE, startServer } from './server.js';
+import { pretendVoice } from './voice.js';
+
+const PICTURES = path.resolve(import.meta.dirname, '../.failures');
+const WEEK_MS = 7 * 86_400_000;
+/** Claude's sandboxes have a Chromium that Playwright does not find by itself when versions differ */
+const SANDBOX_CHROMIUM = '/opt/pw-browsers/chromium';
+/** Pauses fall at random moments. The seed is printed when a test fails; SEED=<number> repeats those moments. */
+const SEED = Number(process.env.SEED) || Math.floor(Math.random() * 1e9);
+
+/** Tests of one file at a time. They mostly wait for the voice, so there can be more than the machine has cores. */
+const TOGETHER = Number(process.env.TOGETHER) || 5;
+
+const server = await startServer();
+const browser = await launch();
+after(async () => {
+  await browser.close();
+  await server.close();
+});
+
+function launch() {
+  const options = { args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] };
+  const own = fs.existsSync(chromium.executablePath());
+  return chromium.launch(own || !fs.existsSync(SANDBOX_CHROMIUM) ? options : { ...options, executablePath: SANDBOX_CHROMIUM });
+}
+
+/** The tests of one file */
+export function browserTests(subject, define) {
+  describe(subject, { concurrency: TOGETHER }, define);
+}
+
+/**
+ * A test with a reader of its own.
+ * @param {string} name
+ * @param {(reader: Reader) => Promise<void>} run
+ */
+export function browserTest(name, run) {
+  test(name, { timeout: 180_000 }, async (t) => {
+    const reader = new Reader(name);
+    try {
+      await run(reader);
+      assert.deepEqual(reader.pageErrors, [], 'errors on the page');
+    } catch (err) {
+      t.diagnostic(`SEED=${SEED}`);
+      for (const message of reader.pageErrors) t.diagnostic(`Error on the page: ${message}`);
+      await reader.takePictures(t);
+      throw err;
+    } finally {
+      await reader.leave();
+    }
+  });
+}
+
+let readers = 0;
+
+class Reader {
+  constructor(testName) {
+    this.id = `reader-${process.pid}-${++readers}`;
+    this.testName = testName;
+    /** What the services around the app do for this reader, and what reached them. See server.js. */
+    this.services = server.admit(this.id);
+    this.papers = 0;
+    this.contexts = [];
+    this.pageErrors = [];
+    this.dice = SEED + readers;
+  }
+
+  /** A whole number from `from` up to, not including, `to` */
+  random(from, to) {
+    this.dice = (this.dice * 1103515245 + 12345) % 2147483648;
+    return from + Math.floor((this.dice / 2147483648) * (to - from));
+  }
+
+  async api(pathname, { method = 'GET', body } = {}) {
+    const response = await fetch(`${server.origin}/api/${pathname}`, {
+      method,
+      headers: { 'content-type': 'application/json', cookie: `${READER_COOKIE}=${this.id}` },
+      body: body && JSON.stringify(body),
+    });
+    assert(response.ok, `${method} /api/${pathname} answered ${response.status}`);
+    return response.json();
+  }
+
+  /** Puts a paper in the library and answers its id */
+  async addPaper(make = longPaper, more) {
+    const paper = make(`${this.id}-paper-${++this.papers}`, more);
+    await this.api('papers', { method: 'POST', body: { paper } });
+    return paper.id;
+  }
+
+  /** The reading spot as the library has it */
+  savedSpot(paperId) {
+    return server.savedSpot(paperId);
+  }
+
+  /** Waits until the library has the spot that is on the screen */
+  async waitUntilSaved(paperId, { passage, word }) {
+    await until(() => {
+      const { spot } = this.savedSpot(paperId);
+      return spot?.segmentIndex === passage && spot.word === word;
+    }, `the library has passage ${passage}, word ${word}`).catch((err) => {
+      throw new Error(`${err.message}. It has ${JSON.stringify(this.savedSpot(paperId).spot)}`);
+    });
+  }
+
+  forgetRecordings(paperId) {
+    server.forgetRecordings(paperId);
+  }
+
+  /**
+   * A browser that has never been here before.
+   * @param {object} [options]
+   * @param {boolean} [options.desktop] a phone otherwise
+   * @param {boolean} [options.aWeekLater]
+   * @param {boolean} [options.reportsWords] whether the device's voice says which word it is at, as some don't
+   * @param {number} [options.slower]
+   * @param {object} [options.settings] what this browser has in Settings
+   * @param {object} [options.context] more of Playwright's context options
+   */
+  async device({ desktop = false, aWeekLater = false, reportsWords = true, slower = 1, settings, context = {} } = {}) {
+    const { defaultBrowserType: _, ...phone } = devices['iPhone 14'];
+    const device = await browser.newContext({ ...(desktop ? { viewport: { width: 1280, height: 850 } } : phone), ...context });
+    this.contexts.push(device);
+    device.setDefaultTimeout(15_000);
+    await device.addCookies([{ name: READER_COOKIE, value: this.id, url: server.origin }]);
+    await device.addInitScript(pretendVoice, { reportsWords, slower });
+    if (settings) {
+      await device.addInitScript((s) => {
+        if (location.protocol !== 'about:') localStorage.smart_paper_user_settings_v1 ??= JSON.stringify(s);
+      }, settings);
+    }
+    if (aWeekLater) await device.clock.install({ time: Date.now() + WEEK_MS });
+    // Nothing on the page may need the network
+    await device.route(
+      (url) => url.origin !== server.origin && !/^(data|blob):$/.test(url.protocol),
+      (route) => route.abort()
+    );
+    device.on('page', (page) => page.on('pageerror', (err) => this.pageErrors.push(err.message)));
+    return new Device(device);
+  }
+
+  async takePictures(t) {
+    fs.mkdirSync(PICTURES, { recursive: true });
+    const pages = this.contexts.flatMap((c) => c.pages());
+    for (const [i, page] of pages.entries()) {
+      const file = path.join(PICTURES, `${this.testName.replace(/\W+/g, '-')}-${i + 1}.png`);
+      const taken = await page.screenshot({ path: file, timeout: 5000 }).catch(() => null);
+      if (taken) t.diagnostic(`Picture: ${path.relative(process.cwd(), file)}`);
+    }
+  }
+
+  async leave() {
+    await Promise.all(this.contexts.map((c) => c.close().catch(() => {})));
+  }
+}
+
+class Device {
+  constructor(context) {
+    this.context = context;
+  }
+
+  /** Opens a screen of the app by the part of its address after the #/ */
+  async visit(route = '') {
+    const page = await this.context.newPage();
+    await page.goto(`${server.origin}/#/${route}`);
+    return page;
+  }
+
+  /** Opens a paper to read */
+  async open(paperId) {
+    const page = await this.visit(`paper/${paperId}/read`);
+    const screen = new Screen(page, this);
+    await screen.ready();
+    return screen;
+  }
+}
+
+/** Asks `look` again and again until it answers something true, and answers that. */
+export async function until(look, what, timeout = 12_000) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    const answer = await look();
+    if (answer) return answer;
+    if (Date.now() > end) throw new Error(`This never happened: ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  }
+}
