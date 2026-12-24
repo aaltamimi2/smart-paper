@@ -99,6 +99,11 @@ class Reader {
     return paper.id;
   }
 
+  /** Puts a finished film of a paper in the library */
+  async addFilm(paperId, film) {
+    server.putFilm(this.id, paperId, film);
+  }
+
   /** Puts a note on words `from` to `to` of a passage */
   async addNote(paper, note, { passage, from, to }) {
     // Note ids are unique in the whole database

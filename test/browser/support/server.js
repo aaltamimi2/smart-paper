@@ -44,9 +44,13 @@ const current = new AsyncLocalStorage();
  * - `settings`: more settings of the worker, such as where notes go
  * - `refuses(request, pathname)`: true, or a promise of it, makes the app's own server fail that request
  *
+ * - `film`: the explainer film that the AI writes, or a function that gets the paper's id and the request and gives one.
+ *   It is not checked, and comes in as many requests as `filmSteps` has texts for the progress, plus one, each taking
+ *   `filmDelay`. Without it the worker writes a film with the `answers` of the AI. `filmRefuses`: why it fails, if it does
+ *
  * And what reached the server: `savedSpots`, how often a reading spot was sent, `asked`, the messages to the AI, and
  * `recorded`, the passages that a recorded voice was asked to read, as pairs of the service and the text, and
- * `spoken`, the models that said a sentence of the AI
+ * `spoken`, the models that said a sentence of the AI, and `filmRequests`, what came with each request for a film
  */
 function createServices() {
   return {
@@ -61,10 +65,15 @@ function createServices() {
     outside: () => undefined,
     settings: {},
     refuses: () => false,
+    film: null,
+    filmSteps: ['Reading the paper', 'Looking at Figure 1', 'Writing'],
+    filmDelay: 200,
+    filmRefuses: '',
     savedSpots: 0,
     asked: [],
     recorded: [],
     spoken: [],
+    filmRequests: [],
   };
 }
 
@@ -85,6 +94,27 @@ export async function startServer() {
   });
   standInForServices();
 
+  /** Films that are being made, as the number of steps done, by paper */
+  const filmsBegun = new Map();
+  const putFilm = (reader, paperId, film) =>
+    sqlite
+      .prepare('INSERT OR REPLACE INTO paper_films (paper_id, owner_id, film_json, updated_at) VALUES (?, ?, ?, ?)')
+      .run(paperId, `${reader}@example.com`, JSON.stringify({ ...film, paperId, madeAt: Date.now() }), Date.now());
+  /** Does the next step of a film that a test has written */
+  async function nextFilmStep(reader, services, paperId, body) {
+    services.filmRequests.push(body);
+    await wait(services.filmDelay);
+    if (services.filmRefuses) return Response.json({ error: services.filmRefuses }, { status: 502 });
+    const steps = services.filmSteps;
+    const done = (filmsBegun.get(paperId) ?? 0) + 1;
+    filmsBegun.set(paperId, done);
+    if (done <= steps.length) return Response.json({ film: null, progress: { done: done / (steps.length + 1), doing: steps[Math.min(done, steps.length - 1)] } });
+    filmsBegun.delete(paperId);
+    putFilm(reader, paperId, typeof services.film === 'function' ? services.film(paperId, body) : services.film);
+    const { film_json } = sqlite.prepare('SELECT film_json FROM paper_films WHERE paper_id = ?').get(paperId);
+    return Response.json({ film: JSON.parse(film_json), progress: null });
+  }
+
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, origin);
@@ -102,8 +132,11 @@ export async function startServer() {
         OPENROUTER_API_KEY: 'stand-in',
         ...services.settings,
       };
+      const filmOf = req.method === 'POST' && services.film && url.pathname.match(/^\/api\/papers\/([^/]+)\/film$/)?.[1];
       const request = new Request(url, { method: req.method, headers: req.headers, body: body.length ? Buffer.concat(body) : undefined });
-      const response = await current.run(services, () => handle(request, env, { waitUntil() {} }));
+      const response = filmOf
+        ? await nextFilmStep(readerOf(req.headers.cookie), services, decodeURIComponent(filmOf), await request.json())
+        : await current.run(services, () => handle(request, env, { waitUntil() {} }));
       res.writeHead(response.status, Object.fromEntries(response.headers));
       if (response.body) for await (const chunk of response.body) res.write(chunk);
       res.end();
@@ -134,6 +167,7 @@ export async function startServer() {
     forgetRecordings(paperId) {
       sqlite.prepare('DELETE FROM paper_audio WHERE paper_id = ?').run(paperId);
     },
+    putFilm,
     async close() {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
