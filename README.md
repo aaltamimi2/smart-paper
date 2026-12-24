@@ -18,6 +18,7 @@ Watch any academic paper (PDF upload or arXiv link) like a YouTube-style lecture
 - **Calls** — tap the phone in the play bar and talk with the AI while the paper is read. The reading waits while either of you speaks and goes on from the same word. Questions are answered aloud from the paper's text. Thoughts become notes at the sentence that was being read. Claims and calculations are checked in the background, in open literature, the library and with code, and the results list their sources with the words they rest on. Calls are saved with the paper. They need an OpenRouter key; with an ElevenLabs key too, they use its speech recognition and voices.
 - **Projects** — group papers of the library in projects, each with all the notes and questions on its papers. Questions asked across a project draw on its papers, notes and earlier questions, and link to the passages they rest on. This needs an OpenRouter, Gemini or OpenAI key in Settings.
 - **Recommendations** — the queue never runs out: after your own picks it carries on with recent open-access papers like the ones on your shelves, from arXiv, open-access journals and Hugging Face's popular papers. Drag one among your picks to play it sooner, or remove it and it isn't offered again. A recommended paper is downloaded only when it is next and the current one has under 15 minutes left, and only its first minute of audio is made ahead of time. Their order is kept on the device. No API key is needed. A few search phrases from your papers are sent to arXiv and Europe PMC; nothing from Word files is.
+- **Notes for your coding agents** — the server sends every library project's notes, highlights and AI conversations to `projects/<name>/` in a GitHub repository, as Markdown and one `index.json`, about half a minute after a change. Nothing is set up in the app. The folder's README tells agents how to read it, that AI answers are unchecked, and how to record a check in `checks.md`, which the app never touches. `node fetch-pdfs.mjs` there downloads the papers' PDFs into `pdfs/`, which git ignores. See [Notes in git](#notes-in-git).
 - **Cross-device sync & export** — resume papers across desktop and phone, save a section or the whole paper as a 16:9 video that looks like the Video view, `.srt` captions, and YouTube chapters.
 
 ## Listening on a phone
@@ -45,6 +46,16 @@ npm run deploy:preview  # deploys token-gated agent mirror (smart-paper-preview.
 ```
 
 - **Access & security:** Cloudflare Access gates `smart-paper.pages.dev` and `*.smart-paper.pages.dev` to the allow-listed owner emails (`ALLOWED_EMAILS`), and `_worker.js` also cryptographically verifies `Cf-Access-Jwt-Assertion` / `CF_Authorization` against the Access JWKS + `CF_ACCESS_AUD`. Only `/preview-api/*` bypasses Access (enforcing 192-bit revocable read-only tokens). The companion `smart-paper-preview.pages.dev` host (`AGENT_PREVIEW_HOST=true`, `wrangler.preview.toml`) shares D1 + KV, returns a `401` lock page without an active 192-bit library token, and lets browser agents click around and test the owner's full live account view until the token is rotated or revoked from `smart-paper.pages.dev` Settings. Keys entered in **Settings** are kept only in the browser. The primary site can also hold them as encrypted Pages secrets, which the app never sends to the browser: `OPENROUTER_API_KEY` for chat and calls, and `ELEVENLABS_CALL_KEY` for speech in calls and voice notes but not for narration. The preview host holds none, so a library link can't spend credit.
+
+### Notes in git
+
+`cloudflare/notesSync.js` commits each project's notes to the repository in `wrangler.toml`: `NOTES_REPO`, `NOTES_FOLDER`, `NOTES_BRANCH` (the default branch when missing) and `NOTES_PUBLIC`. It needs one secret on the `smart-paper` Pages project, `GITHUB_NOTES_TOKEN`: a fine-grained GitHub token for that repository alone, with **Contents: Read and write**. Without it nothing is sent.
+
+- Commits are marked `[skip ci]`, and there is none when nothing changed. A failed send is tried again after ten minutes, when the app is next used.
+- Every text is checked first. One with something like a key, a token or a private link is held back whole, and email addresses are taken out. A last check of the finished files stops the send if any is left.
+- With `NOTES_PUBLIC = "true"`, Word documents stay out, and so do the notes, chats and calls about them and the questions across a project that has one. Set it to `"false"` once the repository is private: everything is then sent, and a public repository is refused.
+- A deleted note or project is taken out of the folder, but stays in git's history.
+- `fetch-pdfs.mjs` needs nothing for papers from arXiv and PubMed Central. For PDFs uploaded by hand, set `SMART_PAPER_KEY` to the library link on the computer where the agents run. Uploaded files are kept since this was added; papers from before need to be added again.
 
 ## Local Development
 
