@@ -7,21 +7,18 @@ import './notes.css';
 
 interface VoiceNoteButtonProps {
   annotations: Pick<Annotations, 'recording' | 'speak' | 'stopSpeaking'>;
-  className?: string;
-  disabled?: boolean;
 }
 
 /** Leaves a voice note at the sentence being read. The paper waits, and goes on by itself afterwards. */
-export function VoiceNoteButton({ annotations, className, disabled }: VoiceNoteButtonProps) {
+export function VoiceNoteButton({ annotations }: VoiceNoteButtonProps) {
   const { recording, speak, stopSpeaking } = annotations;
   return (
     <button
       type="button"
-      className={className}
+      className="pb-tool"
       aria-pressed={Boolean(recording)}
       aria-label={recording ? 'Finish the voice note' : 'Voice note here'}
       title={recording ? 'Finish the voice note' : 'Voice note here'}
-      disabled={disabled}
       onClick={() => (recording ? stopSpeaking() : speak())}
     >
       <MicVocal size={19} />
@@ -30,13 +27,12 @@ export function VoiceNoteButton({ annotations, className, disabled }: VoiceNoteB
 }
 
 interface VoiceNoteStripProps {
+  annotations: Pick<Annotations, 'stopSpeaking' | 'cancelSpeaking'>;
   recording: Recording;
-  onDone: () => void;
-  onCancel: () => void;
 }
 
 /** Shown while a voice note is being recorded */
-export function VoiceNoteStrip({ recording, onDone, onCancel }: VoiceNoteStripProps) {
+export function VoiceNoteStrip({ annotations, recording }: VoiceNoteStripProps) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 500);
@@ -48,10 +44,10 @@ export function VoiceNoteStrip({ recording, onDone, onCancel }: VoiceNoteStripPr
       <span className="voice-note-text">
         <strong>Your note</strong> {formatTimeMs(Math.max(0, now - recording.since))}
       </span>
-      <button type="button" className="round-btn" onClick={onCancel} aria-label="Throw this voice note away">
+      <button type="button" className="pb-tool" onClick={annotations.cancelSpeaking} aria-label="Throw this voice note away">
         <X size={18} />
       </button>
-      <button type="button" className="btn btn-primary" onClick={onDone}>
+      <button type="button" className="btn btn-primary btn-sm" onClick={annotations.stopSpeaking}>
         <Check size={16} />
         Done
       </button>

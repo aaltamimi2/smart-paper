@@ -42,6 +42,7 @@ import { go, goBack, useRoute } from './lib/route';
 import { compilePdfIntoPaper } from './lib/pdfProcessor';
 import { compileWordIntoPaper, isWordFile } from './lib/wordProcessor';
 import { forgetKeptNotes } from './lib/annotate/keptNotes';
+import { useAnnotations } from './lib/annotate/useAnnotations';
 import { forgetPaperTexts } from './lib/paperTexts';
 import { picturesThatFit } from './lib/pictureKeys';
 import { SAMPLE_PAPER } from './lib/samplePaper';
@@ -66,6 +67,7 @@ import { CallSheet } from './components/call/CallSheet';
 import { forgetHeldCalls } from './lib/call/callStore';
 import type { NoteToSave } from './lib/call/CallSession';
 import { noteHere } from './lib/reader/notes';
+import { VoiceNoteButton, VoiceNoteStrip } from './components/annotate/VoiceNote';
 import { PlayBar } from './components/playbar/PlayBar';
 import { PaperScreen } from './components/reader/PaperScreen';
 import { SettingsModal } from './components/SettingsModal';
@@ -927,6 +929,7 @@ export function App() {
   const projects = useProjects(user?.uid ?? null, () =>
     setErrorMessage('That change to your project could not be saved. Check your connection and try again.')
   );
+  const annotations = useAnnotations({ paper: route.screen === 'read' ? activePaper : null, notebook, player, voiceKeys });
 
   const handleAskQuestion = useCallback(
     async (questionText: string, askedAt: number): Promise<Exchange> => {
@@ -1213,8 +1216,8 @@ export function App() {
                 paper={activePaper}
                 pictures={pictures}
                 player={player}
+                annotations={annotations}
                 notebook={notebook}
-                voiceKeys={voiceKeys}
                 showAt={route.at}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
                 audioMap={activeAudioMap}
@@ -1246,6 +1249,14 @@ export function App() {
                   button: <CallButton className="pb-tool" />,
                   live: call.active || call.problem ? <CallPanel /> : undefined,
                 }}
+                voiceNote={
+                  annotations.enabled
+                    ? {
+                        button: <VoiceNoteButton annotations={annotations} />,
+                        live: annotations.recording && <VoiceNoteStrip annotations={annotations} recording={annotations.recording} />,
+                      }
+                    : undefined
+                }
               />
             </div>
           )}

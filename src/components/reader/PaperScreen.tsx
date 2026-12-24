@@ -4,7 +4,7 @@ import { Maximize2, Minimize2, X } from 'lucide-react';
 import type { ExchangeSource, PaperAudioRecord, PaperDocument, PaperNote } from '../../types/paper';
 import { placeKey, spokenWordAt } from '../../lib/reader/notes';
 import { go } from '../../lib/route';
-import { useAnnotations } from '../../lib/annotate/useAnnotations';
+import type { Annotations } from '../../lib/annotate/useAnnotations';
 import type { NoteDraft, PaperNotebook } from '../../lib/useNotebook';
 import type { NotesOnPage } from '../annotate/PaperNotes';
 import type { PaperPictures } from '../../lib/usePaperPictures';
@@ -22,15 +22,14 @@ interface PaperScreenProps {
   player: PaperPlayer;
   panel: Omit<ComponentProps<typeof CompanionDrawer>, 'paper' | 'assets' | 'outline' | 'onClose' | 'notebook' | 'onNote' | 'onShow' | 'spot'>;
   notebook: PaperNotebook;
-  /** The reader's keys for turning speech into text */
-  voiceKeys: Record<string, string>;
+  annotations: Annotations;
   /** A passage to show first, from a link to it */
   showAt?: string;
   onBack: () => void;
 }
 
 /** An open paper: the full text by default, or the video, with contents and notes beside it. */
-export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook, voiceKeys, showAt, onBack }: PaperScreenProps) {
+export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook, annotations, showAt, onBack }: PaperScreenProps) {
   const [view, setView] = useState<PaperView>('read');
   // The video starts with the whole screen to itself
   const [panelOpen, setPanelOpen] = useState(() => ({ read: window.matchMedia(WIDE_SCREEN).matches, video: false }));
@@ -43,7 +42,6 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook
   const isVideo = view === 'video';
   const showPanel = (open: boolean) => setPanelOpen((now) => ({ ...now, [view]: open }));
 
-  const annotations = useAnnotations({ paper, notebook, player, voiceKeys });
   const { notes, write, notice, dismissNotice } = annotations;
   const [visit, setVisit] = useState<{ at: string } | null>(null);
   const show = useCallback((at: string) => {
