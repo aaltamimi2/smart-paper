@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { auth } from './firebase';
 import { getActivePreviewToken, previewAssetImageUrl } from './previewClient';
 import { SAMPLE_PAPER_ASSETS } from './samplePaper';
@@ -10,95 +10,35 @@ export interface PaperCover {
   url: string;
 }
 
-const loaded = new Map<string, Promise<PaperCover | null>>();
+const FIRST_PAGE = 'page_1';
 
 function coverKeys(paper: PaperDocument): string[] {
-  const figures = paper.segments
-    .filter((s) => s.type === 'figure' && s.assetKey && !s.assetKey.startsWith('page_'))
-    .map((s) => s.assetKey as string);
-  return [...figures.slice(0, 1), 'page_1'];
-}
-
-function toCover(asset: PaperAssetRecord): PaperCover {
-  return { kind: asset.kind === 'page' ? 'page' : 'figure', url: asset.dataUrl };
+  const figure = paper.segments.find((s) => s.type === 'figure' && s.assetKey && !s.assetKey.startsWith('page_'));
+  return figure?.assetKey ? [figure.assetKey, FIRST_PAGE] : [FIRST_PAGE];
 }
 
 export function pickCover(
   paper: PaperDocument,
   assets: Record<string, PaperAssetRecord>
 ): PaperCover | null {
-  const key = coverKeys(paper).find((k) => assets[k]);
-  return key ? toCover(assets[key]) : null;
+  const asset = assets[coverKeys(paper).find((k) => assets[k]) ?? ''];
+  return asset ? { kind: asset.kind === 'page' ? 'page' : 'figure', url: asset.dataUrl } : null;
 }
 
-async function fetchCover(paper: PaperDocument): Promise<PaperCover | null> {
-  const ownerId = auth.currentUser?.uid;
-  if (ownerId) {
-    for (const assetKey of coverKeys(paper)) {
-      const url = `/api/papers/${encodeURIComponent(paper.id)}/assets/${encodeURIComponent(assetKey)}`;
-      try {
-        const resp = await fetch(url, { method: 'HEAD', credentials: 'same-origin' });
-        if (resp.ok) {
-          return { kind: assetKey === 'page_1' ? 'page' : 'figure', url };
-        }
-      } catch {
-        // try next fallback key
-      }
-    }
-    return null;
-  }
-
+function savedCover(paper: PaperDocument, assetKey: string): PaperCover | null {
   const token = getActivePreviewToken();
-  if (!token) return null;
-  for (const assetKey of coverKeys(paper)) {
-    const url = previewAssetImageUrl(token, paper.id, assetKey);
-    try {
-      const resp = await fetch(url, { method: 'HEAD' });
-      if (resp.ok) {
-        return { kind: assetKey === 'page_1' ? 'page' : 'figure', url };
-      }
-    } catch {
-      // try next fallback key
-    }
-  }
-  return null;
+  const url = auth.currentUser
+    ? `/api/papers/${encodeURIComponent(paper.id)}/assets/${encodeURIComponent(assetKey)}`
+    : token && previewAssetImageUrl(token, paper.id, assetKey);
+  return url ? { kind: assetKey === FIRST_PAGE ? 'page' : 'figure', url } : null;
 }
 
-/** Covers of a deleted paper must not stay cached in memory after deletion or sign-out. */
-export function forgetCover(paperId: string): void {
-  loaded.delete(paperId);
-}
-
-export function forgetAllCovers(): void {
-  loaded.clear();
-}
-
-export function useCover(paper: PaperDocument): PaperCover | null {
-  const [cover, setCover] = useState<PaperCover | null>(() =>
-    paper.isSample ? pickCover(paper, SAMPLE_PAPER_ASSETS) : null
-  );
-  useEffect(() => {
-    if (paper.isSample) {
-      setCover(pickCover(paper, SAMPLE_PAPER_ASSETS));
-      return;
-    }
-    let current = true;
-    let task = loaded.get(paper.id);
-    if (!task) {
-      task = fetchCover(paper).catch(() => null);
-      loaded.set(paper.id, task);
-      // An asset may still be uploading, so a miss is tried again next time.
-      void task.then((found) => {
-        if (!found) loaded.delete(paper.id);
-      });
-    }
-    void task.then((found) => {
-      if (current) setCover(found);
-    });
-    return () => {
-      current = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paper.id]);
-  return cover;
+/** The cover to show, and what to call when its picture turns out to be missing. */
+export function useCover(paper: PaperDocument): [PaperCover | null, () => void] {
+  const [missing, setMissing] = useState({ paperId: paper.id, count: 0 });
+  const count = missing.paperId === paper.id ? missing.count : 0;
+  const onMissing = useCallback(() => setMissing({ paperId: paper.id, count: count + 1 }), [count, paper.id]);
+  if (paper.isSample) return [pickCover(paper, SAMPLE_PAPER_ASSETS), onMissing];
+  const key = coverKeys(paper)[count];
+  return [key ? savedCover(paper, key) : null, onMissing];
 }
