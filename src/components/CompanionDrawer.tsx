@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookText, MessageSquare, Send, Sigma, X } from 'lucide-react';
-import type { PaperAssetRecord, PaperDocument } from '../types/paper';
+import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../types/paper';
 import { hasPages } from '../lib/paperView';
 import {
   formatTimeMs,
   renderDisplayEquationHtml,
   renderInlineSymbolHtml,
+  renderProseWithInlineMath,
 } from '../lib/mathSpeech';
 
 interface CompanionDrawerProps {
@@ -30,6 +31,21 @@ interface QaMessage {
   text: string;
 }
 
+const rowTexts = new WeakMap<PaperSegment, string>();
+
+/** A row's words with their formulas set as math. Kept, because every row is drawn again as the voice moves on. */
+function rowText(seg: PaperSegment): string {
+  let html = rowTexts.get(seg);
+  if (html === undefined) {
+    const isVisual = seg.type === 'figure' || seg.type === 'table';
+    html = renderProseWithInlineMath(
+      seg.type === 'equation' ? seg.spokenText : (isVisual && seg.figureCaption) || seg.displayText
+    );
+    rowTexts.set(seg, html);
+  }
+  return html;
+}
+
 export function CompanionDrawer({
   paper,
   assets,
@@ -43,6 +59,7 @@ export function CompanionDrawer({
 }: CompanionDrawerProps) {
   const [tab, setTab] = useState<DrawerTab>('script');
   const [filter, setFilter] = useState<ScriptFilter>('all');
+  const hasSymbols = paper.symbolRegistry.length > 0;
   const [question, setQuestion] = useState('');
   const [asking, setAsking] = useState(false);
   const [messages, setMessages] = useState<QaMessage[]>([]);
@@ -50,10 +67,10 @@ export function CompanionDrawer({
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (highlightedSymbol) {
+    if (highlightedSymbol && hasSymbols) {
       setTab('symbols');
     }
-  }, [highlightedSymbol]);
+  }, [hasSymbols, highlightedSymbol]);
 
   useEffect(() => {
     const row = activeRowRef.current;
@@ -131,7 +148,7 @@ export function CompanionDrawer({
 
   return (
     <aside className="companion-panel" aria-label="Paper read-along, symbols, and Q&A">
-      <div className="companion-tabs" role="tablist" style={onClose && { gridTemplateColumns: 'repeat(3, 1fr) auto' }}>
+      <div className="companion-tabs" role="tablist" style={{ gridTemplateColumns: `repeat(${hasSymbols ? 3 : 2}, 1fr)${onClose ? ' auto' : ''}` }}>
         <button
           type="button"
           role="tab"
@@ -142,16 +159,18 @@ export function CompanionDrawer({
           <BookText size={15} />
           <span>{outline ? 'Contents' : 'Read Along'}</span>
         </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'symbols'}
-          className={`companion-tab ${tab === 'symbols' ? 'active' : ''}`}
-          onClick={() => setTab('symbols')}
-        >
-          <Sigma size={15} />
-          <span>Symbols ({paper.symbolRegistry.length})</span>
-        </button>
+        {hasSymbols && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'symbols'}
+            className={`companion-tab ${tab === 'symbols' ? 'active' : ''}`}
+            onClick={() => setTab('symbols')}
+          >
+            <Sigma size={15} />
+            <span>Symbols ({paper.symbolRegistry.length})</span>
+          </button>
+        )}
         <button
           type="button"
           role="tab"
@@ -160,7 +179,7 @@ export function CompanionDrawer({
           onClick={() => setTab('ask')}
         >
           <MessageSquare size={15} />
-          <span>Raise Hand</span>
+          <span>Ask</span>
         </button>
         {onClose && (
           <button type="button" className="companion-tab" onClick={onClose} aria-label="Close panel">
@@ -223,26 +242,28 @@ export function CompanionDrawer({
                           {segmentTimestamps[idx]}
                           {hasPages(paper) && ` · p.${seg.pageNumber}`}
                         </span>
-                        <span
-                          className={`chip ${
-                            seg.type === 'equation'
-                              ? 'chip-amber'
-                              : seg.type === 'figure' || seg.type === 'table'
-                                ? 'chip-sage'
-                                : ''
-                          }`}
-                          style={{ padding: '1px 6px', fontSize: '0.68rem' }}
-                        >
-                          {seg.type === 'equation'
-                            ? seg.equationLabel || 'Eq'
-                            : seg.type === 'figure'
-                              ? seg.figureLabel || 'Fig'
-                              : seg.type === 'table'
-                                ? seg.figureLabel || 'Table'
-                                : seg.type === 'heading'
-                                  ? 'Section'
-                                  : 'Verbatim'}
-                        </span>
+                        {!(outline && seg.type === 'heading') && (
+                          <span
+                            className={`chip ${
+                              seg.type === 'equation'
+                                ? 'chip-amber'
+                                : seg.type === 'figure' || seg.type === 'table'
+                                  ? 'chip-sage'
+                                  : ''
+                            }`}
+                            style={{ padding: '1px 6px', fontSize: '0.68rem' }}
+                          >
+                            {seg.type === 'equation'
+                              ? seg.equationLabel || 'Eq'
+                              : seg.type === 'figure'
+                                ? seg.figureLabel || 'Fig'
+                                : seg.type === 'table'
+                                  ? seg.figureLabel || 'Table'
+                                  : seg.type === 'heading'
+                                    ? 'Section'
+                                    : 'Verbatim'}
+                          </span>
+                        )}
                       </div>
 
                       {figAsset && (
@@ -260,13 +281,7 @@ export function CompanionDrawer({
                         />
                       )}
 
-                      <div className="segment-row-text">
-                        {seg.type === 'figure' || seg.type === 'table'
-                          ? seg.figureCaption || seg.displayText
-                          : seg.type === 'equation'
-                            ? seg.spokenText
-                            : seg.displayText}
-                      </div>
+                      <div className="segment-row-text" dangerouslySetInnerHTML={{ __html: rowText(seg) }} />
                     </button>
                   </div>
                 );
@@ -278,13 +293,7 @@ export function CompanionDrawer({
 
       {tab === 'symbols' && (
         <div className="companion-scroll">
-          {paper.symbolRegistry.length === 0 ? (
-            <p style={{ padding: 14, fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
-              No dedicated mathematical symbol glossary was extracted for this paper yet. Add a
-              Gemini or OpenAI key in Settings to extract full symbol tables automatically.
-            </p>
-          ) : (
-            paper.symbolRegistry.map((sym) => {
+          {paper.symbolRegistry.map((sym) => {
               const isFocus = highlightedSymbol === sym.symbol;
               const firstSegIdx = paper.segments.findIndex(
                 (s) =>
@@ -325,8 +334,7 @@ export function CompanionDrawer({
                   )}
                 </div>
               );
-            })
-          )}
+            })}
         </div>
       )}
 

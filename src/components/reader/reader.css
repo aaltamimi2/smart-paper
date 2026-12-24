@@ -172,6 +172,16 @@
   background: var(--rd-paper);
   color: var(--rd-ink);
 }
+/* The text fades out before it reaches the floating controls */
+.rd-frame::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  height: calc(var(--rd-bar) + 12px);
+  background: linear-gradient(var(--rd-paper) 78%, transparent);
+  pointer-events: none;
+}
 .rd-scroll {
   position: relative;
   height: 100%;
@@ -187,6 +197,10 @@
 }
 .rd-page .katex {
   font-size: 1em;
+}
+/* Punctuation that stays with a formula keeps the look of the text */
+.rd-glued {
+  font: 500 1em 'CMU Serif', 'Latin Modern Roman', Georgia, serif;
 }
 
 .rd-front {
