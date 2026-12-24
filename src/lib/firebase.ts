@@ -6,11 +6,31 @@ import {
   signOut as firebaseSignOut,
   type User,
 } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import {
+  clearIndexedDbPersistence,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  terminate,
+} from 'firebase/firestore';
+import { getFirestore as getPlainFirestore } from 'firebase/firestore/lite';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+/**
+ * The library stays on the device too: it opens without a connection, and papers that have not
+ * changed are not always read from the database again.
+ */
+export const db = initializeFirestore(
+  app,
+  { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) },
+  firebaseConfig.firestoreDatabaseId
+);
+/**
+ * Single requests that answer or fail at once. `db` instead waits and tries again without saying so,
+ * for example when the free daily allowance is used up.
+ */
+export const plainDb = getPlainFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
 export enum OperationType {
@@ -131,4 +151,10 @@ export async function signInWithGoogle(): Promise<SignInResult> {
 
 export async function signOutUser(): Promise<void> {
   await firebaseSignOut(auth);
+}
+
+/** Takes the library off this device. The page has to be loaded again before `db` can be used. */
+export async function forgetLibrary(): Promise<void> {
+  await terminate(db);
+  await clearIndexedDbPersistence(db);
 }

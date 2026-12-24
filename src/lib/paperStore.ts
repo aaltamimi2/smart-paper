@@ -11,7 +11,11 @@ import {
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { doc as plainDoc, getDoc as getPlainDoc, setDoc as setPlainDoc } from 'firebase/firestore/lite';
+import { db, handleFirestoreError, OperationType, plainDb } from './firebase';
+import { allKeys, pictureId } from './pictureKeys';
+import { ALLOWANCE_MESSAGE, forgetPictures, savePictures } from './pictures';
+import type { ReadingPositions } from './positions';
 import type {
   PaperAssetRecord,
   PaperAudioRecord,
@@ -25,6 +29,7 @@ const AUDIO_COL = 'paper_audio';
 const GOALS_COL = 'reading_goals';
 const QUEUES_COL = 'queues';
 const TOPICS_COL = 'followed_topics';
+const PROGRESS_COL = 'reading_progress';
 
 // Light browser IndexedDB cache for instant offline/mobile audio replay
 const IDB_NAME = 'smart_paper_audio_cache_v1';
@@ -80,6 +85,15 @@ export async function setCachedAudioLocal(cacheKey: string, record: PaperAudioRe
   });
 }
 
+/** `db` shows what this device has when it gets no answer, so the reason has to be asked for. */
+async function checkDatabase(ownerId: string, onError?: (message: string) => void): Promise<void> {
+  try {
+    await getPlainDoc(plainDoc(plainDb, PROGRESS_COL, ownerId));
+  } catch (err) {
+    if ((err as { code?: string }).code === 'resource-exhausted') onError?.(ALLOWANCE_MESSAGE);
+  }
+}
+
 export function subscribeUserPapers(
   ownerId: string,
   onChange: (papers: PaperDocument[]) => void,
@@ -94,8 +108,8 @@ export function subscribeUserPapers(
         const data = docSnap.data() as Omit<PaperDocument, 'id'>;
         items.push({ ...data, id: docSnap.id });
       });
-      items.sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
       onChange(items);
+      if (snap.metadata.fromCache) void checkDatabase(ownerId, onError);
     },
     (err) => {
       if (onError) {
@@ -135,92 +149,36 @@ export async function saveCompiledPaper(
   if (tooLarge()) docBody.segments = docBody.segments.map(({ referencedFigureCaption: _copy, ...s }) => s);
   if (tooLarge()) delete docBody.unread;
   try {
-    await setDoc(doc(db, PAPERS_COL, paper.id), docBody);
+    await setPlainDoc(plainDoc(plainDb, PAPERS_COL, paper.id), docBody);
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, paperPath);
   }
-
-  const saveAsset = async (asset: PaperAssetRecord) => {
-    if (!asset.dataUrl || asset.dataUrl.length > 740_000) return;
-    const assetDocId = `${paper.id}__${asset.assetKey}`.replace(/[^a-zA-Z0-9_-]/g, '_');
-    const payload = withoutUndefined<Omit<PaperAssetRecord, 'id'>>({
-      ownerId: paper.ownerId,
-      paperId: paper.id,
-      assetKey: asset.assetKey,
-      kind: asset.kind,
-      pageNumber: asset.pageNumber,
-      dataUrl: asset.dataUrl,
-      width: Math.min(4096, Math.max(1, Math.round(asset.width || 1))),
-      height: Math.min(4096, Math.max(1, Math.round(asset.height || 1))),
-      createdAt: asset.createdAt || Date.now(),
-    });
-    try {
-      await setDoc(doc(db, ASSETS_COL, assetDocId), payload);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `${ASSETS_COL}/${assetDocId}`);
-    }
-  };
-  // A few at a time: one by one is slow, all at once floods a phone connection
-  const queue = [...assets];
-  await Promise.all(
-    Array.from({ length: 5 }, async () => {
-      for (let next = queue.shift(); next; next = queue.shift()) await saveAsset(next);
-    })
-  );
+  await savePictures(assets);
 }
 
-export async function loadPaperAssets(
-  ownerId: string,
-  paperId: string
-): Promise<Record<string, PaperAssetRecord>> {
-  const q = query(
-    collection(db, ASSETS_COL),
-    where('ownerId', '==', ownerId),
-    where('paperId', '==', paperId)
-  );
-  try {
-    const snap = await getDocs(q);
-    const map: Record<string, PaperAssetRecord> = {};
-    snap.forEach((d) => {
-      const rec = d.data() as PaperAssetRecord;
-      map[rec.assetKey] = { ...rec, id: d.id };
-    });
-    return map;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, ASSETS_COL);
-  }
-}
+const audioId = (paperId: string, segmentId: string, voiceId: string, modelId: string) =>
+  `${paperId}__${segmentId}__${voiceId}__${modelId}`.replace(/[^a-zA-Z0-9_-]/g, '_');
 
-export async function loadPaperAudioMap(
-  ownerId: string,
+/** One passage's audio that was made on any of the reader's devices, or null. */
+export async function loadPaperAudio(
   paperId: string,
-  voiceId: string
-): Promise<Record<string, PaperAudioRecord>> {
-  const q = query(
-    collection(db, AUDIO_COL),
-    where('ownerId', '==', ownerId),
-    where('paperId', '==', paperId)
-  );
+  segmentId: string,
+  voiceId: string,
+  modelId: string
+): Promise<PaperAudioRecord | null> {
   try {
-    const snap = await getDocs(q);
-    const map: Record<string, PaperAudioRecord> = {};
-    snap.forEach((d) => {
-      const rec = d.data() as PaperAudioRecord;
-      if (rec.voiceId === voiceId) {
-        map[rec.segmentId] = { ...rec, id: d.id };
-      }
-    });
-    return map;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, AUDIO_COL);
+    const found = await getPlainDoc(
+      plainDoc(plainDb, AUDIO_COL, audioId(paperId, segmentId, voiceId, modelId))
+    );
+    return found.exists() ? (found.data() as PaperAudioRecord) : null;
+  } catch {
+    // The rules also refuse audio that does not exist. In every case, it can be made again.
+    return null;
   }
 }
 
 export async function savePaperAudioChunk(record: PaperAudioRecord): Promise<void> {
-  const safeId = `${record.paperId}__${record.segmentId}__${record.voiceId}__${record.modelId}`.replace(
-    /[^a-zA-Z0-9_-]/g,
-    '_'
-  );
+  const safeId = audioId(record.paperId, record.segmentId, record.voiceId, record.modelId);
   const path = `${AUDIO_COL}/${safeId}`;
   // Stay safely beneath Firestore's 1 MiB document size cap
   if (record.audioBase64.length > 760_000) {
@@ -236,19 +194,31 @@ export async function savePaperAudioChunk(record: PaperAudioRecord): Promise<voi
   }
 }
 
-export async function updatePaperProgress(
+export function subscribeProgress(
+  ownerId: string,
+  onChange: (positions: ReadingPositions) => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, PROGRESS_COL, ownerId),
+    (snap) => onChange(snap.data()?.papers ?? {}),
+    (err) => console.error('Reading positions could not be loaded', err)
+  );
+}
+
+export async function saveProgress(
+  ownerId: string,
   paperId: string,
-  progressSegmentIndex: number,
-  previousUpdatedAt = 0
+  index: number,
+  at: number
 ): Promise<void> {
-  const path = `${PAPERS_COL}/${paperId}`;
   try {
-    await updateDoc(doc(db, PAPERS_COL, paperId), {
-      progressSegmentIndex,
-      updatedAt: Math.max(Date.now(), previousUpdatedAt),
-    });
+    await setDoc(
+      doc(db, PROGRESS_COL, ownerId),
+      { ownerId, papers: { [paperId]: { index, at } }, updatedAt: at },
+      { merge: true }
+    );
   } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
+    handleFirestoreError(err, OperationType.WRITE, `${PROGRESS_COL}/${ownerId}`);
   }
 }
 
@@ -334,16 +304,17 @@ export async function saveTopics(ownerId: string, topics: string[]): Promise<voi
   }
 }
 
-export async function deletePaperCascade(ownerId: string, paperId: string): Promise<void> {
+export async function deletePaperCascade(ownerId: string, paper: PaperDocument): Promise<void> {
+  const paperId = paper.id;
   try {
-    const assetSnap = await getDocs(
-      query(
-        collection(db, ASSETS_COL),
-        where('ownerId', '==', ownerId),
-        where('paperId', '==', paperId)
+    // By name, because finding them would read every picture. The rules refuse to delete one that
+    // does not exist, which does no harm here.
+    await Promise.all(
+      allKeys(paper).map((key) =>
+        deleteDoc(doc(db, ASSETS_COL, pictureId(paperId, key))).catch(() => {})
       )
     );
-    await Promise.all(assetSnap.docs.map((d) => deleteDoc(d.ref)));
+    forgetPictures(paperId);
 
     const audioSnap = await getDocs(
       query(
@@ -355,6 +326,11 @@ export async function deletePaperCascade(ownerId: string, paperId: string): Prom
     await Promise.all(audioSnap.docs.map((d) => deleteDoc(d.ref)));
 
     await deleteDoc(doc(db, PAPERS_COL, paperId));
+    await setDoc(
+      doc(db, PROGRESS_COL, ownerId),
+      { ownerId, papers: { [paperId]: deleteField() }, updatedAt: Date.now() },
+      { merge: true }
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `${PAPERS_COL}/${paperId}`);
   }

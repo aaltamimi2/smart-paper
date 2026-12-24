@@ -87,7 +87,7 @@ const apiComputeLimiter = createRateLimiter({ name: 'compile-ask', maxPerMinute:
 // The home page asks once for each followed topic and each figure, so it has an allowance of its own
 const feedLimiter = createRateLimiter({ name: 'feed', maxPerMinute: 120, maxPerDay: 3000 });
 const apiTtsLimiter = createRateLimiter({ name: 'tts', maxPerMinute: 60, maxPerDay: 600 });
-const previewReadLimiter = createRateLimiter({ name: 'preview-read', maxPerMinute: 120, maxPerDay: 3000 });
+const previewReadLimiter = createRateLimiter({ name: 'preview-read', maxPerMinute: 400, maxPerDay: 6000 });
 
 // Verify Firebase Auth ID tokens cryptographically AND restrict to allowlisted verified owner email(s)
 async function requireAuth(req, res, next) {

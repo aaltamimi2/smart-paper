@@ -4,12 +4,11 @@ import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/
 import { auth } from '../../lib/firebase';
 import { pickCover } from '../../lib/covers';
 import { renderProseWithInlineMath } from '../../lib/mathSpeech';
-import { loadPaperAssets } from '../../lib/paperStore';
-import { createOrRotatePreviewLink, fetchPreviewPaperAssets } from '../../lib/previewClient';
+import { createOrRotatePreviewLink } from '../../lib/previewClient';
 import { countKinds, durationBetween, formatListenTime, hasPages, plural } from '../../lib/paperView';
 import { go, goBack } from '../../lib/route';
 import { datesLine, shelfLabel, shelfOf } from '../../lib/shelves';
-import { SAMPLE_PAPER_ASSETS } from '../../lib/samplePaper';
+import { usePaperPictures, type PaperPictures } from '../../lib/usePaperPictures';
 import { CoverImage, FitMath } from './Cover';
 import { usePaperPlayback } from './nowPlaying';
 import { ErrorNote } from './PageHead';
@@ -23,8 +22,9 @@ import { PaperTrack } from './PaperTrack';
 interface PaperPageProps {
   paper: PaperDocument | null;
   ready: boolean;
-  /** The figures, when this paper is already open */
-  assets: Record<string, PaperAssetRecord> | null;
+  userId: string | null;
+  /** The pictures of this paper if it is the one that is open for reading */
+  pictures: PaperPictures | null;
   previewToken?: string | null;
   isPreview?: boolean;
   onDelete: (paper: PaperDocument) => void;
@@ -39,8 +39,8 @@ function sourceLine(paper: PaperDocument): string {
 
 const back = () => goBack({ screen: 'home' });
 
-export function PaperPage({ paper, ready, assets, ...rest }: PaperPageProps) {
-  if (paper) return <PaperOverview key={paper.id} paper={paper} openAssets={assets} {...rest} />;
+export function PaperPage({ paper, ready, ...rest }: PaperPageProps) {
+  if (paper) return <PaperOverview key={paper.id} paper={paper} {...rest} />;
   return (
     <main className="page">
       <div className="float-bar">
@@ -63,51 +63,19 @@ export function PaperPage({ paper, ready, assets, ...rest }: PaperPageProps) {
   );
 }
 
-function useAssets(
-  paper: PaperDocument,
-  openAssets: Record<string, PaperAssetRecord> | null,
-  previewToken?: string | null
-) {
-  const [loaded, setLoaded] = useState<Record<string, PaperAssetRecord>>({});
-  const open = openAssets && Object.keys(openAssets).length > 0 ? openAssets : null;
-  const needed = !open && !paper.isSample;
-  useEffect(() => {
-    if (!needed) return;
-    const ownerId = auth.currentUser?.uid;
-    let current = true;
-    if (ownerId) {
-      loadPaperAssets(ownerId, paper.id).then(
-        (found) => current && setLoaded(found),
-        () => {} // The page still works without its pictures.
-      );
-    } else if (previewToken) {
-      fetchPreviewPaperAssets(previewToken, paper.id).then(
-        (found) => current && setLoaded(found),
-        () => {}
-      );
-    }
-    return () => {
-      current = false;
-    };
-  }, [needed, paper.id, previewToken]);
-  if (paper.isSample) return SAMPLE_PAPER_ASSETS;
-  return open ?? loaded;
-}
-
 function PaperOverview({
   paper,
-  openAssets,
+  pictures,
+  userId,
   previewToken,
   isPreview,
   onDelete,
   errorMessage,
   onDismissError,
-}: Omit<PaperPageProps, 'paper' | 'ready' | 'assets'> & {
-  paper: PaperDocument;
-  openAssets: Record<string, PaperAssetRecord> | null;
-}) {
+}: Omit<PaperPageProps, 'paper' | 'ready'> & { paper: PaperDocument }) {
   const playback = usePaperPlayback(paper);
-  const assets = useAssets(paper, openAssets, previewToken);
+  const own = usePaperPictures(pictures ? null : paper, { userId, previewToken: previewToken ?? null });
+  const assets = (pictures ?? own).pictures;
   const [fullAbstract, setFullAbstract] = useState(false);
   const [shareState, setShareState] = useState<'idle' | 'working' | 'copied' | 'error'>('idle');
   const [shareUrl, setShareUrl] = useState<string | null>(null);

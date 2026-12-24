@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { collection, getDocs, limit, query, where } from 'firebase/firestore';
-import { auth, db } from './firebase';
-import { getActivePreviewToken, previewAssetImageUrl } from './previewClient';
+import { auth } from './firebase';
+import { loadPictures } from './pictures';
+import { getActivePreviewToken } from './previewClient';
 import { SAMPLE_PAPER_ASSETS } from './samplePaper';
 import type { PaperAssetRecord, PaperDocument } from '../types/paper';
 
@@ -67,40 +67,20 @@ async function withStore<T>(
 }
 
 async function fetchCover(paper: PaperDocument): Promise<PaperCover | null> {
-  const ownerId = auth.currentUser?.uid;
-  if (!ownerId) {
-    const token = getActivePreviewToken();
-    if (!token) return null;
-    for (const assetKey of coverKeys(paper)) {
-      const url = previewAssetImageUrl(token, paper.id, assetKey);
-      try {
-        const resp = await fetch(url, { method: 'HEAD' });
-        if (resp.ok) {
-          return { kind: assetKey === 'page_1' ? 'page' : 'figure', url };
-        }
-      } catch {
-        // try next fallback key
-      }
-    }
-    return null;
+  const signedIn = Boolean(auth.currentUser);
+  if (signedIn) {
+    const cached = await withStore<PaperCover>('readonly', (store) => store.get(paper.id));
+    if (cached) return cached;
   }
-  const cached = await withStore<PaperCover>('readonly', (store) => store.get(paper.id));
-  if (cached) return cached;
   for (const assetKey of coverKeys(paper)) {
-    const found = await getDocs(
-      query(
-        collection(db, 'paper_assets'),
-        where('ownerId', '==', ownerId),
-        where('paperId', '==', paper.id),
-        where('assetKey', '==', assetKey),
-        limit(1)
-      )
-    );
-    if (!found.empty) {
-      const cover = toCover(found.docs[0].data() as PaperAssetRecord);
-      await withStore('readwrite', (store) => store.put(cover, paper.id));
-      return cover;
-    }
+    let cover: PaperCover | null = null;
+    const { problem } = await loadPictures(paper.id, [assetKey], getActivePreviewToken(), (found) => {
+      cover = toCover(found[assetKey]);
+    });
+    if (cover && signedIn) await withStore('readwrite', (store) => store.put(cover, paper.id));
+    if (cover) return cover;
+    // The next picture would not load either, and a page must not stand in for the figure for good
+    if (problem) return null;
   }
   return null;
 }

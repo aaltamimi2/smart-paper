@@ -3,14 +3,45 @@ import crypto from 'node:crypto';
 const TOKENS_COL = 'preview_tokens';
 const PAPERS_COL = 'papers';
 const ASSETS_COL = 'paper_assets';
+const PROGRESS_COL = 'reading_progress';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{24,96}$/;
+
+/** The names of the pictures that a paper's text and video use. */
+function assetKeysOf(paper) {
+  const keys = (paper.segments || []).flatMap((s) => [s.assetKey, s.pageAssetKey]);
+  return [...new Set(keys.filter(Boolean))];
+}
+
+const assetId = (paperId, assetKey) => `${paperId}__${assetKey}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+/** The reader's place in each paper is saved apart from the papers; the app joins them the same way. */
+function withPosition(paper, positions) {
+  const saved = positions?.[paper.id];
+  if (!saved || saved.at < paper.updatedAt) return paper;
+  const last = Math.max(0, (paper.segments || []).length - 1);
+  return { ...paper, progressSegmentIndex: Math.min(saved.index, last), updatedAt: saved.at };
+}
+
+/** Says why the library can't be read, because a full allowance looks like any other failure. */
+function sendFailure(res, err, message) {
+  if (err?.code === 8) {
+    return res.status(503).json({
+      error: 'The free daily database allowance is used up. It resets at midnight Pacific time.',
+      code: 'ALLOWANCE_USED_UP',
+    });
+  }
+  return res.status(500).json({ error: message });
+}
 
 /**
  * Creates a Firestore-backed store adapter for server-owned preview tokens and
  * read-only paper/asset lookups via Firebase Admin SDK.
  */
 export function createFirestorePreviewStore(adminDb) {
+  const positionsOf = async (ownerId) =>
+    (await adminDb.collection(PROGRESS_COL).doc(ownerId).get()).data()?.papers;
+
   return {
     async listTokensForOwner(ownerId) {
       const snap = await adminDb
@@ -46,13 +77,13 @@ export function createFirestorePreviewStore(adminDb) {
     },
 
     async listPapersForOwner(ownerId) {
-      const snap = await adminDb
-        .collection(PAPERS_COL)
-        .where('ownerId', '==', ownerId)
-        .get();
+      const [snap, positions] = await Promise.all([
+        adminDb.collection(PAPERS_COL).where('ownerId', '==', ownerId).get(),
+        positionsOf(ownerId),
+      ]);
       const papers = [];
       snap.forEach((doc) => {
-        papers.push({ ...doc.data(), id: doc.id });
+        papers.push(withPosition({ ...doc.data(), id: doc.id }, positions));
       });
       papers.sort(
         (a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)
@@ -63,22 +94,22 @@ export function createFirestorePreviewStore(adminDb) {
     async getPaper(paperId) {
       const snap = await adminDb.collection(PAPERS_COL).doc(paperId).get();
       if (!snap.exists) return null;
-      return { ...snap.data(), id: snap.id };
+      const paper = { ...snap.data(), id: snap.id };
+      return withPosition(paper, await positionsOf(paper.ownerId));
     },
 
-    async listAssetsForPaper(ownerId, paperId) {
-      const snap = await adminDb
-        .collection(ASSETS_COL)
-        .where('ownerId', '==', ownerId)
-        .where('paperId', '==', paperId)
-        .get();
+    async getAsset(paperId, assetKey) {
+      const snap = await adminDb.collection(ASSETS_COL).doc(assetId(paperId, assetKey)).get();
+      return snap.exists ? { ...snap.data(), id: snap.id } : null;
+    },
+
+    async listAssets(paperId, assetKeys) {
+      if (assetKeys.length === 0) return {};
+      const refs = assetKeys.map((key) => adminDb.collection(ASSETS_COL).doc(assetId(paperId, key)));
       const assets = {};
-      snap.forEach((doc) => {
-        const rec = doc.data();
-        if (rec?.assetKey) {
-          assets[rec.assetKey] = { ...rec, id: doc.id };
-        }
-      });
+      for (const snap of await adminDb.getAll(...refs)) {
+        if (snap.exists) assets[snap.data().assetKey] = { ...snap.data(), id: snap.id };
+      }
       return assets;
     },
   };
@@ -167,7 +198,7 @@ export function registerPublicPreviewRoutes(app, store, previewLimiter) {
       return next();
     } catch (err) {
       console.error('Preview token lookup failed:', err);
-      return res.status(500).json({ error: 'Could not verify preview link.' });
+      return sendFailure(res, err, 'Could not verify preview link.');
     }
   }
 
@@ -201,7 +232,7 @@ export function registerPublicPreviewRoutes(app, store, previewLimiter) {
       });
     } catch (err) {
       console.error('Preview papers list failed:', err);
-      return res.status(500).json({ error: 'Could not load preview papers.' });
+      return sendFailure(res, err, 'Could not load preview papers.');
     }
   });
 
@@ -220,11 +251,12 @@ export function registerPublicPreviewRoutes(app, store, previewLimiter) {
       if (!paper) {
         return res.status(404).json({ error: 'No uploaded papers found yet.' });
       }
-      const assets = await store.listAssetsForPaper(tok.ownerId, paper.id);
+      // Only the names: reading every picture of a long paper takes a tenth of the daily allowance
+      const assetKeys = assetKeysOf(paper);
       const origin = getBaseOrigin(req);
       const enc = encodeURIComponent(tok.token);
       const assetUrls = {};
-      for (const key of Object.keys(assets)) {
+      for (const key of assetKeys) {
         assetUrls[key] = `${origin}/preview-api/${enc}/papers/${encodeURIComponent(
           paper.id
         )}/assets/${encodeURIComponent(key)}`;
@@ -234,12 +266,12 @@ export function registerPublicPreviewRoutes(app, store, previewLimiter) {
         liveUrl: `${origin}/?preview=${enc}#/paper/${encodeURIComponent(paper.id)}`,
         liveReadUrl: `${origin}/?preview=${enc}#/paper/${encodeURIComponent(paper.id)}/read`,
         paper: sanitizePaperForPreview(paper),
-        assetKeys: Object.keys(assets),
+        assetKeys,
         assetUrls,
       });
     } catch (err) {
       console.error('Preview latest failed:', err);
-      return res.status(500).json({ error: 'Could not load latest paper.' });
+      return sendFailure(res, err, 'Could not load latest paper.');
     }
   });
 
@@ -257,7 +289,7 @@ export function registerPublicPreviewRoutes(app, store, previewLimiter) {
       return res.json({ paper: sanitizePaperForPreview(paper) });
     } catch (err) {
       console.error('Preview paper fetch failed:', err);
-      return res.status(500).json({ error: 'Could not load paper.' });
+      return sendFailure(res, err, 'Could not load paper.');
     }
   });
 
@@ -278,15 +310,15 @@ export function registerPublicPreviewRoutes(app, store, previewLimiter) {
         if (!paper || paper.ownerId !== tok.ownerId) {
           return res.status(404).json({ error: 'Paper not found.' });
         }
-        const rawAssets = await store.listAssetsForPaper(tok.ownerId, paperId);
+        const rawAssets = await store.listAssets(paperId, assetKeysOf(paper));
         const assets = {};
         for (const [k, v] of Object.entries(rawAssets)) {
-          assets[k] = sanitizeAssetForPreview(v);
+          if (v.ownerId === tok.ownerId) assets[k] = sanitizeAssetForPreview(v);
         }
         return res.json({ assets });
       } catch (err) {
         console.error('Preview assets fetch failed:', err);
-        return res.status(500).json({ error: 'Could not load paper assets.' });
+        return sendFailure(res, err, 'Could not load paper assets.');
       }
     }
   );
@@ -306,13 +338,9 @@ export function registerPublicPreviewRoutes(app, store, previewLimiter) {
             .status(403)
             .json({ error: 'This preview link is scoped to a different paper.' });
         }
-        const paper = await store.getPaper(paperId);
-        if (!paper || paper.ownerId !== tok.ownerId) {
-          return res.status(404).json({ error: 'Paper not found.' });
-        }
-        const rawAssets = await store.listAssetsForPaper(tok.ownerId, paperId);
-        const asset = rawAssets[assetKey];
-        if (!asset?.dataUrl) {
+        // The picture names its owner, so the paper and its whole text need not be read
+        const asset = await store.getAsset(paperId, assetKey);
+        if (!asset?.dataUrl || asset.ownerId !== tok.ownerId || asset.paperId !== paperId) {
           return res.status(404).json({ error: 'Asset not found.' });
         }
         const decoded = decodeDataUrl(asset.dataUrl);
@@ -324,7 +352,7 @@ export function registerPublicPreviewRoutes(app, store, previewLimiter) {
         return res.send(decoded.buffer);
       } catch (err) {
         console.error('Preview single asset fetch failed:', err);
-        return res.status(500).json({ error: 'Could not load asset image.' });
+        return sendFailure(res, err, 'Could not load asset image.');
       }
     }
   );

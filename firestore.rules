@@ -14,6 +14,7 @@ rules_version = '2';
 //   target: int (1..1000), updatedAt: number (>0).
 // - Collection queues (ID: ownerId) -> ownerId: string (immutable), paperIds: list of strings (<=100), updatedAt: number (>0).
 // - Collection followed_topics (ID: ownerId) -> ownerId: string (immutable), topics: list of strings (<=20, <=1200 characters together), updatedAt: number (>0).
+// - Collection reading_progress (ID: ownerId) -> ownerId: string (immutable), papers: map of paperId to { index, at } (<=5000), updatedAt: number (>0).
 // - Collection paper_assets (ID: paperId__assetKey) -> ownerId: string (immutable, <=128), paperId: string (immutable, <=128),
 //   assetKey: string (immutable, 1..128), kind: string ('page'|'figure'|'table'), pageNumber: number (1..500),
 //   dataUrl: string (1..750000, data:image/...), width: number (1..4096), height: number (1..4096), createdAt: number (>0, immutable).
@@ -29,11 +30,14 @@ rules_version = '2';
 // - papers: get/list/delete -> allowlisted owner only (resource.data.ownerId == request.auth.uid);
 //   create -> allowlisted owner (ownerId == request.auth.uid, progressSegmentIndex == 0);
 //   update -> allowlisted owner only (immutable: ownerId, createdAt, sourceType, sourceRef).
-// - paper_assets: get/list/delete -> allowlisted owner only; create -> allowlisted owner of parent paper; update -> denied (immutable).
-// - paper_audio: get/list/delete -> allowlisted owner only; create -> allowlisted owner of parent paper; update -> denied (write-once cache).
+// - paper_assets: get/list/delete -> allowlisted owner only; create -> allowlisted owner, ownerId == request.auth.uid; update -> denied (immutable).
+// - paper_audio: get/list/delete -> allowlisted owner only; create -> allowlisted owner, ownerId == request.auth.uid; update -> denied (write-once cache).
+//   Neither create looks up the parent paper: that read the paper's whole text again for each picture and used up the free
+//   daily reads in one import. Every read is already limited to the document's own ownerId.
 // - reading_goals: get/list -> allowlisted owner only; create/update -> allowlisted owner, at the ID ownerId_year; delete -> denied.
 // - queues: get/create/update -> allowlisted owner, only at the ID of their own account; list/delete -> denied.
 // - followed_topics: get/create/update -> allowlisted owner, only at the ID of their own account; list/delete -> denied.
+// - reading_progress: get/create/update -> allowlisted owner, only at the ID of their own account; list/delete -> denied.
 // - preview_tokens: read/write -> denied to all clients (managed exclusively by server via Admin SDK).
 // - All other accounts and all other paths -> denied by default.
 
@@ -52,14 +56,6 @@ service cloud.firestore {
 
     function areImmutableFieldsUnchanged(fields) {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
-    }
-
-    function ownsParentPaper(paperId) {
-      return paperId is string
-        && paperId.size() > 0
-        && paperId.size() <= 128
-        && exists(/databases/$(database)/documents/papers/$(paperId))
-        && get(/databases/$(database)/documents/papers/$(paperId)).data.ownerId == request.auth.uid;
     }
 
     function isValidPaper(data) {
@@ -138,6 +134,14 @@ service cloud.firestore {
         && data.updatedAt is number && data.updatedAt > 0;
     }
 
+    function isValidProgress(data) {
+      return data.keys().hasAll(['ownerId', 'papers', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'papers', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && data.papers is map && data.papers.size() <= 5000
+        && data.updatedAt is number && data.updatedAt > 0;
+    }
+
     function isValidPaperAsset(data) {
       return data.keys().hasAll([
           'ownerId', 'paperId', 'assetKey', 'kind', 'pageNumber',
@@ -197,8 +201,7 @@ service cloud.firestore {
       allow get, list: if isDocOwner();
       allow create: if isAllowedOwner()
         && request.resource.data.ownerId == request.auth.uid
-        && isValidPaperAsset(request.resource.data)
-        && ownsParentPaper(request.resource.data.paperId);
+        && isValidPaperAsset(request.resource.data);
       allow update: if false;
       allow delete: if isDocOwner();
     }
@@ -207,8 +210,7 @@ service cloud.firestore {
       allow get, list: if isDocOwner();
       allow create: if isAllowedOwner()
         && request.resource.data.ownerId == request.auth.uid
-        && isValidPaperAudio(request.resource.data)
-        && ownsParentPaper(request.resource.data.paperId);
+        && isValidPaperAudio(request.resource.data);
       allow update: if false;
       allow delete: if isDocOwner();
     }
@@ -238,6 +240,14 @@ service cloud.firestore {
       allow create, update: if isAllowedOwner()
         && ownerId == request.auth.uid
         && isValidTopics(request.resource.data);
+      allow list, delete: if false;
+    }
+
+    match /reading_progress/{ownerId} {
+      allow get: if isAllowedOwner() && ownerId == request.auth.uid;
+      allow create, update: if isAllowedOwner()
+        && ownerId == request.auth.uid
+        && isValidProgress(request.resource.data);
       allow list, delete: if false;
     }
 

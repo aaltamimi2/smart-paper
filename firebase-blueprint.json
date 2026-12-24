@@ -321,6 +321,27 @@
         }
       },
       "required": ["ownerId", "topics", "updatedAt"]
+    },
+    "ReadingProgress": {
+      "title": "ReadingProgress",
+      "description": "Where the owner is in each paper. One per owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128
+        },
+        "papers": {
+          "type": "object",
+          "description": "By paper ID: the passage (index) and when it was reached (at, epoch ms)."
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Epoch timestamp in ms."
+        }
+      },
+      "required": ["ownerId", "papers", "updatedAt"]
     }
   },
   "firestore": {
@@ -351,6 +372,10 @@
     "/followed_topics/{ownerId}": {
       "schema": "FollowedTopics",
       "description": "The owner's followed topics, stored at their own UID."
+    },
+    "/reading_progress/{ownerId}": {
+      "schema": "ReadingProgress",
+      "description": "The owner's place in each paper, stored at their own UID."
     }
   }
 }

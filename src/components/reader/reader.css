@@ -305,6 +305,32 @@
   height: auto;
   max-height: 52dvh;
 }
+.rd-missing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6em 1em;
+  min-height: 7em;
+  margin: 0 auto 0.7em;
+  padding: 1em;
+  border: 1px dashed currentColor;
+  border-radius: 6px;
+  font-family: var(--font-sans);
+  font-size: 0.85em;
+  line-height: 1.4;
+  text-align: center;
+  opacity: 0.75;
+}
+.rd-missing button {
+  padding: 0.4em 0.9em;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
 .rd-callout {
   position: absolute;
   border: 2px solid var(--accent);
