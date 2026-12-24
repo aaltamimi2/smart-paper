@@ -1,5 +1,5 @@
 import type { Box, TableCells } from './blocks.ts';
-import type { PdfGraphic, PdfPageText, PdfTextItem } from './pdfLayout.ts';
+import type { PdfGraphic, PdfPageText, PdfTextItem } from './pdfLines.ts';
 
 /**
  * Reads the cells of a table from where its text stands on the page.

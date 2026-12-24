@@ -2,7 +2,7 @@ import type { ReadingBlock, ReadingDocument } from './blocks.ts';
 import { attr, classes, ELEMENT, find, has, isInvisible, isMath, kids, leaves, tag, TEXT } from './dom.ts';
 import { pairFloats } from './floatPairs.ts';
 import { cellText, isGrid, plainCell, readHtmlTable } from './htmlTable.ts';
-import type { PdfPageText } from './pdfLayout.ts';
+import type { PdfPageText } from './pdfLines.ts';
 import { allAtOnce, type Steps } from './steps.ts';
 
 /**
@@ -96,6 +96,8 @@ export function cleanTex(raw: string): string {
     s = command(s, /text|mbox|hbox/, 1, ([b], name) => (/^\s*\\text\{/.test(b) && groupEnd(b, b.indexOf('{')) === b.trimEnd().length ? b.trim() : `\\${name}{${b}}`));
   }
   s = splitTextMath(s);
+  // siunitx: "=$0.3$" and "\text{\times}{10}^{6}" inside a formula
+  s = s.replace(/(^|[^\\])\$+/g, '$1').replace(/\\text\{\s*(\\(?:[,;:!]|times|cdot|pm|mp|sim|approx|leq?|geq?|to|circ|degree))\s*\}/g, '$1 ');
   s = s
     .replace(/\\(?:displaystyle|textstyle|nonumber|notag|leavevmode|nobreak|allowbreak|relax|ignorespaces|unskip|protect|xspace|hfill?|hfilneg|vfill?|strut|null|bgroup|egroup|noindent|centering|normalcolor|normalsize|small|footnotesize|scriptsize|boldmath|unboldmath)(?![a-zA-Z@])/g, ' ')
     .replace(/\\penalty(?![a-zA-Z@])\s*(?:-?\d+)?/g, ' ')
@@ -764,6 +766,15 @@ const parentOf = (n: Node): Node => n.parentNode as Node;
 /** Reads arXiv's HTML. `parse` is only needed where the browser's DOMParser is missing. */
 export const parseArxivHtml = (html: string, parse?: (html: string) => Document): ReadingDocument => allAtOnce(arxivHtmlSteps(html, parse));
 
+/** An entry without the links that arXiv's page adds: "External Links: Document, Link Cited by: §1, §4.2." */
+const tidyReference = (text: string): string =>
+  text
+    .replace(/\s+/g, ' ')
+    .replace(/\s*(?:External Links|Cited by):.*$/, '')
+    .replace(/\bNote: /g, '')
+    .replace(/,? (?:Vol|No|pp)\. ?(?=,)/g, '')
+    .replace(/(?<!\.)\.\.(?=\s|$)/g, '.');
+
 export function* arxivHtmlSteps(html: string, parse?: (html: string) => Document): Steps<ReadingDocument> {
   const doc = parse ? parse(html) : new DOMParser().parseFromString(html, 'text/html');
   yield;
@@ -774,6 +785,12 @@ export function* arxivHtmlSteps(html: string, parse?: (html: string) => Document
   }
   const reader = new PageReader();
   const blocks = yield* reader.read(article);
+  if (!reader.title) {
+    // Then the title, the names and the addresses are set as text above the abstract
+    const abstract = blocks.slice(0, 20).findIndex((b) => b.kind === 'heading' && /^abstract\b/i.test(b.text));
+    const start = abstract > 0 ? abstract : blocks.slice(0, 20).findIndex((b) => b.kind === 'heading' || countWords(b.text) > 45);
+    if (start > 0 && blocks.slice(0, start).every((b) => b.kind === 'prose')) blocks.splice(0, start);
+  }
   yield;
   const audit: ReadingDocument['audit'] = { source: 'arxiv-html', totalWords: 0, readWords: 0, leftOut: {}, unaccounted: 0 };
   const aside: string[] = [];
@@ -790,10 +807,17 @@ export function* arxivHtmlSteps(html: string, parse?: (html: string) => Document
   });
   yield;
   const references = find(article, (n) => has(n, 'ltx_bibitem'))
-    .map((n) => (n.textContent || '').replace(/\s+/g, ' ').replace(/^(\[[^\]]*\])\s*/, '$1 ').trim())
+    .map((n) => {
+      // "Adamo et al. (2024)" stands before the names of the entry itself
+      const key = kids(n).find((k) => has(k, 'ltx_bib_author-year'))?.textContent ?? '';
+      return tidyReference((n.textContent || '').replace(key, ''));
+    })
+    .map((text) => text.replace(/^(\[[^\]]*\])\s*/, '$1 ').trim())
     .filter(Boolean);
   const pageTitle = find(root, (n) => tag(n) === 'title')[0]?.textContent?.replace(/^\s*\[[^\]]*\]\s*/, '').replace(/\s+/g, ' ').trim() ?? '';
-  const result: ReadingDocument = { title: reader.title || pageTitle, authors: reader.authors.join(', '), blocks, references, audit };
+  // A page without a title element is named after its first section
+  const isSection = (name: string) => blocks.some((b) => b.kind === 'heading' && b.text.replace(/[^\p{L}]/gu, '') === name.replace(/[^\p{L}]/gu, ''));
+  const result: ReadingDocument = { title: reader.title || (isSection(pageTitle) ? '' : pageTitle), authors: reader.authors.join(', '), blocks, references, audit };
   setAside.set(result, aside.join(' '));
   return result;
 }
@@ -804,6 +828,8 @@ export function* arxivHtmlSteps(html: string, parse?: (html: string) => Document
 function plainWords(text: string): string[] {
   return (
     text
+      // "(Lucy 1968; Jiang et al. 2009)" in the PDF can be "[29, 19]" on the web page
+      .replace(/\([^()]*\b(?:1[89]|20)\d\d[a-z]?\b[^()]*\)/g, ' ')
       .replace(/\$[^$]*\$/g, ' ')
       .replace(/https?:\S+/g, ' ')
       .normalize('NFKC')
@@ -817,7 +843,10 @@ function plainWords(text: string): string[] {
 export function htmlLooksComplete(html: ReadingDocument, pdf: ReadingDocument): { ok: boolean; coverage: number } {
   const have = new Map<string, number>();
   let htmlWords = 0;
+  const runs = new Set<string>();
   for (const b of html.blocks) {
+    const text = plainWords(b.text);
+    for (let i = 2; i < text.length; i++) runs.add(`${text[i - 2]} ${text[i - 1]} ${text[i]}`);
     for (const w of plainWords(b.kind === 'equation' ? b.text.replace(/\\[a-zA-Z]+/g, ' ') : b.text)) {
       have.set(w, (have.get(w) || 0) + 1);
       htmlWords++;
@@ -827,21 +856,30 @@ export function htmlLooksComplete(html: ReadingDocument, pdf: ReadingDocument): 
   // are on the HTML page, only shown as a picture, so they say nothing about completeness.
   const pictured = new Map<string, number>();
   for (const w of plainWords(setAside.get(html) || '')) pictured.set(w, (pictured.get(w) || 0) + 1);
+  // "HenceT" and "thenx": some PDFs have no space between a word and the formula after it
+  const vocabulary = new Set(have.keys());
+  const isGlued = (w: string) => {
+    for (let i = 2; i < w.length; i++) if (vocabulary.has(w.slice(0, i)) && (w.length - i < 4 || vocabulary.has(w.slice(i)))) return true;
+    return false;
+  };
   let total = 0;
   let found = 0;
   let inPictures = 0;
   for (const b of pdf.blocks) {
     if (b.isBackMatter || (b.kind !== 'prose' && b.kind !== 'heading')) continue;
-    for (const w of plainWords(b.text)) {
+    const words = plainWords(b.text);
+    // Text that a PDF prints twice, one over the other, is on the web page once
+    const isKnown = words.length > 12 && words.filter((w, i) => i > 1 && runs.has(`${words[i - 2]} ${words[i - 1]} ${w}`)).length > (words.length - 2) * 0.55;
+    for (const w of words) {
       total++;
       const left = have.get(w) || 0;
-      if (left) {
+      if (left || isKnown) {
         found++;
-        have.set(w, left - 1);
+        if (left) have.set(w, left - 1);
       } else if (pictured.get(w)) {
         inPictures++;
         pictured.set(w, (pictured.get(w) as number) - 1);
-      }
+      } else if (!vocabulary.has(w) && isGlued(w)) found++;
     }
   }
   // A scanned PDF has no words to compare with

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { Box, ReadingBlock } from '../../src/lib/reading/blocks.ts';
 import { pairFloats } from '../../src/lib/reading/floatPairs.ts';
 import { findOnPage, plainCell, readHtmlTable, type HtmlTable } from '../../src/lib/reading/htmlTable.ts';
-import type { PdfPageText, PdfTextItem } from '../../src/lib/reading/pdfLayout.ts';
+import type { PdfPageText, PdfTextItem } from '../../src/lib/reading/pdfLines.ts';
 import { readPdfTable, UNREAD } from '../../src/lib/reading/pdfTable.ts';
 import { bandsIn } from '../../src/lib/reading/script.ts';
 
