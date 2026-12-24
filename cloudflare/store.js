@@ -2,6 +2,7 @@
 // Keeps lightweight structured metadata in D1 and binary images/audio + large paper bodies in KV,
 // eliminating Firestore's 1 MiB document cap and 4 KiB read-unit metering.
 
+import { sourceRefOf } from '../src/lib/paperName.ts';
 import { isLab } from '../src/lib/readers/roster.ts';
 
 const D1_BODY_THRESHOLD_BYTES = 450_000;
@@ -265,6 +266,8 @@ const SUMMARY_COLUMNS = `id, owner_id, title, authors, venue, abstract, source_t
   math_mode, figure_interludes, estimated_duration_ms, progress_segment_index, position_json, shelf, rating,
   started_on, finished_on, tags_json, created_at, updated_at, json_extract(body_json, '$.rev') AS rev`;
 
+const refOf = (row) => sourceRefOf({ title: row.title, sourceType: row.source_type, sourceRef: row.source_ref });
+
 function paperSummary(row) {
   const paper = {
     id: row.id,
@@ -274,7 +277,7 @@ function paperSummary(row) {
     venue: row.venue,
     abstract: row.abstract,
     sourceType: row.source_type,
-    sourceRef: row.source_ref,
+    sourceRef: refOf(row),
     pageCount: Number(row.page_count) || 1,
     status: row.status,
     mathMode: row.math_mode,
@@ -1241,11 +1244,15 @@ export function createCloudflareStore(env) {
 
     async getOriginal(ownerId, paperId) {
       const row = await db
-        .prepare('SELECT mime_type FROM paper_files WHERE paper_id = ? AND owner_id = ?')
+        .prepare(
+          `SELECT f.mime_type, p.title, p.source_type, p.source_ref FROM paper_files f JOIN papers p ON p.id = f.paper_id
+           WHERE f.paper_id = ? AND f.owner_id = ?`
+        )
         .bind(sanitizeId(paperId, 'paper ID'), ownerId)
         .first();
       const bytes = row && (await blobs.getBytes(originalKvKey(ownerId, paperId)));
-      return bytes ? { mimeType: row.mime_type, bytes } : null;
+      if (!bytes) return null;
+      return { mimeType: row.mime_type, bytes, name: refOf(row) };
     },
 
     async listOriginals(ownerId) {
