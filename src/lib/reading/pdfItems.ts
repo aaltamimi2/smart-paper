@@ -1,3 +1,4 @@
+import { readShapes } from './glyphShapes.ts';
 import type { PdfGraphic, PdfPageText } from './pdfLines.ts';
 
 /** The parts of pdf.js used here, so this file runs in the browser and in Node tests. */
@@ -8,6 +9,16 @@ interface PdfPageLike {
   getTextContent(): Promise<{ items: any[] }>;
   commonObjs: { get(id: string): any };
 }
+/** Greek letters stored under the Latin keys they are typed with */
+const GREEK: Record<string, string> = {
+  a: 'α', b: 'β', c: 'χ', d: 'δ', e: 'ε', f: 'φ', g: 'γ', h: 'η', i: 'ι', k: 'κ', l: 'λ', m: 'μ', n: 'ν', p: 'π', q: 'θ', r: 'ρ', s: 'σ', t: 'τ', u: 'ω', v: '∂', x: 'ξ', y: 'ψ', z: 'ζ',
+  '3': 'ε', D: 'Δ', F: 'Φ', G: 'Γ', L: 'Λ', P: 'Π', S: 'Σ', U: 'Ω',
+};
+/** TeX's own signs, with the brackets and the plus where a Mac has "ð" and "þ" */
+const TEX_SIGNS: Record<string, string> = {
+  '\u0001': '·', '\u0002': '×', '\u0003': '∗', '\u0005': '', '\u0006': '±', '\u0011': '≡', '\u0014': '≤', '\u0015': '≥', '\u0018': '∼', '\u0019': '≈', '!': '→', '\u008a': ']', '½': '[', Þ: ')', ð: '(', '¼': '=', þ: '+',
+  '’': '≃', '0': '′', '1': '∞', '2': '∈', '8': '∀', '9': '∃', f: '{', g: '}', h: '⟨', i: '⟩', j: '|', k: '‖', p: '√', r: '∇', y: '†', A: '𝒜', E: 'ℰ', F: 'ℱ', H: 'ℋ', L: 'ℒ', N: '𝒩',
+};
 /**
  * Fonts of a widespread journal typesetting system name no characters: a minus is stored as "x",
  * a bracket as "ð". The same names carry the same glyphs in every journal that uses them.
@@ -21,10 +32,31 @@ const LEGACY_FONTS: Record<string, Record<string, string>> = {
   AdvP40798: { x: '°', '¡': '−' },
   AdvP414815: { '±': '≠' },
   AdvP7CAC: { f: '©' },
-  AdvP4C4E74: { '\u0001': '·', '\u0002': '×', '\u0005': '', '\u0006': '±', '\u0011': '≡', '\u0014': '≤', '\u0015': '≥', '\u0018': '∼', '\u0019': '≈', '!': '→', '\u008a': ']', '½': '[', 'Þ': ')', 'ð': '(', '¼': '=', þ: '+' },
-  AdvP4C4E59: { '~': '˜' },
-  AdvP4C4E51: { ':': '.', '=': '/', '@': '∂', '‘': 'ℓ', '`': 'ℓ' },
+  AdvP4C4E74: TEX_SIGNS,
+  AdvMacMthSyN: TEX_SIGNS,
+  AdvP4C4E59: { '~': '˜', '\u0016': '¯', '^': 'ˆ', _: '˙' },
+  AdvP4C4E51: { ':': '.', ';': ',', '=': '/', '@': '∂', '‘': 'ℓ', '`': 'ℓ' },
+  // The Royal Society of Chemistry's
+  AdvPS4721B4: GREEK,
+  AdvPS3F4C13: GREEK,
+  AdvPS3ECA66: GREEK,
+  AdvPi1: GREEK,
+  AdvPi2: GREEK,
+  AdvPS3FDD77: { s: '≠', x: '≃', z: '≈', '.': '…', '/': '⋯' },
+  AdvPS7DA6: { '#': '≤', $: '≥', '.': '>', ',': '<' },
+  AdvPS40C6FB: { '#': '⇌', '4': '↔' },
+  AdvPS4731B1: { N: '∞', f: '∝' },
+  AdvPS44A44B: { '^': '≡' },
+  AdvPS3EA34C: { c: '•' },
+  // Cell Press's, from TeX's fonts; the last one holds a plus-minus and nothing else
+  CM_Maths_Symbols: { '\u0000': '−', '\u0001': '·' },
+  CM_Maths_Extension: { '\u0000': '(', '\u0001': ')' },
+  TeX_CM_Maths_Italic: { ':': '.', ';': ',', '=': '/' },
+  TeX_CM_Roman: { '~': '˜', _: '˙', '€': '¨' },
+  'Universal-NewswithCommPi': { '5': '±' },
 };
+/** Joined letters that some fonts keep where Unicode has none: "signi\ue103cant" */
+const JOINED: Record<string, string> = { '\ue09a': 'fj', '\ue09d': 'ft', '\ue103': 'fi', '\ue104': 'fl' };
 /** Word keeps the characters of its Symbol font at U+F020 to U+F0FE, where no other font has a letter */
 const SYMBOL_LETTERS = 'αβχδεφγηιϕκλμνοπθρστυϖωξψζ';
 const SYMBOL_CAPITALS = 'ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ';
@@ -78,6 +110,7 @@ export async function readPageItems(page: PdfPageLike, OPS: Record<string, numbe
     }
     return names.get(id) as string;
   };
+  const signs = readShapes(page.commonObjs, operators, OPS, fontName);
   const items = content.items
     // The round "S" and "sı" badges that ACS sets before "Supporting Information"
     .filter((it) => typeof it.str === 'string' && it.str !== 'sı' && !/PI_chars/.test(fontName(it.fontName)))
@@ -85,7 +118,7 @@ export async function readPageItems(page: PdfPageLike, OPS: Record<string, numbe
       const [a, b, c, d, e, f] = it.transform as Matrix;
       // A dash that the font names but doesn't map to a character
       const font = fontName(it.fontName);
-      return { str: decode(it.str as string, font), x: e - ox, y: f - oy, width: it.width as number, size: Math.hypot(c, d), font: BIG_ALIAS.test(font) ? 'CMEX10' : font, rotated: Math.abs(b) > Math.abs(a) };
+      return { str: decode([...(it.str as string)].map((c) => signs(it.fontName, c) ?? c).join(''), font), x: e - ox, y: f - oy, width: it.width as number, size: Math.hypot(c, d), font: BIG_ALIAS.test(font) ? 'CMEX10' : font, rotated: Math.abs(b) > Math.abs(a) };
     });
   // A raised dot between digits is a decimal point: "0·68", but not "4·10⁵"
   items.forEach((it, i) => {
@@ -125,8 +158,10 @@ function compose(letter: string, accent: string): string | null {
   return COMBINING[accent] && [...whole].length === 1 ? whole : null;
 }
 
-function decode(str: string, font: string): string {
-  const legacy = LEGACY_FONTS[font.replace(/[+.].*$/, '')];
+function decode(raw: string, font: string): string {
+  const base = font.replace(/[+.].*$/, '');
+  const legacy = LEGACY_FONTS[base];
+  const str = base.startsWith('AdvOT') ? raw.replace(/[\ue09a\ue09d\ue103\ue104]/g, (c) => JOINED[c]) : raw;
   const named = legacy ? [...str].map((c) => legacy[c] ?? c).join('') : /dingbat|wingding/i.test(font) ? str.replace(/[\uf020-\uf0fe]/g, '•') : readSymbolFont(str.replace(/\ufffd/g, '—'));
   if (BIG_ALIAS.test(font)) {
     // Its first brackets sit one code later than in TeX's font
