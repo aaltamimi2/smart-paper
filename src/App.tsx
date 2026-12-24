@@ -26,6 +26,7 @@ import {
   withSound,
 } from './lib/paperStore';
 import { arrived, dequeue, enqueue, rearrange, refEntry, refOf, resumeIndex } from './lib/queue';
+import { checkApp } from './lib/homeScreen';
 import { forgetFeed } from './lib/feed/useFeed';
 import { forgetTopics } from './lib/feed/useTopics';
 import { forgetSuggestions } from './lib/recommend/useRecommendations';
@@ -65,6 +66,7 @@ import { VoiceNoteButton, VoiceNoteStrip } from './components/annotate/VoiceNote
 import type { WayBack } from './components/playbar/PlayBar';
 import { SettingsModal } from './components/SettingsModal';
 import { AddSheet } from './components/site/AddSheet';
+import { AppBanner } from './components/site/AppBanner';
 import { AuthNotice, DropAnywhere } from './components/site/Overlays';
 import { ChallengePage } from './components/site/Challenge';
 import { FinishSheet } from './components/site/FinishSheet';
@@ -275,8 +277,11 @@ export function App() {
             setLibraryReady(true);
           },
           (msg) => {
-            setErrorMessage(`Could not sync library: ${msg}`);
             setLibraryReady(true);
+            // When the sign-in has run out, AppBanner says so.
+            void checkApp().then((state) => {
+              if (state !== 'signedOut') setErrorMessage(`Could not sync library: ${msg}`);
+            });
           },
           (saved) => onLibraryArrived.current(saved)
         );
@@ -1198,6 +1203,16 @@ export function App() {
               onSignIn={() => void ensureSignedInUser()}
             />
           )}
+          <AppBanner
+            isBusy={() =>
+              isAdding ||
+              adding.some((p) => !p.failed) ||
+              Boolean(annotations.recording) ||
+              Boolean(player?.getSnapshot().isPlaying) ||
+              // Still on its way to the library
+              Boolean(user && activePaper && !activePaper.isSample && !papers.some((p) => p.id === activePaper.id))
+            }
+          />
           {authNotice && <AuthNotice notice={authNotice} onDismiss={() => setAuthNotice(null)} />}
 
           {isReading && activePaper && activePaper.id === route.paperId && player && (

@@ -1,11 +1,11 @@
 // The home page's articles: what is new and getting attention, and what is new on a topic.
 // Everything is listed, also articles behind a paywall. Only the open ones can be added with one tap.
 import {
-  createAnswers,
   createTurns,
   DAY_MS,
   day,
   gather,
+  gatherSoon,
   getTwice,
   plainText,
   popularPapers,
@@ -15,10 +15,14 @@ import {
   withPmcFiles,
 } from './archives.js';
 
-const CACHE_MS = 2 * 3600_000;
+/** Older answers than these are still shown at once, while newer articles are fetched */
+const HOT_FRESH_MS = 2 * 3600_000;
+const TOPIC_FRESH_MS = 6 * 3600_000;
 /** After an archive was down, or when one never answers */
-const CACHE_INCOMPLETE_MS = 5 * 60_000;
-const CACHE_TOPICS = 100;
+const INCOMPLETE_FRESH_MS = 5 * 60_000;
+const KEPT_IN_MEMORY = 100;
+/** With no kept answer, what the quick archives give in this time is shown first */
+const FIRST_LOOK_MS = 2500;
 const HOT_DAYS = 60;
 const NEW_DAYS = 14;
 const TOPIC_DAYS = 90;
@@ -184,26 +188,31 @@ export function onTopic(articles, terms) {
   return close.length >= ENOUGH ? close : articles.filter((_a, i) => parts.every((p) => texts[i].includes(p)));
 }
 
-async function collectTopic(topic) {
+/** ChemRxiv's list at Crossref takes 4 to 7 seconds, and the other archives about one, so a first look goes without it. */
+async function gatherFor(firstLook, chemrxiv, quickSearches) {
+  if (!firstLook) return gather([searchChemrxiv(...chemrxiv), ...quickSearches()]);
+  return { papers: await gatherSoon(quickSearches(), FIRST_LOOK_MS), complete: false };
+}
+
+async function collectTopic(topic, firstLook) {
   const now = Date.now();
   const terms = topicTerms(topic);
   const forms = (t) => [...new Set([t, singular(t), `${singular(t)}s`])];
   const options = { days: TOPIC_DAYS, max: PER_TOPIC_SEARCH };
   const inEurope = terms.map((t) => `(${forms(t).map((f) => `TITLE_ABS:"${f}"`).join(' OR ')})`).join(' AND ');
   const inArxiv = terms.map((t) => `(ti:"${t}" OR abs:"${t}")`).join(' AND ');
-  const found = await gather([
+  const found = await gatherFor(firstLook, [{ ...options, words: terms.join(' '), sort: 'relevance' }, now], () => [
     journals(inEurope, { ...options, sort: 'FIRST_PDATE_D desc' }, now),
     searchArxiv(inArxiv, { ...options, sortBy: 'submittedDate' }, now),
-    searchChemrxiv({ ...options, words: terms.join(' '), sort: 'relevance' }, now),
   ]);
   return { ...found, papers: onTopic(found.papers, terms), searchedAs: terms.join(' ') };
 }
 
-function collectHot() {
+function collectHot(firstLook) {
   const now = Date.now();
   const cited = (query, max) => journals(query, { days: HOT_DAYS, max, sort: 'CITED desc' }, now);
   const newest = (query, max) => journals(query, { days: NEW_DAYS, max, sort: 'FIRST_PDATE_D desc' }, now);
-  return gather([
+  return gatherFor(firstLook, [{ days: NEW_DAYS, max: 50, sort: 'published' }, now], () => [
     cited(inJournals(FLAGSHIPS), 25),
     newest(inJournals(FLAGSHIPS), 60),
     cited(inJournals(CHEMISTRY), 25),
@@ -212,7 +221,6 @@ function collectHot() {
     cited('PUBLISHER:"bioRxiv"', 20),
     popularPapers(HOT_DAYS, now),
     searchArxiv(ARXIV_FIELDS.map((f) => `cat:${f}`).join(' OR '), { days: NEW_DAYS, max: 60, sortBy: 'submittedDate' }, now),
-    searchChemrxiv({ days: NEW_DAYS, max: 50, sort: 'published' }, now),
   ]);
 }
 
@@ -248,35 +256,113 @@ async function findArxivFigure(id) {
   return null;
 }
 
+/* -------------------------------------------------------- kept answers */
+
+/** Set on an answer that newer articles should follow; asking again with `wait` gives those */
+export const DUE_HEADER = 'X-Feed-Due';
+
+/**
+ * Keeps answers in this process: `{ at, complete, body }` by key, the body as JSON. On Cloudflare each
+ * request can reach another process, so the Worker brings a store that they share (`req.answerStore`).
+ */
+function createMemoryStore(entries) {
+  const kept = new Map();
+  return {
+    read: async (key) => kept.get(key) ?? null,
+    write: async (key, answer) => {
+      kept.delete(key);
+      kept.set(key, answer);
+      if (kept.size > entries) kept.delete(kept.keys().next().value);
+    },
+  };
+}
+
+/** While an archive is down, its articles from last time stay, unless they have become too old. */
+function withEarlier(found, earlier, days) {
+  const refs = new Set(found.papers.map((p) => p.ref));
+  const since = day(Date.now() - days * DAY_MS);
+  return { ...found, papers: [...found.papers, ...earlier.papers.filter((p) => !refs.has(p.ref) && p.publishedOn >= since)] };
+}
+
 /* --------------------------------------------------------------- routes */
 
 /**
  * POST /api/feed/hot            answers { papers, complete }
  * POST /api/feed/topic { topic } answers { papers, complete, searchedAs }
+ * Both answer at once with what is kept, or with a first look. When the header X-Feed-Due is on it, the
+ * same request with { wait: true } answers with the newest articles from every archive.
  * POST /api/feed/figure { ref }  answers { figure } for an arXiv paper
  */
 export function registerFeedRoutes(app, ...guards) {
-  const answer = createAnswers(CACHE_MS, CACHE_TOPICS, CACHE_INCOMPLETE_MS);
-  const send = async (res, key, collect) => {
+  const isWorkers =
+    typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
+  const memory = createMemoryStore(KEPT_IN_MEMORY);
+
+  const collectAndKeep = async (store, key, { days, collect }, kept) => {
+    let found = await collect(false);
+    if (!found.papers.length && !found.complete) throw new Error('No archive answered.');
+    if (!found.complete && kept) found = withEarlier(found, JSON.parse(kept.body), days);
+    const body = JSON.stringify(found);
     try {
-      const found = await answer(key, collect);
-      if (found.papers.length || found.complete) return res.json(found);
+      await store.write(key, { at: Date.now(), complete: found.complete, body });
     } catch (err) {
-      console.error('The feed failed:', err);
+      console.warn('New articles could not be kept:', err?.message);
     }
-    return res.status(502).json({ error: 'Could not reach the paper archives.' });
+    return body;
   };
 
-  app.post('/api/feed/hot', ...guards, (_req, res) => send(res, 'hot', collectHot));
+  /** One collection per key at a time. A Worker can't share a promise between requests, so there each has its own. */
+  const running = new Map();
+  const newest = (store, key, feed, kept) => {
+    if (running.has(key)) return running.get(key);
+    const work = collectAndKeep(store, key, feed, kept);
+    if (isWorkers) {
+      // Finished also when the reader leaves the page, so that the next visit has it
+      store.finish?.(work);
+    } else {
+      running.set(key, work);
+      const done = () => running.delete(key);
+      work.then(done, done);
+    }
+    return work;
+  };
+
+  const send = async (req, res, key, feed) => {
+    const store = req.answerStore ?? memory;
+    const wait = req.body?.wait === true;
+    const reply = (body, due) => {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      if (due) res.setHeader(DUE_HEADER, '1');
+      return res.send(body);
+    };
+    try {
+      const kept = await store.read(key).catch((err) => {
+        console.warn('Kept articles could not be read:', err?.message);
+        return null;
+      });
+      const due = !kept || Date.now() - kept.at >= (kept.complete ? feed.freshMs : INCOMPLETE_FRESH_MS);
+      if (kept && !(due && wait)) return reply(kept.body, due);
+      if (!wait) {
+        const first = await feed.collect(true);
+        if (first.papers.length) return reply(JSON.stringify(first), true);
+      }
+      return reply(await newest(store, key, feed, kept), false);
+    } catch (err) {
+      console.error('The feed failed:', err);
+      return res.status(502).json({ error: 'Could not reach the paper archives.' });
+    }
+  };
+
+  const hot = { days: HOT_DAYS, freshMs: HOT_FRESH_MS, collect: collectHot };
+  app.post('/api/feed/hot', ...guards, (req, res) => send(req, res, 'hot', hot));
 
   app.post('/api/feed/topic', ...guards, (req, res) => {
     const topic = readTopic(req.body);
     if (!topic) return res.status(400).json({ error: 'A topic is 2 to 60 letters, numbers and spaces.' });
-    return send(res, `topic ${topic.toLowerCase()}`, () => collectTopic(topic));
+    const collect = (firstLook) => collectTopic(topic, firstLook);
+    return send(req, res, `topic ${topic.toLowerCase()}`, { days: TOPIC_DAYS, freshMs: TOPIC_FRESH_MS, collect });
   });
 
-  const isWorkers =
-    typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
   const figures = new Map();
   const inFigureTurn = createTurns(FIGURE_GAP_MS);
   app.post('/api/feed/figure', ...guards, async (req, res) => {

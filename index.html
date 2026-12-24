@@ -4,6 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#ffffff" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Smart Paper" />
+    <!-- The login turns away requests without its cookie, so the manifest is asked for with it, and the
+         icon is part of this page because phones fetch icons without cookies. -->
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+    <link rel="apple-touch-icon" href="/src/assets/home-screen-icon.png?inline" />
+    <link rel="icon" type="image/png" href="/icon-192.png" />
     <title>Smart Paper — Interactive Video Reader for Research Papers</title>
     <meta
       name="description"

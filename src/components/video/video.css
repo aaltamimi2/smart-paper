@@ -802,12 +802,18 @@
 
 /* Little room on a phone */
 @media (max-width: 480px) {
-  /* No room for one more button, so the contents move to the menu */
-  .rd-side:has(.vd-fullscreen) > .rd-contents {
+  /* No room for one more button in the video, so the contents move to its menu */
+  .vd ~ .rd-toolbar .rd-side:has(.vd-fullscreen) > .rd-contents {
     display: none;
   }
   .rd-look-menu:has(.vd-rows) {
     right: -52px;
+  }
+}
+@media (max-width: 389px) {
+  /* While reading, the contents matter more than full screen, which the video still offers */
+  .rd-frame ~ .rd-toolbar .vd-fullscreen[aria-label='Full screen'] {
+    display: none;
   }
 }
 /* The contents lie over the lower half here, so the text being read moves above them */
