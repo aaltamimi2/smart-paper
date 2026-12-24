@@ -15,7 +15,7 @@ import { layoutStage, type Shape } from './layout';
 import { Numbers } from './Numbers';
 import { Quote } from './Quote';
 import { Rail } from './Rail';
-import { PanelNames, Side } from './Side';
+import { PanelNames, panelsInFocus, Side } from './Side';
 import { Statement, Title } from './Words';
 import './stage.css';
 
@@ -86,7 +86,7 @@ export function FilmStage({ film, paper, pictures, beat, word, isPlaying, captio
         <Cast actors={actors} />
         {under && (
           <div className="fs-under" style={{ left: under.x, top: under.y, width: under.w, height: under.h }}>
-            <PanelNames names={scene.panels.filter((p) => shown.panels.includes(p.id))} most={48} />
+            <PanelNames names={panelsInFocus(scene.panels, shown)} most={48} />
           </div>
         )}
         {source && place && (

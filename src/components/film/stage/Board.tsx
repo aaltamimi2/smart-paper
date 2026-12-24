@@ -25,10 +25,10 @@ interface BoardProps {
 export function Board({ scene, shown, layout, isDocked }: BoardProps) {
   const { main, dock, shape } = layout;
   const { items, style, heading } = scene;
-  // A row of cards needs width; more or longer ones go below each other
-  const isRow = shape !== 'upright' && items.length <= 4;
+  const isRow = shape !== 'upright';
+  const columns = items.length <= 4 ? items.length : Math.ceil(items.length / 2);
   const letters = items.reduce((sum, i) => sum + i.title.length + (i.text?.length ?? 0) * 0.8, 0);
-  const isDense = shape === 'wide' ? letters > (isRow ? 170 * items.length : 700) : letters > (shape === 'low' ? 85 * items.length : 330);
+  const isDense = shape === 'wide' ? letters > 170 * items.length : letters > (shape === 'low' ? 85 * items.length : 330);
   return (
     <>
       <section
@@ -38,34 +38,34 @@ export function Board({ scene, shown, layout, isDocked }: BoardProps) {
       >
         <Fit height={main.h}>
           <h2 className="fs-heading">{heading}</h2>
-        <ol style={{ '--count': items.length } as React.CSSProperties}>
-          {items.map((item, i) => {
-            const verdict = shown.verdicts[i];
-            const isHere = shown.items.includes(i);
-            return (
-              <li key={i} className={`${isHere ? 'is-here' : ''}${shown.now === i ? ' is-now' : isHere && shown.now !== null ? ' is-back' : ''}${verdict ? ` has-verdict is-${verdict}` : ''}`} aria-hidden={!isHere}>
-                <div className="fs-card">
-                  <span className="fs-number">{style === 'points' ? null : i + 1}</span>
-                  <div>
-                    <h3>{item.title}</h3>
-                    {item.text && <p>{item.text}</p>}
+          <ol style={{ '--count': columns } as React.CSSProperties}>
+            {items.map((item, i) => {
+              const verdict = shown.verdicts[i];
+              const isHere = shown.items.includes(i);
+              return (
+                <li key={i} className={`${isHere ? 'is-here' : ''}${isRow && (i + 1) % columns === 0 ? ' is-end' : ''}${shown.now === i ? ' is-now' : isHere && shown.now !== null ? ' is-back' : ''}${verdict ? ` has-verdict is-${verdict}` : ''}`} aria-hidden={!isHere}>
+                  <div className="fs-card">
+                    <span className="fs-number">{style === 'points' ? null : i + 1}</span>
+                    <div>
+                      <h3>{item.title}</h3>
+                      {item.text && <p>{item.text}</p>}
+                    </div>
+                    {style === 'questions' && (isRow || verdict) && (
+                      <span className="fs-verdict">
+                        {verdict && (
+                          <span key={verdict}>
+                            <VerdictMark is={verdict} />
+                            {VERDICTS[verdict]}
+                          </span>
+                        )}
+                      </span>
+                    )}
+                    <i className="fs-lit" />
                   </div>
-                  {style === 'questions' && (isRow || verdict) && (
-                    <span className="fs-verdict">
-                      {verdict && (
-                        <span key={verdict}>
-                          <VerdictMark is={verdict} />
-                          {VERDICTS[verdict]}
-                        </span>
-                      )}
-                    </span>
-                  )}
-                  <i className="fs-lit" />
-                </div>
-              </li>
-            );
-          })}
-        </ol>
+                </li>
+              );
+            })}
+          </ol>
         </Fit>
       </section>
       <aside className={`fs-place fs-small-board${isDocked ? '' : ' is-away'}`} style={{ left: dock.x, top: dock.y, width: dock.w, height: dock.h || undefined }} aria-hidden={!isDocked}>

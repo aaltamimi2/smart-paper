@@ -1,4 +1,4 @@
-import type { Film, FilmScene } from '../../../types/film';
+import type { Film, FilmPanel, FilmScene } from '../../../types/film';
 import type { PaperSegment } from '../../../types/paper';
 import type { Shown } from '../../../lib/film/state';
 import type { StageLayout } from './layout';
@@ -18,9 +18,9 @@ export function Side({ film, scene, shown, segment, layout, hasDock }: SideProps
   const panels = scene.kind === 'figure' ? scene.panels : [];
   const claim = scene.claim === undefined ? undefined : film.claims[scene.claim];
   const hasList = shape === 'wide' && panels.length > 1 && panels.length <= (hasDock ? 4 : 7);
-  const lit = panels.filter((p) => shown.panels.includes(p.id));
+  const lit = panelsInFocus(panels, shown);
   return (
-    <section className="fs-place fs-side" style={{ left: side.x, top: side.y, width: side.w, height: side.h }}>
+    <section className={`fs-place fs-side${scene.heading.length > 36 ? ' is-long' : ''}`} style={{ left: side.x, top: side.y, width: side.w, height: side.h }}>
       {segment && <span className="fs-kicker">{segment.figureLabel || (segment.type === 'table' ? 'Table' : 'Figure')}</span>}
       <h2 className="fs-heading">{scene.heading}</h2>
       {hasList && (
@@ -44,6 +44,9 @@ export function Side({ film, scene, shown, segment, layout, hasDock }: SideProps
   );
 }
 
+/** The panels in focus. The only panel of a figure has no letter printed on it, so it is named without one. */
+export const panelsInFocus = (panels: FilmPanel[], shown: Shown) => (panels.length > 1 ? panels.filter((p) => shown.panels.includes(p.id)) : panels.map((p) => ({ ...p, id: '' })));
+
 /** Which panels are looked at, where there is no room to list them all. Names longer than `most` letters are left out. */
 export function PanelNames({ names, most = 70 }: { names: { id: string; name: string }[]; most?: number }) {
   if (!names.length) return null;
@@ -52,7 +55,7 @@ export function PanelNames({ names, most = 70 }: { names: { id: string; name: st
     <p key={names.map((n) => n.id).join()} className="fs-names">
       {names.map(({ id, name }) => (
         <span key={id}>
-          <b>{id}</b>
+          {id && <b>{id}</b>}
           {hasRoom && name}
         </span>
       ))}

@@ -1,5 +1,6 @@
 import type { FilmScene } from '../../../types/film';
 import type { Shown } from '../../../lib/film/state';
+import { Fit } from './Fit';
 import type { StageLayout } from './layout';
 
 type NumbersScene = Extract<FilmScene, { kind: 'numbers' }>;
@@ -19,21 +20,23 @@ export function Numbers({ scene, shown, layout }: { scene: NumbersScene; shown: 
   const size = Math.max(1.5 * em, Math.min(shape === 'wide' ? 5 * em : 3.4 * em, room.h / items.length / (hasBars ? 2.9 : isTable ? 1.9 : 2.3), room.w / (isTable ? 14 : 7.5)));
   return (
     <section className={`fs-place fs-numbers${hasBars ? ' has-bars' : isTable ? ' is-table' : ''}`} style={{ left: room.x, top: room.y, width: room.w, height: room.h, '--size': `${size}px` } as React.CSSProperties}>
-      {items.map((item, i) => {
-        const isHere = shown.items.includes(i);
-        const from = (Math.min(0, item.value) - low) / span;
-        return (
-          <div key={i} className={`fs-value${isHere ? ' is-here' : ''}${shown.now === i ? ' is-now' : isHere && shown.now !== null ? ' is-back' : ''}`} aria-hidden={!isHere}>
-            <Rolling text={item.text} isHere={isHere} />
-            <p>{item.label}</p>
-            {hasBars && (
-              <div className="fs-bar">
-                <i style={{ left: `${from * 100}%`, width: `${(Math.abs(item.value) / span) * 100}%`, transformOrigin: item.value < 0 ? 'right' : 'left' }} />
-              </div>
-            )}
-          </div>
-        );
-      })}
+      <Fit height={room.h}>
+        {items.map((item, i) => {
+          const isHere = shown.items.includes(i);
+          const from = (Math.min(0, item.value) - low) / span;
+          return (
+            <div key={i} className={`fs-value${isHere ? ' is-here' : ''}${shown.now === i ? ' is-now' : isHere && shown.now !== null ? ' is-back' : ''}`} aria-hidden={!isHere}>
+              <Rolling text={item.text} isHere={isHere} />
+              <p>{item.label}</p>
+              {hasBars && (
+                <div className="fs-bar">
+                  <i style={{ left: `${from * 100}%`, width: `${(Math.abs(item.value) / span) * 100}%`, transformOrigin: item.value < 0 ? 'right' : 'left' }} />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </Fit>
     </section>
   );
 }

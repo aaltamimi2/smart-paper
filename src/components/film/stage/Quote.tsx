@@ -9,7 +9,7 @@ import type { StageLayout } from './layout';
 const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const lettersOf = (token: DisplayToken) => token.parts.map((p) => p.text).join('');
 
-/** Finds the quote in its passage: the first of its words, and the one after the last. The whole passage when it isn't there. */
+/** Finds the quote in its passage: the first of its words, and the one after the last. Nothing when it isn't there. */
 function find(tokens: DisplayToken[], quote: string): [number, number] {
   const wanted = plain(quote);
   if (wanted)
@@ -22,7 +22,7 @@ function find(tokens: DisplayToken[], quote: string): [number, number] {
         if (!wanted.startsWith(said)) break;
       }
     }
-  return [0, tokens.length];
+  return [0, 0];
 }
 
 /** The page itself: the passage as it is printed, with the quoted words marked in step with the voice. */
@@ -48,20 +48,20 @@ export function Quote({ source, paper, layout, progress }: { source: FilmSource;
   return (
     <section className="fs-place fs-quote" style={{ left: main.x, top: main.y, width: main.w, height: main.h }}>
       <Fit height={main.h}>
-      <article style={{ fontSize: size }}>
-        <header>
-          <span>{segment?.chapterTitle || paper.title}</span>
-          {segment && <span>{segment.pageNumber}</span>}
-        </header>
-        <p>
-          {words.map((html, i) => (
-            <span key={i} className={`${i >= from && i < to ? 'is-quote' : ''}${i >= from && i < marked ? ' is-marked' : ''}`}>
-              <i aria-hidden="true" />
-              <span dangerouslySetInnerHTML={{ __html: `${html} ` }} />
-            </span>
-          ))}
-        </p>
-      </article>
+        <article style={{ fontSize: size }}>
+          <header>
+            <span>{segment?.chapterTitle || paper.title}</span>
+            {segment && <span>{segment.pageNumber}</span>}
+          </header>
+          <p className={to > from ? 'has-quote' : undefined}>
+            {words.map((html, i) => (
+              <span key={i} className={`${i >= from && i < to ? 'is-quote' : ''}${i >= from && i < marked ? ' is-marked' : ''}`}>
+                <i aria-hidden="true" />
+                <span dangerouslySetInnerHTML={{ __html: `${html} ` }} />
+              </span>
+            ))}
+          </p>
+        </article>
       </Fit>
     </section>
   );

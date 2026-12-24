@@ -131,15 +131,15 @@ function Spot({ ring, text, box, em, isEarly }: { ring: Rect; text?: string; box
   const isRound = Math.max(ring.w, ring.h) < Math.min(ring.w, ring.h) * 2.2;
   return (
     <div className="fs-spot" style={isEarly ? ({ '--fs-wait': '1700ms' } as React.CSSProperties) : undefined}>
-      <div className="fs-ring" style={{ ...boxStyle(ring), borderRadius: isRound ? '50%' : Math.min(ring.w, ring.h) / 2 }}>
-        <i />
-      </div>
-      {box && <Leader ring={ring} box={box} isRound={isRound} em={em} />}
-      {box && (
-        <div className="fs-label" style={{ ...boxStyle(box) }}>
-          <span>{text}</span>
+        <div className="fs-ring" style={{ ...boxStyle(ring), borderRadius: isRound ? '50%' : Math.min(ring.w, ring.h) / 2 }}>
+          <i />
         </div>
-      )}
+        {box && <Leader ring={ring} box={box} isRound={isRound} em={em} />}
+        {box && (
+          <div className="fs-label" style={{ ...boxStyle(box) }}>
+            <span>{text}</span>
+          </div>
+        )}
     </div>
   );
 }

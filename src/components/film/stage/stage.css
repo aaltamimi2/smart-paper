@@ -29,7 +29,8 @@
   -webkit-user-select: none;
   -webkit-text-size-adjust: 100%;
 }
-.fs :is(h1, h2, h3, p, ol, ul, article, header) {
+/* Without weight, so that any class below can set its own */
+:where(.fs) :where(h1, h2, h3, p, ol, ul, article, header) {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -269,6 +270,9 @@
   font-size: 0.86em;
   font-weight: 600;
   letter-spacing: 0.02em;
+}
+.fs.is-upright .fs-side.is-long .fs-heading {
+  font-size: 1.05em;
 }
 .fs-side ul {
   width: 100%;
@@ -563,8 +567,12 @@
   opacity: 1;
   transform: none;
 }
-.fs-board .is-back > .fs-card {
-  opacity: 0.8;
+/* The words step back, not the card, or what drifts behind it would show through */
+.fs-board .fs-card > :not(.fs-lit) {
+  transition: opacity 500ms ease;
+}
+.fs-board .is-back > .fs-card > :not(.fs-lit) {
+  opacity: 0.75;
 }
 .fs-lit {
   position: absolute;
@@ -626,7 +634,7 @@
   min-height: 12em;
 }
 /* An arrow from each step to the next */
-.fs-board.is-steps li:not(:last-child)::after {
+.fs-board.is-steps li:not(:last-child, .is-end)::after {
   content: '';
   position: absolute;
   z-index: 1;
@@ -638,7 +646,7 @@
   border-width: 0.13em 0.13em 0 0;
   transform: translate(-50%, -50%) rotate(135deg);
 }
-.fs-board.is-row.is-steps li:not(:last-child)::after {
+.fs-board.is-row.is-steps li:not(:last-child, .is-end)::after {
   top: 50%;
   left: calc(100% + 0.72em);
   transform: translate(-50%, -50%) rotate(45deg);
@@ -920,10 +928,9 @@
 }
 
 /* Numbers */
-.fs-numbers {
+.fs-numbers .fs-fit > div {
   display: flex;
   flex-direction: column;
-  justify-content: center;
   gap: calc(var(--size) * 0.62);
 }
 .fs-value {
@@ -1000,7 +1007,7 @@
   background: var(--fs-gold);
 }
 
-.fs-numbers.is-table {
+.fs-numbers.is-table .fs-fit > div {
   gap: 0;
 }
 .is-table .fs-value {
@@ -1045,10 +1052,9 @@
 }
 .fs-quote p > span {
   position: relative;
-  color: #8d9794;
 }
-.fs-quote p > .is-quote {
-  color: #10201d;
+.fs-quote .has-quote > span:not(.is-quote) {
+  color: #8d9794;
 }
 .fs-quote p > span > span {
   position: relative;
@@ -1117,12 +1123,12 @@
   order: -1;
 }
 .fs.is-upright .fs-paper {
-  margin-top: 1.1em !important;
-  padding-top: 0.9em !important;
+  margin-top: 1.1em;
+  padding-top: 0.9em;
 }
 .fs.is-low .fs-paper {
-  margin-top: 1em !important;
-  padding-top: 0.8em !important;
+  margin-top: 1em;
+  padding-top: 0.8em;
 }
 .fs-title h1 {
   font-family: var(--font-serif);
@@ -1133,8 +1139,8 @@
 }
 .fs-paper {
   max-width: 36em;
-  margin-top: 2em !important;
-  padding-top: 1.2em !important;
+  margin-top: 2em;
+  padding-top: 1.2em;
   border-top: 1px solid var(--fs-line);
   color: var(--fs-ink);
   font-size: 1.15em;
@@ -1142,7 +1148,7 @@
   animation: fs-rise 800ms 700ms var(--fs-land) backwards;
 }
 .fs-authors {
-  margin-top: 0.35em !important;
+  margin-top: 0.35em;
   color: var(--fs-soft);
   animation: fs-rise 800ms 850ms var(--fs-land) backwards;
 }

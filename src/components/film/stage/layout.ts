@@ -78,7 +78,7 @@ function upright(width: number, height: number, docked: FilmScene['kind'] | null
   const chipLine = captions ? caption.y - 0.7 * em : bottom;
   const top = rail.y + rail.h + 1.1 * em;
   const main = { x: margin, y: top, w: width - margin * 2, h: chipLine - 2.6 * em - top };
-  const side = { x: margin, y: top, w: main.w, h: 3.4 * em };
+  const side = { x: margin, y: top, w: main.w, h: 3.6 * em };
   const dock = { x: margin, y: side.y + side.h + 0.5 * em, w: main.w, h: docked === 'figure' ? height * 0.17 : (docked === 'board' ? 2 : docked === 'equation' ? 4 : 0) * em };
   const under = { x: margin, y: main.y + main.h - 2 * em, w: main.w, h: 2 * em };
   const windowTop = dock.y + (docked ? dock.h + 0.8 * em : 0.2 * em);
