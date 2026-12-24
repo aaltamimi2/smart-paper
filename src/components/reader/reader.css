@@ -27,16 +27,6 @@
   border-width: 0 0 0 1px;
   border-radius: 0;
 }
-.rd-video {
-  min-height: 0;
-  padding: calc(var(--rd-bar) + 8px) 20px calc(var(--transport-height, 0px) + 20px);
-  overflow: auto;
-}
-.rd-video > .cinema-column {
-  /* As wide as the screen allows while the whole stage stays in view */
-  max-width: max(720px, calc((100dvh - var(--rd-bar) - var(--transport-height, 0px) - 90px) * 16 / 9));
-  margin: 0 auto;
-}
 
 .rd-toolbar {
   position: absolute;
@@ -358,6 +348,11 @@
   line-height: 1.4;
 }
 
+/* The term being said, in an orange that can be read on a dark page */
+[data-theme='dark'] .rd-math [style*='color:#b4480c'] {
+  color: #ffab66 !important;
+}
+
 /* What is being read. Nothing here may change a width, or the text would shift with every word. */
 .rd-run {
   cursor: pointer;
@@ -461,12 +456,6 @@
   }
 }
 @media (max-width: 720px) {
-  .rd-video {
-    padding: var(--rd-bar) 0 var(--transport-height, 0px);
-  }
-  .rd-video .cinema-frame {
-    height: calc(100dvh - var(--rd-bar) - var(--transport-height, 0px));
-  }
   .rd-p {
     text-align: left;
   }

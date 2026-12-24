@@ -57,8 +57,9 @@
   --shadow-stage: 0 18px 48px rgba(20, 40, 36, 0.18);
 }
 
-/* The video stage stays dark, like a cinema, inside the light site. */
-.cinema-frame {
+/* The dark video: its buttons, playback bar and side panel go dark with it. */
+.watch-workspace:has(.vd[data-theme='dark']),
+.vd-film:has(.vd[data-theme='dark']) {
   color-scheme: dark;
   --bg-cinema: #0f1413;
   --bg-surface: #171e1c;

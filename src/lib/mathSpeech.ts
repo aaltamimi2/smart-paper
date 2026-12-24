@@ -76,59 +76,6 @@ export function renderInlineSymbolHtml(symbolLatex: string): string {
 }
 
 /**
- * Computes which equation term or figure callout should be spotlighted at `elapsedMs`,
- * using ElevenLabs word-level timings when available or normalized cue offsets otherwise.
- */
-export function resolveActiveCueIndex(
-  spokenText: string,
-  cues: { spokenCue?: string }[] | undefined,
-  elapsedMs: number,
-  durationMs: number,
-  wordTimings?: WordTiming[]
-): number {
-  if (!cues || cues.length === 0) return -1;
-  const lowerSpoken = spokenText.toLowerCase();
-  const safeDuration = Math.max(durationMs, 1000);
-
-  const triggers: number[] = cues.map((cue, idx) => {
-    const phrase = String(cue.spokenCue || '').trim().toLowerCase();
-    if (phrase && wordTimings && wordTimings.length > 0) {
-      const cueWords = phrase
-        .replace(/[^a-z0-9\s]/g, ' ')
-        .split(/\s+/)
-        .filter(Boolean);
-      if (cueWords.length > 0) {
-        for (let i = 0; i < wordTimings.length; i++) {
-          const w0 = wordTimings[i].word.toLowerCase().replace(/[^a-z0-9]/g, '');
-          if (w0 === cueWords[0] || w0.startsWith(cueWords[0])) {
-            if (cueWords.length === 1) return wordTimings[i].startMs;
-            const nextW = (wordTimings[i + 1]?.word || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-            if (nextW === cueWords[1] || nextW.startsWith(cueWords[1])) {
-              return wordTimings[i].startMs;
-            }
-          }
-        }
-      }
-    }
-    if (phrase) {
-      const charIdx = lowerSpoken.indexOf(phrase);
-      if (charIdx >= 0 && lowerSpoken.length > 0) {
-        return Math.round((charIdx / lowerSpoken.length) * safeDuration);
-      }
-    }
-    return Math.round((idx / cues.length) * safeDuration);
-  });
-
-  let active = -1;
-  for (let i = 0; i < triggers.length; i++) {
-    if (elapsedMs >= Math.max(0, triggers[i] - 250)) {
-      active = i;
-    }
-  }
-  return active;
-}
-
-/**
  * Finds the active word index in `spokenText` at `elapsedMs`.
  */
 export function resolveActiveWordIndex(

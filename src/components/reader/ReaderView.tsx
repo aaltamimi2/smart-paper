@@ -216,6 +216,9 @@ function MissingPicture({ status, retry }: Pick<PaperPictures, 'status' | 'retry
   );
 }
 
+/** The voice always reads this, also where it leaves out so many citations that few printed words are said. */
+const isBodyText = (segment: PaperSegment) => segment.type === 'prose' || segment.type === 'heading';
+
 interface RunProps {
   text: string;
   placed: PlacedSegment;
@@ -236,7 +239,7 @@ function Run({ text, placed, isActive, player, onPlayFrom, onMove }: RunProps) {
     if (window.getSelection()?.isCollapsed === false) return;
     const first = Number((e.target as Element).closest<HTMLElement>('[data-s]')?.dataset.s ?? 0);
     const { tokenOf, isReading } = mapSpokenToDisplay(spokenWords(segment.spokenText), tokens);
-    onPlayFrom(index, isReading ? Math.max(0, tokenOf.findIndex((t) => t >= first)) : 0);
+    onPlayFrom(index, isReading || isBodyText(segment) ? Math.max(0, tokenOf.findIndex((t) => t >= first)) : 0);
   };
 
   return (
@@ -266,7 +269,7 @@ function Highlight(props: {
     if (!root) return;
     const figure = root.closest<HTMLElement>('figure');
     // A voice that comments on a figure has no word of the caption to point at
-    const token = map.isReading && word >= 0 ? root.querySelector<HTMLElement>(`[data-w="${map.tokenOf[word] ?? 0}"]`) : null;
+    const token = (map.isReading || isBodyText(segment)) && word >= 0 ? root.querySelector<HTMLElement>(`[data-w="${map.tokenOf[word] ?? 0}"]`) : null;
     const sentence = token?.closest<HTMLElement>('.rd-sentence');
     const lit = sentence ? [sentence] : [...root.querySelectorAll<HTMLElement>('.rd-sentence')];
     lit.forEach((s) => s.classList.add('is-now'));
@@ -277,7 +280,7 @@ function Highlight(props: {
       lit.forEach((s) => s.classList.remove('is-now'));
       token?.classList.remove('is-word');
     };
-  }, [container, index, map, onMove, word]);
+  }, [container, index, map, onMove, segment, word]);
 
   return null;
 }

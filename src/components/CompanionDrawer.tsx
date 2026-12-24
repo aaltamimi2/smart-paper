@@ -13,7 +13,6 @@ interface CompanionDrawerProps {
   paper: PaperDocument;
   assets: Record<string, PaperAssetRecord>;
   activeIndex: number;
-  highlightedSymbol: string | null;
   onJumpSegment: (index: number) => void;
   onAskQuestion: (question: string) => Promise<string>;
   onPauseForQuestion: () => void;
@@ -50,7 +49,6 @@ export function CompanionDrawer({
   paper,
   assets,
   activeIndex,
-  highlightedSymbol,
   onJumpSegment,
   onAskQuestion,
   onPauseForQuestion,
@@ -65,12 +63,6 @@ export function CompanionDrawer({
   const [messages, setMessages] = useState<QaMessage[]>([]);
   const activeRowRef = useRef<HTMLButtonElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (highlightedSymbol && hasSymbols) {
-      setTab('symbols');
-    }
-  }, [hasSymbols, highlightedSymbol]);
 
   useEffect(() => {
     const row = activeRowRef.current;
@@ -294,18 +286,13 @@ export function CompanionDrawer({
       {tab === 'symbols' && (
         <div className="companion-scroll">
           {paper.symbolRegistry.map((sym) => {
-              const isFocus = highlightedSymbol === sym.symbol;
               const firstSegIdx = paper.segments.findIndex(
                 (s) =>
                   s.activeSymbols?.includes(sym.symbol) ||
                   s.chapterTitle === sym.firstChapter
               );
               return (
-                <div
-                  key={sym.symbol}
-                  className="symbol-row"
-                  style={isFocus ? { borderColor: 'var(--accent)' } : undefined}
-                >
+                <div key={sym.symbol} className="symbol-row">
                   <div className="symbol-row-top">
                     <span
                       className="symbol-math"
