@@ -243,9 +243,10 @@ browserTests('An explainer film', () => {
   });
 
   browserTest('takes over from the voice in the same tap, and only one of them speaks', async (reader) => {
-    const { screen } = await openFilm(reader, {}, { isWatching: false });
+    const { screen } = await openFilm(reader, { onSilent: true }, { isWatching: false });
     await screen.tapSentence(6);
     await screen.wait(1500);
+    // An iPhone on silent only lets a voice start in the tap itself
     await screen.press('Video');
     await screen.stage.waitFor();
     await screen.wait(2500);

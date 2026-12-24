@@ -54,7 +54,7 @@
   pointer-events: auto;
 }
 .fv-cover.is-end {
-  background: rgba(8, 12, 11, 0.86);
+  background: rgba(8, 12, 11, 0.92);
   animation: fv-in 600ms ease;
 }
 .fv-cover h2 {
@@ -64,7 +64,7 @@
 }
 @media (max-height: 480px) {
   .fv-cover:not(.is-end) {
-    padding-top: calc(60cqh - 32px);
+    padding-top: calc(54cqh - 32px);
   }
   .fv-cover .fv-play {
     width: 64px;
@@ -76,6 +76,10 @@
   flex-wrap: wrap;
   justify-content: center;
   gap: 12px;
+  padding: 0 20px;
+}
+.fv .fv-choices .btn {
+  padding-inline: 18px;
 }
 .fv-play {
   display: grid;
