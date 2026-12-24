@@ -1,4 +1,6 @@
-import type { NotePlace, NoteSpot, PaperDocument, PaperNote, PaperSegment } from '../../types/paper';
+import type { Exchange, NotePlace, NoteSpot, PaperDocument, PaperNote, PaperSegment } from '../../types/paper';
+import { readQuestion } from '../question.ts';
+import type { LabId } from '../readers/roster.ts';
 import { captionText, type ReaderBlock } from './document.ts';
 import { mapSpokenToDisplay, spokenWords, tokenizeDisplay, type DisplayToken } from './wordMap.ts';
 
@@ -7,6 +9,8 @@ export interface Mark {
   id: string;
   /** Whether words were written about it, which stand beside or below it */
   hasWords: boolean;
+  /** The AI lab that marked it, in its own colour */
+  lab?: LabId;
   from: number;
   to: number;
 }
@@ -17,16 +21,18 @@ export type Marks = Map<number | string, Mark[]>;
 export function marksOf(notes: PaperNote[]): Marks {
   const marks: Marks = new Map();
   const add = (key: number | string, mark: Mark) => marks.set(key, [...(marks.get(key) ?? []), mark]);
-  for (const { id, place, note } of notes) {
-    if (!place) continue;
+  // Where marks overlap the last one shows, and that should be the reader's own
+  for (const { id, place, note, lab, replyTo } of [...notes.filter((n) => n.lab), ...notes.filter((n) => !n.lab)]) {
+    if (!place || replyTo) continue;
     const hasWords = Boolean(note);
+    const mark = { id, hasWords, ...(lab && { lab }) };
     if ('block' in place) {
-      add(place.block, { id, hasWords, from: 0, to: Infinity });
+      add(place.block, { ...mark, from: 0, to: Infinity });
       continue;
     }
     const [first, last] = [place.from[0], place.to[0]];
     for (let i = first; i <= last; i++) {
-      add(i, { id, hasWords, from: i === first ? place.from[1] : 0, to: i === last ? place.to[1] : Infinity });
+      add(i, { ...mark, from: i === first ? place.from[1] : 0, to: i === last ? place.to[1] : Infinity });
     }
   }
   return marks;
@@ -86,6 +92,34 @@ function sentenceOf(index: number, tokens: DisplayToken[], at: number): { from: 
 export function noteHere(paper: Pick<PaperDocument, 'segments'>, spot: { segmentIndex: number; wordIndex: number }): { quote: string; place: NotePlace } {
   const place = sentenceAt(paper.segments, spot.segmentIndex, spot.wordIndex);
   return { quote: quoteBetween(paper.segments, place.from, place.to), place };
+}
+
+/** Where words stand that begin in a passage, or null when they can't be found there. */
+export function placeOfWords(segments: PaperSegment[], index: number, words: string): { from: NoteSpot; to: NoteSpot } | null {
+  const own = tokenizeDisplay(shownText(segments[index])).map(tokenText);
+  const wanted = words.replace(/…$/, '');
+  for (let start = 0; start < own.length; start++) {
+    let [at, word, left] = [index, start, wanted];
+    let tokens = own;
+    while (left.startsWith(tokens[word])) {
+      left = left.slice(tokens[word].length).trimStart();
+      if (!left) return { from: [index, start], to: [at, word] };
+      if (word + 1 < tokens.length) word += 1;
+      else if (at + 1 < segments.length) {
+        [at, word] = [at + 1, 0];
+        tokens = tokenizeDisplay(shownText(segments[at])).map(tokenText);
+      } else break;
+    }
+  }
+  return null;
+}
+
+/** An answer as a note by the AI, on the words that were asked about or else where the reader was. */
+export function answerNote(paper: Pick<PaperDocument, 'segments'>, { question, answer, segmentIndex = 0, sources }: Exchange) {
+  const { quote } = readQuestion(question);
+  const index = Math.min(segmentIndex, paper.segments.length - 1);
+  const place = (quote && placeOfWords(paper.segments, index, quote)) || sentenceAt(paper.segments, index, 0);
+  return { quote: quoteBetween(paper.segments, place.from, place.to), place, note: answer, by: 'ai' as const, sources };
 }
 
 /** Which passage or block a note is at, as addresses and sources name it */

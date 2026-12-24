@@ -243,6 +243,19 @@ browserTests('A call', () => {
     await waitToRead(screen);
   });
 
+  browserTest('keeps what was asked without a signal, and answers when it is back', async (reader) => {
+    const { paper, screen } = await startCall(reader);
+    const { context } = screen.device;
+    await context.setOffline(true);
+    await say(reader, screen, QUESTION);
+    await waitForWords(screen, /No signal. Your question is kept/, 'it says that the question is kept');
+    await context.setOffline(false);
+    await waitForWords(screen, /falls steadily/, 'the answer comes', ANSWERED_MS);
+    const call = await waitForCall(reader, paper, (c) => c.turns.length === 2, 'the call has both');
+    assert.equal(call.turns[0].text, QUESTION);
+    await waitToRead(screen);
+  });
+
   browserTest('speaks with the voice that reads, and with another one when Fish refuses', async (reader) => {
     reader.services.studio = true;
     const { screen } = await startCall(reader);

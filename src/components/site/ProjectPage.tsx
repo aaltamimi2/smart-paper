@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, FolderOpen, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { Exchange, ExchangeSource, PaperDocument, Project } from '../../types/paper';
 import { hasPages, plural, searchPapers, shortAuthors } from '../../lib/paperView';
 import { inPaperOrder } from '../../lib/reader/notes';
-import { go, goBack } from '../../lib/route';
+import { notesWith } from '../../lib/readers/threads';
+import { go, goBack, useLeftView } from '../../lib/route';
 import { useProjectNotebook, type ProjectNotebook } from '../../lib/useProjects';
 import { AnswerText } from '../AnswerText';
 import { labelOf, NoteRow } from '../NotesPanel';
@@ -48,6 +49,13 @@ export function ProjectPage({ projectId, papers, ready, ask, errorMessage, onDis
 
 type Tab = 'papers' | 'notes' | 'ask';
 
+/** What a reader comes back to from a paper: the part of the project, and how far down the page and the answers */
+interface LeftView {
+  tab: Tab;
+  page: number;
+  answers: number;
+}
+
 function OpenProject({
   project,
   papers,
@@ -57,7 +65,15 @@ function OpenProject({
 }: Omit<ProjectPageProps, 'projectId' | 'ready'> & { project: Project }) {
   const { rename, remove } = useAllProjects();
   const notebook = useProjectNotebook(project.id, project.updatedAt);
-  const [tab, setTab] = useState<Tab>('papers');
+  const answers = useRef<HTMLDivElement | null>(null);
+  const left: LeftView | null = useLeftView<LeftView>((): LeftView => ({ tab, page: window.scrollY, answers: answers.current?.scrollTop ?? 0 }));
+  const [tab, setTab] = useState<Tab>(left?.tab ?? 'papers');
+  const isLoaded = notebook.status === 'ready';
+  useLayoutEffect(() => {
+    if (!left || !isLoaded) return;
+    answers.current?.scrollTo(0, left.answers);
+    window.scrollTo(0, left.page);
+  }, [isLoaded, left]);
   const [sheet, setSheet] = useState<'papers' | 'name' | null>(null);
   const [problem, setProblem] = useState('');
   const byId = useMemo(() => new Map(papers.map((p) => [p.id, p])), [papers]);
@@ -100,7 +116,7 @@ function OpenProject({
             <ProjectPapers project={project} papers={inside} notebook={notebook} onAdd={() => setSheet('papers')} />
           )}
         </div>
-        <ProjectAsk project={project} papers={inside} notebook={notebook} setup={ask} onOpenSource={openSource} />
+        <ProjectAsk project={project} papers={inside} notebook={notebook} setup={ask} onOpenSource={openSource} list={answers} isBack={left !== null} />
       </div>
 
       {sheet === 'papers' && <AddPapersSheet project={project} papers={papers} onClose={() => setSheet(null)} />}
@@ -149,7 +165,7 @@ function ProjectPapers({ project, papers, notebook, onAdd }: PapersProps) {
       </button>
       <ul className="shelf-list">
         {papers.map((paper) => {
-          const notes = notebook.notes.filter((n) => n.paperId === paper.id).length;
+          const notes = notebook.notes.filter((n) => n.paperId === paper.id && !n.lab).length;
           const talked = notebook.paperExchanges.filter((e) => e.paperId === paper.id);
           const asked = talked.filter((e) => !e.callId).length;
           const calls = new Set(talked.flatMap((e) => e.callId ?? [])).size;
@@ -191,7 +207,8 @@ function ProjectNotes({ notebook, papers, onRetry }: { notebook: ProjectNotebook
   const groups = papers
     .map((paper) => ({
       paper,
-      notes: inPaperOrder(notebook.notes.filter((n) => n.paperId === paper.id)),
+      // Of the AI labs, only what the reader has answered
+      notes: inPaperOrder(notesWith(notebook.notes.filter((n) => n.paperId === paper.id), [])),
       asked: notebook.paperExchanges.filter((e) => e.paperId === paper.id),
     }))
     .filter((g) => g.notes.length + g.asked.length > 0);

@@ -13,6 +13,8 @@ interface GitFolder {
 }
 
 const CHECK_MS = 30_000;
+/** Shown at once when the reader comes back to a project, so that the page doesn't move under them */
+let known: GitFolder[] = [];
 
 function ago(at: number): string {
   const minutes = Math.floor((Date.now() - at) / 60_000);
@@ -30,12 +32,15 @@ interface GitFolderLineProps {
 
 /** Where coding agents find a project's notes. The server sends them there by itself. */
 export function GitFolderLine({ projectId, hasWordFile }: GitFolderLineProps) {
-  const [folder, setFolder] = useState<GitFolder>();
+  const [folder, setFolder] = useState(() => known.find((f) => f.projectId === projectId));
   useEffect(() => {
     let active = true;
     const load = () =>
       apiJson<{ folders: GitFolder[] }>('/api/git-folders').then(
-        ({ folders }) => active && setFolder(folders.find((f) => f.projectId === projectId)),
+        ({ folders }) => {
+          known = folders;
+          if (active) setFolder(folders.find((f) => f.projectId === projectId));
+        },
         () => {}
       );
     void load();

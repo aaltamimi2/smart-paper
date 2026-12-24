@@ -1,5 +1,5 @@
 import { isHomeScreenApp } from '../homeScreen';
-import type { PagePlace, PaperAudioRecord, PaperSegment, ReadingPosition, WordTiming } from '../../types/paper';
+import type { LeftPlace, PagePlace, PaperAudioRecord, PaperSegment, ReadingPosition, WordTiming } from '../../types/paper';
 import { resolveActiveWordIndex } from '../mathSpeech';
 import {
   base64ToBytes,
@@ -38,8 +38,10 @@ export interface PlayerSnapshot {
   notice: string | null;
   /** The part of the page the reader scrolled to, away from the voice */
   page: PagePlace | null;
-  /** Where the reader was before a jump to a distant part of the paper */
-  leftAt: { segmentIndex: number; word: number } | null;
+  /** The passage the reader has before them, while the voice's is out of view */
+  inView: number | null;
+  /** Where the reader was before a jump to a distant part of the paper, or how far they were on another device */
+  leftAt: LeftPlace | null;
 }
 
 export interface PlayerOptions {
@@ -55,6 +57,8 @@ export interface PlayerOptions {
    */
   loadAudio: (index: number) => Promise<PaperAudioRecord>;
   onSegmentChange?: (index: number) => void;
+  /** The passage at a place on the page, if there is one */
+  passageAt?: (page: PagePlace) => number | null;
   /** The last passage was played to its end. Returns true when another paper starts right after it. */
   onFinish?: () => boolean;
 }
@@ -233,8 +237,10 @@ export class PaperPlayer {
       source: opts.recorded ? 'recorded' : 'browser',
       notice: null,
       page: opts.start.page ?? null,
+      inView: null,
       leftAt: null,
     };
+    this.snapshot.leftAt = this.ifFar(opts.start.leftAt);
     audio.defaultPlaybackRate = opts.rate;
     audio.playbackRate = opts.rate;
     this.on(audio, 'timeupdate', () => this.handleTime());
@@ -283,6 +289,7 @@ export class PaperPlayer {
 
   play = (): void => {
     if (this.snapshot.isPlaying) return;
+    this.startAtPage();
     const { segmentIndex, elapsedMs, durationMs, wordIndex } = this.snapshot;
     this.blockedUntil = 0;
     this.speechRetries = 0;
@@ -296,6 +303,16 @@ export class PaperPlayer {
     else if (this.mode === 'part' && this.part && !this.audio.error && !this.mustReload()) this.startElement();
     else this.start(segmentIndex, elapsedMs, wordIndex);
   };
+
+  /** Someone who has only been reading by eye so far wants to listen from there, not from the title. */
+  private startAtPage(): void {
+    const { segmentIndex, wordIndex, page } = this.snapshot;
+    if (!page || segmentIndex > 0 || wordIndex > 0) return;
+    const index = this.opts.passageAt?.(page);
+    if (!index) return;
+    this.moveTo(this.clampIndex(index), 0, 0);
+    this.offerPlace({ segmentIndex: 0, word: 0 });
+  }
 
   /**
    * On iOS 26, a Home Screen app that was out of sight can start its audio again without any sound
@@ -362,17 +379,27 @@ export class PaperPlayer {
     this.play();
   };
 
-  /** Goes to a place kept earlier or on another device, without offering a way back. */
-  goTo = (place: Pick<ReadingPosition, 'segmentIndex' | 'word' | 'page'>): void => {
+  /** Goes to a place kept earlier or on another device. The only way back offered is the one that came with it. */
+  goTo = (place: Pick<ReadingPosition, 'segmentIndex' | 'word' | 'page' | 'leftAt'>): void => {
     const i = this.clampIndex(place.segmentIndex);
     const word = i === place.segmentIndex ? this.clampWord(i, place.word) : 0;
     this.moveTo(i, this.placeToMs(i, word), word);
-    this.update({ page: place.page ?? null, leftAt: null });
+    this.passagesSinceJump = 0;
+    this.update({ page: place.page ?? null, leftAt: this.ifFar(place.leftAt) });
+  };
+
+  /** Offers a place the reader can go to, while they stay where they are. */
+  offerPlace = (place: LeftPlace): void => {
+    const leftAt = this.ifFar(place);
+    if (!leftAt) return;
+    this.passagesSinceJump = 0;
+    this.update({ leftAt });
   };
 
   /** Returns to where the reader was before a jump. */
   goBack = (): void => {
-    if (this.snapshot.leftAt) this.goTo(this.snapshot.leftAt);
+    const { leftAt } = this.snapshot;
+    if (leftAt) this.goTo({ segmentIndex: leftAt.segmentIndex, word: leftAt.word });
   };
 
   forgetJump = (): void => this.update({ leftAt: null });
@@ -380,19 +407,34 @@ export class PaperPlayer {
   /** The reader scrolled to another part of the page, or is back with the voice (null). */
   lookAt = (page: PagePlace | null): void => this.update({ page });
 
+  /** What the page shows while the voice's passage is out of view, or null when that is in view. */
+  sees = (page: PagePlace | null): void => {
+    const inView = page && (this.opts.passageAt?.(page) ?? null);
+    if (inView !== this.snapshot.inView) this.update({ inView });
+  };
+
   private rememberJump(index: number, ms: number): void {
     const { segmentIndex, wordIndex, leftAt } = this.snapshot;
-    const isFar = (from: number, word: number) =>
-      Math.abs(from - index) > 1 && Math.abs(this.timeAt(from, this.wordToMs(from, word)) - this.timeAt(index, ms)) > JUMP_MS;
     if (leftAt) {
       this.passagesSinceJump = 0;
-      if (!isFar(leftAt.segmentIndex, leftAt.word)) this.forgetJump();
+      if (!this.isFar(leftAt, index, ms)) this.forgetJump();
       return;
     }
     const word = Math.max(0, wordIndex);
-    if ((segmentIndex === 0 && word === 0) || !isFar(segmentIndex, word)) return;
+    if ((segmentIndex === 0 && word === 0) || !this.isFar({ segmentIndex, word }, index, ms)) return;
     this.passagesSinceJump = 0;
     this.update({ leftAt: { segmentIndex, word } });
+  }
+
+  private isFar(from: LeftPlace, index: number, ms: number): boolean {
+    const fromMs = this.timeAt(from.segmentIndex, this.wordToMs(from.segmentIndex, from.word));
+    return Math.abs(from.segmentIndex - index) > 1 && Math.abs(fromMs - this.timeAt(index, ms)) > JUMP_MS;
+  }
+
+  /** A place to go back to is worth offering only when it is far from here. */
+  private ifFar(place: LeftPlace | null | undefined): LeftPlace | null {
+    const { segmentIndex, elapsedMs } = this.snapshot;
+    return place && place.segmentIndex < this.segments.length && this.isFar(place, segmentIndex, elapsedMs) ? place : null;
   }
 
   private timeAt(index: number, ms: number): number {
@@ -1114,7 +1156,8 @@ export class PaperPlayer {
   /** `word` is given where it is known, because a time can only stand for it approximately. */
   private setPosition(index: number, ms: number, word?: number): void {
     const changed = index !== this.snapshot.segmentIndex;
-    if (changed && this.snapshot.leftAt && index === this.snapshot.segmentIndex + 1) {
+    // With the phone in a pocket the offer hasn't been seen yet
+    if (changed && this.snapshot.leftAt && index === this.snapshot.segmentIndex + 1 && !document.hidden) {
       this.passagesSinceJump += 1;
       if (this.passagesSinceJump >= STAYS_AFTER_PASSAGES) this.forgetJump();
     }

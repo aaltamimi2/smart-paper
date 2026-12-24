@@ -2,7 +2,7 @@
 import type { ExchangeSource, PaperDocument } from '../../types/paper';
 import type { CallFinding } from '../../types/call';
 import { findPassages, isQuoted, passagesOfPaper, readArticle, sourceOf, type Passage } from './passages';
-import { WORK_TOOLS, workInstructions } from './prompts';
+import { VERDICTS, WORK_TOOLS, workInstructions } from './prompts';
 import { runCode } from './sandbox';
 import { argumentsOf, think, type Message, type ToolCall } from './think';
 
@@ -97,6 +97,8 @@ export async function doWork(finding: Pick<CallFinding, 'kind' | 'request' | 'pl
   const articles = new Map<string, Passage[]>();
   const calculations: string[] = [];
   let result: WorkResult | null = null;
+  /** Searches that some archive, or all of them, didn't answer */
+  let missed = 0;
 
   const showPassages = (passages: Passage[], withTitle: boolean) =>
     passages.map((p) => `[${book.addPassage(p)}] ${withTitle ? `"${p.title}", ` : ''}${p.label}: ${p.text.slice(0, 1200)}`).join('\n\n') || 'Nothing was found.';
@@ -104,6 +106,7 @@ export async function doWork(finding: Pick<CallFinding, 'kind' | 'request' | 'pl
   const tools: Record<string, (args: Record<string, unknown>) => Promise<string> | string> = {
     async search_literature({ query }) {
       onStep(`Searching for ${String(query)}`);
+      missed += 1;
       const found = await readJson<{ papers: FoundPaper[]; complete: boolean }>(
         await fetch('/api/call/search', {
           method: 'POST',
@@ -112,6 +115,7 @@ export async function doWork(finding: Pick<CallFinding, 'kind' | 'request' | 'pl
           body: JSON.stringify({ query }),
         })
       );
+      if (found.complete) missed -= 1;
       const list = found.papers.map(
         (p) =>
           `[${book.addPaper(p)}] ${p.title}. ${p.authors.slice(0, 120)} (${[p.venue, p.year].filter(Boolean).join(', ')})${p.citations ? `, cited ${p.citations} times` : ''}${p.fullText ? ', full text' : ''}\n${p.abstract || 'No abstract.'}`
@@ -161,9 +165,13 @@ export async function doWork(finding: Pick<CallFinding, 'kind' | 'request' | 'pl
       result = {
         headline: String(headline).replace(/\s*\[S\d+[^\]]*\]/g, '').trim(),
         // The calculation goes along, so that it can be checked and run again
-        text: calculations.length ? `${body}\n\n**Calculation**\n\n${calculations.slice(-3).join('\n\n')}` : body,
+        text: [
+          body,
+          ...(missed ? ['Some archives could not be reached during this check, so it may have missed something.'] : []),
+          ...(calculations.length ? ['**Calculation**', ...calculations.slice(-3)] : []),
+        ].join('\n\n'),
         sources: book.cited(body, checked),
-        ...(['supported', 'contradicted', 'mixed', 'unclear'].includes(String(verdict)) ? { verdict: verdict as WorkResult['verdict'] } : {}),
+        ...(VERDICTS.some((v) => v === verdict) ? { verdict: verdict as WorkResult['verdict'] } : {}),
       };
       return 'Done.';
     },

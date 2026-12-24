@@ -1,20 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, ChevronDown, Trash2 } from 'lucide-react';
+import { ArrowUp, Check, ChevronDown, NotebookPen, Trash2, X } from 'lucide-react';
 import type { Exchange, PaperDocument, PaperSegment } from '../../types/paper';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
-import { useCurrentWord } from '../../lib/playback/usePaperPlayer';
+import { usePassageInView } from '../../lib/playback/usePaperPlayer';
+import { describeFailure } from '../../lib/noSignal';
+import { readQuestion, withQuote } from '../../lib/question';
+import { textHtml } from '../../lib/reader/render';
+import type { ChatDoor } from '../../lib/useChatDoor';
 import type { PaperNotebook } from '../../lib/useNotebook';
 import { AnswerText } from '../AnswerText';
+import { CopyAnswer } from '../CopyAnswer';
 
 export interface ChatPanelProps {
   paper: PaperDocument;
   player: PaperPlayer;
   notebook: PaperNotebook;
-  isOpen: boolean;
+  door: ChatDoor;
   /** Null when the question went into a call, which adds it to the list itself */
   onAsk: (question: string, segmentIndex: number) => Promise<Exchange | null>;
   /** Shows a passage without moving the voice */
   onShow: (at: string) => void;
+  /** Puts an answer on the page, as a note by the AI. Left out where notes can't be saved. */
+  onKeep?: (exchange: Exchange) => void;
   /** Opens the full text of an entry that has more than fits here */
   onOpenExchange?: (exchange: Exchange) => void;
   onOpenSettings: () => void;
@@ -46,17 +53,18 @@ const promptsFor = (s?: PaperSegment) => [
 ];
 
 /** Questions about the paper, inside the play bar. The voice reads on while one is asked and answered. */
-export function ChatPanel({ paper, player, notebook, isOpen, onAsk, onShow, onOpenExchange, onOpenSettings, onNews, onClose }: ChatPanelProps) {
-  const { segmentIndex } = useCurrentWord(player);
-  const { enabled, status, retry, exchanges, addExchange, removeExchange } = notebook;
+export function ChatPanel({ paper, player, notebook, door, onAsk, onShow, onKeep, onOpenExchange, onOpenSettings, onNews, onClose }: ChatPanelProps) {
+  const { isOpen, quote, dropQuote } = door;
+  const segmentIndex = usePassageInView(player);
+  const { enabled, status, retry, exchanges, notes, addExchange, removeExchange } = notebook;
   const [draft, setDraft] = useState('');
   const [sent, setSent] = useState<Sent[]>([]);
   const [removeFailed, setRemoveFailed] = useState(false);
-  /** A question is about the passage that was read when its first letter was typed */
+  /** A question is about the passage the reader was at when its first letter was typed */
   const [aboutIndex, setAboutIndex] = useState<number | null>(null);
   const input = useRef<HTMLTextAreaElement | null>(null);
   const list = useRef<HTMLDivElement | null>(null);
-  const about = aboutIndex ?? segmentIndex;
+  const about = quote?.segmentIndex ?? aboutIndex ?? segmentIndex;
   const segment = paper.segments[about];
 
   const isEmpty = !exchanges.length && !sent.length;
@@ -66,8 +74,8 @@ export function ChatPanel({ paper, player, notebook, isOpen, onAsk, onShow, onOp
 
   useEffect(() => {
     // On a phone the keyboard would cover the conversation before it has been seen
-    if (isOpen && window.matchMedia('(pointer: fine)').matches) input.current?.focus({ preventScroll: true });
-  }, [isOpen]);
+    if (isOpen && (quote || window.matchMedia('(pointer: fine)').matches)) input.current?.focus({ preventScroll: true });
+  }, [isOpen, quote]);
 
   // The latest question is at the top of the view, with its answer under it
   useEffect(() => {
@@ -75,6 +83,12 @@ export function ChatPanel({ paper, player, notebook, isOpen, onAsk, onShow, onOp
     const last = box?.querySelector<HTMLElement>('.exchange:last-of-type');
     if (box && last) box.scrollTop = last.offsetTop - box.offsetTop - 8;
   }, [exchanges.length, isOpen, sent.length]);
+  // What went wrong, and the button to try again, are under the question
+  const problems = sent.filter((s) => s.problem).length + Number(removeFailed);
+  useEffect(() => {
+    const box = list.current;
+    if (box && problems) box.scrollTop = box.scrollHeight;
+  }, [isOpen, problems]);
 
   const ask = async ({ question, segmentIndex: from }: Pick<Sent, 'question' | 'segmentIndex'>) => {
     const id = crypto.randomUUID();
@@ -85,7 +99,7 @@ export function ChatPanel({ paper, player, notebook, isOpen, onAsk, onShow, onOp
       setSent((all) => all.filter((s) => s.id !== id));
       if (answered && !latest.current.isOpen) latest.current.onNews();
     } catch (err) {
-      const problem = err instanceof Error ? err.message : 'Your question could not be sent. Check your connection.';
+      const problem = describeFailure(err, 'Your question could not be sent. Check your connection.');
       setSent((all) => all.map((s) => (s.id === id ? { ...s, problem } : s)));
       if (!latest.current.isOpen) latest.current.onNews();
     }
@@ -95,16 +109,17 @@ export function ChatPanel({ paper, player, notebook, isOpen, onAsk, onShow, onOp
     void ask(failed);
   };
 
-  const send = () => {
-    const question = draft.trim();
+  const send = (typed: string) => {
+    const question = typed.trim();
     if (!question) return;
-    setDraft('');
+    if (typed === draft) setDraft('');
     setAboutIndex(null);
-    void ask({ question, segmentIndex: about });
+    dropQuote();
+    void ask({ question: withQuote(quote?.text, question), segmentIndex: about });
   };
 
   return (
-    <section className="pb-chat" data-empty={isEmpty || undefined} aria-label="Chat about this paper" inert={!isOpen} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+    <section className="pb-chat" data-empty={isEmpty || undefined} data-quote={quote ? '' : undefined} aria-label="Chat about this paper" inert={!isOpen} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
       <div className="pb-chat-body">
         <button type="button" className="pb-tool pb-chat-close" onClick={onClose} aria-label="Close chat" title="Close chat">
           <ChevronDown size={18} />
@@ -122,7 +137,7 @@ export function ChatPanel({ paper, player, notebook, isOpen, onAsk, onShow, onOp
             <div className="pb-empty">
               <p>Ask anything about the paper. The voice keeps reading.</p>
               {promptsFor(segment).map((prompt) => (
-                <button key={prompt} type="button" onClick={() => void ask({ question: prompt, segmentIndex })}>
+                <button key={prompt} type="button" onClick={() => send(prompt)}>
                   {prompt}
                 </button>
               ))}
@@ -140,6 +155,13 @@ export function ChatPanel({ paper, player, notebook, isOpen, onAsk, onShow, onOp
                       Open in full
                     </button>
                   ) : null}
+                  <CopyAnswer {...e} />
+                  {onKeep && !e.findingId && (
+                    <button type="button" className="text-btn" disabled={notes.some((n) => n.note === e.answer)} onClick={() => onKeep(e)}>
+                      {notes.some((n) => n.note === e.answer) ? <Check size={15} /> : <NotebookPen size={15} />}
+                      {notes.some((n) => n.note === e.answer) ? 'Kept as a note' : 'Keep as a note'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="pb-remove"
@@ -196,14 +218,22 @@ export function ChatPanel({ paper, player, notebook, isOpen, onAsk, onShow, onOp
           className="pb-compose"
           onSubmit={(e) => {
             e.preventDefault();
-            send();
+            send(draft);
           }}
         >
+          {quote && (
+            <div className="pb-about">
+              <p dangerouslySetInnerHTML={{ __html: textHtml(quote.text) }} />
+              <button type="button" onClick={dropQuote} aria-label="Ask without these words" title="Ask without these words">
+                <X size={15} />
+              </button>
+            </div>
+          )}
           <textarea
             ref={input}
             rows={1}
             aria-label="Your question"
-            placeholder={`Ask about ${inSentence(placeName(segment))}`}
+            placeholder={quote ? 'Ask about these words' : `Ask about ${inSentence(placeName(segment))}`}
             value={draft}
             onChange={(e) => {
               if (!draft.trim()) setAboutIndex(e.target.value.trim() ? segmentIndex : null);
@@ -212,7 +242,7 @@ export function ChatPanel({ paper, player, notebook, isOpen, onAsk, onShow, onOp
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
               e.preventDefault();
-              send();
+              send(draft);
             }}
           />
           <button type="submit" className="pb-send" disabled={!draft.trim()} aria-label="Send question">
@@ -225,6 +255,7 @@ export function ChatPanel({ paper, player, notebook, isOpen, onAsk, onShow, onOp
 }
 
 function Question({ text, place, onShow }: { text: string; place?: string; onShow?: () => void }) {
+  const { quote, question } = readQuestion(text);
   return (
     <div className="pb-question">
       {place && (
@@ -232,7 +263,8 @@ function Question({ text, place, onShow }: { text: string; place?: string; onSho
           {place}
         </button>
       )}
-      <p>{text}</p>
+      {quote && <blockquote dangerouslySetInnerHTML={{ __html: textHtml(quote) }} />}
+      <p>{question}</p>
     </div>
   );
 }

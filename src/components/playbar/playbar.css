@@ -138,8 +138,11 @@
   align-items: center;
   padding: 2px 10px 0;
 }
+.pb-notices,
 .transport-notice {
   grid-area: notice;
+}
+.transport-notice {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -383,9 +386,19 @@
 .pb-chat[data-empty] {
   --pb-chat-height: min(62cqh, 282px);
 }
+/* The words that a question is about need room too */
+.pb-chat[data-empty][data-quote] {
+  --pb-chat-height: min(66cqh, 320px);
+}
+.pb-chat[data-quote] .pb-empty p {
+  display: none;
+}
 @container play-bar-area (min-width: 700px) {
   .transport-bar .pb-chat[data-empty] {
     --pb-chat-height: 172px;
+  }
+  .transport-bar .pb-chat[data-empty][data-quote] {
+    --pb-chat-height: min(62cqh, 206px);
   }
   .transport-bar .pb-empty {
     flex-flow: row wrap;
@@ -463,6 +476,55 @@
   margin: 0;
   white-space: pre-line;
 }
+.pb-question blockquote,
+.pb-about p {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  padding-left: 10px;
+  border-left: 3px solid currentColor;
+  font-size: 0.86rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.pb-question blockquote {
+  margin: 4px 0 6px;
+  opacity: 0.86;
+}
+@container play-bar-area (max-height: 420px) {
+  .transport-bar .pb-question blockquote,
+  .transport-bar .pb-about p {
+    -webkit-line-clamp: 1;
+  }
+}
+.pb-about {
+  display: flex;
+  flex: 1 0 100%;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 2px 2px 6px;
+  color: var(--text-secondary);
+}
+.pb-about p {
+  flex: 1;
+  min-width: 0;
+  border-color: var(--accent);
+  -webkit-line-clamp: 2;
+}
+.pb-about button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+}
 .pb-question button {
   display: block;
   max-width: 100%;
@@ -489,8 +551,18 @@
 }
 .pb-answer-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 2px 18px;
+}
+.pb-answer-foot .text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+}
+.pb-answer-foot .text-btn:disabled {
+  color: var(--text-muted);
 }
 .pb-remove {
   display: grid;
@@ -593,6 +665,7 @@
 .pb-compose {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 6px;
   padding: 4px 4px 4px 16px;

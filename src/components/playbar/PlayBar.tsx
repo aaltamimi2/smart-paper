@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Loader2, MessageCircle, SkipBack, SkipForward, X } from 'lucide-react';
-import type { PaperDocument } from '../../types/paper';
+import type { LeftPlace, PaperDocument } from '../../types/paper';
 import { SKIP_MS } from '../../lib/playback/mediaSession';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { usePlaybackPosition } from '../../lib/playback/usePaperPlayer';
@@ -19,7 +19,7 @@ export interface PlayBarProps {
   playbackRate: number;
   onChangePlaybackRate: (rate: number) => void;
   onOpenSettings: () => void;
-  chat: Pick<ChatPanelProps, 'notebook' | 'onAsk' | 'onShow' | 'onOpenExchange'>;
+  chat: Pick<ChatPanelProps, 'notebook' | 'onAsk' | 'onShow' | 'onOpenExchange' | 'onKeep' | 'door'>;
   call?: BarExtra;
   voiceNote?: BarExtra;
 }
@@ -42,14 +42,18 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
   useShortcuts(player);
 
   const { segmentIndex, isPlaying, isBuffering, source, notice, leftAt } = usePlaybackPosition(player);
-  const [chatOpen, setChatOpen] = useState(false);
+  const { door } = chat;
+  const chatOpen = door.isOpen;
   const [hasNews, setHasNews] = useState(false);
   const chatButton = useRef<HTMLButtonElement | null>(null);
   const openChat = (open: boolean) => {
-    setChatOpen(open);
-    setHasNews(false);
+    if (open) door.open();
+    else door.close();
     if (!open) chatButton.current?.focus({ preventScroll: true });
   };
+  useEffect(() => {
+    if (chatOpen) setHasNews(false);
+  }, [chatOpen]);
 
   const section = paper.segments[segmentIndex]?.chapterTitle || paper.title;
   const voice = source === 'browser' ? 'Device voice' : paper.isSample ? 'Sample voice' : 'Studio voice';
@@ -63,14 +67,13 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
           {...chat}
           paper={paper}
           player={player}
-          isOpen={chatOpen}
           onOpenSettings={onOpenSettings}
           onNews={() => setHasNews(true)}
           onClose={() => openChat(false)}
         />
 
         <div className="pb-deck">
-          <Notices {...{ player, notice, isJump: Boolean(leftAt), source, isPlaying, onOpenSettings }} />
+          <Notices {...{ player, notice, leftAt, source, isPlaying, onOpenSettings }} />
           {live && <div className="pb-live">{live}</div>}
 
           <div className="pb-now">
@@ -153,14 +156,14 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
 function Notices({
   player,
   notice,
-  isJump,
+  leftAt,
   source,
   isPlaying,
   onOpenSettings,
 }: {
   player: PaperPlayer;
   notice: string | null;
-  isJump: boolean;
+  leftAt: LeftPlace | null;
   source: string;
   isPlaying: boolean;
   onOpenSettings: () => void;
@@ -172,25 +175,33 @@ function Notices({
       <X size={16} />
     </button>
   );
-  if (notice) {
+  const message = notice && (
+    <div className="transport-notice" role="status">
+      <span>{notice}</span>
+      {close('Dismiss message', player.dismissNotice)}
+    </div>
+  );
+  if (leftAt) {
+    const isStart = !leftAt.elsewhere && leftAt.segmentIndex === 0 && leftAt.word === 0;
+    const [text, go] = leftAt.elsewhere
+      ? ['You were somewhere else in this paper on another device.', 'Go there']
+      : isStart
+        ? ['Reading from where you scrolled to.', 'Start from the beginning']
+        : ['You jumped away.', 'Back to where I was'];
     return (
-      <div className="transport-notice" role="status">
-        <span>{notice}</span>
-        {close('Dismiss message', player.dismissNotice)}
+      <div className="pb-notices">
+        <div className="transport-notice" role="status">
+          <span>{text}</span>
+          <button type="button" className="btn btn-sm" onClick={player.goBack}>
+            {go}
+          </button>
+          {close('Stay here', player.forgetJump)}
+        </div>
+        {message}
       </div>
     );
   }
-  if (isJump) {
-    return (
-      <div className="transport-notice" role="status">
-        <span>You jumped away.</span>
-        <button type="button" className="btn btn-sm" onClick={player.goBack}>
-          Back to where I was
-        </button>
-        {close('Stay here', player.forgetJump)}
-      </div>
-    );
-  }
+  if (message) return message;
   if (tipDismissed || !isTouch || source !== 'browser' || !isPlaying) return null;
   return (
     <div className="transport-notice is-tip" role="status">

@@ -582,6 +582,13 @@
   animation: breathe 1.6s ease-in-out infinite alternate;
 }
 
+.featured.skeleton {
+  min-height: 300px;
+  place-items: center;
+  grid-template-columns: 1fr;
+  color: var(--text-secondary);
+}
+
 @keyframes breathe {
   to {
     opacity: 0.55;
@@ -2891,6 +2898,15 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.ask-list .text-btn {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  font-size: 0.9rem;
 }
 
 .ask-question {

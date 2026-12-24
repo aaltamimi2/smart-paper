@@ -1,5 +1,6 @@
 import type { Exchange, ExchangeSource, PaperDocument, PaperNote, PaperSegment } from '../../types/paper';
 import { hasPages } from '../paperView.ts';
+import { labName } from '../readers/roster.ts';
 import { inPaperOrder, placeKey } from '../reader/notes.ts';
 import type { NoteConversation, NoteMessage, NotePlace, NoteSource, ProjectNotes } from './notesFolder.ts';
 
@@ -89,15 +90,18 @@ const isOwnWriting = (paper: CitedPaper) => !hasPages(paper);
 /**
  * The project as anyone may read it: without the reader's own documents, and without what was said about them.
  * Questions across the project had those documents to answer from, whether or not the answer says so.
+ * What the AI labs wrote stays out as well: they find fault with other people's work in the name of a real lab.
+ * So do the reader's answers to them, which make no sense alone.
  */
 function publicPart(saved: SavedNotebook, papers: CitedPaper[]): SavedNotebook {
   const own = saved.paperIds.flatMap((id) => papers.find((p) => p.id === id) ?? []);
   const open = new Set(own.filter((p) => !isOwnWriting(p)).map((p) => p.id));
   const citesOpen = (sources: ExchangeSource[] = []) => sources.every((s) => !s.paperId || open.has(s.paperId));
+  const byLabs = new Set(saved.notes.filter((n) => n.lab).map((n) => n.id));
   return {
     ...saved,
     paperIds: [...open],
-    notes: saved.notes.filter((n) => open.has(n.paperId) && citesOpen(n.sources)),
+    notes: saved.notes.filter((n) => !n.lab && !byLabs.has(n.replyTo ?? '') && open.has(n.paperId) && citesOpen(n.sources)),
     paperExchanges: saved.paperExchanges.filter((e) => open.has(e.paperId ?? '') && citesOpen(e.sources)),
     exchanges: own.length === open.size ? saved.exchanges.filter((e) => citesOpen(e.sources)) : [],
     calls: saved.calls?.filter((c) => open.has(c.paperId) && [...c.turns, ...c.findings].every((t) => citesOpen(t.sources))),
@@ -203,6 +207,8 @@ export function projectNotes(notebook: SavedNotebook, papers: CitedPaper[], isPu
         place: { quote: n.quote, ...placeIn(paper, placeKey(n.place)) },
         note: n.note,
         by: n.by ?? 'reader',
+        author: n.lab && `an AI in the role of the ${labName(n.lab)}`,
+        replyTo: n.replyTo,
         via: n.via,
         said: n.said,
         sources: n.sources?.map(source),

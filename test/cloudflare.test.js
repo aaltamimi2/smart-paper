@@ -736,8 +736,15 @@ test('the exact reading place is kept, never goes back in time, and is added to 
   assert.equal((await place()).progressSegmentIndex, 4);
 
   // A device that was offline sends its older place late
-  await call('/api/papers/p1/progress', 'PATCH', { position: { segmentIndex: 1, word: 2, at: now - 9000 } });
+  const late = await call('/api/papers/p1/progress', 'PATCH', { position: { segmentIndex: 1, word: 2, at: now - 9000 } });
+  assert.deepEqual(late, { kept: false, at: now - 9000, before: first });
   assert.deepEqual((await place()).position, first);
+
+  // A place says what it took the place of, and keeps the way back
+  const leftAt = { segmentIndex: 4, word: 17, elsewhere: true };
+  const next = { segmentIndex: 5, word: 0, at: now - 4000, leftAt };
+  assert.deepEqual(await call('/api/papers/p1/progress', 'PATCH', { position: next }), { kept: true, at: now - 4000, before: first });
+  assert.deepEqual(await call('/api/papers/p1/progress'), { position: next });
 
   // A page opened before the update sends only the passage
   await call('/api/papers/p1/progress', 'PATCH', { progressSegmentIndex: 6 });
@@ -748,7 +755,7 @@ test('the exact reading place is kept, never goes back in time, and is added to 
   assert.equal((await place()).progressSegmentIndex, 6);
   await call('/api/papers/p1/progress', 'PATCH', { position: { segmentIndex: 7, word: 1, at: now * 2 } });
   const { position } = await place();
-  assert.ok(position.segmentIndex === 7 && position.at <= Date.now() + 86_400_000);
+  assert.ok(position.segmentIndex === 7 && position.at <= Date.now() + 60_000);
 });
 
 test('projects gather papers with their notes and questions, and answers across them cite their sources', async (t) => {
@@ -877,6 +884,83 @@ test('projects gather papers with their notes and questions, and answers across 
   assert.deepEqual((await mine('/api/projects')).projects, []);
   assert.equal((await mine('/api/papers?fields=summary')).papers.length, 1);
   assert.equal(Number((await env.DB.prepare('SELECT COUNT(*) AS n FROM exchanges').first()).n), 0);
+});
+
+test('an AI lab reads a paper once, answers what is new, takes one turn at a time, and leaves with the paper', async (t) => {
+  const worker = makeWorker();
+  const env = makeEnv();
+  const as = (email) => async (path, method = 'GET', body, headers = { 'x-openrouter-key': 'test-key' }) => {
+    const resp = await worker(
+      new Request(`https://smart-paper.pages.dev${path}`, {
+        method,
+        headers: { 'Cf-Access-Jwt-Assertion': signAccessJwt({ email }), 'Content-Type': 'application/json', ...headers },
+        body: body && JSON.stringify(body),
+      }),
+      env
+    );
+    return { status: resp.status, ...(await resp.json()) };
+  };
+  const mine = as(OWNER_A);
+  const other = as(OWNER_B);
+  const prose = (index, text) => ({ id: `s${index}`, index, type: 'prose', chapterTitle: 'Methods', displayText: text, spokenText: text });
+  const segments = [prose(0, 'We simulate lipid bilayers with the Martini force field.'), prose(1, 'The bilayers stay stable for ten microseconds.')];
+  await mine('/api/papers', 'POST', { paper: { id: 'p1', title: 'Lipids', sourceType: 'pdf', createdAt: 1, segments } });
+  const turn = (lab, labs = ['vanlehn', 'dft'], who = mine, headers) => who(`/api/papers/p1/labs/${lab}`, 'POST', { labs, seen: 0 }, headers);
+
+  const sent = [];
+  let reply;
+  let letGo = Promise.resolve();
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    sent.push(JSON.parse(init.body));
+    await letGo;
+    return Response.json({ choices: [{ message: { content: typeof reply === 'string' ? reply : JSON.stringify(reply) } }] });
+  });
+
+  assert.equal((await turn('nobody')).status, 404);
+  assert.equal((await turn('dft', undefined, mine, {})).status, 400, 'no key, no turn');
+  assert.equal((await turn('dft', undefined, other)).status, 404, 'only the owner can spend on it');
+  assert.equal(sent.length, 0);
+
+  // What can't be read costs one turn and leaves nothing behind
+  reply = 'I would rather chat.';
+  assert.equal((await turn('dft')).status, 502);
+  assert.deepEqual((await mine('/api/papers/p1/notebook')).labs.filter((l) => l.readAt), []);
+
+  reply = { notes: [{ passage: 0, quote: 'the Martini force field', note: 'Where is the polarization?' }, { passage: 99, quote: 'nowhere', note: 'Lost.' }] };
+  let release;
+  letGo = new Promise((resolve) => (release = resolve));
+  const first = turn('dft');
+  while (sent.length < 2) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal((await turn('dft')).status, 409, 'a second tab waits');
+  release();
+  const read = await first;
+  assert.deepEqual(read.notes.map((n) => [n.lab, n.by, n.quote, n.note]), [['dft', 'ai', 'the Martini force field.', 'Where is the polarization?']]);
+  assert.ok(read.state.readAt > 0);
+
+  // The other lab sees that note, and its answer stands under it
+  reply = { notes: [{ passage: 1, quote: 'stay stable for ten microseconds', note: 'Too short.' }] };
+  await turn('vanlehn');
+  reply = { answers: [{ thread: 1, text: 'Martini has a polarizable water model.' }, { thread: 1, text: 'Twice.' }, { thread: 9, text: 'Nowhere.' }] };
+  const [root] = read.notes;
+  const answered = await turn('vanlehn');
+  assert.deepEqual(answered.notes.map((n) => [n.lab, n.replyTo, n.note]), [['vanlehn', root.id, 'Martini has a polarizable water model.']]);
+  assert.match(sent.at(-1).messages[1].content, /DFT lab: Where is the polarization\?/);
+  assert.ok(!sent.at(-1).messages[1].content.includes('Too short'), 'its own note is no news to it');
+
+  // Nothing new, so nothing is asked
+  const before = sent.length;
+  assert.deepEqual((await turn('vanlehn')).notes, []);
+  assert.equal(sent.length, before);
+
+  const notebook = await mine('/api/papers/p1/notebook');
+  assert.deepEqual([notebook.notes.length, notebook.labs.length], [3, 2]);
+  assert.equal((await other('/api/papers/p1/notebook')).status, 404);
+
+  // A note takes its answers along, and the paper takes everything
+  await mine(`/api/papers/p1/notes/${root.id}`, 'DELETE');
+  assert.deepEqual((await mine('/api/papers/p1/notebook')).notes.map((n) => n.note), ['Too short.']);
+  await mine('/api/papers/p1', 'DELETE');
+  assert.equal(Number((await env.DB.prepare('SELECT COUNT(*) AS n FROM paper_labs').first()).n), 0);
 });
 
 test('files of the app are kept by the browser, and a missing one is never answered with the home page', async () => {

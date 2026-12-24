@@ -2,6 +2,8 @@
 // Keeps lightweight structured metadata in D1 and binary images/audio + large paper bodies in KV,
 // eliminating Firestore's 1 MiB document cap and 4 KiB read-unit metering.
 
+import { isLab } from '../src/lib/readers/roster.ts';
+
 const D1_BODY_THRESHOLD_BYTES = 450_000;
 const MAX_PAPER_BODY_BYTES = 20 * 1024 * 1024;
 const MAX_ASSET_BYTES = 20 * 1024 * 1024;
@@ -119,17 +121,27 @@ function createBlobBackend(env) {
 }
 
 /** The reader's place as sent by the app, or null when there is none. */
+/** Phones and computers set their clocks themselves, so honest ones are this close */
+const CLOCK_DRIFT_MS = 60_000;
+
 function cleanPosition(input) {
-  const { segmentIndex, word, at, page } = input && typeof input === 'object' ? input : {};
+  const { segmentIndex, word, at, page, leftAt } = input && typeof input === 'object' ? input : {};
   if (![segmentIndex, word, at].every((n) => Number.isInteger(n) && n >= 0)) return null;
   const position = {
     segmentIndex: Math.min(10_000, segmentIndex),
     word: Math.min(100_000, word),
-    // A device whose clock is far ahead must not block the places that come after
-    at: Math.min(at, Date.now() + DAY_MS),
+    // A device whose clock is ahead must not block the places that come after
+    at: Math.min(at, Date.now() + CLOCK_DRIFT_MS),
   };
   if (page && typeof page.block === 'string' && page.block.length <= 128 && Number.isFinite(page.offset)) {
     position.page = { block: page.block, offset: page.offset };
+  }
+  if ([leftAt?.segmentIndex, leftAt?.word].every((n) => Number.isInteger(n) && n >= 0)) {
+    position.leftAt = {
+      segmentIndex: Math.min(10_000, leftAt.segmentIndex),
+      word: Math.min(100_000, leftAt.word),
+      ...(leftAt.elsewhere === true ? { elsewhere: true } : {}),
+    };
   }
   return position;
 }
@@ -180,10 +192,12 @@ function cleanProjectName(value) {
 
 /** How a note came to be, for one that wasn't typed. Null for one that was. */
 function cleanNoteOrigin(input) {
-  const { via, by, said, callId, sources } = input ?? {};
+  const { via, by, lab, replyTo, said, callId, sources } = input ?? {};
   const origin = {
     ...(via === 'voice' || via === 'call' ? { via } : {}),
     ...(by === 'ai' ? { by } : {}),
+    ...(by === 'ai' && isLab(lab) ? { lab } : {}),
+    ...(typeof replyTo === 'string' && SAFE_ID_RE.test(replyTo) ? { replyTo } : {}),
     ...(typeof said === 'string' && said.trim() ? { said: said.trim().slice(0, MAX_NOTE) } : {}),
     ...(typeof callId === 'string' && SAFE_ID_RE.test(callId) ? { callId } : {}),
     ...(Array.isArray(sources) && sources.length ? { sources: sources.slice(0, MAX_NOTE_SOURCES) } : {}),
@@ -206,6 +220,8 @@ function readNote(row) {
     updatedAt: Number(row.updated_at) || 0,
   };
 }
+
+const readLab = (row) => ({ lab: row.lab, readAt: Number(row.read_at) || 0, heardAt: Number(row.heard_at) || 0 });
 
 function readExchange(row) {
   return {
@@ -557,27 +573,37 @@ export function createCloudflareStore(env) {
 
     /**
      * Keeps the reader's place. One that is older than the saved one is ignored, so a device that was
-     * offline can't undo what was read elsewhere since.
+     * offline can't undo what was read elsewhere since. The answer says whether it was kept, with which time, and the
+     * place that was there before, so that a device finds out when another one was used in the meantime.
      */
     async updatePaperProgress(ownerId, paperId, input) {
-      sanitizeId(paperId, 'paper ID');
-      await requirePaperOwner(ownerId, paperId);
       // Pages opened before the exact place was kept send only the segment
       const position = cleanPosition(input?.position) ?? {
         segmentIndex: Math.min(10_000, Math.max(0, Math.round(Number(input?.progressSegmentIndex) || 0))),
         word: 0,
         at: Date.now(),
       };
-      await withPositionColumn(db, () =>
+      const before = await this.getPosition(ownerId, paperId);
+      await db
+        .prepare(
+          `UPDATE papers SET progress_segment_index = ?, position_json = ?, updated_at = MAX(updated_at, ?)
+           WHERE id = ? AND owner_id = ? AND COALESCE(json_extract(position_json, '$.at'), 0) <= ?`
+        )
+        .bind(position.segmentIndex, JSON.stringify(position), Date.now(), paperId, ownerId, position.at)
+        .run();
+      return { kept: (before?.at ?? 0) <= position.at, at: position.at, before };
+    },
+
+    /** The reader's place in one paper, or null before the first one was kept */
+    async getPosition(ownerId, paperId) {
+      const row = await withPositionColumn(db, () =>
         db
-          .prepare(
-            `UPDATE papers SET progress_segment_index = ?, position_json = ?, updated_at = MAX(updated_at, ?)
-             WHERE id = ? AND owner_id = ? AND COALESCE(json_extract(position_json, '$.at'), 0) <= ?`
-          )
-          .bind(position.segmentIndex, JSON.stringify(position), Date.now(), paperId, ownerId, position.at)
-          .run()
+          .prepare('SELECT position_json FROM papers WHERE id = ? AND owner_id = ?')
+          .bind(sanitizeId(paperId, 'paper ID'), ownerId)
+          .first()
       );
-      return { saved: true };
+      if (!row) throw new StoreError(404, 'Paper not found in your library.');
+      return cleanPosition(safeJsonParse(row.position_json, null));
     },
 
     async updatePaperReading(ownerId, paperId, patch) {
@@ -685,6 +711,7 @@ export function createCloudflareStore(env) {
         db.prepare('DELETE FROM preview_tokens WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM project_papers WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM paper_notes WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
+        db.prepare('DELETE FROM paper_labs WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM exchanges WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM calls WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM paper_files WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
@@ -1224,7 +1251,7 @@ export function createCloudflareStore(env) {
 
     async getPaperNotebook(ownerId, paperId) {
       await requirePaperOwner(ownerId, sanitizeId(paperId, 'paper ID'));
-      const [notes, exchanges, calls] = await Promise.all([
+      const [notes, exchanges, calls, labs] = await Promise.all([
         db
           .prepare('SELECT * FROM paper_notes WHERE owner_id = ? AND paper_id = ? ORDER BY created_at')
           .bind(ownerId, paperId)
@@ -1234,8 +1261,67 @@ export function createCloudflareStore(env) {
           .prepare('SELECT * FROM calls WHERE owner_id = ? AND paper_id = ? ORDER BY started_at')
           .bind(ownerId, paperId)
           .all(),
+        this.listLabs(ownerId, paperId),
       ]);
-      return { notes: (notes.results || []).map(readNote), exchanges, calls: (calls.results || []).map(readCall) };
+      return { notes: (notes.results || []).map(readNote), exchanges, calls: (calls.results || []).map(readCall), labs };
+    },
+
+    /** How far the AI labs are with a paper. */
+    async listLabs(ownerId, paperId) {
+      const { results } = await db
+        .prepare('SELECT * FROM paper_labs WHERE owner_id = ? AND paper_id = ?')
+        .bind(ownerId, paperId)
+        .all();
+      return (results || []).map(readLab);
+    },
+
+    /** Gives a lab its turn on a paper of the owner's. Null while another request, as from a second device, has it. */
+    async beginLabTurn(ownerId, paperId, lab, longest) {
+      const now = Date.now();
+      const row = await db
+        .prepare(
+          `INSERT INTO paper_labs (paper_id, lab, owner_id, busy_until) VALUES (?, ?, ?, ?)
+           ON CONFLICT(paper_id, lab) DO UPDATE SET busy_until = excluded.busy_until
+           WHERE owner_id = excluded.owner_id AND busy_until < ?
+           RETURNING *`
+        )
+        .bind(paperId, lab, ownerId, now + longest, now)
+        .first();
+      return row ? readLab(row) : null;
+    },
+
+    /** Ends a lab's turn, with what it wrote. Without a `state` it comes to nothing, and can be tried again. */
+    async endLabTurn(ownerId, paperId, lab, state = null, written = []) {
+      const now = Date.now();
+      const rows = written.map(({ quote, note, place, replyTo }, i) => ({
+        id: crypto.randomUUID(),
+        paper_id: paperId,
+        quote: quote.slice(0, MAX_QUOTE),
+        note: note.slice(0, MAX_NOTE),
+        place_json: place ? JSON.stringify(place) : null,
+        meta_json: cleanNoteOrigin({ by: 'ai', lab, replyTo }),
+        // One after another, so that they keep their order
+        created_at: now + i,
+        updated_at: now + i,
+      }));
+      await db.batch([
+        ...rows.map((r) =>
+          db
+            .prepare(
+              `INSERT INTO paper_notes (id, owner_id, paper_id, quote, note, place_json, meta_json, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            )
+            .bind(r.id, ownerId, r.paper_id, r.quote, r.note, r.place_json, r.meta_json, r.created_at, r.updated_at)
+        ),
+        db
+          .prepare(
+            `UPDATE paper_labs SET busy_until = 0, read_at = COALESCE(?, read_at), heard_at = COALESCE(?, heard_at)
+             WHERE paper_id = ? AND lab = ? AND owner_id = ?`
+          )
+          .bind(state?.readAt ?? null, state?.heardAt ?? null, paperId, lab, ownerId),
+        ...(rows.length ? [touchProjectsOf(paperId)] : []),
+      ]);
+      return rows.map(readNote);
     },
 
     /** Saves a call as it stands. The app sends it again whenever something was said or found. */
@@ -1315,10 +1401,13 @@ export function createCloudflareStore(env) {
       return readNote(row);
     },
 
+    /** Deletes a note and the answers to it. */
     async deleteNote(ownerId, paperId, noteId) {
       await db
-        .prepare('DELETE FROM paper_notes WHERE id = ? AND owner_id = ? AND paper_id = ?')
-        .bind(noteId, ownerId, paperId)
+        .prepare(
+          `DELETE FROM paper_notes WHERE owner_id = ? AND paper_id = ? AND (id = ? OR json_extract(meta_json, '$.replyTo') = ?)`
+        )
+        .bind(ownerId, paperId, noteId, noteId)
         .run();
       await touchProjectsOf(paperId).run();
       return { deleted: true };

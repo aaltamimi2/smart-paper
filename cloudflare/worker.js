@@ -12,6 +12,7 @@ import { parseCsvSet, verifyAccessRequest } from './auth.js';
 import { handleCall } from './call.js';
 import { readWithFish } from './fishVoice.js';
 import { applyPronunciationGlossary } from './glossary.js';
+import { takeLabTurn } from './labs.js';
 import { afterRequest, describeFolders } from './notesSync.js';
 import { createCloudflareStore, StoreError, withoutText } from './store.js';
 
@@ -867,6 +868,14 @@ export function createWorkerHandler(options = {}) {
             return json(await store.getPaperNotebook(user.uid, paperId));
           }
 
+          if (segs.length === 5 && segs[3] === 'labs' && request.method === 'POST') {
+            const body = await readJsonBody(request);
+            const turn = takeLabTurn({ store, ownerId: user.uid, paperId, lab: segs[4], headers: request.headers, env, body });
+            // Lets it finish when the page closes in the meantime, as far as Cloudflare allows
+            ctx?.waitUntil?.(turn.catch(() => {}));
+            return json(await turn);
+          }
+
           if (segs.length === 5 && segs[3] === 'calls') {
             if (request.method === 'PUT') {
               return json({ call: await store.saveCall(user.uid, paperId, segs[4], await readJsonBody(request)) });
@@ -880,6 +889,10 @@ export function createWorkerHandler(options = {}) {
               return json({ note: await store.saveNote(user.uid, paperId, segs[4], body) });
             }
             if (request.method === 'DELETE') return json(await store.deleteNote(user.uid, paperId, segs[4]));
+          }
+
+          if (segs.length === 4 && segs[3] === 'progress' && request.method === 'GET') {
+            return json({ position: await store.getPosition(user.uid, paperId) });
           }
 
           if (segs.length === 4 && segs[3] === 'progress' && request.method === 'PATCH') {

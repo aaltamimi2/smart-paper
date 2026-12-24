@@ -21,6 +21,7 @@ import {
   setCachedAudioLocal,
   saveReadingGoal,
   subscribeReadingGoals,
+  reloadLibrary,
   subscribeUserPapers,
   updatePaperReading,
   withSound,
@@ -70,7 +71,9 @@ import { CallPanel } from './components/call/CallPanel';
 import { CallSheet } from './components/call/CallSheet';
 import { forgetHeldCalls } from './lib/call/callStore';
 import type { NoteToSave } from './lib/call/CallSession';
-import { noteHere } from './lib/reader/notes';
+import { answerNote, noteHere } from './lib/reader/notes';
+import { NO_SIGNAL } from './lib/noSignal';
+import { useChatDoor } from './lib/useChatDoor';
 import { VoiceNoteButton, VoiceNoteStrip } from './components/annotate/VoiceNote';
 import { SettingsModal } from './components/SettingsModal';
 import { AddSheet } from './components/site/AddSheet';
@@ -80,6 +83,7 @@ import { ChallengePage } from './components/site/Challenge';
 import { FinishSheet } from './components/site/FinishSheet';
 import { HomePage } from './components/site/HomePage';
 import { LibraryPage } from './components/site/LibraryPage';
+import { LibraryTrouble } from './components/site/LibraryTrouble';
 import { MiniPlayer } from './components/site/MiniPlayer';
 import { NowPlayingContext } from './components/site/nowPlaying';
 import { PaperPage } from './components/site/PaperPage';
@@ -96,6 +100,7 @@ import { usePaperPlayer } from './lib/playback/usePaperPlayer';
 import { readingVoiceFor } from './lib/readingVoice';
 import { latestPosition } from './lib/position';
 import { useKeptSpot } from './lib/useKeptSpot';
+import { useLabs } from './lib/readers/useLabs';
 import { useNotebook } from './lib/useNotebook';
 
 const SETTINGS_STORAGE_KEY = 'smart_paper_user_settings_v1';
@@ -197,6 +202,8 @@ export function App() {
   const [previewToken, setPreviewToken] = useState<string | null>(() => getActivePreviewToken());
   const route = useRoute();
   const [libraryReady, setLibraryReady] = useState(false);
+  /** The library couldn't be loaded, and hasn't been since */
+  const [libraryFailed, setLibraryFailed] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   /** What a tap on another paper asked for: to carry on there, or to play it from a passage */
   const [playWhenReady, setPlayWhenReady] = useState<{ from?: number } | null>(null);
@@ -248,6 +255,8 @@ export function App() {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (resp.ok) return true;
+      // The server is in trouble, which says nothing about whose account this is
+      if (resp.status >= 500) return false;
       const errBody = await resp.json().catch(() => ({}));
       auth.currentUser = null;
       setUser(null);
@@ -302,12 +311,12 @@ export function App() {
           (list) => {
             setPapers(list);
             setLibraryReady(true);
+            setLibraryFailed(false);
           },
-          (msg) => {
-            setLibraryReady(true);
+          () => {
             // When the sign-in has run out, AppBanner says so.
             void checkApp().then((state) => {
-              if (state !== 'signedOut') setErrorMessage(`Could not sync library: ${msg}`);
+              if (state !== 'signedOut') setLibraryFailed(true);
             });
           },
           (saved) => onLibraryArrived.current(saved)
@@ -1009,7 +1018,17 @@ export function App() {
     saveNote: saveSpokenNote,
   });
 
+  const chatDoor = useChatDoor(route.screen === 'read' ? activePaper?.id : undefined);
   const annotations = useAnnotations({ paper: route.screen === 'read' ? activePaper : null, notebook, player, voiceKeys });
+  // From a paper's own page on, so that the first notes are there when the reading starts
+  const labs = useLabs({
+    paper: 'paperId' in route && route.paperId === activePaper?.id ? activePaper : null,
+    notebook,
+    settings,
+    onChange: updateSettings,
+    keys: askKeys,
+    hasKey: canAsk,
+  });
   // Drawn in the play bar, and in the video view's own controls when it fills a phone's screen
   const callControls = {
     button: <CallButton className="pb-tool" />,
@@ -1026,8 +1045,9 @@ export function App() {
   const handleAskQuestion = useCallback(
     async (questionText: string, askedAt: number): Promise<Exchange> => {
       if (!activePaper) throw new Error('No paper is open.');
+      if (!navigator.onLine) throw new Error(NO_SIGNAL);
       const signedUser = await ensureSignedInUser();
-      if (!signedUser) throw new Error('Sign in to ask questions about this paper.');
+      if (!signedUser) throw new Error(auth.currentUser ? NO_SIGNAL : 'Sign in to ask questions about this paper.');
       const idToken = await signedUser.getIdToken();
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
@@ -1271,6 +1291,8 @@ export function App() {
   const isReading = route.screen === 'read';
   // Shelves and the challenge belong to a signed-in reader. Anyone else sees the plain pages.
   const canTrack = Boolean(user) || !libraryReady;
+  // Without the library there is nothing to show, but it must not look as if the papers are gone.
+  const noLibrary = libraryFailed && !libraryReady && Boolean(user) && !(isReading && routePaper);
   const isShelf = ['shelf', 'tag', 'projects', 'project'].includes(route.screen);
 
   const exitPreview = useCallback(() => {
@@ -1328,8 +1350,11 @@ export function App() {
                 player={player}
                 annotations={annotations}
                 notebook={notebook}
+                labs={labs}
+                onOpenSettings={() => setSettingsOpen(true)}
                 extras={[callControls, voiceNote]}
                 showAt={route.at}
+                chat={chatDoor}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
                 audioMap={audioMap}
                 activeIndex={activeIndex}
@@ -1345,7 +1370,9 @@ export function App() {
                 onChangePlaybackRate={(rate) => updateSettings({ playbackRate: rate })}
                 onOpenSettings={() => setSettingsOpen(true)}
                 chat={{
+                  door: chatDoor,
                   notebook: conversation,
+                  onKeep: notebook.enabled ? (e) => annotations.highlight(answerNote(activePaper, e)) : undefined,
                   onAsk: async (question, askedAt) => {
                     if (!call.session) return handleAskQuestion(question, askedAt);
                     call.session.type(question, askedAt);
@@ -1360,7 +1387,8 @@ export function App() {
             </ReadingWorkspace>
           )}
 
-          {(route.screen === 'home' || (route.screen === 'challenge' && !canTrack)) && (
+          {noLibrary && <LibraryTrouble isPaper={isReading || route.screen === 'paper'} onRetry={() => reloadLibrary()} />}
+          {!noLibrary && (route.screen === 'home' || (route.screen === 'challenge' && !canTrack)) && (
             <HomePage
               papers={papers}
               ready={libraryReady}
@@ -1375,7 +1403,7 @@ export function App() {
               onSignIn={() => void ensureSignedInUser()}
             />
           )}
-          {(route.screen === 'library' || (isShelf && !canTrack)) && (
+          {!noLibrary && (route.screen === 'library' || (isShelf && !canTrack)) && (
             <LibraryPage
               papers={papers}
               ready={libraryReady}
@@ -1388,7 +1416,7 @@ export function App() {
               onSignIn={() => void ensureSignedInUser()}
             />
           )}
-          {(route.screen === 'shelf' || route.screen === 'tag') && canTrack && (
+          {!noLibrary && (route.screen === 'shelf' || route.screen === 'tag') && canTrack && (
             <ShelfPage
               key={route.screen === 'shelf' ? route.shelf : `tag ${route.tag}`}
               papers={papers}
@@ -1399,10 +1427,10 @@ export function App() {
               onDismissError={() => setErrorMessage(null)}
             />
           )}
-          {route.screen === 'projects' && canTrack && (
+          {!noLibrary && route.screen === 'projects' && canTrack && (
             <ProjectsPage papers={papers} ready={libraryReady} errorMessage={errorMessage} onDismissError={() => setErrorMessage(null)} />
           )}
-          {route.screen === 'project' && canTrack && (
+          {!noLibrary && route.screen === 'project' && canTrack && (
             <ProjectPage
               key={route.projectId}
               projectId={route.projectId}
@@ -1413,17 +1441,18 @@ export function App() {
               onDismissError={() => setErrorMessage(null)}
             />
           )}
-          {route.screen === 'challenge' && canTrack && (
+          {!noLibrary && route.screen === 'challenge' && canTrack && (
             <ChallengePage
               ready={libraryReady}
               errorMessage={errorMessage}
               onDismissError={() => setErrorMessage(null)}
             />
           )}
-          {(route.screen === 'paper' || (isReading && !routePaper)) && (
+          {!noLibrary && (route.screen === 'paper' || (isReading && !routePaper)) && (
             <PaperPage
               paper={routePaper}
               ready={libraryReady}
+              isOpening={isReading}
               userId={user?.uid ?? null}
               pictures={routePaper?.id === activePaper?.id ? pictures : null}
               previewToken={previewToken}

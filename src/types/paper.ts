@@ -1,3 +1,5 @@
+import { LABS, type LabId } from '../lib/readers/roster.ts';
+
 export type MathMode = 'professor' | 'guided' | 'strict';
 export type SegmentType = 'heading' | 'prose' | 'equation' | 'figure' | 'table';
 
@@ -102,6 +104,14 @@ export interface PagePlace {
   offset: number;
 }
 
+/** A distant place in a paper that the reader can still go to */
+export interface LeftPlace {
+  segmentIndex: number;
+  word: number;
+  /** It was reached on another device, which this one didn't know when it read on */
+  elsewhere?: true;
+}
+
 /** Where a reader is in a paper */
 export interface ReadingPosition {
   segmentIndex: number;
@@ -110,6 +120,8 @@ export interface ReadingPosition {
   /** When the reader was there, as a time stamp of their device */
   at: number;
   page?: PagePlace;
+  /** Where the reader was before a jump, until they go back or stay */
+  leftAt?: LeftPlace;
 }
 
 export type Shelf = 'want' | 'reading' | 'read' | 'dropped';
@@ -176,6 +188,10 @@ export interface PaperNote {
   via?: 'voice' | 'call';
   /** Set when the AI wrote it, and not the reader */
   by?: 'ai';
+  /** The AI lab that wrote it, when it was one of those that read along */
+  lab?: LabId;
+  /** The note this one answers. It stands with that one, at the same place. */
+  replyTo?: string;
   /** The reader's exact words, when `note` is a tidied version of them */
   said?: string;
   callId?: string;
@@ -183,6 +199,15 @@ export interface PaperNote {
   sources?: ExchangeSource[];
   createdAt: number;
   updatedAt: number;
+}
+
+/** How far an AI lab is with a paper */
+export interface LabState {
+  lab: LabId;
+  /** When it had read the paper and left its notes, 0 before */
+  readAt: number;
+  /** The time of the latest note by others that it has read */
+  heardAt: number;
 }
 
 /** What an answer cites */
@@ -283,6 +308,9 @@ export interface UserSettings {
   figureInterludes: boolean;
   skipBoilerplate: boolean;
   playbackRate: number;
+  /** Whether AI labs read along in every paper that is opened, and which */
+  labsOn: boolean;
+  labs: LabId[];
 }
 
 export interface CompileProgress {
@@ -332,4 +360,6 @@ export const DEFAULT_SETTINGS: UserSettings = {
   figureInterludes: false,
   skipBoilerplate: true,
   playbackRate: 1.0,
+  labsOn: false,
+  labs: LABS.map((lab) => lab.id),
 };

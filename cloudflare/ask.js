@@ -3,6 +3,7 @@
 // picked here. The reader's own notes and what they asked while reading go along with them.
 
 import { captionOf, isTable, tableForModel, tablePassages } from '../server/tableText.js';
+import { labName } from '../src/lib/readers/roster.ts';
 import { StoreError } from './store.js';
 
 /** In the order they are used when the reader's choice has no key */
@@ -27,7 +28,7 @@ export function chooseModel(headers, env, wanted) {
   return usable.find((p) => p.provider === wanted) ?? usable[0] ?? null;
 }
 
-function requireModel(headers, env, wanted) {
+export function requireModel(headers, env, wanted) {
   const model = chooseModel(headers, env, wanted);
   if (!model) throw new StoreError(400, 'Add an OpenRouter, Gemini or OpenAI key in Settings to ask questions.');
   return model;
@@ -43,24 +44,25 @@ function describeFailure(name, status, detail) {
   return `${name} could not answer (error ${status}).`;
 }
 
-/** `turns` alternate between the reader and the model, and end with the reader's question. */
-async function askModel(model, instructions, turns) {
+/** `turns` alternate between the reader and the model, and end with the reader's question. `asJson` is for answers that code reads. */
+export async function askModel(model, instructions, turns, { asJson = false } = {}) {
   const { provider, maker, key } = model;
   const isGemini = provider === 'gemini';
   const messages = [
     { role: 'system', content: instructions },
     ...turns.map((t) => ({ role: t.role === 'reader' ? 'user' : 'assistant', content: t.text })),
   ];
+  const format = asJson ? { response_format: { type: 'json_object' } } : {};
   const request = {
     openrouter: () => ({
       url: 'https://openrouter.ai/api/v1/chat/completions',
       headers: { Authorization: `Bearer ${key}` },
-      body: { model: model.name, reasoning: { effort: 'low' }, max_tokens: MAX_OUTPUT_TOKENS, messages },
+      body: { model: model.name, reasoning: { effort: 'low' }, max_tokens: MAX_OUTPUT_TOKENS, messages, ...format },
     }),
     openai: () => ({
       url: 'https://api.openai.com/v1/chat/completions',
       headers: { Authorization: `Bearer ${key}` },
-      body: { model: model.name, reasoning_effort: 'low', max_completion_tokens: MAX_OUTPUT_TOKENS, messages },
+      body: { model: model.name, reasoning_effort: 'low', max_completion_tokens: MAX_OUTPUT_TOKENS, messages, ...format },
     }),
     gemini: () => ({
       url: `https://generativelanguage.googleapis.com/v1beta/models/${model.name}:generateContent`,
@@ -68,7 +70,11 @@ async function askModel(model, instructions, turns) {
       body: {
         systemInstruction: { parts: [{ text: instructions }] },
         contents: turns.map((t) => ({ role: t.role === 'reader' ? 'user' : 'model', parts: [{ text: t.text }] })),
-        generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS, thinkingConfig: { thinkingLevel: 'low' } },
+        generationConfig: {
+          maxOutputTokens: MAX_OUTPUT_TOKENS,
+          thinkingConfig: { thinkingLevel: 'low' },
+          ...(asJson ? { responseMimeType: 'application/json' } : {}),
+        },
       },
     }),
   }[provider]();
@@ -130,6 +136,9 @@ export function notesForModel(notes, openSegment) {
 const TABLES =
   'Tables stand here as text, with every value after the heading of its column. Take a value from a table only as it stands there, and say which row and column it is from. Where a table is said to be unread or a sign in it unread, say so and send the reader to that table: a missing number is better than a wrong one.';
 
+const PLAINLY =
+  'When the reader asks for something in simple or plain words, start from what it means, as you would tell a friend from another field, with an everyday comparison where one helps. Then leave out formulas and symbols, and say what a quantity is instead of naming its letter.';
+
 const FORMAT =
   'Write plain sentences. Where a list helps, start its lines with "- ". Use **bold** sparingly and no headings or tables. Put mathematics between single dollar signs, as in $E = mc^2$.';
 
@@ -168,7 +177,7 @@ ${notesForModel(notes, body.segmentIndex) || '(none yet)'}
 From their voice calls about this paper, where an earlier answer can be wrong:
 ${callsFor(calls, question, earlier.at(-1)?.question) || '(none yet)'}
 
-Answer in 2 to 5 crisp sentences. Refer to the exact equations, symbols or figures on screen, without filler. Where the answer comes from another part of the paper, name its section. If the paper's text here doesn't give the answer, say so, and never fill in numbers or results from memory. ${TABLES} ${FORMAT}`;
+Answer in 2 to 5 crisp sentences. Refer to the exact equations, symbols or figures on screen, without filler. Where the answer comes from another part of the paper, name its section. If the paper's text here doesn't give the answer, say so, and never fill in numbers or results from memory. ${PLAINLY} ${TABLES} ${FORMAT}`;
   const answer = await askModel(model, instructions, [...earlierTurns(earlier), { role: 'reader', text: question }]);
   if (!paperId) return { answer };
   const exchange = await store.saveExchange(ownerId, {
@@ -194,7 +203,7 @@ export function tablesMeant(segments, open, question) {
 }
 
 /** The abstract and the passages of one paper that fit a question, in the paper's order, without the tables given already. */
-function textFor(paper, question, previousQuestion = '', given = []) {
+export function textFor(paper, question, previousQuestion = '', given = []) {
   const passages = passagesOf(paper).filter((p) => !given.includes(paper.segments[p.at]));
   const picked = pickPassages([{ title: '', passages }], wordsAsked(question, previousQuestion), PAPER_BUDGET);
   return [
@@ -251,9 +260,19 @@ function wordsAsked(question, previousQuestion) {
   return asked;
 }
 
+/** Tells which passages only repeat a text, going by the share of their words that is in it. */
+function repeatsOf(text) {
+  const words = new Set(searchWords(text ?? ''));
+  return (passage) => {
+    const own = searchWords(passage);
+    return own.length > 0 && own.filter((w) => words.has(w)).length >= own.length * 0.8;
+  };
+}
+
 /** Cuts a paper into passages of a paragraph or two. Figures and tables stand alone. */
 export function passagesOf(paper) {
   const passages = [];
+  const isInAbstract = repeatsOf(paper.abstract);
   let open = null;
   const close = () => {
     if (open?.text.trim()) passages.push(open);
@@ -262,7 +281,8 @@ export function passagesOf(paper) {
   (paper.segments ?? []).forEach((segment, index) => {
     if (segment.isBoilerplate) return;
     const section = segment.chapterTitle || '';
-    if (paper.abstract && /^abstract$/i.test(section.trim())) return;
+    // The abstract goes along by itself. Where headings were missed, much more than that stands under its name.
+    if (/^abstract$/i.test(section.trim()) && isInAbstract(segment.latex || segment.displayText || '')) return;
     if (segment.type === 'figure' || isTable(segment)) {
       const label = segment.figureLabel || (segment.type === 'table' ? 'Table' : 'Figure');
       const caption = captionOf(segment);
@@ -399,8 +419,8 @@ export function layOutSources(papers, question, previousQuestion = '') {
 /** The place of a note as the reading page knows it: a passage's number, or the key of a block. */
 const placeOf = (place) => place?.from?.[0] ?? place?.block;
 
-function describeNote({ quote, note, via, by }) {
-  if (by === 'ai') return `the AI noted "${note}"${quote ? ` on "${quote}"` : ''}`;
+function describeNote({ quote, note, via, by, lab }) {
+  if (by === 'ai') return `${lab ? `an AI in the role of the ${labName(lab)}` : 'the AI'} noted "${note}"${quote ? ` on "${quote}"` : ''}`;
   return [quote && `highlighted "${quote}"`, note && `${via ? 'said' : 'wrote'} "${note}"`].filter(Boolean).join(' and ');
 }
 
@@ -483,7 +503,7 @@ Answer from the sources below: passages of the papers, the reader's own highligh
 - An earlier answer or check can be wrong. Where it disagrees with the paper, the paper counts.
 - ${TABLES}
 - If the sources don't answer the question, say so, and say what they do cover. Only passages that seemed to fit may be here, so don't claim that a paper never mentions something.
-Be as short as the question allows. ${FORMAT}
+Be as short as the question allows. ${PLAINLY} ${FORMAT}
 
 SOURCES
 

@@ -6,6 +6,7 @@ import { marksOf, notesByBlock, type Mark, type Marks } from '../../lib/reader/n
 import { equationHtml, sentencesHtml, textHtml } from '../../lib/reader/render';
 import { activeCue, mapSpokenToDisplay, spokenWords, tokenizeDisplay } from '../../lib/reader/wordMap';
 import type { Annotations, PageNote } from '../../lib/annotate/useAnnotations';
+import type { NoteDraft } from '../../lib/useNotebook';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { useCurrentWord } from '../../lib/playback/usePaperPlayer';
@@ -28,10 +29,12 @@ interface ReaderViewProps {
   page: NotesOnPage;
   /** A passage to show without moving the voice. A new object shows it again. */
   visit: { at: string } | null;
+  /** Opens the chat about words of the paper */
+  onAsk: (about: NoteDraft) => void;
 }
 
 /** The whole paper as one page. The part being read is highlighted where it stands. */
-export function ReaderView({ paper, pictures, player, look, annotations, page, visit }: ReaderViewProps) {
+export function ReaderView({ paper, pictures, player, look, annotations, page, visit, onAsk }: ReaderViewProps) {
   const { segmentIndex } = useCurrentWord(player);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
@@ -102,7 +105,7 @@ export function ReaderView({ paper, pictures, player, look, annotations, page, v
         </button>
       )}
       {canNote && (
-        <SelectionBar page={scrollRef} paper={paper} annotations={annotations} chosen={notes.find((n) => n.id === chosen)} onLeave={leaveChosen} />
+        <SelectionBar page={scrollRef} paper={paper} annotations={annotations} chosen={notes.find((n) => n.id === chosen)} onAsk={onAsk} onLeave={leaveChosen} />
       )}
       {zoomed && <Zoom {...zoomed} onClose={() => setZoomed(null)} />}
     </div>
@@ -243,7 +246,8 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
         className={`rd-p rd-${kind}${mark ? ' rd-marked' : ''}`}
         data-block={block.key}
         data-note={mark?.id}
-        onClick={mark && (() => window.getSelection()?.isCollapsed !== false && onOpenNote?.(mark.id))}
+        data-lab={mark?.lab}
+        onClick={mark && !mark.lab ? (() => window.getSelection()?.isCollapsed !== false && onOpenNote?.(mark.id)) : undefined}
         dangerouslySetInnerHTML={html}
       />
     );
@@ -352,7 +356,8 @@ function Run({ text, placed, isActive, player, onPlayFrom, onMove, marks, onOpen
 
   const onClick = (e: React.MouseEvent) => {
     if (window.getSelection()?.isCollapsed === false) return;
-    const noteId = (e.target as Element).closest<HTMLElement>('[data-note]')?.dataset.note;
+    // What an AI lab marked is played like the rest of the text, or a tap would do something else all over the page
+    const noteId = (e.target as Element).closest<HTMLElement>('[data-note]:not([data-lab])')?.dataset.note;
     if (noteId && onOpenNote) return onOpenNote(noteId);
     const first = Number((e.target as Element).closest<HTMLElement>('[data-s]')?.dataset.s ?? 0);
     const { tokenOf, isReading } = mapSpokenToDisplay(spokenWords(segment.spokenText), tokens);
@@ -421,7 +426,7 @@ function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom
   }, [isActive, onMove]);
 
   return (
-    <div ref={ref} className={`rd-equation${isActive ? ' is-active' : ''}${mark ? ' rd-marked' : ''}`} data-segment={index} data-block={blockKey} data-note={mark?.id} onClick={() => onPlayFrom(index, 0, Infinity)}>
+    <div ref={ref} className={`rd-equation${isActive ? ' is-active' : ''}${mark ? ' rd-marked' : ''}`} data-segment={index} data-block={blockKey} data-note={mark?.id} data-lab={mark?.lab} onClick={() => onPlayFrom(index, 0, Infinity)}>
       <div className="rd-math">
         {segment.latex ? (
           <EquationTex segment={segment} index={index} isActive={isActive} player={player} />

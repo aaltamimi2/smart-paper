@@ -37,6 +37,22 @@ test('passages keep their section and the number of their first segment', () => 
   assert.match(passages.find((p) => p.at === 1).text, /One\. \$E=mc\^2\$/);
 });
 
+test('an abstract goes along once, and text that was put under its name by mistake is not left out', () => {
+  const passages = passagesOf({
+    abstract: 'We train a model that plans in the space of its own predictions, and it needs ten times less data.',
+    segments: [
+      { type: 'heading', chapterTitle: 'Abstract', displayText: 'Abstract' },
+      prose('Abstract', 'We train a model that plans in the space of its own predictions, and it needs ten times less data.'),
+      prose('Abstract', 'I. INTRODUCTION Direct mode reaches 87.44 percent on the first task and 97.33 on the third.'),
+      { type: 'equation', chapterTitle: 'Abstract', displayText: '', latex: 'L = |x - y|' },
+    ],
+  });
+  assert.equal(passages.length, 1);
+  assert.match(passages[0].text, /87\.44/);
+  assert.match(passages[0].text, /L = \|x - y\|/);
+  assert.doesNotMatch(passages[0].text, /ten times less data/);
+});
+
 test('of a project too long to send, what fits the question goes along, and something of every paper', () => {
   const paper = (id, special) => ({
     id,
