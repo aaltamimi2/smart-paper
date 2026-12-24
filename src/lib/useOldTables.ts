@@ -4,6 +4,8 @@ import { nextWithoutTables, readOldTables, type OldPaperFile } from './oldTables
 
 const FIRST_WAIT_MS = 8000;
 const BETWEEN_MS = 5000;
+/** A download that failed may work a little later */
+const AFTER_FAILURE_MS = 60_000;
 
 interface Options {
   /** Only in the reader's own library */
@@ -32,14 +34,16 @@ export function useOldTables(options: Options): void {
       const open = papers.filter((p) => p.id === openPaperId);
       // Reading a page takes the processor away from the voice and its highlighting
       const paper = document.hidden || isPlaying() ? undefined : nextWithoutTables(isComputer ? [...open, ...papers] : open);
+      let wait = BETWEEN_MS;
       if (paper) {
         try {
           await readOldTables(paper, await getIdToken(), download);
         } catch (err) {
           console.warn('The tables of an older paper could not be read yet', err);
+          wait = AFTER_FAILURE_MS;
         }
       }
-      if (!stopped) timer = window.setTimeout(next, BETWEEN_MS);
+      if (!stopped) timer = window.setTimeout(next, wait);
     };
     timer = window.setTimeout(next, FIRST_WAIT_MS);
     return () => {
