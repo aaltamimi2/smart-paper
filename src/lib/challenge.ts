@@ -7,6 +7,12 @@ export function readInYear(papers: PaperDocument[], year: number): PaperDocument
     .sort((a, b) => (b.finishedOn as string).localeCompare(a.finishedOn as string));
 }
 
+/** The year whose challenge to show. In December without a goal, next year is the one worth planning. */
+export function challengeYear(goals: Record<number, number>, today: Date): number {
+  const year = today.getFullYear();
+  return today.getMonth() === 11 && !goals[year] ? year + 1 : year;
+}
+
 export interface ChallengeStatus {
   percent: number;
   daysLeft: number;

@@ -2360,21 +2360,50 @@
   font-size: 0.85rem;
 }
 
-.home-columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(320px, 22vw, 420px);
-  align-items: start;
-  gap: 32px;
+.feed-head {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
 }
 
-.home-aside {
-  position: sticky;
-  top: 92px;
+.challenge-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 20px 0 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.95rem;
+  text-align: left;
+  white-space: nowrap;
 }
 
-.home-aside .challenge-empty {
-  flex-direction: column;
-  align-items: flex-start;
+.challenge-bar:hover {
+  background: var(--bg-surface-2);
+}
+
+.challenge-bar > svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.challenge-bar-title {
+  font-weight: 600;
+}
+
+.challenge-bar-end {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.challenge-bar .goal-track {
+  width: 160px;
+  height: 14px;
+  gap: 2px;
 }
 
 .feed,
@@ -2391,7 +2420,7 @@
 }
 
 .feed-tabs {
-  align-self: stretch;
+  flex: 1;
 }
 
 .article {
@@ -2653,17 +2682,6 @@
   }
 }
 
-@media (max-width: 1000px) {
-  .home-columns {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .home-aside {
-    position: static;
-    order: -1;
-  }
-}
-
 @media (max-width: 760px) {
   .rail-card {
     flex: none;
@@ -2693,8 +2711,17 @@
     display: none;
   }
 
-  .feed-between {
-    display: block;
-    margin-top: 14px;
+  .feed-head {
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .challenge-bar > :last-child {
+    margin-left: auto;
+  }
+
+  .challenge-bar .goal-track {
+    flex: 1;
+    width: auto;
   }
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PaperDocument } from '../types/paper.ts';
-import { challengeStatus, readInYear } from './challenge.ts';
+import { challengeStatus, challengeYear, readInYear } from './challenge.ts';
 import { addTag, datesLine, moveToShelf, shelfOf, sortShelf } from './shelves.ts';
 
 const paper = (fields: Partial<PaperDocument>) =>
@@ -63,4 +63,12 @@ test('the challenge compares papers read with an even pace', () => {
   assert.equal(challengeStatus(25, 22, late).hint, 'A paper every 3 days gets you there.');
   assert.equal(challengeStatus(24, 5, new Date(2026, 0, 2)).headline, '5 papers ahead of schedule');
   assert.equal(challengeStatus(25, 26, late).headline, 'You reached your goal!');
+});
+
+test('December offers next year, unless this year already has a goal', () => {
+  const december = new Date(2026, 11, 24);
+  assert.equal(challengeYear({}, december), 2027);
+  assert.equal(challengeYear({ 2026: 25 }, december), 2026);
+  assert.equal(challengeYear({}, new Date(2026, 10, 30)), 2026);
+  assert.equal(challengeYear({ 2027: 30 }, new Date(2027, 0, 1)), 2027);
 });
