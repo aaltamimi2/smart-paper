@@ -10,7 +10,7 @@ export const MODEL = 'meta/muse-ember-1.1';
 const AT_ONCE = 2;
 const MAX_TRIES = 3;
 /** Work that has not moved for this long was stopped by closing the page */
-const STALE_MS = 5 * 60_000;
+const STALE_MS = 3 * 60_000;
 
 export interface RecordContext {
   paper: PaperDocument;
@@ -88,7 +88,8 @@ export class CallRecord {
 
   /** Starts work again that closing the page had stopped. */
   resumeWork(): void {
-    if (Date.now() - this.call.updatedAt < STALE_MS) return;
+    const wait = STALE_MS - (Date.now() - this.call.updatedAt);
+    if (wait > 0) return void window.setTimeout(() => this.resumeWork(), wait);
     for (const f of this.call.findings) if (f.status === 'working') void this.work(f.id);
   }
 

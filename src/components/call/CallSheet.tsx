@@ -21,7 +21,7 @@ interface CallSheetProps {
 
 /** Background results in full, and how the call listens. */
 export function CallSheet({ calls, onOpenSource }: CallSheetProps) {
-  const { shown, show, session } = useCall();
+  const { shown, show, session, retryWork } = useCall();
   const now = useCallState(session);
   if (!shown) return null;
   const all = calls.flatMap((c) => c.findings).sort((a, b) => b.at - a.at);
@@ -40,13 +40,13 @@ export function CallSheet({ calls, onOpenSource }: CallSheetProps) {
       )}
       {findings.length === 0 && <p className="quiet">Nothing has been checked yet. Ask for it in a call, or just think out loud.</p>}
       {findings.map((f) => (
-        <Finding key={f.id} finding={f} onOpenSource={onOpenSource} onRetry={now?.call.findings.some((x) => x.id === f.id) ? () => session?.retryWork(f.id) : undefined} />
+        <Finding key={f.id} finding={f} onOpenSource={onOpenSource} onRetry={() => retryWork(f.id)} />
       ))}
     </Sheet>
   );
 }
 
-function Finding({ finding, onOpenSource, onRetry }: { finding: CallFinding; onOpenSource: CallSheetProps['onOpenSource']; onRetry?: () => void }) {
+function Finding({ finding, onOpenSource, onRetry }: { finding: CallFinding; onOpenSource: CallSheetProps['onOpenSource']; onRetry: () => void }) {
   const { status, verdict, request, headline, text, sources, step, place } = finding;
   const [words, ...code] = text.split(/\n*\*\*Calculation\*\*\n*/);
   const blocks = [...code.join('\n').matchAll(/```(js|text)\n([\s\S]*?)\n```/g)];
@@ -64,11 +64,9 @@ function Finding({ finding, onOpenSource, onRetry }: { finding: CallFinding; onO
       {status === 'failed' && (
         <p className="call-step">
           {headline}
-          {onRetry && (
-            <button type="button" className="btn btn-sm" onClick={onRetry}>
-              <RotateCcw size={14} /> Try again
-            </button>
-          )}
+          <button type="button" className="btn btn-sm" onClick={onRetry}>
+            <RotateCcw size={14} /> Try again
+          </button>
         </p>
       )}
       {status === 'done' && (

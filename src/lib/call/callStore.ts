@@ -45,7 +45,9 @@ async function send(id: string): Promise<void> {
     });
   } catch (err) {
     console.warn('A call is not saved yet', err);
-    again = RETRY_MS;
+    // The paper was deleted
+    if ((err as { status?: number }).status === 404) hold((held) => delete held[id]);
+    else again = RETRY_MS;
   } finally {
     sending.delete(id);
   }

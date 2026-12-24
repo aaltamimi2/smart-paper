@@ -50,6 +50,7 @@ export class Voice {
 
   /** Call this from a tap. */
   unlock(): void {
+    if (this.isTalking) return;
     this.audio.src = SILENCE;
     this.audio.play().catch(() => {});
   }

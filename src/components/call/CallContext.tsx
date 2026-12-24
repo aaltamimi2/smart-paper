@@ -21,6 +21,8 @@ export interface CallValue {
   toggle: () => void;
   /** The background result that is open, or 'all' for everything in the calls about this paper */
   shown: string | null;
+  /** Does failed background work of this or an earlier call again */
+  retryWork: (findingId: string) => void;
   show: (what: string | null) => void;
 }
 
@@ -31,6 +33,7 @@ const CallContext = createContext<CallValue>({
   dismissProblem: () => {},
   toggle: () => {},
   shown: null,
+  retryWork: () => {},
   show: () => {},
 });
 export const CallProvider = CallContext.Provider;
@@ -54,7 +57,6 @@ interface CallHostOptions {
   voiceId: string;
   /** Whether there is a key for the language model */
   isReady: boolean;
-  onOpenSettings: () => void;
   /** Writes into the margin of the paper. Resolves to the note's id. */
   saveNote: (note: NoteToSave, callId: string) => Promise<string | null>;
 }
@@ -95,7 +97,7 @@ export function useCallHost(options: CallHostOptions): CallValue {
     const now = latest.current;
     if (!now.paper || !now.player) return;
     if (!now.isReady) {
-      setProblem('Calls need an OpenRouter key.');
+      setProblem('Calls need an OpenRouter key. You can add one in Settings.');
       return;
     }
     setProblem(null);
@@ -150,9 +152,19 @@ export function useCallHost(options: CallHostOptions): CallValue {
     }
   }, [notebook.calls, notebook.status, options.isReady, paper]);
 
+  const retryWork = useCallback(
+    (findingId: string) => {
+      const { paper: about, notebook: book } = latest.current;
+      if (session?.getSnapshot().call.findings.some((f) => f.id === findingId)) return session.retryWork(findingId);
+      const call = book.calls.find((c) => c.findings.some((f) => f.id === findingId));
+      if (call && about) new CallRecord(call, { paper: about, ...recordContext(latest, true) }).retry(findingId);
+    },
+    [session]
+  );
+
   return useMemo(
-    () => ({ active: session !== null, session, problem, dismissProblem: () => setProblem(null), toggle, shown, show }),
-    [problem, session, shown, toggle]
+    () => ({ active: session !== null, session, problem, dismissProblem: () => setProblem(null), toggle, shown, show, retryWork }),
+    [problem, retryWork, session, shown, toggle]
   );
 }
 

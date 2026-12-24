@@ -58,6 +58,13 @@ import {
   type ServerKeyStatus,
   type UserSettings,
 } from './types/paper';
+import { CallProvider, useCallHost } from './components/call/CallContext';
+import { CallPanel } from './components/call/CallPanel';
+import { CallSheet } from './components/call/CallSheet';
+import { forgetHeldCalls } from './lib/call/callStore';
+import type { NoteToSave } from './lib/call/CallSession';
+import { quoteBetween, sentenceAt } from './lib/reader/notes';
+import { useNotebook } from './lib/useNotebook';
 import { PaperScreen } from './components/reader/PaperScreen';
 import { SettingsModal } from './components/SettingsModal';
 import { AddSheet } from './components/site/AddSheet';
@@ -154,6 +161,9 @@ const PREPARE_LENGTH_MS = 60_000;
 const DOWNLOAD_NEXT_MS = 15 * 60_000;
 /** After this many failed downloads something else is wrong, so no more are tried. */
 const MAX_FAILED_DOWNLOADS = 3;
+/** ElevenLabs voices that the AI speaks with in calls: Sarah, or George where Sarah reads the papers */
+const CALL_VOICE = 'EXAVITQu4vr4xnSDxMaL';
+const OTHER_CALL_VOICE = 'JBFqnCBsd6RMkjVDRZzb';
 
 const START_OF_PAPER: ReadingPosition = { segmentIndex: 0, word: 0, at: 0 };
 
@@ -881,6 +891,34 @@ export function App() {
   );
   const canAsk = Boolean(Object.keys(askKeys).length || serverKeys.openrouter || serverKeys.gemini || serverKeys.openai);
 
+  // Above every screen, because a call about the paper goes on outside it
+  const notebook = useNotebook(activeId ?? '', Boolean(user) && papers.some((p) => p.id === activeId));
+  const callHeaders = useMemo(
+    (): Record<string, string> => ({
+      ...(settings.openrouterApiKey && { 'x-openrouter-key': settings.openrouterApiKey }),
+      ...(settings.elevenLabsApiKey && { 'x-elevenlabs-key': settings.elevenLabsApiKey }),
+    }),
+    [settings.elevenLabsApiKey, settings.openrouterApiKey]
+  );
+  const saveSpokenNote = async ({ id = crypto.randomUUID(), spot, note }: NoteToSave) => {
+    if (!activePaper) return null;
+    const place = sentenceAt(activePaper.segments, spot.segmentIndex, spot.wordIndex);
+    await notebook.save({ id, note, place, quote: quoteBetween(activePaper.segments, place.from, place.to) });
+    return id;
+  };
+  const call = useCallHost({
+    paper: activePaper,
+    player,
+    notebook,
+    papers,
+    pictures,
+    headers: callHeaders,
+    // The reader and the AI should not sound the same
+    voiceId: settings.elevenLabsVoiceId === CALL_VOICE ? OTHER_CALL_VOICE : CALL_VOICE,
+    isReady: Boolean(settings.openrouterApiKey || serverKeys.openrouter),
+    saveNote: saveSpokenNote,
+  });
+
   const projects = useProjects(user?.uid ?? null, () =>
     setErrorMessage('That change to your project could not be saved. Check your connection and try again.')
   );
@@ -1103,6 +1141,7 @@ export function App() {
     forgetUpNext();
     forgetFeed();
     forgetTopics();
+    forgetHeldCalls();
     go({ screen: 'home' });
     void Promise.all([forgetHeldPictures(), forgetPaperTexts()]).then(signOutUser);
   }, []);
@@ -1141,6 +1180,7 @@ export function App() {
       <ProjectsContext.Provider value={projects}>
       <NowPlayingContext.Provider value={nowPlaying}>
         <QueueContext.Provider value={queueValue}>
+        <CallProvider value={call}>
         <div className="app-shell">
           {isPreview && (
             <div className="preview-banner" role="status">
@@ -1167,7 +1207,7 @@ export function App() {
                 paper={activePaper}
                 pictures={pictures}
                 player={player}
-                isSaved={Boolean(user) && papers.some((p) => p.id === activePaper.id)}
+                notebook={notebook}
                 showAt={route.at}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
                 audioMap={activeAudioMap}
@@ -1270,6 +1310,19 @@ export function App() {
           )}
           {!isReading && !isPreview && <DropAnywhere disabled={isAdding} onUploadFile={uploadFile} />}
 
+          {!isReading && (call.active || call.problem) && (
+            <div className="call-floating">
+              <CallPanel />
+            </div>
+          )}
+          <CallSheet
+            calls={notebook.calls}
+            onOpenSource={({ paperId, at, url }) => {
+              if (url) window.open(url, '_blank', 'noopener');
+              else if (paperId) go({ screen: 'read', paperId, at });
+              if (!url) call.show(null);
+            }}
+          />
           {finishedPaper && (
             <FinishSheet
               paper={finishedPaper}
@@ -1311,6 +1364,7 @@ export function App() {
             />
           )}
         </div>
+        </CallProvider>
         </QueueContext.Provider>
       </NowPlayingContext.Provider>
       </ProjectsContext.Provider>
