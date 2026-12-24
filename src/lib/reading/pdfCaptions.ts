@@ -95,7 +95,13 @@ export function findCaptions(lines: Line[], page: PdfPageText, columns: Column[]
     });
     floats.push(f);
   }
-  return floats;
+  // "Figure 3" can also be printed on the picture itself
+  const isLoneLabel = (f: Float) => f.caption.length === 1 && /^\S+\s*\S+$/.test(f.caption[0].text);
+  return floats.filter((f) => {
+    if (!isLoneLabel(f) || !floats.some((o) => o !== f && o.label === f.label && !isLoneLabel(o))) return true;
+    Object.assign(f.caption[0], { role: 'body', float: undefined });
+    return false;
+  });
 
   /** A caption at the foot of the page before can go on at the top of this one. */
   function continueOverPage(f: Float): void {
@@ -136,10 +142,10 @@ export function findCaptions(lines: Line[], page: PdfPageText, columns: Column[]
     /** The label or a bold title may be set in another size than the text */
     let mayChange = isAlone || last.bold;
     // Manuscripts are often set with wide line spacing, captions included
-    let gapLimit = Math.max(size * (isAlone ? 1.9 : 1.62), Math.min(leading * 1.08, size * 2.2));
+    let gapLimit = Math.max(size * (isAlone ? 1.9 : 1.62), Math.min(leading * 1.08, size * 2.2), / continued\.?$/.test(start.text) ? size * 2.9 : 0);
     for (const l of byTop) {
       if (f.caption.includes(l) || taken.has(l) || l.y >= last.y - Math.min(size, l.size) * 0.6) continue;
-      if (l.x1 <= x0 + 2 || l.x0 >= Math.max(right, x0 + 60) - 2 || (l.col !== f.col && f.col !== 0 && !(last === start && isAlone && l.col === 0))) continue;
+      if (l.x1 <= x0 + 2 || l.x0 >= Math.max(right, x0 + 60) - 2 || (l.col !== f.col && f.col !== 0 && !(last === start && l.col === 0 && (isAlone || (l.font === start.font && Math.abs(l.x0 - x0) < 2))))) continue;
       // The pieces of a formula are gathered afterwards
       if (l.words === 0 && l.x0 > x0 + size && l.x1 - l.x0 < size * 6 && !/\p{L}{3}/u.test(l.text)) continue;
       const gap = last.y - l.y;
@@ -157,8 +163,8 @@ export function findCaptions(lines: Line[], page: PdfPageText, columns: Column[]
       if (!isFirst && !isFull && !isOwnType && !(turns && last.bold && gap < size * 1.5)) break;
       if (!l.bold) mayChange = false;
       f.caption.push(l);
-      // A label is too short to tell whether its caption spans the columns
-      if (isFirst) f.col = l.col;
+      // A label or a short title can't tell whether its caption spans the columns
+      if (last === start) f.col = l.col;
       right = Math.max(right, l.x1);
       size = l.size;
       gapLimit = Math.max(gap * 1.25, size * (isFirst ? 1.45 : 1.25));
