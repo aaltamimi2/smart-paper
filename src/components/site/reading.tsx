@@ -8,6 +8,8 @@ interface Reading {
   goals: Record<number, number>;
   onChange: (paper: PaperDocument, patch: ReadingPatch) => void;
   onSetGoal: (year: number, target: number) => void;
+  /** Marks a paper as finished by hand, or shows how it was finished. Missing where nothing can be changed. */
+  onFinish?: (paper: PaperDocument) => void;
 }
 
 /** Shelves, ratings and goals, for any screen that shows or changes them. */

@@ -1251,6 +1251,11 @@
   color: var(--accent-bright);
 }
 
+.finish-btn.is-finished {
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
 .shelf-choice {
   display: grid;
   grid-template-columns: 1fr 1fr;

@@ -12,6 +12,7 @@ import { SectionList } from '../contents/SectionList';
 import { Prose } from '../Prose';
 import { CoverImage, FitMath } from './Cover';
 import { usePaperPlayback } from './nowPlaying';
+import { FinishButton } from './FinishButton';
 import { ErrorNote } from './PageHead';
 import { PlayIcon } from './PaperCard';
 import { useAllProjects } from './projects';
@@ -313,6 +314,7 @@ function YourReading({ paper }: { paper: PaperDocument }) {
         <Bookmark size={18} fill="currentColor" />
         {shelfLabel(shelfOf(paper))}
       </button>
+      <FinishButton paper={paper} />
       {hasProjects && inside.length === 0 && (
         <button type="button" className="btn" onClick={() => setEditing(true)} aria-haspopup="dialog">
           <FolderPlus size={18} />

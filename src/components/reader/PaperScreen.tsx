@@ -17,6 +17,7 @@ import { ContentsPanel, type ContentsTab } from '../contents/ContentsPanel';
 import { LabNoteStrip } from '../labs/LabNoteStrip';
 import { LabsMenu } from '../labs/LabsMenu';
 import { ContentsIcon } from '../playbar/icons';
+import { FinishButton } from '../site/FinishButton';
 import { useQueue } from '../site/queue';
 import type { TheaterExtra } from '../video/TheaterControls';
 import { useDownloads } from '../video/useDownloads';
@@ -226,6 +227,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
         }
         buttons={
           <>
+            {!isTheater && <FinishButton paper={paper} round />}
             {!isVideo && <LabsMenu labs={labs} notes={notebook.notes} onOpenSettings={onOpenSettings} />}
             {(document.fullscreenEnabled || isTheater) && (
               <button type="button" className="rd-round vd-fullscreen" aria-label={isTheater ? 'Leave the video' : isFull ? 'Leave full screen' : 'Full screen'} title="Full screen (F)" onClick={toggleFull}>
