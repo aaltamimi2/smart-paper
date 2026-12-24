@@ -4,8 +4,8 @@ import { Maximize2, Minimize2, X } from 'lucide-react';
 import type { ExchangeSource, PaperAudioRecord, PaperDocument, PaperNote } from '../../types/paper';
 import { placeKey, spokenWordAt } from '../../lib/reader/notes';
 import { go } from '../../lib/route';
-import { useAnnotations } from '../../lib/annotate/useAnnotations';
-import { useNotebook, type NoteDraft } from '../../lib/useNotebook';
+import type { Annotations } from '../../lib/annotate/useAnnotations';
+import type { NoteDraft, PaperNotebook } from '../../lib/useNotebook';
 import type { NotesOnPage } from '../annotate/PaperNotes';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
@@ -21,17 +21,15 @@ interface PaperScreenProps {
   audioMap: Record<string, PaperAudioRecord>;
   player: PaperPlayer;
   panel: Omit<ComponentProps<typeof CompanionDrawer>, 'paper' | 'assets' | 'outline' | 'onClose' | 'notebook' | 'onNote' | 'onShow' | 'spot'>;
-  /** Whether the library has the paper, so that notes on it can be saved */
-  isSaved: boolean;
-  /** The reader's keys for turning speech into text */
-  voiceKeys: Record<string, string>;
+  notebook: PaperNotebook;
+  annotations: Annotations;
   /** A passage to show first, from a link to it */
   showAt?: string;
   onBack: () => void;
 }
 
-/** An open paper: the full text by default, or the video, with contents and Q&A beside it. */
-export function PaperScreen({ paper, pictures, audioMap, player, panel, isSaved, voiceKeys, showAt, onBack }: PaperScreenProps) {
+/** An open paper: the full text by default, or the video, with contents and notes beside it. */
+export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook, annotations, showAt, onBack }: PaperScreenProps) {
   const [view, setView] = useState<PaperView>('read');
   // The video starts with the whole screen to itself
   const [panelOpen, setPanelOpen] = useState(() => ({ read: window.matchMedia(WIDE_SCREEN).matches, video: false }));
@@ -44,8 +42,6 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, isSaved,
   const isVideo = view === 'video';
   const showPanel = (open: boolean) => setPanelOpen((now) => ({ ...now, [view]: open }));
 
-  const notebook = useNotebook(paper.id, isSaved);
-  const annotations = useAnnotations({ paper, notebook, player, voiceKeys });
   const { notes, write, notice, dismissNotice } = annotations;
   const [visit, setVisit] = useState<{ at: string } | null>(null);
   const show = useCallback((at: string) => {
@@ -90,11 +86,10 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, isSaved,
   );
 
   useEffect(() => {
-    if (!isVideo) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (e.metaKey || e.ctrlKey || e.altKey || target.closest('input, textarea, select, dialog')) return;
-      if (e.key === 'c') setSubtitles((on) => !on);
+      if (e.key === 'c' && isVideo) setSubtitles((on) => !on);
       if (e.key === 'f') toggleFullscreen();
     };
     window.addEventListener('keydown', onKeyDown);
@@ -128,7 +123,6 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, isSaved,
           )
         }
         buttons={
-          isVideo &&
           document.fullscreenEnabled && (
             <button type="button" className="rd-round vd-fullscreen" aria-label={isFullscreen ? 'Leave full screen' : 'Full screen'} title="Full screen (F)" onClick={toggleFullscreen}>
               {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}

@@ -3,14 +3,12 @@
 @import '@fontsource/cmu-serif/500-italic.css';
 @import '@fontsource/cmu-serif/700.css';
 
-/* The page makes its own room for the playback bar */
-.watch-workspace:has(> .reader-layout) {
-  padding-bottom: 0;
+.watch-workspace {
+  --rd-bar: 64px;
+  --rd-panel: clamp(360px, 24vw, 480px);
 }
 /* An open paper: the page fills the screen and the controls float over it */
 .reader-layout {
-  --rd-bar: 64px;
-  --rd-panel: clamp(360px, 24vw, 480px);
   position: relative;
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
@@ -23,7 +21,6 @@
 .reader-layout > .companion-panel {
   height: auto;
   min-height: 0;
-  margin-bottom: var(--transport-height, 0px);
   border-width: 0 0 0 1px;
   border-radius: 0;
 }
@@ -158,7 +155,7 @@
 .rd-frame {
   position: relative;
   min-height: 0;
-  padding-bottom: var(--transport-height, 0px);
+  padding: var(--transport-top, 0px) 0 var(--transport-height, 0px);
   background: var(--rd-paper);
   color: var(--rd-ink);
 }
@@ -168,11 +165,12 @@
   position: absolute;
   z-index: 1;
   inset: 0 0 auto;
-  height: calc(var(--rd-bar) + 12px);
+  height: calc(var(--rd-bar) + var(--transport-top, 0px) + 12px);
   background: linear-gradient(var(--rd-paper) 78%, transparent);
   pointer-events: none;
 }
 .rd-scroll {
+  scroll-padding: var(--float-top, 0px) 0 var(--float-bottom, 0px);
   position: relative;
   height: 100%;
   overflow: hidden auto;
@@ -181,7 +179,7 @@
 .rd-page {
   max-width: 41em;
   margin: 0 auto;
-  padding: calc(var(--rd-bar) + 1.2em) 1.25em 45vh;
+  padding: calc(var(--rd-bar) + var(--float-top, 0px) + 1.2em) 1.25em 45vh;
   font: 500 var(--rd-size) / 1.5 'CMU Serif', 'Latin Modern Roman', Georgia, serif;
   overflow-wrap: break-word;
 }
@@ -394,6 +392,11 @@
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
 }
 
+.rd-toolbar:has([aria-expanded='true']) {
+  /* An open menu lies over the play bar */
+  z-index: 46;
+}
+
 .rd-zoom {
   width: 100vw;
   height: 100dvh;
@@ -467,7 +470,7 @@
 /* What can be done with selected text */
 .rd-select {
   position: absolute;
-  z-index: 27;
+  z-index: 46;
   bottom: calc(var(--transport-height, 0px) + 16px);
   left: 50%;
   display: flex;

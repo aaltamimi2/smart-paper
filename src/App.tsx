@@ -42,6 +42,7 @@ import { go, goBack, useRoute } from './lib/route';
 import { compilePdfIntoPaper } from './lib/pdfProcessor';
 import { compileWordIntoPaper, isWordFile } from './lib/wordProcessor';
 import { forgetKeptNotes } from './lib/annotate/keptNotes';
+import { useAnnotations } from './lib/annotate/useAnnotations';
 import { forgetPaperTexts } from './lib/paperTexts';
 import { picturesThatFit } from './lib/pictureKeys';
 import { SAMPLE_PAPER } from './lib/samplePaper';
@@ -59,6 +60,8 @@ import {
   type ServerKeyStatus,
   type UserSettings,
 } from './types/paper';
+import { VoiceNoteButton, VoiceNoteStrip } from './components/annotate/VoiceNote';
+import { PlayBar } from './components/playbar/PlayBar';
 import { PaperScreen } from './components/reader/PaperScreen';
 import { SettingsModal } from './components/SettingsModal';
 import { AddSheet } from './components/site/AddSheet';
@@ -78,12 +81,12 @@ import { QueueSheet } from './components/site/QueueSheet';
 import { ReadingContext } from './components/site/reading';
 import { ShelfPage } from './components/site/ShelfPage';
 import { SiteNav } from './components/site/SiteNav';
-import { TransportBar } from './components/TransportBar';
 import { AudioUnavailableError } from './lib/playback/PaperPlayer';
 import { loadSampleAudio } from './lib/playback/sampleAudio';
 import { usePaperPlayer } from './lib/playback/usePaperPlayer';
 import { latestPosition } from './lib/position';
 import { useKeptSpot } from './lib/useKeptSpot';
+import { useNotebook } from './lib/useNotebook';
 
 const SETTINGS_STORAGE_KEY = 'smart_paper_user_settings_v1';
 
@@ -893,8 +896,15 @@ export function App() {
     setErrorMessage('That change to your project could not be saved. Check your connection and try again.')
   );
 
+  // Kept here, above the reading screen, because the play bar and the page both show it
+  const notebook = useNotebook(
+    activePaper?.id ?? '',
+    Boolean(user) && papers.some((p) => p.id === activePaper?.id)
+  );
+  const annotations = useAnnotations({ paper: route.screen === 'read' ? activePaper : null, notebook, player, voiceKeys });
+
   const handleAskQuestion = useCallback(
-    async (questionText: string): Promise<Exchange> => {
+    async (questionText: string, askedAt: number): Promise<Exchange> => {
       if (!activePaper) throw new Error('No paper is open.');
       const signedUser = await ensureSignedInUser();
       if (!signedUser) throw new Error('Sign in to ask questions about this paper.');
@@ -906,8 +916,8 @@ export function App() {
       Object.assign(headers, askKeys);
 
       const windowSegs = activePaper.segments.slice(
-        Math.max(0, activeIndex - 2),
-        Math.min(activePaper.segments.length, activeIndex + 3)
+        Math.max(0, askedAt - 2),
+        Math.min(activePaper.segments.length, askedAt + 3)
       );
       const surroundingContext = windowSegs.map((s) => `[${s.chapterTitle}] ${s.displayText}`).join('\n');
 
@@ -917,9 +927,9 @@ export function App() {
         body: JSON.stringify({
           question: questionText,
           paperId: activePaper.isSample ? undefined : activePaper.id,
-          segmentIndex: activeIndex,
+          segmentIndex: askedAt,
           paperTitle: activePaper.title,
-          currentSegment: activePaper.segments[activeIndex],
+          currentSegment: activePaper.segments[askedAt],
           symbolRegistry: activePaper.symbolRegistry,
           surroundingContext,
           provider: settings.llmProvider,
@@ -936,13 +946,14 @@ export function App() {
           id: crypto.randomUUID(),
           model: '',
           paperId: activePaper.id,
+          segmentIndex: askedAt,
           question: questionText,
           answer: data.answer,
           createdAt: Date.now(),
         }
       );
     },
-    [activeIndex, activePaper, askKeys, ensureSignedInUser, settings.llmProvider]
+    [activePaper, askKeys, ensureSignedInUser, settings.llmProvider]
   );
 
   const handleDeletePaper = useCallback(
@@ -1175,8 +1186,8 @@ export function App() {
                 paper={activePaper}
                 pictures={pictures}
                 player={player}
-                isSaved={Boolean(user) && papers.some((p) => p.id === activePaper.id)}
-                voiceKeys={voiceKeys}
+                annotations={annotations}
+                notebook={notebook}
                 showAt={route.at}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
                 audioMap={activeAudioMap}
@@ -1186,16 +1197,27 @@ export function App() {
                     player.seekTo(idx);
                     player.play();
                   },
-                  onAskQuestion: handleAskQuestion,
-                  onPauseForQuestion: player.pause,
                 }}
               />
-              <TransportBar
+              <PlayBar
                 player={player}
                 paper={activePaper}
                 playbackRate={settings.playbackRate}
                 onChangePlaybackRate={(rate) => updateSettings({ playbackRate: rate })}
                 onOpenSettings={() => setSettingsOpen(true)}
+                chat={{
+                  notebook,
+                  onAsk: handleAskQuestion,
+                  onShow: (at) => go({ screen: 'read', paperId: activePaper.id, at }, { replace: true }),
+                }}
+                voiceNote={
+                  annotations.enabled
+                    ? {
+                        button: <VoiceNoteButton annotations={annotations} />,
+                        live: annotations.recording && <VoiceNoteStrip annotations={annotations} recording={annotations.recording} />,
+                      }
+                    : undefined
+                }
               />
             </div>
           )}
