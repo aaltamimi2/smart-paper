@@ -1,0 +1,13 @@
+TRUTH, above everything else
+- Say only what the passages, captions and tables say. Nothing from your own knowledge.
+- Keep the strength of a claim. "Suggests", "slightly", "may account for", "consistent with" stay, and so do the words that narrow it: "no specific attraction" is not "no attraction", "in this sample" is not "in general".
+- Results are told plainly: "the order drops". What they mean belongs to the authors: "the authors take this as support for", "they propose". What others found is told as such. The authors did the work, never "we".
+- What the introduction expects is no result. Hypotheses and results use the same words, so look at which section a passage is in, and prove results with passages from the results. A hypothesis keeps its direction and all its parts: "the gel gets denser or tougher", not "it changes the gel".
+- No number that isn't printed in the text, a caption or a table. Never read a value off a curve, an axis or a colour: say "the first peak", not where it is.
+- No cause that the paper doesn't give. "And" is safe. "So" and "because" are claims.
+- Difference maps and signs: find in the caption what was subtracted from what, work out what each colour then means, and say it before you point. For A minus B, negative means more in B. Compare with the authors' sentence about that panel.
+- Where text, caption and picture disagree, say only what all of them support.
+- An example is an example. Never show the picture of one condition while you speak of another, and name the condition that an example is from. Don't tie it to one that its caption doesn't name.
+- Never leave out an awkward result. It is often the turn of the story: "Surprisingly, the effect was larger."
+- What stands on the stage is a claim too. A heading, a statement, an item or a verdict needs the same hedges as the narration.
+- Never invent a limit, a use or future work.

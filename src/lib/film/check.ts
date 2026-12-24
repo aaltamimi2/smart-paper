@@ -444,9 +444,11 @@ export function withoutFailed(film: Film, problems: Pick<FilmProblem, 'where' | 
 
   const scenes = film.scenes.flatMap((scene): FilmScene[] => {
     const has = (part: string) => failed.has(`${scene.id}.${part}`);
-    if (failed.has(scene.id) || has('text')) return [];
+    // While the narrator answers it, the question can stand there. A film without its last scene has no end.
+    const asks = scene.kind === 'statement' && has('text') && !failed.has('title') && film.title;
+    if (failed.has(scene.id) || (has('text') && !asks)) return [];
     let beats = scene.beats.filter((_, i) => !has(`beat${i + 1}`));
-    const next = { ...scene, claim: scene.claim === undefined ? -1 : claimsKept.indexOf(scene.claim) } as FilmScene;
+    const next = { ...scene, ...(asks ? { text: asks, strong: [] } : {}), claim: scene.claim === undefined ? -1 : claimsKept.indexOf(scene.claim) } as FilmScene;
     if (next.claim! < 0) delete next.claim;
     if ('heading' in next && has('heading')) next.heading = 'segment' in next ? labelOf(paper, next.segment) : '';
     if (next.kind === 'board' || next.kind === 'numbers') {

@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, test } from 'node:test';
-import { cleanLook, cleanPlan, closerLook, lettersIn, namedIn, placeOf, readJson, takeFilmStep } from '../cloudflare/film.js';
+import { cleanLook, cleanPlan, closerLook, lettersIn, namedIn, placeOf, readJson, stiffSpots, takeFilmStep } from '../cloudflare/film.js';
 import { createWorkerHandler } from '../cloudflare/worker.js';
+import { guideAsCode } from '../scripts/film-guide.mjs';
 import { filmAi, gelAnswers, gelPaper } from './support/gel.js';
 
 const SCHEMA = fs.readFileSync(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8');
@@ -175,7 +176,7 @@ test('a film that is made again takes the place of the old one only when it is d
   assert.deepEqual((await film('GET')).film, old, 'the first step failed, so nothing has changed');
   ai = filmAi();
   assert.equal((await step({ again: true })).film, null);
-  assert.equal((await step({ again: true })).progress.done > 0.25, true, 'sent twice, it goes on and doesn’t start anew');
+  assert.equal((await step({ again: true })).progress.done > 0.2, true, 'sent twice, it goes on and doesn’t start anew');
   const { film: next } = await make();
   assert.ok(next.madeAt > old.madeAt);
 });
@@ -340,7 +341,7 @@ test('a spot that isn’t found again is not pointed at, and the second look say
 test('the narration is written as a whole, and every chapter gets its own part of it', async () => {
   await addPaper();
   await make();
-  assert.deepEqual(ai.steps.map((s) => s.step).slice(0, 9), ['plan', 'look', 'look', 'find', 'find', 'tell', 'write', 'write', 'write']);
+  assert.deepEqual(ai.steps.map((s) => s.step).slice(0, 13), ['plan', 'look', 'look', 'find', 'find', 'study', 'tell', 'edit', 'edit', 'edit', 'write', 'write', 'write']);
   const [{ text }] = stepsOf('tell');
   assert.match(text, /Colours: blue with salt, grey without/, 'with what the pictures show');
   assert.match(text, /board "why": The two explanations\. Its items come in: 1\. It slows the water; 2\. It binds the strands/);
@@ -349,6 +350,81 @@ test('the narration is written as a whole, and every chapter gets its own part o
   assert.match(first, /beat: The authors cast 24 gels/);
   assert.match(second, /beat: For the first 20 hours/);
   assert.doesNotMatch(second, /24 gels/);
+});
+
+test('the narrator tells it from notes, and every chapter is read aloud and written again', async () => {
+  await addPaper();
+  const better = 'Take the water first. If salt slowed it, salted gels should lose weight more slowly.';
+  const edits = (change) => (asked) => {
+    if (asked.step !== 'edit' || asked.at !== 1) return undefined;
+    return { scenes: change(gelAnswers().chapters[1].map((s, i) => ({ scene: i + 3, heading: s.heading, beats: s.beats.map((b) => ({ trouble: 'none', say: b.say })) }))) };
+  };
+  ai = filmAi({ before: edits(([figure, board]) => [{ ...figure, beats: [{ trouble: 'Why this?', say: better }, figure.beats[1]] }, board]) });
+  await make();
+  const [{ text: told }] = stepsOf('tell');
+  assert.match(told, /What to call things\n- "salted gels" for "gels prepared in saline"/);
+  assert.match(told, /asks: Does the water leave more slowly\?/);
+  assert.match(told, /look: the two curves Then: where they part/);
+  assert.doesNotMatch(told, /to expect/, 'what was left empty is left out');
+  const edited = stepsOf('edit').find((s) => s.at === 1).text;
+  assert.match(edited, /Rewrite chapter 2, .*scenes 3 to 4, and no other scene/);
+  assert.match(stepsOf('write')[1].text, new RegExp(`beat: ${better}`));
+
+  // An editor that lost count, or lost a scene, changes nothing there
+  await film('DELETE');
+  ai = filmAi({ before: edits(([, board]) => [{ ...board, scene: 3 }]) });
+  await make();
+  const [, second] = stepsOf('write').map((s) => s.text.split('WRITE CHAPTER')[1]);
+  assert.match(second, /beat: If salt slowed the water, salted gels should lose weight/);
+  assert.match(second, /beat: So the water can account/);
+});
+
+test('what makes a narration stiff is counted', () => {
+  const scene = (...beats) => ({ heading: '', text: '', beats });
+  const found = (told, kinds = told.map(() => 'board')) => stiffSpots(told, kinds).map(({ scenes, what }) => [scenes, what]);
+  assert.deepEqual(found([scene('Take a gel made in salt water, and it keeps its shape for days. There is no such peak.')]), []);
+  assert.match(found([scene('Limited evaporation causes a retardation of the deformation.')])[0][1], /3 heavy nouns/);
+  assert.match(found([scene('Salt is there. It binds. The gel stands.')])[0][1], /3 very short sentences/);
+  assert.match(found([scene(`${'word '.repeat(24)}ends.`)])[0][1], /a sentence of 25 words/);
+  const figures = ['This plot shows weight.', 'This map shows bonds.', 'The curves show time.', 'So where are the bonds?'].map((x) => scene(x));
+  assert.deepEqual(found(figures, figures.map(() => 'figure')), [[[3], 'scenes 1, 2, 3: the figure comes in by what it plots, and not by what one wants to know']]);
+});
+
+test('an idea isn’t settled when it only just came in', async () => {
+  await addPaper();
+  const answers = gelAnswers();
+  answers.chapters[0][1].beats[0].cues.push({ do: 'verdict', item: 2, is: 'partly', at: 'bind the strands' });
+  answers.chapters[1][1].beats[0].cues.push({ do: 'verdict', item: 2, is: 'open', at: 'of the effect' });
+  ai = filmAi({ answers });
+  const { film: made } = await make();
+  assert.deepEqual(made.scenes[1].beats[0].cues.map((c) => c.do), ['show', 'show']);
+  assert.deepEqual(made.scenes[3].beats[0].cues.map((c) => c.item), [0], 'the evidence for the other one is still to come');
+  assert.equal(made.scenes.at(-2).beats[0].cues[0].do, 'verdict');
+});
+
+test('the last scene keeps its narrator when only the sentence on the stage is wrong', async () => {
+  await addPaper();
+  ai = filmAi({ changes: { 'c3s4.text': { text: 'Salt binds the strands.' } }, verdicts: (id) => (id === 'c3s4.text' ? 'too strong: they suggest it' : null) });
+  const { film: made } = await make();
+  assert.equal(made.scenes.at(-1).kind, 'statement');
+  assert.equal(made.scenes.at(-1).text, gelAnswers().plan.question);
+  assert.match(made.scenes.at(-1).beats[0].say, /The authors suggest/);
+});
+
+test('numbers don’t leave the stage empty while nothing has come in', async () => {
+  await addPaper();
+  const answers = gelAnswers();
+  const [figure, numbers] = answers.chapters[2];
+  numbers.beats.unshift({ say: 'They also waited until every gel had sagged.', sources: numbers.beats[0].sources });
+  ai = filmAi({ answers });
+  const { film: made } = await make();
+  const at = made.scenes.findIndex((s) => s.kind === 'numbers');
+  assert.equal(made.scenes[at].beats.length, 1);
+  assert.deepEqual([made.scenes[at - 1].kind, made.scenes[at - 1].beats.length], ['figure', figure.beats.length + 1]);
+});
+
+test('the guides that the model gets are the ones in film-guide', () => {
+  assert.equal(fs.readFileSync(new URL('../cloudflare/filmGuide.js', import.meta.url), 'utf8'), guideAsCode(), 'run npm run film:guide');
 });
 
 test('an explanation that the plan never settles gets a scene for its verdict, and other boards get none', () => {
@@ -402,7 +478,7 @@ test('a board says what a checked sentence says of an idea, unless that mark was
   ai = filmAi({ answers, changes: { c3s3: { scene: answers.chapters[2][2] } } });
   const { film: made } = await make();
   const told = made.scenes.flatMap((s) => s.beats).find((b) => b.say === say);
-  assert.deepEqual(told.cues, [{ do: 'verdict', item: 1, is: 'partly', at: 'second idea' }]);
+  assert.deepEqual(told.cues, [{ do: 'verdict', item: 1, is: 'partly', at: 'The second idea' }]);
 
   await film('DELETE');
   beat.cues = [{ do: 'verdict', item: 2, is: 'partly' }];
