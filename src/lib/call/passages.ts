@@ -1,4 +1,5 @@
 // Finds passages by the words in them: in the open paper, in the library, and in articles from outside.
+import { captionOf, isTable, tableForModel, tablePassages } from '../../../server/tableText.js';
 import type { ExchangeSource, PaperDocument, PaperSegment } from '../../types/paper';
 
 export interface Passage {
@@ -39,30 +40,40 @@ export function findPassages(passages: Passage[], query: string, most: number): 
     .map((s) => passages[s.i]);
 }
 
-/** What a passage says, with formulas as LaTeX and figures by their caption */
+/** What a passage says, with formulas as LaTeX, tables with their cells and figures by their caption */
 export function passageText(segment: PaperSegment): string {
   if (segment.type === 'equation' && segment.latex) return `${segment.equationLabel ?? 'Equation'}: $${segment.latex}$`;
-  if (segment.type === 'figure' || segment.type === 'table') {
-    return `${segment.figureLabel ?? 'Figure'}: ${segment.figureCaption || segment.displayText}`;
-  }
+  if (isTable(segment)) return tableForModel(segment);
+  if (segment.type === 'figure') return captionOf(segment);
   return segment.displayText;
 }
 
 export const passageLabel = (segment: PaperSegment): string =>
   (segment.type === 'equation' && segment.equationLabel) || segment.figureLabel || segment.chapterTitle || '';
 
+/** Long tables are cut, so that a search finds the part with the right rows */
+const TABLE_LENGTH = 5000;
+
 export const passagesOfPaper = (paper: PaperDocument): Passage[] =>
   paper.segments.flatMap((s, at) =>
-    s.type === 'heading' ? [] : [{ text: passageText(s), label: passageLabel(s), paperId: paper.id, title: paper.title, at }]
+    s.type === 'heading'
+      ? []
+      : (isTable(s) ? tablePassages(s, TABLE_LENGTH) : [passageText(s)]).map((text) => ({ text, label: passageLabel(s), paperId: paper.id, title: paper.title, at }))
   );
 
 const MAX_PAPER = 240_000;
 
 /** The whole paper as the model reads it. Each passage has its number in front. */
 export function paperText(paper: PaperDocument): string {
+  const says = (s: PaperSegment) => (s.table ? `${captionOf(s)} (Its values don't fit here. look_at_figure gives them.)` : passageText(s));
+  // Tables get the room that the text leaves
+  let room = MAX_PAPER - paper.segments.reduce((sum, s) => sum + says(s).length + 12, 0);
   let text = '';
   for (const [i, segment] of paper.segments.entries()) {
-    const line = segment.type === 'heading' ? `\n## [${i}] ${segment.displayText}\n` : `[${i}] ${passageText(segment)}\n`;
+    const more = segment.table ? passageText(segment).length - says(segment).length : 0;
+    const isWhole = Boolean(segment.table) && more <= room;
+    if (isWhole) room -= more;
+    const line = segment.type === 'heading' ? `\n## [${i}] ${segment.displayText}\n` : `[${i}] ${isWhole ? passageText(segment) : says(segment)}\n`;
     if (text.length + line.length > MAX_PAPER) return `${text}\n(The rest of the paper is too long to be shown here.)`;
     text += line;
   }
