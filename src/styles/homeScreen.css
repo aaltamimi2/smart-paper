@@ -54,3 +54,11 @@
     background-color: var(--rd-paper);
   }
 }
+
+/* Some iOS versions draw the page behind the clock, and held sideways the camera covers one side. */
+.is-app .watch-workspace {
+  --rd-bar: calc(64px + env(safe-area-inset-top));
+}
+.is-app .rd-toolbar {
+  padding: env(safe-area-inset-top) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
+}
