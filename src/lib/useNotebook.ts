@@ -7,7 +7,7 @@ import { apiJson } from './paperStore';
 export type NotebookStatus = 'loading' | 'ready' | 'error';
 
 /** What a reader writes. With an `id` it changes an earlier note. */
-export interface NoteDraft {
+export interface NoteDraft extends Pick<PaperNote, 'via' | 'by' | 'said' | 'callId' | 'sources'> {
   id?: string;
   quote: string;
   note: string;
@@ -91,16 +91,16 @@ export function useNotebook(paperId: string, enabled: boolean): PaperNotebook {
   );
 
   const save = useCallback(
-    async ({ id = crypto.randomUUID(), quote, note, place }: NoteDraft) => {
+    async ({ id = crypto.randomUUID(), quote, note, place, via, by, said, callId, sources }: NoteDraft) => {
       let before: PaperNote | undefined;
       const now = Date.now();
       change((list) => {
         before = list.find((n) => n.id === id);
-        const next: PaperNote = { createdAt: now, ...before, id, paperId, quote, note, place, updatedAt: now };
+        const next: PaperNote = { createdAt: now, via, by, said, callId, sources, ...before, id, paperId, quote, note, place, updatedAt: now };
         return before ? list.map((n) => (n.id === id ? next : n)) : [...list, next];
       });
       try {
-        await apiJson(`${pathOf(paperId)}/notes/${id}`, { method: 'PUT', body: JSON.stringify({ quote, note, place }) });
+        await apiJson(`${pathOf(paperId)}/notes/${id}`, { method: 'PUT', body: JSON.stringify({ quote, note, place, via, by, said, callId, sources }) });
       } catch (err) {
         change((list) => list.flatMap((n) => (n.id === id ? (before ?? []) : n)));
         throw err;

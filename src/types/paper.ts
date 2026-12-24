@@ -158,6 +158,15 @@ export interface PaperNote {
   /** Empty for a plain highlight */
   note: string;
   place?: NotePlace;
+  /** How it was made, when it wasn't typed: a voice note, or said in a call */
+  via?: 'voice' | 'call';
+  /** Set when the AI wrote it, and not the reader */
+  by?: 'ai';
+  /** The reader's exact words, when `note` is a tidied version of them */
+  said?: string;
+  callId?: string;
+  /** What a note by the AI rests on */
+  sources?: ExchangeSource[];
   createdAt: number;
   updatedAt: number;
 }

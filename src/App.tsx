@@ -41,6 +41,7 @@ import { paperProgress } from './lib/paperView';
 import { go, goBack, useRoute } from './lib/route';
 import { compilePdfIntoPaper } from './lib/pdfProcessor';
 import { compileWordIntoPaper, isWordFile } from './lib/wordProcessor';
+import { forgetKeptNotes } from './lib/annotate/keptNotes';
 import { forgetPaperTexts } from './lib/paperTexts';
 import { picturesThatFit } from './lib/pictureKeys';
 import { SAMPLE_PAPER } from './lib/samplePaper';
@@ -63,7 +64,7 @@ import { CallPanel } from './components/call/CallPanel';
 import { CallSheet } from './components/call/CallSheet';
 import { forgetHeldCalls } from './lib/call/callStore';
 import type { NoteToSave } from './lib/call/CallSession';
-import { quoteBetween, sentenceAt } from './lib/reader/notes';
+import { noteHere } from './lib/reader/notes';
 import { useNotebook } from './lib/useNotebook';
 import { PaperScreen } from './components/reader/PaperScreen';
 import { SettingsModal } from './components/SettingsModal';
@@ -889,21 +890,20 @@ export function App() {
     }),
     [settings.geminiApiKey, settings.openaiApiKey, settings.openrouterApiKey]
   );
+  const voiceKeys = useMemo(
+    (): Record<string, string> => ({
+      ...(settings.elevenLabsApiKey && { 'x-elevenlabs-key': settings.elevenLabsApiKey }),
+      ...(settings.openrouterApiKey && { 'x-openrouter-key': settings.openrouterApiKey }),
+    }),
+    [settings.elevenLabsApiKey, settings.openrouterApiKey]
+  );
   const canAsk = Boolean(Object.keys(askKeys).length || serverKeys.openrouter || serverKeys.gemini || serverKeys.openai);
 
   // Above every screen, because a call about the paper goes on outside it
   const notebook = useNotebook(activeId ?? '', Boolean(user) && papers.some((p) => p.id === activeId));
-  const callHeaders = useMemo(
-    (): Record<string, string> => ({
-      ...(settings.openrouterApiKey && { 'x-openrouter-key': settings.openrouterApiKey }),
-      ...(settings.elevenLabsApiKey && { 'x-elevenlabs-key': settings.elevenLabsApiKey }),
-    }),
-    [settings.elevenLabsApiKey, settings.openrouterApiKey]
-  );
-  const saveSpokenNote = async ({ id = crypto.randomUUID(), spot, note }: NoteToSave) => {
+  const saveSpokenNote = async ({ id = crypto.randomUUID(), spot, ...written }: NoteToSave, callId: string) => {
     if (!activePaper) return null;
-    const place = sentenceAt(activePaper.segments, spot.segmentIndex, spot.wordIndex);
-    await notebook.save({ id, note, place, quote: quoteBetween(activePaper.segments, place.from, place.to) });
+    await notebook.save({ ...noteHere(activePaper, spot), ...written, id, via: 'call', callId });
     return id;
   };
   const call = useCallHost({
@@ -912,7 +912,7 @@ export function App() {
     notebook,
     papers,
     pictures,
-    headers: callHeaders,
+    headers: voiceKeys,
     // The reader and the AI should not sound the same
     voiceId: settings.elevenLabsVoiceId === CALL_VOICE ? OTHER_CALL_VOICE : CALL_VOICE,
     isReady: Boolean(settings.openrouterApiKey || serverKeys.openrouter),
@@ -1143,7 +1143,7 @@ export function App() {
     forgetTopics();
     forgetHeldCalls();
     go({ screen: 'home' });
-    void Promise.all([forgetHeldPictures(), forgetPaperTexts()]).then(signOutUser);
+    void Promise.all([forgetHeldPictures(), forgetKeptNotes(), forgetPaperTexts()]).then(signOutUser);
   }, []);
 
   const importArxiv = useCallback(
@@ -1208,6 +1208,7 @@ export function App() {
                 pictures={pictures}
                 player={player}
                 notebook={notebook}
+                voiceKeys={voiceKeys}
                 showAt={route.at}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
                 audioMap={activeAudioMap}

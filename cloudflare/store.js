@@ -11,6 +11,8 @@ const MAX_PROJECT_NAME = 80;
 const MAX_PROJECT_PAPERS = 200;
 const MAX_QUOTE = 4000;
 const MAX_NOTE = 10_000;
+const MAX_NOTE_SOURCES = 30;
+const MAX_NOTE_ORIGIN = 60_000;
 const MAX_CALL_BYTES = 1_500_000;
 
 const VALID_SHELVES = new Set(['want', 'reading', 'read', 'dropped']);
@@ -170,6 +172,21 @@ function cleanProjectName(value) {
   return name;
 }
 
+/** How a note came to be, for one that wasn't typed. Null for one that was. */
+function cleanNoteOrigin(input) {
+  const { via, by, said, callId, sources } = input ?? {};
+  const origin = {
+    ...(via === 'voice' || via === 'call' ? { via } : {}),
+    ...(by === 'ai' ? { by } : {}),
+    ...(typeof said === 'string' && said.trim() ? { said: said.trim().slice(0, MAX_NOTE) } : {}),
+    ...(typeof callId === 'string' && SAFE_ID_RE.test(callId) ? { callId } : {}),
+    ...(Array.isArray(sources) && sources.length ? { sources: sources.slice(0, MAX_NOTE_SOURCES) } : {}),
+  };
+  const json = JSON.stringify(origin);
+  if (json.length > MAX_NOTE_ORIGIN) throw new StoreError(400, 'This note has too many sources to save.');
+  return json === '{}' ? null : json;
+}
+
 function readNote(row) {
   const place = cleanNotePlace(safeJsonParse(row.place_json, null));
   return {
@@ -178,6 +195,7 @@ function readNote(row) {
     quote: row.quote,
     note: row.note,
     ...(place ? { place } : {}),
+    ...safeJsonParse(row.meta_json, {}),
     createdAt: Number(row.created_at) || 0,
     updatedAt: Number(row.updated_at) || 0,
   };
@@ -1107,12 +1125,13 @@ export function createCloudflareStore(env) {
       const now = Date.now();
       await db
         .prepare(
-          `INSERT INTO paper_notes (id, owner_id, paper_id, quote, note, place_json, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(id) DO UPDATE SET note = excluded.note, updated_at = excluded.updated_at
+          `INSERT INTO paper_notes (id, owner_id, paper_id, quote, note, place_json, meta_json, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET note = excluded.note, updated_at = excluded.updated_at,
+             meta_json = COALESCE(paper_notes.meta_json, excluded.meta_json)
            WHERE owner_id = excluded.owner_id AND paper_id = excluded.paper_id`
         )
-        .bind(id, ownerId, paperId, quote, note, place ? JSON.stringify(place) : null, now, now)
+        .bind(id, ownerId, paperId, quote, note, place ? JSON.stringify(place) : null, cleanNoteOrigin(input), now, now)
         .run();
       const row = await db
         .prepare('SELECT * FROM paper_notes WHERE id = ? AND owner_id = ? AND paper_id = ?')

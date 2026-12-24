@@ -150,6 +150,21 @@ export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, play
     [camera, scroller, updateAway]
   );
 
+  /** Keeps the page still, as while a note is being typed. The function it gives lets the page go on. */
+  const hold = useCallback(() => {
+    if (!following.current) return () => {};
+    camera.release?.();
+    following.current = false;
+    isRestored.current = true;
+    return () => {
+      // Someone who scrolled in the meantime stays where they are
+      if (following.current || !isRestored.current) return;
+      following.current = true;
+      setAway(null);
+      place(false);
+    };
+  }, [camera, place]);
+
   useEffect(() => {
     const box = scroller.current;
     if (!box) return;
@@ -244,5 +259,5 @@ export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, play
     };
   }, [camera, place, player, resume, scroller, updateAway]);
 
-  return { away, returnToVoice, voiceJumped, resume, follow, visit };
+  return { away, returnToVoice, voiceJumped, resume, follow, visit, hold };
 }

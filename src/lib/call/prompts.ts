@@ -1,5 +1,6 @@
 import type { PaperDocument, PaperNote } from '../../types/paper';
 import type { CallFinding, CallTurn, PaperCall } from '../../types/call';
+import { inPaperOrder } from '../reader/notes';
 import { paperText } from './passages';
 import type { Message, Tool } from './think';
 
@@ -47,10 +48,10 @@ ${notes ? `\nTHE RESEARCHER'S OWN NOTES IN THIS PAPER\n${notes}\n` : ''}${
 
 /** The reader's highlights and notes, for the model to know them */
 export const notesText = (notes: PaperNote[]): string =>
-  notes
+  inPaperOrder(notes)
     .map((n) => {
       const at = n.place && 'from' in n.place ? `Passage ${n.place.from[0]}: ` : '';
-      return `- ${at}${[n.quote && `highlighted "${n.quote.slice(0, 400)}"`, n.note && `wrote "${n.note}"`].filter(Boolean).join(' and ')}`;
+      return `- ${at}${[n.quote && `highlighted "${n.quote.slice(0, 400)}"`, n.note && `${n.by === 'ai' ? 'has this from an AI' : 'wrote'}: "${n.note}"`].filter(Boolean).join(' and ')}`;
     })
     .join('\n')
     .slice(-20_000);
