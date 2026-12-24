@@ -34,7 +34,6 @@ browserTests('Moving around', () => {
     await screen.assertVisible('off the screen after the library');
 
     await screen.play();
-    await screen.unfoldBar();
     for (let i = 0; i < 6; i++) {
       await screen.changeSpeed();
       await screen.wait(400);

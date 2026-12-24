@@ -110,17 +110,7 @@ export class Screen {
     );
   }
 
-  /** On phones the bar is one line that unfolds to all its controls */
-  async unfoldBar() {
-    const line = this.page.locator('.pb-unfold');
-    if (!(await line.count())) return;
-    await line.click();
-    await line.waitFor({ state: 'detached' });
-    await this.wait(300);
-  }
-
   async changeSpeed() {
-    await this.unfoldBar();
     await this.page.click('.transport-speed');
   }
 
@@ -166,9 +156,9 @@ export class Screen {
     return this.page.getByRole('button', { name, exact: true });
   }
 
-  /** The button that brings the page back to the voice, in whichever place this screen has it */
+  /** The button that brings the page back to the voice */
   get backToVoice() {
-    return this.page.locator('.rd-return:visible, .pb-return[aria-label="Back to the voice"]:visible');
+    return this.page.locator('.rd-return');
   }
 
   async show(view) {

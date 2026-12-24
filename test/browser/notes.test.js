@@ -42,7 +42,6 @@ browserTests('Notes', () => {
       const screen = await (await reader.device({ desktop })).open(paper);
       await screen.tapSentence(6);
       await until(async () => (await screen.spot()).word >= 5, 'it reads');
-      await screen.unfoldBar();
       const pressed = await screen.spot();
       await screen.button('Voice note here').click();
       await screen.talk();

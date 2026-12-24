@@ -72,7 +72,6 @@ import { forgetHeldCalls } from './lib/call/callStore';
 import type { NoteToSave } from './lib/call/CallSession';
 import { noteHere } from './lib/reader/notes';
 import { VoiceNoteButton, VoiceNoteStrip } from './components/annotate/VoiceNote';
-import type { WayBack } from './components/playbar/PlayBar';
 import { SettingsModal } from './components/SettingsModal';
 import { AddSheet } from './components/site/AddSheet';
 import { AppBanner } from './components/site/AppBanner';
@@ -947,7 +946,6 @@ export function App() {
   );
 
   // Kept here, above the reading screen, because the play bar, the page and calls all use it
-  const [wayBack, setWayBack] = useState<WayBack | null>(null);
   const notebook = useNotebook(
     activePaper?.id ?? '',
     Boolean(user) && papers.some((p) => p.id === activePaper?.id)
@@ -1288,7 +1286,6 @@ export function App() {
                 extras={[callControls, voiceNote]}
                 showAt={route.at}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
-                onAway={setWayBack}
                 audioMap={activeAudioMap}
                 panel={{
                   activeIndex,
@@ -1300,7 +1297,6 @@ export function App() {
               />
               <PlayBar
                 player={player}
-                wayBack={wayBack}
                 paper={activePaper}
                 playbackRate={settings.playbackRate}
                 onChangePlaybackRate={(rate) => updateSettings({ playbackRate: rate })}

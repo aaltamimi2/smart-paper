@@ -139,7 +139,6 @@ browserTests('A call', () => {
     const { screen } = await startCall(reader);
     await say(reader, screen, QUESTION);
     await waitToSpeak(screen);
-    await screen.unfoldBar();
     await screen.play();
     await waitToListen(screen);
     assert(await screen.isPlaying());

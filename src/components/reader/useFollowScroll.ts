@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import type { PagePlace } from '../../types/paper';
-import { COVER_CHANGED } from '../playbar/useDock';
+import { BAR_RESIZED } from '../playbar/useBarHeight';
 
 // The line being read stays between the buttons and BOTTOM. Past the lower end, the page moves up so that
 // the line sits near the top again: a few calm moves a minute, like turning a page.
@@ -12,8 +12,6 @@ const REST = 0.2;
 const BAR = 64;
 
 type Away = 'above' | 'below' | null;
-/** Told when the voice goes out of view, with the way back to it, and when it is in view again (null) */
-export type OnAway = (wayBack: { away: 'above' | 'below'; returnToVoice: () => void } | null) => void;
 
 /** Decides where the page goes when the voice moves, and takes it there. */
 export interface Camera {
@@ -23,7 +21,7 @@ export interface Camera {
   release?: () => void;
 }
 
-/** The part of the scroller that isn't behind a floating play bar. Its scroll padding says how much is. */
+/** The part of the scroller that isn't behind the play bar. Its scroll padding says how much is. */
 function freeView(box: HTMLElement) {
   const { top, bottom } = box.getBoundingClientRect();
   const style = getComputedStyle(box);
@@ -90,7 +88,7 @@ function showPlace(box: HTMLElement, { block, offset }: PagePlace): boolean {
 export function useFollowScroll(
   scroller: RefObject<HTMLDivElement | null>,
   player: PaperPlayer,
-  { camera = pageTurner, onAway }: { camera?: Camera; onAway?: OnAway } = {}
+  { camera = pageTurner }: { camera?: Camera } = {}
 ) {
   const following = useRef(true);
   const spoken = useRef<{ line: HTMLElement; block?: HTMLElement | null } | null>(null);
@@ -142,12 +140,6 @@ export function useFollowScroll(
     resume();
     place(true);
   }, [place, resume]);
-
-  useEffect(() => {
-    if (!away || !onAway) return;
-    onAway({ away, returnToVoice });
-    return () => onAway(null);
-  }, [away, onAway, returnToVoice]);
 
   /** After a jump of the voice. A place that came with the jump, from another device, goes first. */
   const voiceJumped = useCallback(() => {
@@ -262,10 +254,10 @@ export function useFollowScroll(
       if (following.current) place(false, true);
       else if (held.current) showPlace(box, held.current);
     });
-    // So does the play bar when it is put down over the text
+    // The video goes on behind the play bar, which grows with the chat
     const covered = () => following.current && place(false, true);
     const workspace = box.closest('.watch-workspace');
-    workspace?.addEventListener(COVER_CHANGED, covered);
+    workspace?.addEventListener(BAR_RESIZED, covered);
     resized.observe(box);
     if (box.firstElementChild) resized.observe(box.firstElementChild);
     box.addEventListener('wheel', leave, { passive: true });
@@ -277,7 +269,7 @@ export function useFollowScroll(
       window.clearTimeout(settled);
       window.clearTimeout(reading);
       camera.release?.();
-      workspace?.removeEventListener(COVER_CHANGED, covered);
+      workspace?.removeEventListener(BAR_RESIZED, covered);
       resized.disconnect();
       box.removeEventListener('wheel', leave);
       box.removeEventListener('touchmove', leave);
