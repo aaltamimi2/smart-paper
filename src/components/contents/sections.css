@@ -1,0 +1,112 @@
+/* A paper's sections, beside its text and on its own page */
+.sections {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sections li {
+  position: relative;
+  display: flex;
+  border-radius: 14px;
+}
+.section-open {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  min-height: 46px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--text-primary);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  text-align: left;
+}
+.section-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.section-number,
+.section-time {
+  flex: none;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.section-time {
+  padding-left: 8px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+/* Parts are quieter, and stand under their section's title */
+.sections [data-depth='1'] .section-open,
+.sections [data-depth='2'] .section-open {
+  min-height: 42px;
+  padding-block: 10px;
+  padding-left: 30px;
+  color: var(--text-secondary);
+  font-size: 0.94rem;
+  font-weight: 500;
+}
+.sections [data-depth='2'] .section-open {
+  padding-left: 46px;
+  font-size: 0.9rem;
+}
+/* Mostly a minute each, and their titles need the room */
+.sections [data-depth='2'] .section-time {
+  display: none;
+}
+
+.sections li[aria-current] {
+  background: var(--bg-surface-2);
+}
+.sections li[aria-current] .section-open {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+/* The yellow of the sentence being read */
+.sections li[aria-current]::before {
+  content: '';
+  position: absolute;
+  inset: 12px auto 12px 5px;
+  width: 3px;
+  border-radius: 2px;
+  background: #f2c14b;
+}
+@media (hover: hover) {
+  .section-open:hover,
+  .section-fold:hover {
+    background: var(--bg-surface-2);
+  }
+}
+
+.can-fold :not([data-depth='2']) > .section-open {
+  padding-right: 48px;
+}
+.section-fold {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--text-secondary);
+}
+.section-fold svg {
+  transition: transform 180ms ease;
+}
+.section-fold[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
