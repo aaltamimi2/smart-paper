@@ -17,6 +17,7 @@ import { MarginPen } from '../annotate/MarginPen';
 import { isInSight } from '../annotate/NoteStrip';
 import { PaperNotes, type NotesOnPage } from '../annotate/PaperNotes';
 import { useNoteLayout } from '../annotate/useNoteLayout';
+import { FinishButton } from '../site/FinishButton';
 import { SelectionBar } from './SelectionBar';
 import { useFollowScroll } from './useFollowScroll';
 import { useMargin } from './useMargin';
@@ -177,7 +178,7 @@ export function ReaderView({ paper, pictures, player, look, annotations, page: n
         <div className="rd-chat-rail">
           <div ref={setMarginPlace} className="rd-chat" />
         </div>
-        <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} notes={notes} page={page} onOpenNote={openNote} under={under}>
+        <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} notes={notes} page={page} onOpenNote={openNote} under={under} end={<FinishButton paper={paper} />}>
           {hasMargin && cardsOf(threads)}
         </PaperArticle>
         {canNote && <MarginPen scroller={scrollRef} paper={paper} onWrite={write} />}
@@ -224,15 +225,18 @@ interface PaperArticleProps extends Pick<BlockProps, 'player' | 'onPlayFrom' | '
   onOpenNote?: (id: string) => void;
   /** Stands below a block, before its notes */
   under?: (block: ReaderBlock) => ReactNode;
+  /** Stands below the last part that is read aloud, above the references */
+  end?: ReactNode;
   /** Stands in the margin */
   children?: ReactNode;
 }
 
 /** The paper's title, text, equations and figures in order, with the passage being read marked. */
-export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, page, under, children, ...shared }: PaperArticleProps) {
+export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, page, under, end, children, ...shared }: PaperArticleProps) {
   const blocks = useMemo(() => buildReaderBlocks(paper), [paper]);
   const marks = useMemo(() => marksOf(notes), [notes]);
   const written = useMemo(() => notesByBlock(notes.filter((n) => n.note || n.state !== 'saved'), blocks), [blocks, notes]);
+  const lastRead = end ? blocks.filter((b) => b.kind !== 'unread').at(-1)?.key : undefined;
   const title = blocks.find((b) => b.kind === 'heading' && b.isTitle);
   const titleKey = title?.key ?? '';
   const hasTitle = blocks.some((b) => b.kind === 'heading' && b.isTitle);
@@ -280,6 +284,7 @@ export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, 
             <Block block={b} active={holds(b, segmentIndex) ? segmentIndex : -1} marks={marksIn(b)} {...pictureOf(b)} {...shared} />
             {under?.(b)}
             <PaperNotes notes={written.get(b.key)} page={page} />
+            {b.key === lastRead && <div className="rd-end">{end}</div>}
           </Fragment>
         )
       )}

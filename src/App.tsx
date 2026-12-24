@@ -32,7 +32,7 @@ import { forgetFeed } from './lib/feed/useFeed';
 import { forgetTopics } from './lib/feed/useTopics';
 import { forgetSuggestions } from './lib/recommend/useRecommendations';
 import { forgetUpNext, useUpNext } from './lib/recommend/useUpNext';
-import { moveToShelf, toDay } from './lib/shelves';
+import { moveToShelf, shelfOf, toDay } from './lib/shelves';
 import { useProjects } from './lib/useProjects';
 import { useQueueIds } from './lib/useQueueIds';
 import {
@@ -106,7 +106,7 @@ import { latestPosition } from './lib/position';
 import { forgetLeftInVideo, keepLeftInVideo, wasLeftInVideo } from './lib/leftInVideo';
 import type { Article } from './lib/feed/articles';
 import { useKeptSpot } from './lib/useKeptSpot';
-import { forgetUnsent } from './lib/unsent';
+import { forgetUnsent, undoOf } from './lib/unsent';
 import { useLabs } from './lib/readers/useLabs';
 import { useNotebook } from './lib/useNotebook';
 
@@ -216,7 +216,8 @@ export function App() {
   const [playWhenReady, setPlayWhenReady] = useState<{ from?: number } | null>(null);
   const [papers, setPapers] = useState<PaperDocument[]>([]);
   const [goals, setGoals] = useState<Record<number, number>>({});
-  const [finishedId, setFinishedId] = useState<string | null>(null);
+  /** `undo` is there for a paper that was marked by hand just now */
+  const [finished, setFinished] = useState<{ id: string; byHand?: boolean; undo?: ReadingPatch } | null>(null);
   const [activePaper, setActivePaper] = useState<PaperDocument | null>(null);
   const [activeAudioMap, setActiveAudioMap] = useState<Record<string, PaperAudioRecord>>({});
   const [activeIndex, setActiveIndex] = useState(0);
@@ -542,7 +543,7 @@ export function App() {
     const paper = papersRef.current.find((p) => p.id === finishedPaperId);
     if (paper && paper.shelf !== 'read') {
       handleChangeReading(paper, moveToShelf(paper, 'read', toDay(new Date())));
-      setFinishedId(paper.id);
+      setFinished({ id: paper.id });
     }
     if (nextItem?.paper) {
       switchTo(nextItem.paper);
@@ -1276,9 +1277,18 @@ export function App() {
     [activePaper, handleListen, player]
   );
 
+  const finishByHand = useCallback(
+    (paper: PaperDocument) => {
+      if (shelfOf(paper) === 'read') return setFinished({ id: paper.id, byHand: true });
+      const patch = moveToShelf(paper, 'read', toDay(new Date()));
+      handleChangeReading(paper, patch);
+      setFinished({ id: paper.id, byHand: true, undo: undoOf(paper, patch) });
+    },
+    [handleChangeReading]
+  );
   const reading = useMemo(
-    () => ({ papers, goals, onChange: handleChangeReading, onSetGoal: handleSetGoal }),
-    [goals, handleChangeReading, handleSetGoal, papers]
+    () => ({ papers, goals, onChange: handleChangeReading, onSetGoal: handleSetGoal, onFinish: user ? finishByHand : undefined }),
+    [finishByHand, goals, handleChangeReading, handleSetGoal, papers, user]
   );
   const playItem = useCallback(
     (item: QueueItem) => {
@@ -1374,12 +1384,12 @@ export function App() {
       user,
     ]
   );
-  const finishedPaper = papers.find((p) => p.id === finishedId);
+  const finishedPaper = papers.find((p) => p.id === finished?.id);
   /** The paper that plays on after it. The sheet would hide its player, so then a strip asks for the rating. */
-  const followedBy = activePaper && activePaper.id !== finishedId ? activePaper : null;
+  const followedBy = activePaper && !finished?.byHand && activePaper.id !== finished?.id ? activePaper : null;
   const [finishOpen, setFinishOpen] = useState(false);
   const closeFinished = useCallback(() => {
-    setFinishedId(null);
+    setFinished(null);
     setFinishOpen(false);
   }, []);
 
@@ -1642,7 +1652,7 @@ export function App() {
           {finishedPaper && followedBy && !finishOpen && (
             <FinishStrip paper={finishedPaper} onOpen={() => setFinishOpen(true)} onClose={closeFinished} />
           )}
-          {finishedPaper && (!followedBy || finishOpen) && <FinishSheet paper={finishedPaper} next={followedBy} onClose={closeFinished} />}
+          {finishedPaper && (!followedBy || finishOpen) && <FinishSheet paper={finishedPaper} next={followedBy} undo={finished?.undo} onClose={closeFinished} />}
           {queueOpen && (
             <QueueSheet
               current={activePaper}

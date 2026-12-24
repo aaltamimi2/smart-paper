@@ -1,4 +1,4 @@
-import type { PaperDocument } from '../../types/paper';
+import type { PaperDocument, ReadingPatch } from '../../types/paper';
 import { challengeStatus, readInYear } from '../../lib/challenge';
 import { plural } from '../../lib/paperView';
 import { isReadingUnsent } from '../../lib/paperStore';
@@ -8,15 +8,18 @@ import { useReading } from './reading';
 import { Sheet } from './Sheet';
 import { StarInput } from './Stars';
 
-/** Shown when a paper has been heard to its end and moved to the Read shelf. */
+/** Shown when a paper has been heard to its end or marked as finished, and is on the Read shelf. */
 export function FinishSheet({
   paper,
   next,
+  undo,
   onClose,
 }: {
   paper: PaperDocument;
   /** The paper from the queue that started when this one ended */
   next: PaperDocument | null;
+  /** Puts the paper back where it was before it was marked by hand */
+  undo?: ReadingPatch;
   onClose: () => void;
 }) {
   const { papers, goals, onChange } = useReading();
@@ -59,7 +62,7 @@ export function FinishSheet({
           type="button"
           className="text-btn"
           onClick={() => {
-            onChange(paper, moveToShelf(paper, 'reading', toDay(today)));
+            onChange(paper, undo ?? moveToShelf(paper, 'reading', toDay(today)));
             onClose();
           }}
         >
