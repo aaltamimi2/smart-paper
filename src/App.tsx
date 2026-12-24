@@ -52,7 +52,7 @@ import { forgetPaperTexts } from './lib/paperTexts';
 import { picturesThatFit } from './lib/pictureKeys';
 import { SAMPLE_PAPER } from './lib/samplePaper';
 import { forgetHeldPictures } from './lib/unsavedPictures';
-import { setFreshPictures, usePaperPictures } from './lib/usePaperPictures';
+import { figuresOf, setFreshPictures, usePaperPictures } from './lib/usePaperPictures';
 import {
   DEFAULT_SETTINGS,
   type CompileProgress,
@@ -1516,6 +1516,7 @@ export function App() {
                 chat={{
                   door: chatDoor,
                   notebook: conversation,
+                  figureAt: figuresOf(activePaper, pictures),
                   onKeep: notebook.enabled ? (e) => annotations.highlight(answerNote(activePaper, e)) : undefined,
                   onAsk: async (question, askedAt) => {
                     if (call.session) {

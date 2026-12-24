@@ -6,6 +6,9 @@ import { browserTest, browserTests, until } from './support/app.js';
 const SIDEWAYS = { context: { viewport: { width: 750, height: 340 } } };
 const ANSWER = 'It **falls steadily** as $n$ grows.';
 
+/** The open chat: in the margin where there is one, else in the play bar */
+const IN_VIEW = '.rd-chat .mc, .transport-bar[data-chat]';
+
 const lastAsked = (reader) => reader.services.asked.at(-1);
 const askedOf = (reader) => String(lastAsked(reader).at(-1).content ?? '');
 
@@ -13,7 +16,7 @@ const chatOf = async (reader, paper) => (await reader.api(`papers/${paper}/noteb
 
 async function openChat(screen) {
   await screen.page.click('.pb-chat-button');
-  await screen.page.waitForSelector('.transport-bar[data-chat]');
+  await screen.page.waitForSelector(IN_VIEW);
   await screen.wait(500);
 }
 
@@ -55,8 +58,12 @@ browserTests('The chat', () => {
       assert.equal(saved.placeLabel, 'Part 6');
       assert.match(String(lastAsked(reader)[0].content), /"chapterTitle": "Part 6"/);
 
+      // In the margin it stays with its passage, and opens anew at the voice
+      if (desktop) await page.getByRole('button', { name: 'Close chat' }).click();
+      else assert.equal(await page.locator('.rd-chat .mc').count(), 0);
       // Back at the voice it goes by the voice again
       await page.locator('.rd-scroll').evaluate((el) => el.scrollTo(0, 0));
+      if (desktop) await openChat(screen);
       await until(async () => (await placeholder()) === 'Ask about Part 1', 'the chat is about the voice');
     });
 
@@ -71,20 +78,29 @@ browserTests('The chat', () => {
       const bar = await page.locator('.rd-select').boundingBox();
       assert(bar.x >= 0 && bar.x + bar.width <= page.viewportSize().width, 'the buttons are wider than the screen');
       await page.locator('.rd-select').getByText('Ask', { exact: true }).click();
-      await page.waitForSelector('.transport-bar[data-chat] .pb-about');
-      const words = (await page.locator('.pb-about p').textContent()).trim();
+      const about = page.locator(desktop ? '.rd-chat .mc > blockquote' : '.transport-bar[data-chat] .pb-about p');
+      await about.waitFor();
+      const words = (await about.textContent()).trim();
       assert(words.length > 20);
       await page.waitForFunction(() => document.activeElement?.matches('.pb-compose textarea'));
       await ask(screen, 'What does this mean?');
       await page.locator('.pb-answer').waitFor();
       assert.equal(askedOf(reader), `“${words}”\n\nWhat does this mean?`);
-      assert.equal((await page.locator('.pb-question blockquote').textContent()).trim(), words);
-      assert.equal(await page.locator('.pb-about').count(), 0, 'the next question is still about these words');
+      if (!desktop) {
+        assert.equal((await page.locator('.pb-question blockquote').textContent()).trim(), words);
+        assert.equal(await page.locator('.pb-about').count(), 0, 'the next question is still about these words');
+      }
 
       await page.getByRole('button', { name: 'Copy' }).click();
       await page.getByRole('button', { name: 'Copied' }).waitFor();
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), ANSWER);
 
+      // In the margin the answer itself stays beside the words
+      if (desktop) {
+        await page.getByRole('button', { name: 'Close chat' }).click();
+        await page.locator('.rd-asked', { hasText: 'What does this mean?' }).getByText('falls steadily').waitFor();
+        return;
+      }
       await page.getByRole('button', { name: 'Keep as a note' }).click();
       await page.getByRole('button', { name: 'Kept as a note' }).waitFor();
       const [note] = await until(async () => {

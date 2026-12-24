@@ -5,11 +5,41 @@ export type AnswerPart = { kind: 'text' | 'bold' | 'code'; text: string } | { ki
 export type AnswerBlock =
   | { kind: 'paragraph'; parts: AnswerPart[] }
   | { kind: 'list'; ordered: boolean; items: AnswerPart[][] }
-  | { kind: 'table'; head: AnswerPart[][]; rows: AnswerPart[][][] };
+  | { kind: 'table'; head: AnswerPart[][]; rows: AnswerPart[][][] }
+  | ({ kind: 'picture' } & AnswerPicture);
+
+/** A figure of the paper, by the number of its passage, or a molecule, by its number in ChEBI or PubChem */
+export type AnswerPicture = { of: 'figure'; name: string; at: number } | { of: 'structure'; name: string; ref: string };
 
 export interface CitedSource extends ExchangeSource {
   /** Counts from 1 in the order the answer cites them */
   number: number;
+}
+
+const PICTURE = /!\[([^\]\n]*)\]\((?:figure:(\d+)|structure:((?:CHEBI|CID):\d+))\)/g;
+
+function pictureOf([, name, at, ref]: RegExpMatchArray): AnswerPicture {
+  return ref ? { of: 'structure', name, ref } : { of: 'figure', name, at: Number(at) };
+}
+
+/** Where a molecule stands in its database, for a chemist to check it */
+export function structureLink(ref: string): { database: string; number: string; url: string } {
+  const [database, number] = ref.split(':');
+  return database === 'CHEBI'
+    ? { database: 'ChEBI', number, url: `https://www.ebi.ac.uk/chebi/${ref}` }
+    : { database: 'PubChem', number, url: `https://pubchem.ncbi.nlm.nih.gov/compound/${number}` };
+}
+
+/** An answer for places that show no pictures: each is named, a molecule with a link in the form that `link` gives it. */
+export const withoutPictures = (answer: string, link = (words: string, _url: string) => words): string =>
+  answer.replace(PICTURE, (...match) => {
+    const picture = pictureOf(match as unknown as RegExpMatchArray);
+    return picture.of === 'figure' ? `(${picture.name})` : link(`Structure of ${picture.name}`, structureLink(picture.ref).url);
+  });
+
+/** An answer's words, and its pictures by themselves */
+export function splitPictures(answer: string): { words: string; pictures: string } {
+  return { words: answer.replace(PICTURE, '').trim(), pictures: (answer.match(PICTURE) ?? []).join('\n') };
 }
 
 /** Models put mathematics between several kinds of marks. The page knows one. */
@@ -77,6 +107,11 @@ export function readAnswer(answer: string, sources: ExchangeSource[] = []): { bl
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!line) continue;
+    const pictures = [...line.matchAll(PICTURE)].map(pictureOf);
+    if (pictures.length) {
+      blocks.push(...pictures.map((p) => ({ kind: 'picture' as const, ...p })));
+      continue;
+    }
     if (line.includes('|') && lines[i + 1]?.includes('|') && TABLE_RULE.test(lines[i + 1])) {
       const head = cellsOf(line).map(partsOf);
       const rows: AnswerPart[][][] = [];
@@ -106,7 +141,7 @@ export function readAnswer(answer: string, sources: ExchangeSource[] = []): { bl
 export function answerAsText(answer: string, sources: ExchangeSource[] = [], papers: Pick<PaperDocument, 'id' | 'sourceType' | 'sourceRef'>[] = []): string {
   const { cited } = readAnswer(answer, sources);
   const numberOf = (key: string) => cited.find((s) => s.key === key)?.number;
-  const text = answer.replace(/\s*\[(S\d+(?:\s*[,;]\s*S\d+)*)\]/g, (_, keys: string) => {
+  const text = withoutPictures(answer, (words, url) => `${words}: ${url}`).replace(/\s*\[(S\d+(?:\s*[,;]\s*S\d+)*)\]/g, (_, keys: string) => {
     const numbers = keys.split(/\s*[,;]\s*/).flatMap((key) => numberOf(key) ?? []);
     return numbers.length ? ` [${numbers.join(', ')}]` : '';
   });
