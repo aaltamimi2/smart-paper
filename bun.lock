@@ -11,6 +11,7 @@
       },
       "devDependencies": {
         "@firebase/eslint-plugin-security-rules": "0.0.2",
+        "@fontsource/caveat": "^5.3.1",
         "@fontsource/cmu-serif": "^5.2.2",
         "@types/katex": "^0.16.7",
         "@types/react": "^19.0.8",
@@ -228,6 +229,8 @@
     "@firebase/util": ["@firebase/util@1.12.1", "", { "dependencies": { "tslib": "^2.1.0" } }, "sha512-zGlBn/9Dnya5ta9bX/fgEoNC3Cp8s6h+uYPYaDieZsFOAdHP/ExzQ/eaDgxD3GOROdPkLKpvKY0iIzr9adle0w=="],
 
     "@firebase/webchannel-wrapper": ["@firebase/webchannel-wrapper@1.0.3", "", {}, "sha512-2xCRM9q9FlzGZCdgDMJwc0gyUkWFtkosy7Xxr6sFgQwn+wMNIWd7xIvYNauU1r64B5L5rsGKy/n9TKJ0aAFeqQ=="],
+
+    "@fontsource/caveat": ["@fontsource/caveat@5.3.1", "", {}, "sha512-iLWolDy4/kxYfQBOOfiTDNqTCKuGon5sU29GDXPyYJbR3FZABOpjQf+FTnEFhv7yCIY6klQZ1ex6oBi3umnSsQ=="],
 
     "@fontsource/cmu-serif": ["@fontsource/cmu-serif@5.2.2", "", {}, "sha512-zIQQh7BkishvECcLfMoD+JdPU8tIpTEbUjxE7UOTcMDu44TkOdBZezDAAz98FVSkb1dvx+ee5Dhmq6u/DmoqYA=="],
 

@@ -58,6 +58,45 @@ test('an answer names its model and what each source is', () => {
   assert.ok(files['conversations/2026-12-24-chat-why-scale.md'].includes('Sources given: none'));
 });
 
+test('an AI note is never passed off as the reader’s, and a tidied one keeps the exact words', () => {
+  const note = (id, extra) => ({ id, paperId: 'p1', quote: 'q', createdAt: AT, updatedAt: AT, place: { from: [0, 0], to: [0, 1] }, ...extra });
+  const paper = folderOf(saved({
+    notes: [
+      note('n1', { note: 'Use a larger cutoff.', said: 'um use a larger cutoff', via: 'voice' }),
+      note('n2', { note: 'Shown before by others.', by: 'ai', via: 'call', sources: [{ key: 'S1', kind: 'outside', title: 'Old work', label: '', url: 'https://x.org/a' }] }),
+    ],
+  }))['papers/attention-is-all-you-need.md'];
+  assert.match(paper, /### Note, 3\.2 Scaling, p\. 4\n\nID `n1`, .*, a voice note\n[\s\S]*exact words:\n\n> um use a larger cutoff/);
+  assert.match(paper, /### AI note, 3\.2 Scaling, p\. 4\n\nID `n2`, .*, from a call\n[\s\S]*Sources given:\n\n- S1: \[Old work\]\(https:\/\/x\.org\/a\)/);
+});
+
+test('a call keeps who said what, its background results and the summary', () => {
+  const place = { segmentId: 's1', segmentIndex: 1, word: 0, label: '', quote: 'QK^T' };
+  const files = folderOf(saved({
+    calls: [{
+      id: 'c1', paperId: 'p1', startedAt: AT, updatedAt: AT, summary: '# Talked about scaling',
+      turns: [
+        { id: 't1', role: 'user', via: 'voice', text: 'Is this true in general?', at: AT, place, noteId: 'n1' },
+        { id: 't2', role: 'assistant', via: 'voice', text: 'I will check.', at: AT + 1, model: 'some/model', place, interrupted: true },
+      ],
+      findings: [{
+        id: 'f1', turnId: 't1', kind: 'literature', request: 'Check the scaling claim', status: 'done', verdict: 'mixed', headline: 'Partly.',
+        text: '```py\nprint(1)\n```\nSee [S1].', sources: [{ key: 'S1', kind: 'outside', title: 'RoFormer', label: '', doi: '10.1/2', quote: 'we find' }],
+        model: 'some/model', at: AT + 2, doneAt: AT + 60_000, place, tries: 1,
+      }],
+    }],
+  }));
+  const call = files['conversations/2026-12-24-call-is-this-true-in-general.md'];
+  assert.match(call, /## Summary by the AI\n\n#### Talked about scaling/);
+  assert.match(call, /### Reader, .*\n\nID `t1`\. Kept as note n1/);
+  assert.match(call, /ID `t2`\. Interrupted/);
+  assert.match(call, /ID `f1`\. Check against the literature, finished, the AI's verdict is mixed/);
+  assert.ok(call.includes('```py\nprint(1)\n```'));
+  assert.ok(call.includes('“we find”'));
+  assert.equal(call.split('> QK^T').length, 2);
+  assert.ok(files['papers/attention-is-all-you-need.md'].includes('[Call while listening'));
+});
+
 test('papers with the same name get files of their own, and every link leads to a file', () => {
   const files = folderOf(saved());
   assert.ok(files['papers/attention-is-all-you-need-2.md']);

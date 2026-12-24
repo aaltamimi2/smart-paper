@@ -3,6 +3,46 @@ import { hasPages } from '../paperView.ts';
 import { inPaperOrder, placeKey } from '../reader/notes.ts';
 import type { NoteConversation, NoteMessage, NotePlace, NoteSource, ProjectNotes } from './notesFolder.ts';
 
+interface SavedCallPlace {
+  segmentIndex: number;
+  label: string;
+  quote: string;
+}
+
+/** The parts of a saved voice call that go in the folder. */
+export interface SavedCall {
+  id: string;
+  paperId: string;
+  startedAt: number;
+  summary: string;
+  turns: {
+    id: string;
+    role: 'user' | 'assistant';
+    text: string;
+    at: number;
+    model?: string;
+    place?: SavedCallPlace;
+    sources?: ExchangeSource[];
+    interrupted?: boolean;
+    noteId?: string;
+    findingId?: string;
+  }[];
+  findings: {
+    id: string;
+    kind: 'literature' | 'analysis';
+    request: string;
+    status: 'working' | 'done' | 'failed';
+    verdict?: string;
+    headline: string;
+    text: string;
+    sources: ExchangeSource[];
+    model: string;
+    at: number;
+    doneAt?: number;
+    place?: SavedCallPlace;
+  }[];
+}
+
 /** A project's saved notes and questions, as GET /api/projects/:id/notebook sends them. */
 export interface SavedNotebook {
   id: string;
@@ -12,6 +52,7 @@ export interface SavedNotebook {
   notes: PaperNote[];
   paperExchanges: Exchange[];
   exchanges: Exchange[];
+  calls?: SavedCall[];
 }
 
 /** What the paper says about where a passage is. `at` is a passage's number, or the key of a block without one. */
@@ -75,6 +116,50 @@ export function projectNotes(saved: SavedNotebook, papers: PaperDocument[]): Pro
     conversations.set(id, talk);
   }
 
+  for (const call of saved.calls ?? []) {
+    const placeOf = (place?: SavedCallPlace) => {
+      if (!place?.quote) return {};
+      const found = placeIn(byId.get(call.paperId), place.segmentIndex);
+      return { place: { quote: place.quote, ...found, section: found.section || place.label || undefined } };
+    };
+    const said = call.turns.map((turn): NoteMessage => ({
+      id: turn.id,
+      by: turn.role === 'user' ? 'reader' : 'ai',
+      text: turn.text,
+      at: turn.at,
+      model: turn.model,
+      label: [
+        turn.findingId && `Tells the result of ${turn.findingId}`,
+        turn.interrupted && 'Interrupted, so the end was not heard',
+        turn.noteId && `Kept as note ${turn.noteId}`,
+      ].filter(Boolean).join('. ') || undefined,
+      ...placeOf(turn.place),
+      sources: turn.sources?.map(source),
+    }));
+    const found = call.findings.map((finding): NoteMessage => ({
+      id: finding.id,
+      by: 'ai',
+      text: [`**Task:** ${finding.request}`, finding.headline, finding.text].filter(Boolean).join('\n\n'),
+      at: finding.doneAt ?? finding.at,
+      model: finding.model,
+      label: [
+        finding.kind === 'literature' ? 'Check against the literature' : 'Analysis',
+        { working: 'not finished', done: 'finished', failed: 'failed' }[finding.status],
+        finding.verdict && `the AI's verdict is ${finding.verdict}`,
+      ].filter(Boolean).join(', '),
+      ...placeOf(finding.place),
+      sources: finding.sources.map(source),
+    }));
+    conversations.set(call.id, {
+      id: call.id,
+      kind: 'call',
+      paperId: call.paperId,
+      startedAt: call.startedAt,
+      summary: call.summary,
+      messages: [...said, ...found],
+    });
+  }
+
   return {
     id: saved.id,
     name: saved.name,
@@ -87,6 +172,10 @@ export function projectNotes(saved: SavedNotebook, papers: PaperDocument[]): Pro
         paperId: n.paperId,
         place: { quote: n.quote, ...placeIn(paper, placeKey(n.place)) },
         note: n.note,
+        by: n.by ?? 'reader',
+        via: n.via,
+        said: n.said,
+        sources: n.sources?.map(source),
         at: n.updatedAt,
       }))
     ),
