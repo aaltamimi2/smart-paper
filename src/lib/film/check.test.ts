@@ -62,6 +62,7 @@ test('numbers are read from digits, words and TeX, with their units', () => {
   assert.deepEqual(read('$1.5 \\times 10^{-3}$, $37^{\\circ}$C, 5 $\\mu$s'), [[0.0015], [37, '°C'], [5, 'µs']]);
   assert.deepEqual(read('Figure 3, Eqs. 1 and 2, GPT-4, H2O, 2D, 360°-GEL'), []);
   assert.deepEqual(readNumbers('18µW at 5V').map((n) => n.value), [18, 5]);
+  assert.deepEqual(read('$x \\simeq 0.98$, a ratio above unity'), [[0.98], [1]]);
   assert.deepEqual(read('85k steps').at(-1), [85000]);
 });
 

@@ -328,9 +328,9 @@ test('a spot that isn’t found again is not pointed at, and the second look say
   const at = (left, top, right, bottom) => ({ left, top, right, bottom });
   const raw = {
     panels: [{ id: '(A)', ...at(0, 0, 500, 1000) }, { id: 'B', ...at(500, 0, 1000, 1000) }, { id: 'x', ...at(100, 100, 200, 200) }],
-    marks: [{ panel: 'A', ...at(100, 100, 200, 200), label: 'peak' }, { panel: 'A', ...at(100, 600, 200, 700), label: 'dip' }, { panel: 'B', ...at(600, 100, 700, 200), label: 'gap' }],
+    marks: [{ panel: 'A', ...at(100, 100, 200, 200), label: 'peak' }, { panel: 'A', ...at(100, 600, 200, 700), label: 'dip' }, { panel: 'B', ...at(600, 100, 700, 200), label: 'gap' }, { panel: 'A', ...at(300, 300, 340, 400), label: 'end' }],
   };
-  const again = { boxes: [{ id: 'panel A', ...at(0, 0, 400, 900) }, { id: 'panel B', ...at(0, 0, 100, 100) }, { id: 'spot 1', ...at(120, 90, 210, 190) }, { id: 'spot 2', ...at(800, 100, 900, 200) }, { id: 'spot 3', seen: false }] };
+  const again = { boxes: [{ id: 'panel A', ...at(0, 0, 400, 900) }, { id: 'panel B', ...at(0, 0, 100, 100) }, { id: 'spot 1', ...at(120, 90, 210, 190) }, { id: 'spot 2', ...at(800, 100, 900, 200) }, { id: 'spot 3', seen: false }, { id: 'spot 4', ...at(330, 300, 380, 400) }] };
   const { panels, marks } = cleanLook(raw, again, { width: 1000, height: 800 }, '(A) One. (B) Two.');
   assert.deepEqual(panels.map((p) => [p.id, p.box]), [['A', [0, 0, 0.4, 0.9]], ['B', [0, 0, 1, 1]]]);
   assert.deepEqual(marks.map((m) => [m.label, m.box]), [['peak', [0.3, 0.1, 0.225, 0.1111]]]);

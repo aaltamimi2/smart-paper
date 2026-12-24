@@ -306,7 +306,6 @@ function withinBox(box, panel) {
   const [right, bottom] = [Math.min(box[0] + box[2], panel[0] + panel[2]), Math.min(box[1] + box[3], panel[1] + panel[3])];
   return cleanBox([(left - panel[0]) / panel[2], (top - panel[1]) / panel[3], (right - left) / panel[2], (bottom - top) / panel[3]]);
 }
-const wider = ([x, y, w, h], by) => [x - w * by, y - h * by, w * (1 + 2 * by), h * (1 + 2 * by)];
 
 /** The letters that a caption gives to panels: "(A)", "(D)–(F)", "a," at the start of a sentence */
 export function lettersIn(caption) {
@@ -351,7 +350,8 @@ export function cleanLook(raw, again, size, caption = '') {
     const panel = panels.find((p) => p.id.toLowerCase() === letterOf(m.panel).toLowerCase()) ?? (panels.length === 1 ? panels[0] : null);
     const box = boxOf(m, scale);
     const other = second(`spot ${i + 1}`);
-    if (!panel || !box || !other || !common(wider(box, 0.25), wider(other, 0.25))) return [];
+    // Two looks that don't agree would circle the wrong thing
+    if (!panel || !box || !other || common(box, other) < Math.min(areaOf(box), areaOf(other)) / 2) return [];
     const inside = withinBox(other, panel.box);
     return inside && cleanText(m.label) ? [{ panel: panel.id, box: inside, label: cleanText(m.label).split(' ').slice(0, 4).join(' '), shows: cleanText(m.shows) }] : [];
   });
