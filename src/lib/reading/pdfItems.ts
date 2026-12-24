@@ -1,4 +1,4 @@
-import type { PdfGraphic, PdfPageText } from './pdfLayout.ts';
+import type { PdfGraphic, PdfPageText } from './pdfLines.ts';
 
 /** The parts of pdf.js used here, so this file runs in the browser and in Node tests. */
 interface PdfPageLike {

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assignPages, cleanTex, findArxivId, htmlLooksComplete, parseArxivHtml } from '../../src/lib/reading/arxivHtml.ts';
 import type { ReadingBlock, ReadingDocument } from '../../src/lib/reading/blocks.ts';
-import type { PdfPageText, PdfTextItem } from '../../src/lib/reading/pdfLayout.ts';
+import type { PdfPageText, PdfTextItem } from '../../src/lib/reading/pdfLines.ts';
 
 /* A DOM just large enough for the reader, so these tests need no package. Tags must be balanced. */
 

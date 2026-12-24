@@ -2,7 +2,7 @@ import type { ReadingBlock, ReadingDocument } from './blocks.ts';
 import { attr, classes, ELEMENT, find, has, isInvisible, isMath, kids, leaves, tag, TEXT } from './dom.ts';
 import { pairFloats } from './floatPairs.ts';
 import { cellText, isGrid, plainCell, readHtmlTable } from './htmlTable.ts';
-import type { PdfPageText } from './pdfLayout.ts';
+import type { PdfPageText } from './pdfLines.ts';
 import { allAtOnce, type Steps } from './steps.ts';
 
 /**
