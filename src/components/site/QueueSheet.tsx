@@ -249,7 +249,7 @@ interface QueueRowProps {
 
 function QueueRow({ item, editing, carried, offset, onGrab, onStep }: QueueRowProps) {
   const { play, remove, retry, awaited } = useQueue();
-  const { paper, pick, adding } = item;
+  const { paper, pick, adding, isHeld } = item;
   const title = paper?.title ?? pick?.title ?? adding?.title ?? '';
   const facts = [paper ? formatListenTime(listenMs(paper)) : pick?.venue, shortAuthors((paper ?? pick)?.authors ?? '', 1)]
     .filter(Boolean)
@@ -265,7 +265,7 @@ function QueueRow({ item, editing, carried, offset, onGrab, onStep }: QueueRowPr
   };
   return (
     <li className={`queue-row ${carried ? 'is-carried' : ''}`} style={shifted(offset)}>
-      {paper ? <Cover paper={paper} /> : <PickCover pick={pick} failed={adding?.failed} busy={Boolean(adding && !adding.failed)} />}
+      {paper && !isHeld ? <Cover paper={paper} /> : <PickCover pick={pick} failed={adding?.failed} busy={Boolean(adding && !adding.failed)} />}
       <span className="queue-text">
         <button type="button" className="cover-link one-line" aria-label={`Play ${title} now`} onClick={() => play(item)}>
           <Prose text={title} />
