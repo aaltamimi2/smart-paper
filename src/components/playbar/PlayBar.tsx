@@ -9,7 +9,7 @@ import { QueueButton } from '../site/queue';
 import { ChatPanel, type ChatPanelProps } from './ChatPanel';
 import { PauseIcon, PlayIcon, SkipIcon } from './icons';
 import { Timeline } from './Timeline';
-import { nextSpeed } from '../../lib/playback/speeds';
+import { SpeedButton } from './Speed';
 import { useBarHeight } from './useBarHeight';
 import { useKeyboardInset } from './useKeyboardInset';
 import './playbar.css';
@@ -119,15 +119,7 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
           </div>
 
           <div className="pb-tools">
-            <button
-              type="button"
-              className="pb-tool transport-speed"
-              onClick={() => onChangePlaybackRate(nextSpeed(playbackRate))}
-              aria-label={`Speed ${playbackRate} times. Tap to change.`}
-              title="Speed"
-            >
-              {playbackRate}x
-            </button>
+            <SpeedButton rate={playbackRate} onChange={onChangePlaybackRate} />
             <QueueButton className="pb-tool" />
           </div>
           <div className="pb-tools pb-ask">

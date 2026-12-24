@@ -12,7 +12,7 @@ import { NoteStrip } from '../annotate/NoteStrip';
 import type { NotesOnPage } from '../annotate/PaperNotes';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
-import { nextSpeed } from '../../lib/playback/speeds';
+import { SpeedPicker } from '../playbar/Speed';
 import { ContentsPanel, type ContentsTab } from '../contents/ContentsPanel';
 import { LabNoteStrip } from '../labs/LabNoteStrip';
 import { LabsMenu } from '../labs/LabsMenu';
@@ -193,11 +193,16 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
             <>
               {isTheater && (
                 <>
-                  <button type="button" className="vd-row" onClick={() => onChangePlaybackRate(nextSpeed(playbackRate))}>
-                    <Gauge size={18} />
-                    Speed
-                    <small>{playbackRate}x</small>
-                  </button>
+                  <SpeedPicker
+                    rate={playbackRate}
+                    onChange={onChangePlaybackRate}
+                    label={
+                      <span>
+                        <Gauge size={18} />
+                        Speed
+                      </span>
+                    }
+                  />
                   {queue.enabled && (
                     <button type="button" className="vd-row" onClick={queue.openSheet}>
                       <ListMusic size={18} />

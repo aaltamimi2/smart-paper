@@ -167,8 +167,9 @@ browserTests('The video on a phone', () => {
     await screen.show('Video');
     await page.waitForSelector('.is-theater .vd-scroll');
     await screen.button('Video options').tap();
-    await page.getByRole('button', { name: 'Speed 1x' }).tap();
-    await page.getByRole('button', { name: 'Speed 1.25x' }).waitFor();
+    await screen.button('1.25 times').tap();
+    await screen.button('Faster').tap();
+    await page.locator('.speed output', { hasText: '1.3x' }).waitFor();
     await page.getByRole('button', { name: 'Queue 1 waiting' }).tap();
     await page.locator('dialog[open]').getByRole('heading', { name: 'Queue' }).waitFor();
   });
