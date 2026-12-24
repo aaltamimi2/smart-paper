@@ -318,3 +318,39 @@ test('the charge of an ion is one with its number, and a note after a word stays
   assert.match(text, /when \$\\text\{Ca\}\^\{2\+\}\$ left the glass/);
   assert.match(text, /the drop\^9–11 that followed/);
 });
+
+test('a caption of a few wide lines beside its figure gets the picture, though the picture reaches into its column', () => {
+  const doc = readPdfLayout([page([...front, ...column(half(38), 60, 570), ...column(half(38), 310, 570)]), page([
+    ...column(half(38), 60, 740), ...column(half(38), 310, 740),
+    ...column(['Figure 1. Slow drops, seen from', 'above, with the lamp beside', 'them and the glass below. See', 'the color version online.'], 400, 200, 8),
+  ], 2, [image(60, 90, 384, 250)]), page([...column(half(55), 60, 740), ...column(half(55), 310, 740)], 3)]);
+  const figures = of(doc, 'figure');
+  assert.deepEqual(figures.map((f) => f.label), ['Figure 1']);
+  assert.match(figures[0].text, /color version online\.$/);
+  const [x, , w] = figures[0].box!;
+  assert.ok(x * 612 <= 60 && (x + w) * 612 >= 384 && (x + w) * 612 < 400);
+});
+
+test('all panels beside a caption are one figure', () => {
+  const caption = column(['Figure 1. Slow drops in', 'the glass, as seen (A)', 'from above, (B) from the', 'side, and (C) after a day', 'in warm water, when they', 'had come to rest at the', 'foot of the glass and the', 'lamp was put out. See the', 'color version online.'], 420, 725, 8);
+  const doc = readPdfLayout([page([...front, ...column(half(38), 60, 570), ...column(half(38), 310, 570)]), page([
+    ...caption, ...column(half(40), 60, 560), ...column(half(40), 310, 560),
+  ], 2, [image(60, 640, 170, 735), image(180, 640, 290, 735), image(300, 640, 400, 735)]), page([...column(half(55), 60, 740), ...column(half(55), 310, 740)], 3)]);
+  const figures = of(doc, 'figure');
+  assert.deepEqual(figures.map((f) => f.label), ['Figure 1']);
+  const [x, , w] = figures[0].box!;
+  assert.ok(x * 612 <= 60 && (x + w) * 612 >= 400);
+});
+
+test('a section that opens with a panel of a figure is text, not a caption', () => {
+  const doc = readPdfLayout([page([...front, ...column(half(38), 60, 570), ...column(half(38), 310, 570)]), page([
+    ...column([...half(18), 'and then to rest.'], 60, 740), item('Drops settle in order', 60, 498, 10, 'Body-Bold'),
+    item('Fig. 2', 60, 480), item('A', 90, 480, 10, 'Body-Italic'), item('shows how the drops came to', 98, 480), ...column([...half(20), 'by noon.'], 60, 468),
+    ...column(half(20), 310, 740), ...column(['Figure 1. Slow drops on glass, as seen from above, and the', 'lamp beside them.'], 310, 280, 8),
+  ], 2, [image(310, 300, 540, 480)]), page([...column(half(55), 60, 740), ...column(half(55), 310, 740)], 3)]);
+  const figures = of(doc, 'figure');
+  assert.deepEqual(figures.map((f) => f.label), ['Figure 1']);
+  assert.match(figures[0].text, /^Figure 1\. Slow drops on glass/);
+  assert.ok(figures[0].box);
+  assert.ok(of(doc, 'prose').some((b) => /Fig\. 2 A shows how the drops/.test(b.text)));
+});
