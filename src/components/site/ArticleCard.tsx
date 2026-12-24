@@ -28,7 +28,7 @@ function facts(a: FeedArticle): string {
 }
 
 /** The article's own figure, or for an arXiv paper the one found once its card comes near the screen */
-function useFigure(article: FeedArticle, card: React.RefObject<HTMLElement | null>): string | null {
+export function useFigure(article: Pick<FeedArticle, 'ref' | 'source' | 'figure'>, card: React.RefObject<HTMLElement | null>): string | null {
   const [figure, setFigure] = useState(article.figure ?? null);
   const { ref, source } = article;
   useEffect(() => {

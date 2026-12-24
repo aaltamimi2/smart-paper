@@ -30,7 +30,41 @@ const money = (html: string) => html.replace(/＄/g, '$');
 const partHtml = (part: { math: boolean; text: string }) =>
   part.math ? (katexHtml(part.text, false) ?? `<code>${escapeHtml(part.text)}</code>`) : money(raised(escapeHtml(part.text)));
 
-export const textHtml = (text: string) => splitMath(text).map(partHtml).join('');
+const OPENING = /[([“‘"']+$/;
+const CLOSING = /^[)\]”’"'.,;:!?]+/;
+const BASE = '<span class="base">';
+const MATH_END = '</span></span></span>';
+const glued = (mark: string) => `<span class="rd-glued">${escapeHtml(mark)}</span>`;
+
+/**
+ * Browsers may break a line on either side of a formula, which leaves a bracket or a full stop alone.
+ * So the marks that touch a formula move inside its first and last unbreakable parts.
+ */
+export function partsHtml(parts: { math: boolean; text: string }[]): string {
+  const texts = parts.map((p) => p.text);
+  return parts
+    .map((part, i) => {
+      if (!part.math) return '';
+      let html = partHtml(part);
+      const start = html.indexOf(BASE);
+      if (start < 0 || !html.endsWith(MATH_END)) return html;
+      const before = i > 0 && !parts[i - 1].math ? texts[i - 1].match(OPENING)?.[0] : undefined;
+      const after = i + 1 < parts.length && !parts[i + 1].math ? texts[i + 1].match(CLOSING)?.[0] : undefined;
+      if (after) {
+        html = `${html.slice(0, -MATH_END.length)}${glued(after)}${MATH_END}`;
+        texts[i + 1] = texts[i + 1].slice(after.length);
+      }
+      if (before) {
+        html = `${html.slice(0, start + BASE.length)}${glued(before)}${html.slice(start + BASE.length)}`;
+        texts[i - 1] = texts[i - 1].slice(0, -before.length);
+      }
+      return html;
+    })
+    .map((html, i) => (parts[i].math ? html : partHtml({ math: false, text: texts[i] })))
+    .join('');
+}
+
+export const textHtml = (text: string) => partsHtml(splitMath(text));
 
 /** One span per sentence (`data-s` is its first token), and inside it one per word if `words`. */
 export function sentencesHtml(tokens: DisplayToken[], words: boolean): string {
@@ -38,7 +72,7 @@ export function sentencesHtml(tokens: DisplayToken[], words: boolean): string {
   tokens.forEach((token, i) => {
     if (token.startsSentence) html += `${i ? '</span> ' : ''}<span class="rd-sentence" data-s="${i}">`;
     else html += ' ';
-    const inner = token.parts.map(partHtml).join('');
+    const inner = partsHtml(token.parts);
     html += words ? `<span data-w="${i}">${inner}</span>` : inner;
   });
   return html && `${html}</span>`;

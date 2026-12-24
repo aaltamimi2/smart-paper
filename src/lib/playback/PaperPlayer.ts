@@ -78,6 +78,8 @@ const PREFETCH_CONCURRENCY = 2;
 const RETRY_AFTER_FAILURE_MS = 60_000;
 const RETRY_EVERY_MS = 4000;
 const MAX_TRIES = 30;
+/** How far a browser's audio time can be off from the time it was set to */
+const ROUNDING_MS = 2;
 /** Moving further than this in one step is a jump, and the reader is offered the way back. */
 const JUMP_MS = 30_000;
 /** Listening on for this many passages means the reader meant to stay. */
@@ -539,7 +541,8 @@ export class PaperPlayer {
       return;
     }
     const entries = this.part.entries;
-    const entry = entries.find((e) => t < e.endMs) ?? entries[entries.length - 1];
+    // Browsers round the time they are given, so the start of a passage can read as just before it.
+    const entry = entries.find((e) => t + ROUNDING_MS < e.endMs) ?? entries[entries.length - 1];
     const changed = entry.index !== this.snapshot.segmentIndex;
     this.setPosition(entry.index, Math.max(0, t - entry.startMs));
     if (changed) this.prefetch();

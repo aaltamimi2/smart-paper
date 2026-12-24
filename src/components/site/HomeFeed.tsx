@@ -165,7 +165,7 @@ function TopicForm({ topics, onChange, onDone }: { topics: string[]; onChange: (
             type="text"
             autoCapitalize="off"
             autoFocus={Boolean(onDone)}
-            placeholder="martini simulations, MD"
+            placeholder="martini, MD"
             aria-label="Topics to follow, separated by commas"
             value={text}
             onChange={(e) => {
@@ -214,11 +214,22 @@ function ArticleList({ articles, onAdd }: { articles: FeedArticle[]; onAdd: () =
 
 function Waiting() {
   return (
-    <div className="articles" role="status" aria-label="Looking for new articles">
-      {[0, 1, 2].map((i) => (
-        <div key={i} className="card article skeleton" />
-      ))}
-    </div>
+    <>
+      <p className="quiet feed-status" role="status">
+        <Loader2 size={18} className="spin" /> Collecting new articles from journals and archives. This can take ten seconds.
+      </p>
+      <div className="articles" aria-hidden="true">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="card article skeleton">
+            <i />
+            <i />
+            <i />
+            <i />
+            <i />
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 
