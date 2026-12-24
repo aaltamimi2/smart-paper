@@ -1250,7 +1250,8 @@ export function App() {
                   live: call.active || call.problem ? <CallPanel /> : undefined,
                 }}
                 voiceNote={
-                  annotations.enabled
+                  // One of the two holds the microphone
+                  annotations.enabled && !call.active
                     ? {
                         button: <VoiceNoteButton annotations={annotations} />,
                         live: annotations.recording && <VoiceNoteStrip annotations={annotations} recording={annotations.recording} />,

@@ -1,4 +1,4 @@
-import { ChevronRight, Loader2, Mic, MicOff, PhoneOff, X } from 'lucide-react';
+import { ChevronRight, ListChecks, Loader2, Mic, MicOff, PhoneOff, X } from 'lucide-react';
 import type { CallSnapshot } from '../../lib/call/CallSession';
 import { useCall, useCallState } from './CallContext';
 import './call.css';
@@ -65,7 +65,7 @@ export function CallPanel() {
       </span>
       {call.findings.length > 0 && (
         <button type="button" className="call-work" onClick={() => show('all')}>
-          {newest ? <Loader2 size={14} className="spin" /> : null}
+          {newest ? <Loader2 size={14} className="spin" /> : <ListChecks className="call-count" size={15} />}
           <span className="one-line">
             {newest
               ? `${newest.step ?? 'Working'}${working.length > 1 ? ` and ${working.length - 1} more` : ''}`
@@ -73,6 +73,7 @@ export function CallPanel() {
                 ? '1 check is done'
                 : `${done.length} checks are done`}
           </span>
+          <span className="call-count">{call.findings.length}</span>
           <ChevronRight size={15} />
         </button>
       )}

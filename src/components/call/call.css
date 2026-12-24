@@ -134,6 +134,35 @@
   min-width: 0;
 }
 
+.call-count {
+  display: none;
+}
+
+/* Over a video that fills the screen there is room for one row */
+.is-theater .call-strip {
+  flex-wrap: nowrap;
+}
+
+.is-theater .call-words {
+  font-size: 0.84rem;
+  line-height: 1.25;
+}
+
+.is-theater .call-work {
+  flex: none;
+  gap: 5px;
+  min-width: 44px;
+  min-height: 40px;
+}
+
+.is-theater .call-work :is(.one-line, svg:last-child) {
+  display: none;
+}
+
+.is-theater .call-count {
+  display: inline;
+}
+
 /* The strip on its own, over the pages outside the paper */
 .call-floating {
   position: fixed;
