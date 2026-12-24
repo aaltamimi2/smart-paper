@@ -17,6 +17,17 @@ async function fillLibrary(reader, minutes) {
   return ids;
 }
 
+/** The archive, and the address of every PDF that is downloaded from it */
+function countDownloads(reader, pdf) {
+  const answer = madeUpArxiv(pdf);
+  const downloads = [];
+  reader.services.outside = (url) => {
+    if (url.includes('/pdf/')) downloads.push(url);
+    return answer(url);
+  };
+  return { downloads };
+}
+
 const queueOf = async (reader) => (await reader.api('queue')).paperIds;
 
 async function openQueue(page) {
@@ -122,6 +133,57 @@ browserTests('The queue', () => {
     assert.deepEqual(opened.slice(0, 2), [first, second], 'own picks come first');
     const { papers } = await reader.api('papers');
     assert(papers.some((p) => p.id === opened[2]), 'the recommended paper is in the library');
+  });
+
+  browserTest('a recommended paper joins the library when it starts, also when the first try to save it fails', async (reader) => {
+    const [first] = await fillLibrary(reader, 3);
+    const archive = countDownloads(reader, await makePdf(DOWNLOADED));
+    reader.services.studio = true;
+    let refused = 0;
+    reader.services.refuses = (req, pathname) => req.method === 'POST' && pathname === '/api/papers' && ++refused === 1;
+    const screen = await (await reader.device({ settings: { playbackRate: 3 } })).open(first);
+    const { page } = screen;
+    await screen.play();
+    const isPrepared = () => reader.services.recorded.some(([, text]) => text.includes('very quick to read aloud'));
+    await until(isPrepared, 'the opening of the recommended paper is recorded ahead of time', 30_000);
+    assert(page.url().includes(first), 'the first paper ended too early to tell');
+    assert.equal((await reader.api('papers')).papers.length, TITLES.length, 'it joined before it was played');
+    assert.equal(refused, 0, 'it was sent to the library before it was played');
+
+    await page.waitForFunction((id) => !location.hash.includes(id), first, { timeout: 60_000 });
+    const joined = await until(async () => (await reader.api('papers')).papers.find((p) => p.title === DOWNLOADED), 'it joins the library', 20_000);
+    assert(refused > 1, 'the first try was not refused');
+    assert.equal(joined.shelf, 'reading');
+    assert(page.url().includes(joined.id), 'another paper joined');
+    await until(async () => (await screen.spot()).passage === 1, 'it is read on');
+    await screen.hide(true);
+    await until(() => reader.savedSpot(joined.id).spot?.segmentIndex >= 1, 'the library has its reading spot');
+    const saved = async () => (await reader.api(`papers/${joined.id}/audio?voiceId=536d3a5e000945adb7038665781a4aca`)).audio;
+    await until(async () => Object.keys(await saved()).length > 2, 'what was recorded ahead of time is saved');
+    assert.equal(archive.downloads.length, new Set(archive.downloads).size, 'a paper was downloaded twice');
+  });
+
+  browserTest('a paper that was downloaded ahead joins the library when it is moved among the own picks', async (reader) => {
+    const [first] = await fillLibrary(reader, 3);
+    const archive = countDownloads(reader, await makePdf(DOWNLOADED));
+    reader.services.studio = true;
+    const screen = await (await reader.device()).open(first);
+    const { page } = screen;
+    await screen.play();
+    await openQueue(page);
+    await until(async () => (await rows(page)).includes(DOWNLOADED), 'the next paper is downloaded', 30_000);
+    assert.equal((await reader.api('papers')).papers.length, TITLES.length, 'it joined before it was played');
+    // An own pick makes room above the recommendations
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => (location.hash = '#/library'));
+    await page.locator(`[aria-label="Add ${TITLES[1]} to the queue"]:visible`).first().click();
+    await openQueue(page);
+    await until(async () => (await rows(page))[0] === TITLES[1], 'the own pick comes first');
+    assert.equal((await reader.api('papers')).papers.length, TITLES.length, 'it joined although it only waits');
+    await dragRow(page, (await rows(page)).indexOf(DOWNLOADED), 0);
+    const joined = await until(async () => (await reader.api('papers')).papers.find((p) => p.title === DOWNLOADED), 'it joins the library');
+    await until(async () => (await queueOf(reader))[0] === joined.id, 'it is in the saved queue');
+    assert.equal(archive.downloads.length, new Set(archive.downloads).size, 'a paper was downloaded twice');
   });
 
   browserTest('the end of a paper leaves the next one in view, and in the same view', async (reader) => {

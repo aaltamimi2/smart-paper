@@ -25,6 +25,8 @@ export interface QueueItem {
   /** What is known of a paper that isn't in the library */
   pick?: UpNextPick;
   adding?: AddingPaper;
+  /** `paper` is on this device alone, and joins the library when it is played */
+  isHeld?: boolean;
 }
 
 interface QueueValue {
