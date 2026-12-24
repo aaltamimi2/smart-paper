@@ -879,6 +879,34 @@ test('projects gather papers with their notes and questions, and answers across 
   assert.equal(Number((await env.DB.prepare('SELECT COUNT(*) AS n FROM exchanges').first()).n), 0);
 });
 
+test('files of the app are kept by the browser, and a missing one is never answered with the home page', async () => {
+  const worker = makeWorker();
+  // Like Pages, which answers with index.html for any address it doesn't know
+  const env = makeEnv({
+    ASSETS: {
+      async fetch(req) {
+        const isScript = new URL(req.url).pathname === '/assets/index-abc123.js';
+        const headers = { 'Content-Type': isScript ? 'application/javascript' : 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=0, must-revalidate' };
+        if (isScript && req.headers.get('If-None-Match') === '"v1"') return new Response(null, { status: 304, headers });
+        return new Response(isScript ? 'run()' : '<!doctype html>', { headers });
+      },
+    },
+  });
+  const get = (path, headers) => worker(new Request(`https://smart-paper.pages.dev${path}`, { headers }), env);
+
+  const script = await get('/assets/index-abc123.js');
+  assert.equal(script.status, 200);
+  assert.equal(await script.text(), 'run()');
+  assert.equal(script.headers.get('Cache-Control'), 'private, max-age=31536000, immutable');
+  assert.equal((await get('/assets/index-abc123.js', { 'If-None-Match': '"v1"' })).status, 304);
+
+  const gone = await get('/assets/index-old456.js');
+  assert.equal(gone.status, 404);
+  assert.equal(gone.headers.get('Cache-Control'), 'no-store');
+
+  assert.doesNotMatch((await get('/')).headers.get('Cache-Control'), /immutable/);
+});
+
 test('notes go to a folder per project by themselves, and a deleted project is taken out', async () => {
   const REPO = 'me/library';
   const hub = githubOnGit({ [REPO]: { isPrivate: false, files: { 'README.md': 'Code' } } });

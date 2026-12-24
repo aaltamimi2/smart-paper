@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import type { PaperDocument } from '../../types/paper';
 import type { PaperCover } from '../../lib/covers';
 import { useCover } from '../../lib/covers';
-import { renderDisplayEquationHtml } from '../../lib/mathSpeech';
+import { DisplayMath } from '../Prose';
 
 /** A display equation, shrunk when it is wider than its box. */
 export function FitMath({ latex, className }: { latex: string; className: string }) {
@@ -24,7 +24,9 @@ export function FitMath({ latex, className }: { latex: string; className: string
   }, [latex]);
   return (
     <span ref={box} className={`fit-math ${className}`} aria-hidden="true">
-      <span ref={math} dangerouslySetInnerHTML={{ __html: renderDisplayEquationHtml(latex) }} />
+      <span ref={math}>
+        <DisplayMath latex={latex} />
+      </span>
     </span>
   );
 }

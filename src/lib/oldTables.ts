@@ -1,8 +1,8 @@
 // Papers that were added before tables were read get the text of their tables afterwards, one paper at a
 // time while nothing plays. Without it the AI can't give a value from them.
 import type { PaperDocument } from '../types/paper';
+import { importTools } from '../parts';
 import { saveTables } from './paperStore';
-import { readTablesAgain } from './pdfProcessor';
 
 const TRIED_KEY = 'smart_paper_tables_tried_v1';
 const MOST_TRIES = 3;
@@ -46,7 +46,7 @@ export async function readOldTables(paper: PaperDocument, idToken: string, downl
   const tries = (tried()[paper.id] ?? 0) + 1;
   countTry(paper.id, tries);
   try {
-    const file = await download(paper);
+    const [file, { readTablesAgain }] = await Promise.all([download(paper), importTools()]);
     await saveTables(paper, await readTablesAgain({ ...file, idToken }, paper.segments));
   } catch (err) {
     if (err instanceof NoFileError) countTry(paper.id, MOST_TRIES);

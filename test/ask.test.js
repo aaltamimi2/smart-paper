@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseModel, layOutSources, notesForModel, passagesOf, searchWords } from '../cloudflare/ask.js';
+import { callSources, chooseModel, layOutSources, notesForModel, passagesOf, searchWords } from '../cloudflare/ask.js';
 
 const prose = (chapterTitle, displayText) => ({ type: 'prose', chapterTitle, displayText });
 
@@ -77,4 +77,33 @@ test('the model gets the notes in the order of the paper, and knows who made the
     '- highlighted "late" and wrote "typed"',
     '- highlighted "a table" and wrote "why?"',
   ]);
+});
+
+test('calls go along as thoughts with their answers, and as what the checks found', () => {
+  const place = { segmentIndex: 4, label: 'Methods' };
+  const call = {
+    turns: [
+      { id: 'a', role: 'user', text: 'Is the time step too long?', place },
+      { id: 'b', role: 'assistant', text: 'It is 20 fs.' },
+      { id: 'c', role: 'assistant', text: 'That is usual.' },
+      { id: 'd', role: 'user', text: 'Compare with Souza.', noteId: 'n1', place },
+      { id: 'e', role: 'assistant', text: 'The check is done.', findingId: 'f' },
+    ],
+    findings: [
+      { status: 'done', request: 'Is 20 fs usual?', headline: 'Yes.', text: 'Most use it [S1, S2].', place },
+      { status: 'working', request: 'Another', headline: '', text: '' },
+    ],
+  };
+  const items = callSources(call);
+  assert.deepEqual(
+    items.map(({ kind, at, text }) => [kind, at, text]),
+    [
+      ['call', 4, '"Is the time step too long?" Answer then: It is 20 fs. That is usual.'],
+      ['check', 4, '"Is 20 fs usual?" Result: Yes. Most use it.'],
+    ]
+  );
+  const paper = { id: 'a', title: 'A', notes: [], exchanges: items, passages: [] };
+  const { text, sources } = layOutSources([paper], 'What about the time step?');
+  assert.match(text, /\[S1\] Said in a voice call \(Methods\)/);
+  assert.deepEqual(sources.map((s) => [s.kind, s.at]), [['call', '4'], ['check', '4']]);
 });

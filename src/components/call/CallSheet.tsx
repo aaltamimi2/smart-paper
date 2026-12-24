@@ -1,7 +1,7 @@
 import { Loader2, RotateCcw } from 'lucide-react';
 import type { ExchangeSource } from '../../types/paper';
 import type { CallFinding, PaperCall } from '../../types/call';
-import { AnswerText } from '../AnswerText';
+import { AnswerText } from '../../parts';
 import { Sheet } from '../site/Sheet';
 import { useCall, useCallState } from './CallContext';
 import './call.css';

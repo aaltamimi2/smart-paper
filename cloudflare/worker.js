@@ -1175,6 +1175,15 @@ export function createWorkerHandler(options = {}) {
       // Static frontend assets & SPA fallback via Cloudflare Pages ASSETS binding
       if (env.ASSETS) {
         let assetResp = await env.ASSETS.fetch(request);
+        if (pathname.startsWith('/assets/')) {
+          // Pages answers with index.html for files it doesn't have. After a deploy, that would be kept as the script.
+          const isMissing = !assetResp.ok || (assetResp.headers.get('Content-Type') || '').startsWith('text/html');
+          if (isMissing && assetResp.status !== 304) return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+          // Their names change with their contents, so a browser never has to ask for them again
+          const headers = new Headers(assetResp.headers);
+          headers.set('Cache-Control', 'private, max-age=31536000, immutable');
+          return new Response(assetResp.body, { status: assetResp.status, headers });
+        }
         if (assetResp.status === 404 && request.method === 'GET' && !/\.[a-z0-9]{1,8}$/i.test(pathname)) {
           assetResp = await env.ASSETS.fetch(new Request(new URL('/index.html', url.origin), request));
         }

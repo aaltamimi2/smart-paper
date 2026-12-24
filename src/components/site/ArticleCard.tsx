@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, ExternalLink, ListPlus, Loader2, Plus } from 'lucide-react';
 import { pageOf, publisherOf, type FeedArticle } from '../../lib/feed/articles';
 import { findFigure } from '../../lib/feed/useFeed';
-import { renderProseWithInlineMath } from '../../lib/mathSpeech';
+import { Prose } from '../Prose';
 import { plural, shortAuthors } from '../../lib/paperView';
 import { go } from '../../lib/route';
 import { formatDay } from '../../lib/shelves';
@@ -60,7 +60,6 @@ export function ArticleCard({ article, onAdd }: { article: FeedArticle; onAdd: (
   const [visited, setVisited] = useState(false);
   const { papers } = useReading();
   const owned = papers.find((p) => p.sourceRef.replace(/v\d+$/, '') === article.ref);
-  const html = (text: string) => ({ __html: renderProseWithInlineMath(text) });
 
   return (
     <article ref={card} className={`card article ${figure && !broken ? 'has-figure' : ''}`}>
@@ -70,12 +69,14 @@ export function ArticleCard({ article, onAdd }: { article: FeedArticle; onAdd: (
           <span className="quiet">{facts(article)}</span>
         </p>
         <h3>
-          <a href={pageOf(article)} target="_blank" rel="noopener noreferrer" dangerouslySetInnerHTML={html(article.title)} />
+          <a href={pageOf(article)} target="_blank" rel="noopener noreferrer">
+            <Prose text={article.title} />
+          </a>
         </h3>
         <p className="quiet one-line">{shortAuthors(article.authors, 3)}</p>
         {article.abstract && (
           <button type="button" className={`article-abstract ${open ? '' : 'clamped'}`} aria-expanded={open} onClick={() => setOpen(!open)}>
-            <span dangerouslySetInnerHTML={html(article.abstract)} />
+            <Prose text={article.abstract} />
           </button>
         )}
         {article.reason && <p className="suggestion-reason">{article.reason}</p>}

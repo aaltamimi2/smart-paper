@@ -189,8 +189,8 @@ export interface PaperNote {
 export interface ExchangeSource {
   /** How the answer names it, such as S3 */
   key: string;
-  /** `outside` is a page or paper that isn't in the library, and has a `url` in place of a `paperId` */
-  kind: 'passage' | 'note' | 'question' | 'outside';
+  /** `call` was said in a voice call, and `check` is what a background check found. `outside` is a page or paper that isn't in the library, and has a `url` in place of a `paperId` */
+  kind: 'passage' | 'note' | 'question' | 'call' | 'check' | 'outside';
   paperId?: string;
   title: string;
   /** The section, figure or equation */
