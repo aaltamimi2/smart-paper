@@ -432,3 +432,42 @@ test('the line across the page above a figure is no part of its picture', () => 
   assert.equal(figure.label, 'Figure 1');
   assert.ok(figure.box![0] * 612 > 300);
 });
+
+test('the names that run up beside the axes are inside the picture of a figure', () => {
+  const name = (str: string, x: number, y: number, isDown = false): PdfTextItem => ({ ...item(str, x, y, 12), rotated: true, ...(isDown ? { isDown } : {}) });
+  const sheet = (extra: PdfTextItem[]) => page([...column(['Figure 1. Slow drops on glass, as seen from above, and the lamp that', 'stood beside them for a day.'], 60, 480, 9), ...body(28, 60, 440), ...extra], 2, [image(150, 500, 400, 700)]);
+  const [plain, named, stamped] = [[], [name('Drops', 135, 580), name('Hours', 415, 620, true)], [name('arXiv:2612.00000v1', 135, 520)]].map((extra) => of(readPdfLayout([page(body(40)), sheet(extra)]), 'figure')[0].box!);
+  assert.ok(plain[0] * 612 > 140, 'the drawing alone');
+  assert.ok(named[0] * 612 < 126 && (named[0] + named[2]) * 612 > 424, 'with both names');
+  assert.deepEqual(stamped, plain);
+});
+
+test('pictures at the end of a manuscript, each with its number alone, join their captions', () => {
+  const caption = (n: number, y: number) => column([`Figure ${n}. Slow drops on glass, as seen from above, and the lamp that`, 'stood beside them for a day.'], 60, y, 9);
+  const doc = readPdfLayout([
+    page([...body(20, 60, 720), ...caption(1, 440), ...caption(2, 400), ...caption(3, 360), ...body(12, 60, 300)]), page(body(40), 2),
+    ...[1, 2, 3].map((n) => page([item(`Figure ${n}`, 16, 752, 12, 'Body-Bold'), item('a', 110, 740, 18, 'Body-Bold'), item('b', 340, 740, 18, 'Body-Bold')], n + 2, [image(120, 420, 330, 760), image(360, 420, 540, 580), image(365, 600, 540, 760)])),
+  ]);
+  const figures = of(doc, 'figure');
+  assert.deepEqual(figures.map((f) => [f.label, f.page]), [['Figure 1', 3], ['Figure 2', 4], ['Figure 3', 5]]);
+  assert.ok(figures.every((f) => /stood beside them for a day\.$/.test(f.text) && f.box![2] * 612 > 420 && f.box![3] * 792 > 330));
+});
+
+test('a letter stays when hidden text begins almost where it does', async () => {
+  const OPS = { save: 1, restore: 2, constructPath: 3, clip: 4, endPath: 5, beginText: 6, setFont: 7, setTextMatrix: 8, showText: 9, rectangle: 19 };
+  const write = (str: string, x: number, clip: number[]): [number, unknown[]][] => [
+    [OPS.save, []], [OPS.constructPath, [[OPS.rectangle], [clip[0], clip[1], clip[2] - clip[0], clip[3] - clip[1]], clip]], [OPS.clip, []], [OPS.endPath, []],
+    [OPS.beginText, []], [OPS.setFont, ['F1', 1]], [OPS.setTextMatrix, [9, 0, 0, 9, x, 228]], [OPS.showText, [[{ unicode: str, width: 600 }]]], [OPS.restore, []],
+  ];
+  const list = [...write('μ', 468.9, [360, 226, 383, 237]), ...write('V', 468, [468, 226, 528, 237])];
+  const sheet = {
+    pageNumber: 1,
+    getViewport: () => ({ width: 612, height: 792 }),
+    getTextContent: async () => ({ items: [['μ', 468.9], ['V', 468]].map(([str, x]) => ({ str, transform: [9, 0, 0, 9, x, 228], width: 5, height: 9, fontName: 'F1', hasEOL: false })), styles: {} }),
+    getOperatorList: async () => ({ fnArray: list.map(([fn]) => fn), argsArray: list.map(([, args]) => args) }),
+    commonObjs: { get: () => ({ name: 'ABCDEF+Body-Regular' }), has: () => true },
+    objs: { get: () => null, has: () => false },
+  };
+  const read = await readPageItems(sheet as unknown as Parameters<typeof readPageItems>[0], OPS);
+  assert.deepEqual(read.items.map((it) => it.str), ['V']);
+});

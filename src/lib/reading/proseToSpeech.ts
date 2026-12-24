@@ -35,6 +35,18 @@ const SCALES: Record<string, string> = { C: 'Celsius', F: 'Fahrenheit' };
 const LINK = /https?:\/\/\S+[^\s.,;:)]/g;
 const YEAR = '(?:1[89]|20)\\d\\d[a-z]?';
 
+/** Whether the raised number after a bracket is a power: "(Δx)^2", "(x + y)^2", "= (0.34 nm)^3", but not "(PBS)^3" */
+function isPower(mark: string, before: string, after: string): boolean {
+  if (!/^\^[2-4]$/.test(mark) || /^\d/.test(after)) return false;
+  const bracket = before.match(/(^|.)\s?\(([^()]+)\)$/u);
+  if (!bracket) return false;
+  const [, lead, inside] = bracket;
+  const term = '(?:\\d+(?:\\.\\d+)?|[Δ∆δ]?\\s?\\p{L}(?:_?[\\p{L}\\d₀-₉]{1,3})?)';
+  if (/^[Δ∆δ]\s?\p{L}/u.test(inside) && !/\p{L}{4}/u.test(inside)) return true;
+  if (new RegExp(`^${term}(?:\\s?[+−]\\s?${term})+$`, 'u').test(inside)) return true;
+  return /^[\d.]+\s?\p{L}{1,2}[\p{Ll}\s]*$/u.test(inside) && (/[=×·≈/∼~]/.test(lead) || /^\s?[=×·/]/.test(after));
+}
+
 /**
  * How the authors' sentence sounds when read aloud. The words stay theirs. Only what the eye
  * skips changes: citation marks fall silent, abbreviations are said in full, and mathematics is
@@ -52,8 +64,8 @@ export function proseToSpeech(text: string): string {
     return `\uE000${formulas.length - 1}\uE001`;
   });
   out = sayUnits(out.replace(LINK, 'the linked address'))
-    // Raised citation and footnote marks: "skin.^12,13", "2.0^49", a table's "^a". "x^2" and "2^10" are powers.
-    .replace(/(?<=\p{L}{2}|[.,;:)”"’%\]\uE001]|\d\.\d+|\b(?:19|20)\d\d)\^(?:\d+(?:\s?[,−–-]\s?\d+)*|[∗*†‡§¶]+|[a-f](?!\p{L}))|(?<=\d)\^\d+(?:[,−–-]\d+)+/gu, ' ');
+    // Raised citation and footnote marks: "skin.^12,13", "2.0^49", a table's "^a". "x^2", "2^10" and "(Δx)^2" are powers.
+    .replace(/(?<=\p{L}{2}|°[CF]|[.,;:)”"’%\]\uE001]|\d\.\d+|\b(?:19|20)\d\d)\^(?:\d+(?:\s?[,−–-]\s?\d+)*|[∗*†‡§¶]+|[a-f](?!\p{L}))|(?<=\d)\^\d+(?:[,−–-]\d+)+/gu, (mark, at: number, all: string) => (isPower(mark, all.slice(0, at), all.slice(at + mark.length)) ? mark : ' '));
   // "Figure 5a−c" is a range, "lipid−water" a compound, and "x − y" is left to the mathematics
   out = out
     .replace(/(\d[a-z])[−–-](?=[a-z]\b)/g, '$1 to ')

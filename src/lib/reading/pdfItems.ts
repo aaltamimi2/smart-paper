@@ -121,7 +121,7 @@ export async function readPageItems(page: PdfPageLike, OPS: Record<string, numbe
       const font = fontName(it.fontName);
       // Wiley's journals set "F I G U R E 1" and "T A B L E 1" with wide letters
       const str = (it.str as string).replace(/^(?:F I G U R E|T A B L E|S C H E M E)(?=\s|$)/, (label) => label.replace(/ /g, ''));
-      return { str: decode([...str].map((c) => signs(it.fontName, c) ?? c).join(''), font), x: e - ox, y: f - oy, width: it.width as number, size: Math.hypot(c, d), font: BIG_ALIAS.test(font) ? 'CMEX10' : font, rotated: Math.abs(b) > Math.abs(a) };
+      return { str: decode([...str].map((c) => signs(it.fontName, c) ?? c).join(''), font), x: e - ox, y: f - oy, width: it.width as number, size: Math.hypot(c, d), font: BIG_ALIAS.test(font) ? 'CMEX10' : font, rotated: Math.abs(b) > Math.abs(a), ...(Math.abs(b) > Math.abs(a) && b < 0 ? { isDown: true } : {}) };
     });
   // A raised dot between digits is a decimal point: "0·68", but not "4·10⁵"
   items.forEach((it, i) => {
@@ -150,9 +150,14 @@ export async function readPageItems(page: PdfPageLike, OPS: Record<string, numbe
     const before = items[i - 1];
     if (before && it.str.length === 1 && it.str.trim() && it.str === before.str && it.font === before.font && Math.abs(it.x - before.x) < 0.3 && Math.abs(it.y - before.y) < 0.3) Object.assign(before, { str: '', width: 0 });
   });
-  const { graphics, hidden } = readGraphics(operators, OPS, viewport, ox, oy);
+  const { graphics, hidden, shown } = readGraphics(operators, OPS, viewport, ox, oy);
   // A figure cut out of another page brings the rest of that page along, out of sight
-  const isHidden = (it: { x: number; y: number }) => hidden.some(([x, y]) => Math.abs(it.y - y) < 0.5 && Math.abs(it.x - x) < 1);
+  const nearest = (it: { x: number; y: number }, at: [number, number][]) => Math.min(...at.filter(([x, y]) => Math.abs(it.y - y) < 0.5 && Math.abs(it.x - x) < 1).map(([x, y]) => Math.abs(it.x - x) + Math.abs(it.y - y)));
+  // Hidden and visible text can begin on almost the same spot
+  const isHidden = (it: { x: number; y: number }) => {
+    const away = nearest(it, hidden);
+    return away < Infinity && away <= nearest(it, shown);
+  };
   return { pageNumber: page.pageNumber, width: viewport.width, height: viewport.height, items: hidden.length ? items.filter((it) => !isHidden(it)) : items, graphics };
 }
 
@@ -178,10 +183,11 @@ function decode(raw: string, font: string): string {
   return joinAccents(named, true).replace(/(\p{L})([`ˆ¸])/gu, (pair, letter: string, accent: string) => compose(letter, accent) ?? pair).replace(/(?:ffi){2,}/g, ROOT_BAR);
 }
 
-function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record<string, number>, page: { width: number; height: number }, ox: number, oy: number): { graphics: PdfGraphic[]; hidden: [number, number][] } {
+function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record<string, number>, page: { width: number; height: number }, ox: number, oy: number): { graphics: PdfGraphic[]; hidden: [number, number][]; shown: [number, number][] } {
   const out: PdfGraphic[] = [];
   /** Where text begins that lies outside of what its clip region shows */
   const hidden: [number, number][] = [];
+  const shown: [number, number][] = [];
   let ctm: Matrix = [1, 0, 0, 1, 0, 0];
   // Drawings are often cut off by a clip region, so what counts is the visible part
   let clip: Bounds = [0, 0, page.width, page.height];
@@ -210,6 +216,7 @@ function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record
     const [x, y] = [at[4] - ox, at[5] - oy];
     const isOut = x < clip[0] - 3 || x > clip[2] + 3 || y < clip[1] - 3 || y > clip[3] + 3;
     if (isOut && x > 0 && x < page.width && y > 0 && y < page.height) hidden.push([x, y]);
+    else if (!isOut) shown.push([x, y]);
     let width = 0;
     for (const g of glyphs) {
       if (typeof g === 'number') width -= (g * size) / 1000;
@@ -278,5 +285,5 @@ function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record
     else if (fn === OPS.paintSolidColorImageMask) add([0, 0, 1, 1], false);
     else if (fn === OPS.shadingFill && pending) add(pending, true);
   });
-  return { graphics: out, hidden };
+  return { graphics: out, hidden, shown };
 }

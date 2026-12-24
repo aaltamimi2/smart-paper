@@ -98,6 +98,7 @@ function* analyse(printed: PdfPageText[]) {
   }
 
   joinFacingPages(floats, pages);
+  joinPicturesAtEnd(floats);
 
   // A paragraph line that begins "Table 1." repeats a label that has its own caption elsewhere
   const isLikeText = (f: Float) => f.caption[0].font === bodyFont && Math.abs(f.caption[0].size - bodySize) < 0.6;
@@ -147,6 +148,19 @@ function joinFacingPages(floats: Float[], pages: PdfPageText[]): void {
   }
 }
 
+/** A manuscript can give the captions in its text and the pictures at its end, each with its number alone. */
+function joinPicturesAtEnd(floats: Float[]): void {
+  for (const f of floats.filter((q) => q.kind === 'figure' && q.label && !q.box)) {
+    const picture = floats.find((o) => o !== f && o.label === f.label && o.box && o.page > f.page && o.caption.length === 1 && /^\S+\s*\S+$/.test(o.caption[0].text));
+    if (!picture) continue;
+    f.lines.forEach((l) => (l.role = 'body'));
+    Object.assign(f, { box: picture.box, page: picture.page, lines: picture.lines, up: true });
+    picture.lines.forEach((l) => (l.float = f));
+    picture.caption.forEach((l) => (l.role = 'margin'));
+    floats.splice(floats.indexOf(picture), 1);
+  }
+}
+
 /** A box beside the text of the first page, such as "Significance", would cut a paragraph in two. */
 function asidesFirst(lines: Line[]): Line[] {
   const aside = lines.filter((l) => l.inBox === 'beside' && l.role === 'body');
@@ -191,6 +205,8 @@ function markRunningHeaders(pages: PdfPageText[], pageLines: Line[][]): void {
       if (outermost && /^(?:page\s*)?[-–—]?\s*(?:\d{1,4}|[ivxl]{1,6})\s*[-–—]?(?:\s*(?:of|\/)\s*\d+)?$/i.test(l.text)) l.role = 'header';
       // "2 of 3 https://doi.org/…", in papers too short for it to repeat
       else if (outermost && (/^(\d+) of (\d+)\b|\b(\d+) of (\d+)$/.exec(l.text)?.slice(1).filter(Boolean).join() === `${i + 1},${pages.length}` || /^PNAS (?:19|20)\d\d Vol\. \d/.test(l.text))) l.role = 'header';
+      // "Figure 4" and "Figure 5" at the top of pages that each hold one figure
+      else if (/^(?:figure|fig\.|scheme|table)\s*\d+[a-z]?$/i.test(l.text)) continue;
       else if (repeats(l) >= Math.min(3, Math.max(2, pages.length)) && l.text.length < 160) l.role = 'header';
       else if (/^(arXiv:\d|preprint\b|under review\b|published as\b|copyright\b|©|\d+(?:st|nd|rd|th) conference\b)/i.test(l.text) && (i === 0 || outermost)) l.role = 'header';
       else if (i === 0 && lines.some((o) => /^(?:copyright\b|©)/i.test(o.text) && o.y > l.y && o.y - l.y < l.size * 1.6 && Math.abs(o.size - l.size) < 0.6 && o.x0 < l.x1 && o.x1 > l.x0)) l.role = 'header';

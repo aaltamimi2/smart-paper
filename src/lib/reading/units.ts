@@ -25,14 +25,156 @@ const MEASURE = new RegExp(`(\\d|\\uE001|\\b(?:in|of|per)(?=\\s))([\\s-]?)(${UNI
 const plural = (name: string) => (SAME_IN_PLURAL.test(name) ? name : `${name}s`);
 const tidyMu = (s: string) => s.replace(/µ/g, 'μ').replace(/\u212B/g, 'Å');
 
+/** Units that are read as such only in a compound: "5 N" or "10 A" alone may be anything */
+const COMPOUND_NAMES: Record<string, string> = {
+  ...NAMES,
+  dm: 'decimeter', fm: 'femtometer', N: 'newton', mN: 'millinewton', 'μN': 'micronewton', kN: 'kilonewton', A: 'amp', nA: 'nanoamp', pA: 'picoamp', kA: 'kiloamp',
+  S: 'siemens', mS: 'millisiemens', 'μS': 'microsiemens', nS: 'nanosiemens', F: 'farad', mF: 'millifarad', 'μF': 'microfarad', mC: 'millicoulomb', 'μC': 'microcoulomb',
+  Ω: 'ohm', mΩ: 'milliohm', kΩ: 'kilohm', MΩ: 'megohm', mAh: 'milliamp hour', Ah: 'amp hour', Wh: 'watt hour', kWh: 'kilowatt hour', kW: 'kilowatt', MW: 'megawatt', nW: 'nanowatt', nJ: 'nanojoule', pJ: 'picojoule', fJ: 'femtojoule', MJ: 'megajoule', erg: 'erg', dyn: 'dyne',
+  'μPa': 'micropascal', mPa: 'millipascal', hr: 'hour', yr: 'year', pmol: 'picomole', pg: 'picogram', dL: 'deciliter', dl: 'deciliter', nL: 'nanoliter', nl: 'nanoliter', pM: 'picomolar', rad: 'radian', '°C': 'degree Celsius', U: 'unit', Torr: 'torr', cal: 'calorie',
+};
+const LENGTH = /^(?:[fpnμmcdk]?m|Å)$/;
+const PLURALS: Record<string, string> = { '°C': 'degrees Celsius', mAh: 'milliamp hours', erg: 'ergs' };
+const manyOf = (unit: string) => PLURALS[unit] ?? (/(?:siemens|torr)$/.test(COMPOUND_NAMES[unit]) ? COMPOUND_NAMES[unit] : plural(COMPOUND_NAMES[unit]));
+
+const SYMBOL = `(?:${Object.keys(COMPOUND_NAMES).sort((a, b) => b.length - a.length).join('|')})`;
+/** A formula that holds nothing but units is written out between these, with its number in the text */
+const [OPEN, CLOSE] = ['\uE004', '\uE005'];
+const ENDS = '(?![\\p{L}\\d_^⁰¹²³⁴-⁹⁻{])';
+const RAISED_BY = '(?:\\^?[-−⁻–](?:[1-3]|[¹²³])|\\^[23]|[²³])(?![\\p{L}\\d⁰¹²³⁴-⁹]|[.,/–-]\\d)';
+const ONE = `(?:${OPEN}\\d+:)?${SYMBOL}(?:${RAISED_BY}|${ENDS})${CLOSE}?`;
+const SPACE = `(?:\\s?(?:[·⋅∙]|\\$\\s*\\\\cdot\\s*\\$)\\s?|\\s|(?<=${CLOSE})(?=${OPEN}))`;
+const OVER = `\\s?\\/\\s?(?:${ONE}|\\(${ONE}(?:${SPACE}${ONE})+\\)|\\p{Ll}{3,}(?![\\p{L}\\d_^]))`;
+/** "μm^2/s", "kJ mol^−1 nm^−2", "J/(mol K)", and "/nm^2" after a word */
+const COMPOUND = new RegExp(`(?:(?<![\\p{L}_\\\\^°{/])${ONE}|(?<=\\p{L}{3}|\\d)\\s?\\/\\s?${ONE})(?:${OVER}|${SPACE}${ONE})*|\\$[^$]+\\$`, 'gu');
+const PART = new RegExp(`(${SPACE}|\\s?\\/\\s?\\(?|^)(?:${OPEN}\\d+:)?(?:(${SYMBOL})(${RAISED_BY}|${ENDS})|(\\p{Ll}{3,}))${CLOSE}?`, 'gu');
+
+const powerOf = (raised: string) => {
+  const size = Number(raised.replace(/[^\d¹²³]/g, '').replace(/[¹²³]/, (c) => String(' ¹²³'.indexOf(c))) || 1);
+  return /[-−⁻–]/.test(raised) ? -size : size;
+};
+
+/** "\mathrm{cm^{2}/s}" as typed text, or null when the formula holds more than units */
+function typedUnits(tex: string): string | null {
+  const typed = tex
+    .replace(/\\mathring\s*\{\s*(?:\\(?:mathrm|text)\{)?A\}?\s*\}|\\AA(?![a-zA-Z])|\\r\{A\}/g, 'Å')
+    .replace(/\\(?:mathrm|text|textrm|mathsf|rm|operatorname)(?![a-zA-Z])/g, ' ')
+    .replace(/\\mu(?![a-zA-Z])[\s{]*/g, 'μ')
+    .replace(/\^\s*\{\s*([-−]?)\s*(\d)\s*\}/g, '^$1$2')
+    .replace(/[{}~]|\\[,;:! ]/g, ' ')
+    .replace(/\\cdot(?![a-zA-Z])/g, '·')
+    .replace(/\s+(?=[\^/·])|(?<=[/·])\s+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return new RegExp(`^${ONE}(?:${OVER}|${SPACE}${ONE})*$`, 'u').test(typed) ? typed : null;
+}
+
+/**
+ * Says units that are raised, divided or multiplied, however the paper sets them: "1.74 μm^2/s" is
+ * "1.74 micrometers squared per second". A raised number after a unit of anything but length is a
+ * citation ("for 10 min^3"), unless it stands below the line ("m/s^2").
+ */
+function sayCompounds(text: string): string {
+  const formulas: string[] = [];
+  const typed = text
+    .replace(new RegExp(`(?<![\\p{L}_\\\\])(${SYMBOL})\\s?\\$\\s*(?:\\{\\s*\\})?\\s*\\^\\s*\\{?\\s*([-−]?\\s*[1-3])\\s*\\}?\\s*\\$`, 'gu'), (_m, unit: string, power: string) => `${unit}^${power.replace(/\s/g, '')}`)
+    .replace(/\$([^$]+)\$/g, (all, tex: string) => {
+      const [, open, inside, close] = tex.trim().match(/^(\(?)(.*?)(\)?)$/s)!;
+      const units = open || close ? !!open === !!close && typedUnits(inside) : typedUnits(tex);
+      if (!units) return all;
+      formulas.push(all);
+      return `${open}${OPEN}${formulas.length - 1}:${units}${CLOSE}${close}`;
+    });
+  return typed
+    .replace(COMPOUND, (all, ...args) => (all.startsWith('$') ? all : sayCompound(all, args.at(-1) as unknown as string, args.at(-2) as unknown as number)))
+    .replace(new RegExp(`(\\(?)${OPEN}(\\d+):[^${CLOSE}]*${CLOSE}(\\)?)`, 'g'), (_m, open: string, i: string, close: string) => (/^\$\s*\(/.test(formulas[Number(i)]) ? formulas[Number(i)] : `${open}${formulas[Number(i)]}${close}`));
+}
+
+function sayCompound(all: string, text: string, at: number): string {
+  if (all.split(OPEN).length !== all.split(CLOSE).length) return all;
+  const lead = text.slice(0, at);
+  const after = text.slice(at + all.length);
+  const parts = [...all.matchAll(PART)].map((m) => ({ text: m[0], below: m[1].includes('/'), times: /[·⋅∙]|cdot/.test(m[1]), unit: m[2] as string | undefined, raised: m[3] ?? '', word: m[4] as string | undefined, end: m.index + m[0].length }));
+  // All in the bracket of "J/(mol K)" stands below the line
+  let bracket = false;
+  for (const part of parts) {
+    if (/\(/.test(part.text)) bracket = true;
+    else if (bracket) part.below = true;
+    if (all[part.end] === ')') bracket = false;
+  }
+  // "kcal/mol·Å" is per mole per angstrom
+  for (const [i, part] of parts.entries()) if (part.times && parts[i - 1]?.below && powerOf(part.raised) > 0) part.below = true;
+  // "5 nm^2 V" ends at the power; a citation mark ends the units too
+  let end = 0;
+  for (const [i, part] of parts.entries()) {
+    const power = powerOf(part.raised);
+    const cited = part.raised && power > 0 && !(LENGTH.test(part.unit!) || (part.unit === 's' && part.below));
+    if (cited) {
+      if (i === 0 || part.below) return all;
+      break;
+    }
+    if (part.raised || part.below || part.times) end = i + 1;
+  }
+  const used = parts.slice(0, end);
+  const last = used.at(-1);
+  if (!last) return all;
+  let rest = all.slice(last.end);
+  if (rest.startsWith(')')) rest = rest.slice(1);
+  if (rest.includes(CLOSE) !== rest.includes(OPEN)) return all;
+  // "UL-94 V-1" is a grade, and an "A" that is raised lost the ring of its "Å"
+  if (used.length === 1 && last.unit?.length === 1 && last.unit !== 'Å' && /^[-−–]/.test(last.raised)) return all;
+  if (used.some((p) => p.unit === 'A' && p.raised)) return all;
+  // "5 min−2 h" is a range
+  if (/^[-−–]\d$/.test(last.raised) && new RegExp(`^\\s?(?:${SYMBOL}${ENDS}|%)`, 'u').test(rest + after)) return all;
+
+  const quantity = /(?:[\d⁰¹²³⁴-⁹]|\d\s?\))\s?-?$/.test(lead) || (/[\d}]\s*(?:\\[,;:! ]|~)*\s*\$\s?$/.test(lead) && !/_\{?[^{}\s]*\}?\s*\$\s?$/.test(lead));
+  if (quantity && /\b(?:Figs?\.?|Figures?|Tables?|Tab\.|Sections?|Eqs?\.?|Equations?|Panels?)\s*[\d.,\s]*$/i.test(lead)) return all;
+  const isPlain = used.every((p) => !p.raised);
+  // "p.R1205L/C" is a mutation, "2 S/L contacts" are kinds of contact
+  if (isPlain && quantity && (/\p{L}[\d.,]+$/u.test(lead) || (/^.\/.$/u.test(all) && !/^(?:[mgKLVNJWAFCU]\/[shgm]|[gJU]\/L|[JW]\/K|S\/m)$/.test(all)))) return all;
+  const lone = used.filter((p) => p.unit && p.unit.length === 1 && p.unit !== 'Å').length;
+  const others = used.length - lone;
+  if (!quantity) {
+    const inBrackets = /[([]\s?$/.test(lead) && /^\s?[)\]]/.test(rest + after);
+    const named = /\b(?:in|of|per|by)\s$/.test(lead);
+    const certain = others > 0 && used.some((p) => p.raised);
+    const known = used.length === 1 ? used[0].unit === 's' && !isPlain && (inBrackets || named || /\p{Ll}{3}\s$/u.test(lead)) : inBrackets || named ? others > 0 || !isPlain || /^(?:m\/s|g\/L|K\/s|L\/h|V\/s)$/.test(all) : used.length > 2 && !isPlain && used.every((p) => p.unit);
+    if (!certain && !known) return all;
+  }
+  // "40K" and "2m^2" may be thousands and mathematics
+  else if (lone === 1 && others === 0 && /\d$/.test(lead)) return all;
+  if (used.some((p) => p.word) && used.length === 1) return all;
+
+  const single = /-$/.test(lead) || /(?:^|[^\d.,^{⁻−-])1\$?\s?$/.test(lead) || /\bper\s$/.test(lead);
+  const isAbove = (p: (typeof used)[number]) => !p.below && powerOf(p.raised) > 0;
+  const lastAbove = used.lastIndexOf(used.filter(isAbove).at(-1)!);
+  const words = used.map((part, i) => {
+    const power = powerOf(part.raised);
+    const size = POWER[' abc'[Math.abs(power)]];
+    if (part.word) return `per ${part.word === 'vol' ? 'volume' : part.word}`;
+    const name = COMPOUND_NAMES[part.unit!];
+    if (!isAbove(part)) return `per ${name}${size}`;
+    return `${i === lastAbove && !single ? manyOf(part.unit!) : name}${size}`;
+  });
+  // Spectroscopists say "1650 inverse centimeters"
+  if (quantity && used.length === 1 && used[0].unit === 'cm' && powerOf(used[0].raised) === -1) words[0] = `inverse ${single ? 'centimeter' : 'centimeters'}`;
+  const gap = lead && !/[\s([-]$/.test(lead) ? ' ' : '';
+  return `${gap}${words.join(' ')}${/^[\p{L}\d]/u.test(rest || after) ? ' ' : ''}${rest}`;
+}
+
 /** Brings "$\mu$m" and "$\text{mol}^{-1}$" into one form, before formulas are taken out of the text. */
 export function markUnits(text: string): string {
-  return tidyMu(text)
+  const tidy = tidyMu(text)
+    .replace(/[°∘]\s?(?=C(?![\p{L}\d]))/gu, '°')
+    .replace(/\$\s*\\mu\s*\$\s?\$(?=\s*(?:\\(?:text|mathrm)\{\s*)?[smgLlMAJWV]\}?\s*\^)/g, '$\\mu ')
+    .replace(/(\\mu)\s*\$\s?\$\s*(?=(?:\\(?:text|mathrm)\{\s*)?[smgLlMAJWV]\}?\s*\^)/g, '$ $$$1 ')
     .replace(/\$\\mu\s*(?:\\(?:text|mathrm)\{\s*)?([smgLlMAJWV]|mol)\}?\$/g, 'μ$1')
     .replace(/\$\\mu\$\s?(?=(?:[smgLlMAJWV]|mol)(?![\p{L}\d]))/gu, 'μ')
+    .replace(/(\d\s?)\$\\mu\$\s?(?=[FNCS](?![\p{L}\d]))/gu, '$1μ')
     .replace(/\\mu\s*\$\s?(?=(?:[smgLlMAJWV]|mol)(?![\p{L}\d]))/gu, '$ μ')
     .replace(/(\d\s?)([mμn])\s(?=M\b)/g, '$1$2')
-    .replace(/(\d\s?)([mμn])\s?\$M\^\{-1\}\$/g, '$1\uE002-a$2M\uE003')
+    .replace(/(\d\s?)([mμn])\s?\$M\^\{-1\}\$/g, '$1$2M^-1');
+  return sayCompounds(tidy)
     .replace(RAISED, (m, unit: string, minus: string, power: string, at: number, all: string) => (minus || unit.length > 1 || /\d\s?$/.test(all.slice(0, at)) ? `\uE002${minus}${' abc'[Number(power)]}${unit}\uE003` : m));
 }
 
@@ -77,7 +219,7 @@ const FACTOR = new RegExp(`(\\/?)(${TEX_NAME})(${TEX_POWER}?)`, 'gu');
 /** Replaces the units of a formula by their names, as text for `texToSpeech`. */
 export function sayTexUnits(tex: string): string {
   if (!/\\(?:mathrm|text|textrm|mathsf|operatorname)\{/.test(tex)) return tex;
-  return tidyMu(tex).replace(TEX_UNITS, (all: string, before: string, gap: string, units: string, at: number, whole: string) => {
+  return tidyMu(tex).replace(/\\mu\s*\\(mathrm|text|textrm|mathsf)\{\s*(?=(?:[smgLlMAJWVFCNS]|mol|Pa|eV|Hz)\s*\})/g, '\\$1{\\mu ').replace(TEX_UNITS, (all: string, before: string, gap: string, units: string, at: number, whole: string) => {
     const upright = units
       .replace(/\\(?:mathrm|text|textrm|mathsf|operatorname)\{((?:[^{}]|\{[^{}]*\})*)\}/g, '$1 ')
       .replace(new RegExp(TEX_SPACE, 'g'), (space) => (space === '/' ? '/' : ' '))

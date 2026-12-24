@@ -148,10 +148,13 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
       const over = beside ? 0 : 60;
       const side = !ruled ? 5 : beside ? -1.2 : 3;
       // The rules of a table are its edges; a figure's labels may stick out of the drawing
-      const all = ruled ? { ...art, x0: Math.max(art.x0 - over, Math.min(art.x0, text.x0)), x1: Math.min(art.x1 + over, Math.max(art.x1, text.x1)) } : union(art, text);
+      const names = f.kind === 'figure' && !algorithm ? axisNames(page, art, lines.filter((l) => !f.lines.includes(l)), drawings.filter((d) => !own.includes(d))) : [];
+      const all = ruled ? { ...art, x0: Math.max(art.x0 - over, Math.min(art.x0, text.x0)), x1: Math.min(art.x1 + over, Math.max(art.x1, text.x1)) } : names.reduce(union, union(art, text));
       const textAbove = lines.filter((l) => f.kind === 'figure' && l.role === 'body' && !f.lines.includes(l) && l.bottom < all.y1 + 4 && l.bottom > all.y1 - leading * 2 && l.x1 > all.x0 && l.x0 < all.x1);
-      const yTop = f.beside ? all.y1 : f.up ? Math.min(all.y1, ...textAbove.map((l) => l.bottom - 5)) : Math.min(all.y1, cap.y0 - (ruled ? 4 : 3));
-      const yBottom = f.beside ? all.y0 : f.up ? Math.max(all.y0, cap.y1 + 2.5) : all.y0;
+      // "Figure 4" in the corner of a page that holds nothing else
+      const isInCorner = f.kind === 'figure' && f.caption.length === 1 && /^\S+\s*\S+$/.test(f.caption[0].text) && cap.y0 < all.y1 && cap.y1 > all.y1 - 30;
+      const yTop = f.beside || isInCorner ? all.y1 : f.up ? Math.min(all.y1, ...textAbove.map((l) => l.bottom - 5)) : Math.min(all.y1, cap.y0 - (ruled ? 4 : 3));
+      const yBottom = f.beside || isInCorner ? all.y0 : f.up ? Math.max(all.y0, cap.y1 + 2.5) : all.y0;
       // Drawings often carry empty margins that reach a little into the next column
       const spill = (over: number) => f.col !== 0 && over > 0 && over < 60;
       const x0 = f.beside && cap.x0 < art.x0 ? Math.max(cap.x1 + 6, all.x0) : spill(c.x0 - all.x0) ? c.x0 : all.x0;
@@ -378,6 +381,30 @@ function withDrawnLabels(art: Rect, page: PdfPageText, lines: Line[], isBoundary
     }
   }
   return grown;
+}
+
+/** The names that run up or down beside a drawing's axes. They are no lines of text, so the drawing's box has to reach for them. */
+function axisNames(page: PdfPageText, art: Rect, others: Line[], drawings: Rect[]): Rect[] {
+  const names: (Rect & { text: string })[] = [];
+  for (const it of page.items) {
+    if (!it.rotated || !it.str.trim() || it.size > 20) continue;
+    const [left, right] = it.isDown ? [0.25, 0.8] : [0.8, 0.25];
+    const box = { x0: it.x - it.size * left, x1: it.x + it.size * right, y0: it.isDown ? it.y - it.width : it.y, y1: it.isDown ? it.y : it.y + it.width };
+    const name = names.find((n) => box.x0 < n.x1 && box.x1 > n.x0 && box.y0 < n.y1 + it.size && box.y1 > n.y0 - it.size);
+    if (name) Object.assign(name, union(name, box), { text: `${name.text} ${it.str}` });
+    else names.push({ ...box, text: it.str });
+  }
+  const away = (a: Rect, b: Rect) => Math.max(a.x0 - b.x1, b.x0 - a.x1, 0);
+  return names.filter((n) => {
+    // Not the stamp in the margin: "arXiv:2612.17017v1 [astro-ph.GA] 16 Dec 2026", "Downloaded from …"
+    if (/arxiv|download|https?:|www\.|doi\b/i.test(n.text) || away(n, art) > 30) return false;
+    // Beside the drawing a name keeps to its height; the names of columns stand on it
+    if (away(n, art) > 0 ? n.y0 < art.y0 - 15 || n.y1 > art.y1 + 15 : n.y0 > art.y1 + 15 || n.y1 < art.y0 - 15 || n.y1 - n.y0 > 150) return false;
+    if (others.some((l) => l.words > 0 && l.y > n.y0 && l.y < n.y1 && l.x1 > n.x0 && l.x0 < n.x1)) return false;
+    if (drawings.some((d) => d.y0 < n.y1 && d.y1 > n.y0 && away(n, d) < away(n, art))) return false;
+    const reach = union(n, art);
+    return !others.some((l) => l.words > 0 && l.y > n.y0 && l.y < n.y1 && l.x1 > reach.x0 + 1 && l.x0 < reach.x1 - 1 && (l.x1 < art.x0 + 2 || l.x0 > art.x1 - 2));
+  });
 }
 
 /** The drawing next to a narrow caption, with all of its panels */

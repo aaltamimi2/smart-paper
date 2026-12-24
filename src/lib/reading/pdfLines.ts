@@ -12,6 +12,8 @@ export interface PdfTextItem {
   /** The PDF's own font name, e.g. "CMMI10" or "NimbusRomNo9L-Medi" */
   font: string;
   rotated?: boolean;
+  /** Rotated text that runs down the page, as the name of an axis on the right often does */
+  isDown?: boolean;
 }
 
 /** The box of a drawn shape or image, y pointing up */

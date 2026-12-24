@@ -26,6 +26,18 @@ const said: [string, string][] = [
   ['weakly matched^1 H and^13 C pulses', 'weakly matched proton and carbon 13 pulses'],
   ['a 13C NMR spectrum with Ca$^{2+}$ and Zn2+', 'a carbon 13 NMR spectrum with calcium 2 plus and zinc 2 plus'],
   ['isomerization.^34 In the protein', 'isomerization. In the protein'],
+  // Raised units keep their power, however the paper sets them
+  ['It was 1.74 μm^2/s and 61 ± (18) Å^2 there.', 'It was 1.74 micrometers squared per second and 61 plus or minus (18) angstroms squared there.'],
+  ['The volume is 1$\\mu$m^3, or 50$\\mu$m^2/hr.', 'The volume is 1 micrometer cubed, or 50 micrometers squared per hour.'],
+  ['a disc (0.0707 cm^2) and 20 m^2 g^−1', 'a disc (0.0707 centimeters squared) and 20 meters squared per gram'],
+  ['at 1000 kJ mol^−1 nm^−2 and 2 kcal/mol·Å', 'at 1000 kilojoules per mole per nanometer squared and 2 kilocalories per mole per angstrom'],
+  ['held at 400 kJ/(mol$\\cdot$nm^2)', 'held at 400 kilojoules per mole per nanometer squared'],
+  ['150 cm$^2$ V$^{-1}$ s$^{-1}$ and 5 cells/mm^2', '150 centimeters squared per volt per second and 5 cells per millimeter squared'],
+  ['a band at 1650 cm^−1, in μm^2 or (s^−1)', 'a band at 1650 inverse centimeters, in micrometers squared or (per second)'],
+  ['D ≡ (∆x)^2/(2∆t) and V = (0.34nm)^3', 'D is equivalent to (delta x) squared over (2 delta t) and V equals (0.34 nanometers) cubed'],
+  // A mark after a unit or a bracket can still be a citation, and a slash a mutation
+  ['for 10 min^3 at 37 °C^12 in buffer (PBS)^3 with', 'for 10 minutes at 37 degrees Celsius in buffer (PBS) with'],
+  ['the mutant p.R1205L/C and a V-1 grade', 'the mutant p.R1205L/C and a V-1 grade'],
   // Citation marks
   ['in water.^4−11 The layer^12,13 grew', 'in water. The layer grew'],
   ['a value of 2.0^49 was', 'a value of 2.0 was'],
