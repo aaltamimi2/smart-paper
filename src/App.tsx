@@ -62,6 +62,13 @@ import {
   type ServerKeyStatus,
   type UserSettings,
 } from './types/paper';
+import { CallProvider, useCallHost } from './components/call/CallContext';
+import { CallButton } from './components/call/CallButton';
+import { CallPanel } from './components/call/CallPanel';
+import { CallSheet } from './components/call/CallSheet';
+import { forgetHeldCalls } from './lib/call/callStore';
+import type { NoteToSave } from './lib/call/CallSession';
+import { noteHere } from './lib/reader/notes';
 import { VoiceNoteButton, VoiceNoteStrip } from './components/annotate/VoiceNote';
 import type { WayBack } from './components/playbar/PlayBar';
 import { SettingsModal } from './components/SettingsModal';
@@ -159,6 +166,9 @@ const PREPARE_LENGTH_MS = 60_000;
 const DOWNLOAD_NEXT_MS = 15 * 60_000;
 /** After this many failed downloads something else is wrong, so no more are tried. */
 const MAX_FAILED_DOWNLOADS = 3;
+/** ElevenLabs voices that the AI speaks with in calls: Sarah, or George where Sarah reads the papers */
+const CALL_VOICE = 'EXAVITQu4vr4xnSDxMaL';
+const OTHER_CALL_VOICE = 'JBFqnCBsd6RMkjVDRZzb';
 
 /** How long the first screen has the connection to itself, for its pictures and articles */
 const LATER_PARTS_MS = 1500;
@@ -914,14 +924,39 @@ export function App() {
     setErrorMessage('That change to your project could not be saved. Check your connection and try again.')
   );
 
-  // Kept here, above the reading screen, because the play bar and the page both show it
+  // Kept here, above the reading screen, because the play bar, the page and calls all use it
   const [wayBack, setWayBack] = useState<WayBack | null>(null);
   const notebook = useNotebook(
     activePaper?.id ?? '',
     Boolean(user) && papers.some((p) => p.id === activePaper?.id)
   );
+  const conversation = useMemo(() => ({ ...notebook, exchanges: notebook.conversation }), [notebook]);
+  const saveSpokenNote = async ({ id = crypto.randomUUID(), spot, ...written }: NoteToSave, callId: string) => {
+    if (!activePaper) return null;
+    await notebook.save({ ...noteHere(activePaper, spot), ...written, id, via: 'call', callId });
+    return id;
+  };
+  const call = useCallHost({
+    paper: activePaper,
+    player,
+    notebook,
+    papers,
+    pictures,
+    headers: voiceKeys,
+    // The reader and the AI should not sound the same
+    voiceId: settings.elevenLabsVoiceId === CALL_VOICE ? OTHER_CALL_VOICE : CALL_VOICE,
+    isReady: Boolean(settings.openrouterApiKey || serverKeys.openrouter),
+    saveNote: saveSpokenNote,
+  });
+
   const annotations = useAnnotations({ paper: route.screen === 'read' ? activePaper : null, notebook, player, voiceKeys });
-  const voiceNote = annotations.enabled
+  // Drawn in the play bar, and in the video view's own controls when it fills a phone's screen
+  const callControls = {
+    button: <CallButton className="pb-tool" />,
+    live: call.active || call.problem ? <CallPanel /> : undefined,
+  };
+  // One of the two holds the microphone
+  const voiceNote = annotations.enabled && !call.active
     ? {
         button: <VoiceNoteButton annotations={annotations} />,
         live: annotations.recording && <VoiceNoteStrip annotations={annotations} recording={annotations.recording} />,
@@ -1147,6 +1182,7 @@ export function App() {
     forgetUpNext();
     forgetFeed();
     forgetTopics();
+    forgetHeldCalls();
     go({ screen: 'home' });
     void Promise.all([forgetHeldPictures(), forgetKeptNotes(), forgetPaperTexts()]).then(signOutUser);
   }, []);
@@ -1185,6 +1221,7 @@ export function App() {
       <ProjectsContext.Provider value={projects}>
       <NowPlayingContext.Provider value={nowPlaying}>
         <QueueContext.Provider value={queueValue}>
+        <CallProvider value={call}>
         <div className="app-shell">
           {isPreview && (
             <div className="preview-banner" role="status">
@@ -1208,6 +1245,9 @@ export function App() {
               isAdding ||
               adding.some((p) => !p.failed) ||
               Boolean(annotations.recording) ||
+              call.active ||
+              // The AI is still checking something from a call
+              notebook.calls.some((c) => c.findings.some((f) => f.status === 'working')) ||
               Boolean(player?.getSnapshot().isPlaying) ||
               // Still on its way to the library
               Boolean(user && activePaper && !activePaper.isSample && !papers.some((p) => p.id === activePaper.id))
@@ -1223,7 +1263,7 @@ export function App() {
                 player={player}
                 annotations={annotations}
                 notebook={notebook}
-                extras={[voiceNote]}
+                extras={[callControls, voiceNote]}
                 showAt={route.at}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
                 onAway={setWayBack}
@@ -1244,10 +1284,16 @@ export function App() {
                 onChangePlaybackRate={(rate) => updateSettings({ playbackRate: rate })}
                 onOpenSettings={() => setSettingsOpen(true)}
                 chat={{
-                  notebook,
-                  onAsk: handleAskQuestion,
+                  notebook: conversation,
+                  onAsk: async (question, askedAt) => {
+                    if (!call.session) return handleAskQuestion(question, askedAt);
+                    call.session.type(question, askedAt);
+                    return null;
+                  },
+                  onOpenExchange: (e) => (e.findingId ? call.show(e.findingId) : undefined),
                   onShow: (at) => go({ screen: 'read', paperId: activePaper.id, at }, { replace: true }),
                 }}
+                call={callControls}
                 voiceNote={voiceNote}
               />
             </ReadingWorkspace>
@@ -1332,6 +1378,19 @@ export function App() {
           )}
           {!isReading && !isPreview && <DropAnywhere disabled={isAdding} onUploadFile={uploadFile} />}
 
+          {!isReading && (call.active || call.problem) && (
+            <div className="call-floating">
+              <CallPanel />
+            </div>
+          )}
+          <CallSheet
+            calls={notebook.calls}
+            onOpenSource={({ paperId, at, url }) => {
+              if (url) window.open(url, '_blank', 'noopener');
+              else if (paperId) go({ screen: 'read', paperId, at });
+              if (!url) call.show(null);
+            }}
+          />
           {finishedPaper && (
             <FinishSheet
               paper={finishedPaper}
@@ -1373,6 +1432,7 @@ export function App() {
             />
           )}
         </div>
+        </CallProvider>
         </QueueContext.Provider>
       </NowPlayingContext.Provider>
       </ProjectsContext.Provider>
