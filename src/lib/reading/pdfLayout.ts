@@ -4,7 +4,7 @@ import { mergeEquations } from './pdfEquations.ts';
 import { findFloats } from './pdfFloats.ts';
 import { markAffiliations, markFrontMatter } from './pdfFront.ts';
 import { headingStyle, markContentsRuns, markHeadings } from './pdfHeadings.ts';
-import { markJournalFurniture, markSecondPage, openingPage } from './pdfJournal.ts';
+import { markJournalFurniture, markSecondPage, openingPage, withoutMastheads } from './pdfJournal.ts';
 import { BACK_MATTER, buildLines, countWords, EQ_NUMBER, extent, type Float, type Line, makeLine, NAMED_HEADING, NUMBERED_HEADING, type PdfGraphic, type PdfPageText, type PdfTextItem, type Rect, type Role, startsWithMark, toBox, union } from './pdfLines.ts';
 import { markReferences, readReferences } from './pdfReferences.ts';
 import { splitRunIns } from './pdfRunIn.ts';
@@ -47,7 +47,8 @@ function cellsOf(table: ReadingBlock, pages: PdfPageText[]): ReadingBlock['cells
   return (page && table.box && readPdfTable(page, table.box, (items) => lineText(makeLine(items, page)).display)) || null;
 }
 
-function* analyse(pages: PdfPageText[]) {
+function* analyse(printed: PdfPageText[]) {
+  const pages = withoutMastheads(printed);
   const pageLines: Line[][] = [];
   for (const page of pages) {
     pageLines.push(buildLines(page));
@@ -96,10 +97,14 @@ function* analyse(pages: PdfPageText[]) {
     yield;
   }
 
+  joinFacingPages(floats, pages);
+
   // A paragraph line that begins "Table 1." repeats a label that has its own caption elsewhere
   const isLikeText = (f: Float) => f.caption[0].font === bodyFont && Math.abs(f.caption[0].size - bodySize) < 0.6;
   for (const f of floats.filter((q) => q.label && (!q.box || isLikeText(q)))) {
-    if (!floats.some((o) => o !== f && o.label === f.label && o.box && (!f.box || !isLikeText(o)))) continue;
+    // A video is named in a list, without a still from it
+    const isListed = /^Video/.test(f.label) && !f.box;
+    if (!isListed && !floats.some((o) => o !== f && o.label === f.label && o.box && (!f.box || !isLikeText(o)))) continue;
     [...f.caption, ...f.lines].forEach((l) => (l.role = 'body'));
     floats.splice(floats.indexOf(f), 1);
   }
@@ -119,6 +124,27 @@ function* analyse(pages: PdfPageText[]) {
   markHeadings(ordered, bodySize, pageColumns);
 
   return { pageLines, ordered, floats, pageColumns, bodySize, title, authors, opening };
+}
+
+/** A figure that fills its page can have its caption at the top of the next one. */
+function joinFacingPages(floats: Float[], pages: PdfPageText[]): void {
+  for (const f of floats.filter((q) => q.kind === 'figure' && q.label && !(q.box && q.up) && !q.beside)) {
+    const page = pages.find((p) => p.pageNumber === f.page);
+    const before = floats.filter((o) => o.page === f.page - 1);
+    const [picture] = before;
+    if (!page || f.caption[0].y < page.height * 0.8 || before.length !== 1 || (picture.label && (picture.label !== f.label || !/\bnext page\b/i.test(picture.caption.map((l) => l.text).join(' ')))) || picture.kind !== 'figure' || !picture.box || picture.box[3] < 0.35) continue;
+    // What stands under the caption was not its figure: a table, or the first words of the text
+    if (f.box && f.lines.length > 5) {
+      const table: Float = { kind: 'table', label: '', page: f.page, caption: [], lines: f.lines, col: f.col, box: f.box };
+      table.lines.forEach((l) => (l.float = table));
+      floats.push(table);
+    } else f.lines.forEach((l) => (l.role = 'body'));
+    Object.assign(f, { box: picture.box, page: picture.page, lines: picture.lines, up: true });
+    picture.lines.forEach((l) => (l.float = f));
+    // "Legend on next page."
+    picture.caption.forEach((l) => (l.role = 'margin'));
+    floats.splice(floats.indexOf(picture), 1);
+  }
 }
 
 /** A box beside the text of the first page, such as "Significance", would cut a paragraph in two. */

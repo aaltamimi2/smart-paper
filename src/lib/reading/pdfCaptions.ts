@@ -1,8 +1,8 @@
 import { type Column, looksLikeHeading } from './pdfColumns.ts';
-import { BOLD_FONT, type Float, isSentenceEnd, type Line, makeLine, type PdfPageText } from './pdfLines.ts';
+import { BOLD_FONT, type Float, isSentenceEnd, type Line, makeLine, type PdfGraphic, type PdfPageText } from './pdfLines.ts';
 
 /** "Figure 2.", "Fig 2", "TABLE II", "Appendix 3—figure 1.", "Figure 2—figure supplement 1." */
-const CAPTION = /^(?!Appendix \d+\s?[—–-]\s?(?:figure|table)\s*\d+[a-zA-Z](?:\s|$))(Figure|Fig\.?|FIGURE|FIG\.?|Table|TABLE|Tab\.|Algorithm|Scheme|SCHEME|Chart|CHART|Listing|Extended Data (?:Fig\.?|Table)|(?:Supplementary|Supporting|SI|ESI) (?:Figure|Fig\.?|Table)|Appendix \d+\s?[—–-]\s?(?:figure|table)|Author response (?:image|table))\s*((?:S|[A-Z]\.?)?\d+(?:\.\d+)*[a-zA-Z]?|[IVXL]+)((?:\s?[—–-]\s?figure supplement \d+)?)\s*([:.|)]|[–—](?=\s|\p{Lu}\p{Ll}|$)|\s|$)/u;
+const CAPTION = /^(?!Appendix \d+\s?[—–-]\s?(?:figure|table)\s*\d+[a-zA-Z](?:\s|$))(Figure|Fig\.?|FIGURE|FIG\.?|Table|TABLE|Tab\.|Algorithm|Scheme|SCHEME|Chart|CHART|Listing|Video|Extended Data (?:Fig\.?|Table)|(?:Supplementary|Supporting|SI|ESI) (?:Figure|Fig\.?|Table)|Appendix \d+\s?[—–-]\s?(?:figure|table)|Author response (?:image|table))\s*((?:S|EV|[A-Z]\.?)?\d+(?:\.\d+)*[a-zA-Z]?|[IVXL]+)((?:\s?[—–-]\s?figure supplement \d+)?)\s*([:.|)]|[–—](?=\s|\p{Lu}\p{Ll}|$)|\s|$)/u;
 
 /** "Figure 1 shows the contour lines …" and "Fig. 2 A shows …" are sentences, however their first words are printed */
 const SAYS = /^(?:[A-Z](?:\s?[,–-]\s?[A-Z]|,? and [A-Z])*,? )?(?:shows?|is|are|was|were|has|have|and|also|illustrates?|depicts?|presents?|displays?|compares?|plots?|summari[sz]es?|lists?|gives?|demonstrates?|reports?|contains?|provides?|indicates?|reveals?|suggests?)\b/;
@@ -77,7 +77,7 @@ function openCaption(start: Line, lines: Line[], columns: Column[], bodySize: nu
   if (!isBold && lineAbove(start, lines, Math.min(leading, start.size * 1.35) * 1.12)) return null;
 
   const isTable = /tab(?:le|\.)/i.test(name);
-  const word = /^(?:Algorithm|Chart|Listing|Appendix|Author)/.test(name) ? name : /^(?:scheme|chart)/i.test(name) ? name[0] + name.slice(1).toLowerCase() : isTable ? 'Table' : 'Figure';
+  const word = /^(?:Algorithm|Chart|Listing|Video|Appendix|Author)/.test(name) ? name : /^(?:scheme|chart)/i.test(name) ? name[0] + name.slice(1).toLowerCase() : isTable ? 'Table' : 'Figure';
   // The paper itself can have a figure of the same number
   const series = /^S/.test(number) ? '' : /^(supp|e?si\b)/i.test(name) ? 'S' : /^extended/i.test(name) ? 'E' : '';
   const label = `${word.replace(/\s?[—–-]\s?/, '—')} ${series}${number}${supplement.replace(/^\s?[—–-]\s?/, '—')}`;
@@ -152,7 +152,9 @@ export function findCaptions(lines: Line[], page: PdfPageText, columns: Column[]
     let previous: Line | null = null;
     for (const l of byTop.slice(top)) {
       if (col !== 0 && l.col !== col) continue;
-      if (previous && (previous.y - l.y > last.size * (isLikeText ? 1.75 : 1.6) || !isSame(l) || FURNITURE.test(l.text) || CAPTION.test(l.text))) break;
+      // A word in italics can change the size of its line a little, in the middle of a sentence
+      const isGoingOn = !isSentenceEnd(last.text) && l.font === last.font && Math.abs(l.size - last.size) < 0.6;
+      if (previous && (previous.y - l.y > last.size * (isLikeText ? 1.75 : 1.6) || !(isSame(l) || isGoingOn) || FURNITURE.test(l.text) || CAPTION.test(l.text))) break;
       f.caption.push(l);
       taken.add(l);
       Object.assign(l, { role: 'caption', float: f });
@@ -172,6 +174,11 @@ export function findCaptions(lines: Line[], page: PdfPageText, columns: Column[]
     return isAtTop && (beside.length > 1 || !isSentenceEnd(last.text)) ? beside : [];
   }
 
+  /** A tint can be drawn in stripes, and the thin ones look like rules. */
+  function isStripe(g: PdfGraphic): boolean {
+    return page.graphics.some((o) => o.y1 - o.y0 >= 3 && Math.abs(o.x0 - g.x0) < 1 && Math.abs(o.x1 - g.x1) < 1 && (Math.abs(o.y0 - g.y1) < 0.2 || Math.abs(o.y1 - g.y0) < 0.2));
+  }
+
   /** The caption runs until a gap, a second change of type or a new caption. */
   function continueCaption(f: Float, isAlone: boolean): void {
     const [start] = f.caption;
@@ -183,22 +190,24 @@ export function findCaptions(lines: Line[], page: PdfPageText, columns: Column[]
     let mayChange = isAlone || last.bold;
     // Manuscripts are often set with wide line spacing, captions included
     let gapLimit = Math.max(size * (isAlone ? 1.9 : 1.62), Math.min(leading * 1.08, size * 2.2), / continued\.?$/.test(start.text) ? size * 2.9 : 0);
+    // "Figure 2. Slow drops on glass." in a font of its own, a little apart from the text in the same small print
+    const isTitled = (l: Line) => l.font !== start.font && isSentenceEnd(start.text) && !isRunningText(l) && Math.abs(l.size - start.size) < 0.2 && Math.abs(l.x0 - x0) < 2;
     for (const l of byTop) {
       if (f.caption.includes(l) || taken.has(l) || l.y >= last.y - Math.min(size, l.size) * 0.6) continue;
-      if (l.x1 <= x0 + 2 || l.x0 >= Math.max(right, x0 + 60) - 2 || (l.col !== f.col && f.col !== 0 && !(last === start && l.col === 0 && (isAlone || (l.font === start.font && Math.abs(l.x0 - x0) < 2))))) continue;
+      if (l.x1 <= x0 + 2 || l.x0 >= Math.max(right, x0 + 60) - 2 || (l.col !== f.col && f.col !== 0 && !(last === start && l.col === 0 && (isAlone || ((l.font === start.font || isTitled(l)) && Math.abs(l.x0 - x0) < 2))))) continue;
       // The pieces of a formula are gathered afterwards
       if (l.size < size * 0.85 && l.words < 2 && last !== start && last.y - l.y < size * 0.85) continue;
       if (l.words === 0 && l.x0 > x0 + size && l.x1 - l.x0 < size * 6 && !/\p{L}{3}/u.test(l.text)) continue;
       const gap = last.y - l.y;
       const isFirst = last === start && isAlone;
       const isFull = rowEnd(last, lines) > right - size * 4;
-      if (gap > gapLimit * (isFull && l.font === last.font ? 1.35 : 1)) break;
+      if (gap > gapLimit * (isFull && l.font === last.font ? 1.35 : 1) && !(last === start && isTitled(l) && gap < size * 2.1)) break;
       // "… in Supplementary / Figure S4. (C) …" goes on with the sentence
       if (CAPTION.test(l.text) && (isFirst || isSentenceEnd(last.text) || (!isFull && !BREAKS_OFF.test(last.text)))) break;
       const turns = mayChange && (isFirst || !l.bold);
       const largest = Math.max(...l.items.map((it) => it.size));
       if (Math.abs(l.size - size) > size * 0.08 && Math.abs(largest - size) > size * 0.02 && !(turns && l.size > size * 0.7 && l.size < size * 1.45)) break;
-      if (page.graphics.some((g) => g.y1 - g.y0 < 3 && g.x1 - g.x0 > 70 && g.y0 < last.y && g.y0 > l.y + l.size * 0.4 && g.x0 < l.x1 && g.x1 > l.x0)) break;
+      if (page.graphics.some((g) => g.y1 - g.y0 < 3 && !isStripe(g) && g.x1 - g.x0 > 70 && g.y0 < last.y && g.y0 > l.y + l.size * 0.4 && g.x0 < l.x1 && g.x1 > l.x0)) break;
       // "TABLE I." can stand in the middle, over a caption as wide as the page
       const isCentred = isFirst && l.x1 > start.x1 && Math.abs(start.x0 + start.x1 - columns[start.col].x0 - columns[start.col].x1) < size * 6;
       if (last === start && l.x0 < x0 - size * 1.6 && !isCentred) break;

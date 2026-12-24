@@ -32,7 +32,9 @@ function chain(lines: Line[], entries: Entry[], from: Entry): Entry[] {
   const out = [from];
   for (;;) {
     const last = out[out.length - 1];
-    const next = entries.find((e) => e.kind === from.kind && e.at > last.at && e.n > last.n && e.n <= last.n + 3 && e.at - last.at < 40 * (e.n - last.n) && Math.abs(lines[e.at].size - lines[from.at].size) < 0.6);
+    // Entries that were added later can be a little larger or smaller than the others
+    const isAlike = (e: Entry) => Math.abs(lines[e.at].size - lines[from.at].size) < (e.kind === 'square' && Math.abs(lines[e.at].x0 - lines[last.at].x0) < 2 ? 1.6 : 0.6);
+    const next = entries.find((e) => e.kind === from.kind && e.at > last.at && e.n > last.n && e.n <= last.n + 3 && e.at - last.at < 40 * (e.n - last.n) && isAlike(e));
     if (!next) return out;
     // The next number can also stand a few lines further, where columns are read out of order
     const exact = entries.find((e) => e.kind === from.kind && e.at > last.at && e.n === last.n + 1 && e.at - last.at < 40);

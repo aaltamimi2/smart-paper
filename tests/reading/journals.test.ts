@@ -355,3 +355,80 @@ test('a section that opens with a panel of a figure is text, not a caption', () 
   assert.ok(figures[0].box);
   assert.ok(of(doc, 'prose').some((b) => /Fig\. 2 A shows how the drops/.test(b.text)));
 });
+
+const twoColumns = (pageNumber: number) => page([...column(half(55), 60, 740), ...column(half(55), 310, 740)], pageNumber);
+
+test('a caption that goes on overleaf keeps the line that a word in another type makes a little larger', () => {
+  const doc = readPdfLayout([page(body(50, 60, 740)), page([
+    ...column(['Figure 1. Slow drops on glass. (A) Drops as seen from above, with the lamp', 'beside them. (B) The same drops after a day in water, together with some'], 60, 80, 9),
+  ], 2, [image(60, 120, 500, 700)]), page([
+    ...column(['drops from a jar of honey that had stood in the sun beside a glass of old'], 60, 740, 9), item('Mel', 60, 728, 9.5), item('(right), and the glass alone (left).', 78, 728, 9.5), ...body(40, 60, 690),
+  ], 3)]);
+  const [figure] = of(doc, 'figure');
+  assert.match(figure.text, /a glass of old Mel \(right\), and the glass alone \(left\)\.$/);
+});
+
+test('the last references are left out too when they are printed larger than the others', () => {
+  const entry = (n: number, y: number, size: number) => column([`[${n}] A. Example and B. Sample, Slow drops on wet glass, J. Slow Water`, `${n}, 100 (200${n}).`], 60, y, size);
+  const list = Array.from({ length: 8 }, (_, i) => entry(i + 1, 700 - i * 34, 11)).flat();
+  const doc = readPdfLayout([page(column(Array.from({ length: 45 }, () => long.slice(0, 80)), 60, 740, 12)), page([item('References', 60, 730, 12, 'Body-Bold'), ...list, ...entry(9, 420, 12), ...entry(10, 380, 12)], 2)]);
+  assert.equal(doc.references.length, 10);
+  assert.doesNotMatch(doc.blocks.map((b) => b.text).join('\n'), /Example and B\. Sample/);
+});
+
+test("a journal's logo at the top of every page is no part of the figure under it", () => {
+  const logo = [40, 50, 60, 70].map((x): PdfGraphic => ({ x0: x, y0: 749, x1: x + 8, y1: 761, image: false }));
+  const plain = (n: number) => ({ ...twoColumns(n), graphics: logo });
+  const doc = readPdfLayout([plain(1), page([...column(['Figure 1. Slow drops on glass, as seen from above, and the lamp.'], 60, 480, 8), ...column(half(33), 60, 440), ...column(half(33), 310, 440)], 2, [...logo, image(55, 500, 540, 742)]), plain(3), plain(4)]);
+  const [figure] = of(doc, 'figure');
+  assert.equal(figure.label, 'Figure 1');
+  assert.ok((1 - figure.box![1]) * 792 < 748);
+});
+
+test('a figure that fills its page gets the caption at the top of the next one, which stands on a tint', () => {
+  const tint = (y0: number, y1: number): PdfGraphic => ({ x0: 54, y0, x1: 550, y1, image: false });
+  const title = item('Figure 1. Slow drops come to rest on glass.', 60, 700, 7, 'Title-Regular');
+  const text = column(['(A) Drops as seen from above, with the lamp beside them and the glass below, on the first day of the study. (B) The same drops after a day.', 'Mean of three days. The lamp was put out before the last reading was made.'], 60, 686, 7);
+  const doc = readPdfLayout([twoColumns(1), page([], 2, [image(60, 80, 550, 710)]), page([
+    title, ...text, ...column(half(45), 60, 640), ...column(half(45), 310, 640),
+  ], 3, [tint(670, 710), tint(694, 698), tint(693.5, 694), tint(670, 693.5)]), twoColumns(4)]);
+  const figures = of(doc, 'figure');
+  assert.deepEqual(figures.map((f) => [f.label, f.page]), [['Figure 1', 2]]);
+  assert.match(figures[0].text, /come to rest on glass\. \(A\) Drops.*last reading was made\.$/);
+  assert.ok(figures[0].box![3] > 0.7);
+});
+
+test('a narrow caption keeps its figure when the numbers of an axis stand between them', () => {
+  const caption = column(['Fig. 1 | Slow drops on wet', 'glass. The size of a drop', 'after each hour of a day in', 'warm water, with the lamp', 'beside the glass.'], 60, 730, 8);
+  const doc = readPdfLayout([twoColumns(1), page([
+    ...caption, ...[0, 20, 40, 60].map((n, i) => item(String(n), 205, 600 + i * 35, 8)), ...column(half(40), 60, 560), ...column(half(40), 310, 560),
+  ], 2, [image(232, 590, 550, 735)]), twoColumns(3)]);
+  const figures = of(doc, 'figure');
+  assert.deepEqual(figures.map((f) => f.label), ['Figure 1']);
+  assert.ok(figures[0].box![2] * 612 > 310);
+});
+
+test('labels set in wide letters are read as one word', async () => {
+  const text = [['F I G U R E 1', 60, 400], ['Slow drops.', 130, 400], ['T A B L E 2', 60, 200], ['A B C', 60, 100]] as const;
+  const sheet = {
+    pageNumber: 1,
+    view: [0, 0, 612, 792],
+    getViewport: () => ({ width: 612, height: 792 }),
+    getTextContent: async () => ({ items: text.map(([str, x, y]) => ({ str, transform: [10, 0, 0, 10, x, y], width: str.length * 4.5, height: 10, fontName: 'F1', hasEOL: false })), styles: {} }),
+    getOperatorList: async () => ({ fnArray: [], argsArray: [] }),
+    commonObjs: { get: () => ({ name: 'ABCDEF+Body-Regular' }), has: () => true },
+    objs: { get: () => null, has: () => false },
+  };
+  const read = await readPageItems(sheet as unknown as Parameters<typeof readPageItems>[0], {});
+  assert.deepEqual(read.items.map((it) => it.str), ['FIGURE 1', 'Slow drops.', 'TABLE 2', 'A B C']);
+});
+
+test('the line across the page above a figure is no part of its picture', () => {
+  const line = (y: number): PdfGraphic => ({ x0: 40, y0: y, x1: 575, y1: y + 0.5, image: false });
+  const doc = readPdfLayout([twoColumns(1), page([
+    ...column(half(30), 60, 740), ...column(['Figure 1. Slow drops on glass, as seen from above, and the', 'lamp beside them.'], 310, 480, 8), ...column(half(18), 310, 440), ...column(half(18), 60, 370),
+  ], 2, [line(706), image(330, 500, 540, 700)]), twoColumns(3)]);
+  const [figure] = of(doc, 'figure');
+  assert.equal(figure.label, 'Figure 1');
+  assert.ok(figure.box![0] * 612 > 300);
+});
