@@ -42,7 +42,7 @@ const current = new AsyncLocalStorage();
  *   `fishSpeaks`: whether that can be Fish
  * - `outside(url, options)`: answers any other address, or nothing for an archive without papers
  * - `settings`: more settings of the worker, such as where notes go
- * - `refuses(request, pathname)`: true makes the app's own server fail that request
+ * - `refuses(request, pathname)`: true, or a promise of it, makes the app's own server fail that request
  *
  * And what reached the server: `savedSpots`, how often a reading spot was sent, `asked`, the messages to the AI, and
  * `recorded`, the passages that a recorded voice was asked to read, as pairs of the service and the text, and
@@ -94,7 +94,7 @@ export async function startServer() {
       for await (const chunk of req) body.push(chunk);
       const services = servicesOf.get(readerOf(req.headers.cookie));
       if (!services) return res.writeHead(401, { 'content-type': 'application/json' }).end('{"error":"This request is from no test."}');
-      if (services.refuses(req, url.pathname)) return res.writeHead(500, { 'content-type': 'application/json' }).end('{}');
+      if (await services.refuses(req, url.pathname)) return res.writeHead(500, { 'content-type': 'application/json' }).end('{}');
       if (req.method === 'PATCH' && url.pathname.endsWith('/progress')) services.savedSpots++;
       const env = {
         ...storage,

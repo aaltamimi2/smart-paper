@@ -469,19 +469,18 @@ export function onSpotSaved(paperId: string, fn: OnSpotSaved): Unsubscribe {
   return () => listeners.delete(fn);
 }
 
-/** Places that did not reach the library, by paper. They are sent again until they do. */
+/**
+ * The last place in each paper that the library has not answered to, those under way included: a page that closes
+ * never hears that a save failed. They are sent again until there is an answer.
+ */
 const unsentSpots = new Map<string, ReadingPosition>();
-/** The time of the last place sent for each paper. An older one that failed is not worth another try. */
-const lastSpotAt = new Map<string, number>();
 let retryAfterMs = FIRST_RETRY_MS;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
 function sendAgain(): void {
   clearTimeout(retryTimer);
   retryTimer = undefined;
-  const spots = [...unsentSpots];
-  unsentSpots.clear();
-  for (const [paperId, position] of spots) void updatePaperProgress(paperId, position);
+  for (const [paperId, position] of unsentSpots) void sendSpot(paperId, position);
   if (cachedPapersOwner) void sendUnsentChanges(cachedPapersOwner);
 }
 
@@ -504,10 +503,7 @@ export async function loadPosition(paperId: string): Promise<unknown> {
 }
 
 /** Saves the reader's place. One that doesn't get through is sent again by itself. */
-export async function updatePaperProgress(
-  paperId: string,
-  position: ReadingPosition
-): Promise<void> {
+export function updatePaperProgress(paperId: string, position: ReadingPosition): Promise<void> {
   if (cachedPapersOwner) {
     emitPapers(
       cachedPapersOwner,
@@ -518,7 +514,12 @@ export async function updatePaperProgress(
       )
     );
   }
-  lastSpotAt.set(paperId, position.at);
+  unsentSpots.set(paperId, position);
+  return sendSpot(paperId, position);
+}
+
+async function sendSpot(paperId: string, position: ReadingPosition): Promise<void> {
+  const isLast = () => unsentSpots.get(paperId) === position;
   try {
     const answer = await apiJson<KeptPosition>(`/api/papers/${encodeURIComponent(paperId)}/progress`, {
       method: 'PATCH',
@@ -527,14 +528,14 @@ export async function updatePaperProgress(
       keepalive: true,
     });
     retryAfterMs = FIRST_RETRY_MS;
+    if (isLast()) unsentSpots.delete(paperId);
     if (answer.kept !== false) markSent(paperId, position.at, answer.at);
     for (const fn of spotListeners.get(paperId) ?? []) fn(position.at, answer);
   } catch (err) {
     const { status } = err as { status?: number };
-    const isRefused = status === 400 || status === 404;
-    if (isRefused || lastSpotAt.get(paperId) !== position.at) return;
-    unsentSpots.set(paperId, position);
-    sendAgainLater();
+    if (!isLast()) return;
+    if (status === 400 || status === 404) unsentSpots.delete(paperId);
+    else sendAgainLater();
   }
 }
 
