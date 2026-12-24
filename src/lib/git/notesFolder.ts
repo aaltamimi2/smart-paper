@@ -3,6 +3,7 @@
  * looking things up. The same notes always give the same files, so nothing changed means no commit.
  */
 
+import { paperSlug, slug, sourceLine as kindOf } from '../paperName.ts';
 import { FETCH_FILE, FETCH_SCRIPT } from './fetchScript.ts';
 
 /** Where in a paper something was said or marked. */
@@ -115,17 +116,6 @@ const KIND_NAMES: Record<NoteConversation['kind'], string> = {
   call: 'Call while listening',
 };
 
-export function slug(text: string, fallback: string): string {
-  const words = text
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .slice(0, 60)
-    .replace(/^-+|-+$/g, '');
-  return words || fallback;
-}
-
 /** UTC, so that every device writes the same text. */
 const minute = (at: number) => `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 const day = (at: number) => new Date(at).toISOString().slice(0, 10);
@@ -214,7 +204,7 @@ const byTime = <T extends { id: string }>(at: (item: T) => number) => (a: T, b: 
 export function notesFolder(project: ProjectNotes): FolderFiles {
   const files: FolderFiles = {};
   const papers = [...project.papers].sort((a, b) => (a.id < b.id ? -1 : 1));
-  const paperNames = uniqueNames(papers, (p) => slug(p.title, 'paper'));
+  const paperNames = uniqueNames(papers, (p) => paperSlug(p.title));
   const paperFiles = new Map(papers.map((p) => [p.id, `papers/${paperNames.get(p)}.md`]));
   const paperTitles = new Map(papers.map((p) => [p.id, p.title]));
   const { marks } = project;
@@ -301,7 +291,7 @@ export function notesFolder(project: ProjectNotes): FolderFiles {
     const lines = [`# ${plain(paper.title)}`, ''];
     if (paper.authors) lines.push(`- Authors: ${plain(paper.authors)}`);
     if (paper.venue) lines.push(`- Venue: ${plain(paper.venue)}`);
-    lines.push(link ? `- Source: <${link}>` : `- Source: ${plain(paper.sourceRef)}`);
+    lines.push(link ? `- Source: <${link}>` : `- Source: ${kindOf(paper)}, added by the reader`);
     const pdf = pdfs.get(paper.id);
     lines.push(pdf ? `- PDF: ${code(`../${pdf.file}`)}, once downloaded (see the README)` : '- PDF: not kept by the app');
     lines.push(`- ID: ${code(paper.id)}`, '', '## Notes and highlights', '');

@@ -1072,7 +1072,12 @@ test('notes go to a folder per project by themselves, and a deleted project is t
     assert.equal((await call(`/api/papers/${paper.id}/original`, 'PUT', pdf)).status, 200);
     const { token } = (await call('/api/preview-links', 'POST', { scope: 'library' })).data.link;
     const original = (key) => worker(new Request(`https://smart-paper-preview.pages.dev/preview-api/${key}/papers/${paper.id}/original`), env);
-    assert.equal(await (await original(token)).text(), '%PDF-1.7 mine');
+    const download = await original(token);
+    assert.equal(await download.text(), '%PDF-1.7 mine');
+    assert.equal(download.headers.get('content-disposition'), 'attachment; filename="a-paper.pdf"');
+    const listed = await worker(new Request(`https://smart-paper-preview.pages.dev/preview-api/${token}/papers`), env);
+    assert.deepEqual((await listed.json()).papers.map((p) => p.sourceRef), ['a-paper.pdf'], 'agents see what the paper is, not a.pdf');
+    assert.ok(!JSON.stringify(hub.read(REPO)).includes('a.pdf'), 'nor in the notes folder');
     assert.notEqual((await original('x'.repeat(token.length))).status, 200);
 
     // What fails is shown, and tried again later
