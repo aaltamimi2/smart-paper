@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { browserTest, browserTests, makePdf, until } from './support/app.js';
+import { browserTest, browserTests, makePdf, makePdfWithoutFonts, until } from './support/app.js';
 import { madeUpArxiv } from './support/archive.js';
 
 const WORD_FILE = path.join(import.meta.dirname, 'files/sample.docx');
@@ -38,6 +38,28 @@ browserTests('Adding a paper', () => {
       assert.equal(paper.title, 'A tiny made-up paper');
     });
   }
+
+  browserTest('from a PDF without its fonts, whose table still shows its numbers', async (reader) => {
+    const page = await (await reader.device({ desktop: true })).visit();
+    await openAddSheet(page);
+    await page.setInputFiles('#paper-file-input', { name: 'fontless.pdf', mimeType: 'application/pdf', buffer: makePdfWithoutFonts() });
+    const paper = await assertListens(reader, page, 'Times for the drops');
+    const { assetKey } = paper.segments.find((s) => s.type === 'table');
+    const { assets } = await reader.api(`papers/${paper.id}/assets`);
+    const { dataUrl } = assets[assetKey];
+    // Dark points in the row of "One 11.7 22.5 113.8", between the second rule and the last
+    const ink = await page.evaluate(async (src) => {
+      const picture = new Image();
+      picture.src = src;
+      await picture.decode();
+      const canvas = Object.assign(document.createElement('canvas'), { width: picture.width, height: picture.height });
+      const pen = canvas.getContext('2d');
+      pen.drawImage(picture, 0, 0);
+      const { data } = pen.getImageData(0, Math.round(picture.height * 0.36), picture.width, Math.round(picture.height * 0.5));
+      return data.filter((value, i) => i % 4 === 0 && value < 100).length;
+    }, dataUrl);
+    assert(ink > 200, `the letters are missing from the picture (${ink} dark points)`);
+  });
 
   browserTest('from a Word file', async (reader) => {
     const page = await (await reader.device({ desktop: true })).visit();

@@ -3,6 +3,8 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { CompileProgress, MathMode, PaperAssetRecord, PaperDocument, PaperSegment, TableText } from '../types/paper';
 import { MAX_STORED_PAGES } from './pictureKeys';
 import { arxivHtmlSteps, assignPages, findArxivId, htmlLooksComplete } from './reading/arxivHtml';
+import { StandardFonts } from './pdfFonts';
+import { withListing } from './reading/authors';
 import type { ReadingBlock, ReadingDocument } from './reading/blocks';
 import { checkTables } from './reading/htmlTable';
 import { readPageItems } from './reading/pdfItems';
@@ -49,7 +51,13 @@ export async function compilePdfIntoPaper(params: CompileParams): Promise<{ pape
   }
 
   report('compiling', 'Building the script', 'Working out headings, paragraphs, equations and figures…', 42);
-  const { doc, arxivId } = await readPages(pages, params, (id) => report('compiling', 'Getting exact equations from arXiv', `arXiv:${id}`, 46));
+  const asked: { listing?: Promise<ArxivListing | null> } = {};
+  const { doc: read, arxivId } = await readPages(pages, params, (id) => {
+    report('compiling', 'Getting exact equations from arXiv', `arXiv:${id}`, 46);
+    asked.listing = fetchListing(id, params.idToken);
+  });
+  const listed = await asked.listing;
+  const doc = listed ? withListing(read, listed, pages.slice(0, 2).flatMap((p) => p.items.map((it) => it.str)).join(' ')) : read;
   const script = buildScript(doc, { skipBackMatter: params.skipBoilerplate });
   if (!script.segments.length) throw new Error('No readable text was found in this PDF.');
 
@@ -116,7 +124,7 @@ export async function compilePdfIntoPaper(params: CompileParams): Promise<{ pape
 async function openPdf(bytes: ArrayBuffer, onPage?: (n: number, of: number) => void | Promise<void>): Promise<{ pdf: pdfjsLib.PDFDocumentProxy; pages: PdfPageText[] }> {
   // Letters are drawn as shapes. Otherwise PDF.js adds every font of the PDF to our own page, and each
   // time Safari lays out all the text of the open paper again, which takes it half a second.
-  const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(bytes), disableFontFace: true }).promise.catch((err: Error) => {
+  const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(bytes), disableFontFace: true, StandardFontDataFactory: StandardFonts }).promise.catch((err: Error) => {
     if (err.name === 'PasswordException') throw new Error('This PDF is locked with a password. Add a copy that opens without one.');
     if (err.name === 'InvalidPDFException') throw new Error('This file isn’t a PDF that can be opened.');
     throw err;
@@ -177,6 +185,25 @@ export async function readTablesAgain(
 
 function arxivIdFrom(ref: string): string | null {
   return ref.match(/(\d{4}\.\d{4,5}(?:v\d+)?|[a-z][a-z-]*(?:\.[A-Z]{2})?\/\d{7}(?:v\d+)?)/)?.[1] ?? null;
+}
+
+interface ArxivListing {
+  title: string;
+  authors: string[];
+}
+
+/** Title and authors as arXiv lists them. The paper's own first page is read for them when arXiv doesn't answer. */
+async function fetchListing(id: string, idToken: string): Promise<ArxivListing | null> {
+  try {
+    const resp = await fetch(`/api/arxiv-listing?id=${encodeURIComponent(id)}`, {
+      headers: { Authorization: `Bearer ${idToken}` },
+      signal: AbortSignal.timeout(10000),
+    });
+    const listing = resp.ok ? await resp.json() : null;
+    return Array.isArray(listing?.authors) && listing.authors.length ? { title: String(listing.title ?? ''), authors: listing.authors.map(String) } : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The paper as arXiv's HTML gives it, or null when there is none or it doesn't match the PDF. */
