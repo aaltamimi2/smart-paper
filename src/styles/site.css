@@ -629,6 +629,17 @@
   margin-top: 12px;
 }
 
+/* Shows only when the wait is long enough to notice */
+.part-loading {
+  animation: appear 200ms 300ms both;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
 .empty-mark {
   display: inline-flex;
   align-items: center;

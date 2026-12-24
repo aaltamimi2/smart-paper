@@ -41,8 +41,8 @@ import {
 } from './lib/previewClient';
 import { paperProgress } from './lib/paperView';
 import { go, goBack, useRoute } from './lib/route';
-import { compilePdfIntoPaper } from './lib/pdfProcessor';
-import { compileWordIntoPaper, isWordFile } from './lib/wordProcessor';
+import { isWordFile } from './lib/wordFile';
+import { fetchLaterParts, importTools, PaperScreen, PlayBar, ProjectPage, ReadingWorkspace } from './parts';
 import { forgetKeptNotes } from './lib/annotate/keptNotes';
 import { useAnnotations } from './lib/annotate/useAnnotations';
 import { forgetPaperTexts } from './lib/paperTexts';
@@ -70,8 +70,7 @@ import { forgetHeldCalls } from './lib/call/callStore';
 import type { NoteToSave } from './lib/call/CallSession';
 import { noteHere } from './lib/reader/notes';
 import { VoiceNoteButton, VoiceNoteStrip } from './components/annotate/VoiceNote';
-import { PlayBar, type WayBack } from './components/playbar/PlayBar';
-import { PaperScreen } from './components/reader/PaperScreen';
+import type { WayBack } from './components/playbar/PlayBar';
 import { SettingsModal } from './components/SettingsModal';
 import { AddSheet } from './components/site/AddSheet';
 import { AppBanner } from './components/site/AppBanner';
@@ -83,7 +82,6 @@ import { LibraryPage } from './components/site/LibraryPage';
 import { MiniPlayer } from './components/site/MiniPlayer';
 import { NowPlayingContext } from './components/site/nowPlaying';
 import { PaperPage } from './components/site/PaperPage';
-import { ProjectPage } from './components/site/ProjectPage';
 import { ProjectsPage } from './components/site/ProjectsPage';
 import { ProjectsContext } from './components/site/projects';
 import { QueueContext, type AddingPaper, type QueueItem } from './components/site/queue';
@@ -171,6 +169,9 @@ const MAX_FAILED_DOWNLOADS = 3;
 /** ElevenLabs voices that the AI speaks with in calls: Sarah, or George where Sarah reads the papers */
 const CALL_VOICE = 'EXAVITQu4vr4xnSDxMaL';
 const OTHER_CALL_VOICE = 'JBFqnCBsd6RMkjVDRZzb';
+
+/** How long the first screen has the connection to itself, for its pictures and articles */
+const LATER_PARTS_MS = 1500;
 
 const START_OF_PAPER: ReadingPosition = { segmentIndex: 0, word: 0, at: 0 };
 
@@ -522,7 +523,7 @@ export function App() {
       source: DownloadedPaper,
       onProgress: (progress: CompileProgress) => void
     ) =>
-      compilePdfIntoPaper({
+      (await importTools()).compilePdfIntoPaper({
         ...source,
         ownerId: signedUser.uid,
         idToken: await signedUser.getIdToken(),
@@ -542,7 +543,7 @@ export function App() {
 
       try {
         const { paper, assets } = upload && isWordFile(upload)
-          ? await compileWordIntoPaper({
+          ? await (await importTools()).compileWordIntoPaper({
               bytes,
               filename,
               ownerId: signedUser.uid,
@@ -791,6 +792,14 @@ export function App() {
     previewToken,
     restore: user ? restorePictures : undefined,
   });
+
+  // The rest of the app follows once the first screen has what it shows.
+  const canAdd = Boolean(user);
+  useEffect(() => {
+    if (!libraryReady) return;
+    const timer = window.setTimeout(() => void fetchLaterParts(canAdd), LATER_PARTS_MS);
+    return () => window.clearTimeout(timer);
+  }, [canAdd, libraryReady]);
 
   // Pictures whose saving was cut short are saved as soon as that works again.
   const userId = user?.uid;
@@ -1247,7 +1256,7 @@ export function App() {
           {authNotice && <AuthNotice notice={authNotice} onDismiss={() => setAuthNotice(null)} />}
 
           {isReading && activePaper && activePaper.id === route.paperId && player && (
-            <div className="watch-workspace">
+            <ReadingWorkspace>
               <PaperScreen
                 paper={activePaper}
                 pictures={pictures}
@@ -1287,7 +1296,7 @@ export function App() {
                 call={callControls}
                 voiceNote={voiceNote}
               />
-            </div>
+            </ReadingWorkspace>
           )}
 
           {(route.screen === 'home' || (route.screen === 'challenge' && !canTrack)) && (

@@ -3,12 +3,12 @@ import { Bookmark, Check, ChevronLeft, ExternalLink, Share2, Trash2 } from 'luci
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
 import { auth } from '../../lib/firebase';
 import { pickCover } from '../../lib/covers';
-import { renderProseWithInlineMath } from '../../lib/mathSpeech';
 import { createOrRotatePreviewLink } from '../../lib/previewClient';
 import { countKinds, durationBetween, formatListenTime, hasPages, plural } from '../../lib/paperView';
 import { go, goBack } from '../../lib/route';
 import { datesLine, shelfLabel, shelfOf } from '../../lib/shelves';
 import { usePaperPictures, type PaperPictures } from '../../lib/usePaperPictures';
+import { Prose } from '../Prose';
 import { CoverImage, FitMath } from './Cover';
 import { usePaperPlayback } from './nowPlaying';
 import { ErrorNote } from './PageHead';
@@ -223,10 +223,7 @@ function PaperOverview({
           {paper.abstract && (
             <section>
               <h2>Abstract</h2>
-              <p
-                className={`abstract ${fullAbstract ? '' : 'clamped'}`}
-                dangerouslySetInnerHTML={{ __html: renderProseWithInlineMath(paper.abstract) }}
-              />
+              <Prose as="p" className={`abstract ${fullAbstract ? '' : 'clamped'}`} text={paper.abstract} />
               {paper.abstract.length > 320 && (
                 <button type="button" className="text-btn" onClick={() => setFullAbstract(!fullAbstract)}>
                   {fullAbstract ? 'Show less' : 'Show more'}
@@ -346,10 +343,7 @@ function FigureCard({
       <span className="fig-img">
         {asset && <img src={asset.dataUrl} alt="" width={asset.width} height={asset.height} loading="lazy" />}
       </span>
-      <span
-        className="fig-caption"
-        dangerouslySetInnerHTML={{ __html: renderProseWithInlineMath(segment.figureCaption || segment.displayText) }}
-      />
+      <Prose className="fig-caption" text={segment.figureCaption || segment.displayText} />
       <span className="strip-foot">
         <PlayIcon playing={false} size={14} />
         {segment.figureLabel || 'Figure'}

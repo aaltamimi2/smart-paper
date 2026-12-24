@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { ExchangeSource } from '../types/paper';
 import { readAnswer, type AnswerPart, type CitedSource } from '../lib/answer';
 import { textHtml } from '../lib/reader/render';
+import 'katex/dist/katex.min.css';
 
 interface AnswerTextProps {
   answer: string;

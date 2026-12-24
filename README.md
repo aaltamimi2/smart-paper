@@ -34,6 +34,12 @@ In Safari, open the site, sign in, then choose Share → Add to Home Screen. The
 
 It needs a connection to open. There is no service worker, because one could show an old version after a deploy, get in the way of the Access login and keep papers on the phone. Instead, coming back to the app checks for a new version, which loads by itself when nothing is playing or being typed, and for a sign-in that has run out (`src/lib/homeScreen.ts`). How long a sign-in lasts is set in Cloudflare Access.
 
+## What loads first
+
+The first download holds what the home page and the library need, about 175 KB compressed. The rest follows in the background, one part after another: the reading screen, KaTeX, project pages, and the PDF and Word import with PDF.js (`src/parts.tsx`). A component behind one of these parts must be loaded through that file. If a plain import brings KaTeX, PDF.js or the reading screen into the first download, the build stops and shows the imports that lead there.
+
+Files in `dist/assets` have their content in their name, and the Worker lets browsers keep them for good.
+
 ## Cloudflare Deployment (Primary)
 
 Smart Paper runs on **Cloudflare Pages** (`smart-paper.pages.dev`) with a bundled Pages Worker (`dist/_worker.js`), **Cloudflare Access** email login, **D1** (`smart-paper-db`) for structured library metadata, and **Workers KV** (`smart-paper-blobs`) for cropped figure/page images, audio chunks, and large paper bodies:

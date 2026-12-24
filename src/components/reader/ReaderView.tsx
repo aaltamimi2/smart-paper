@@ -15,6 +15,7 @@ import { useNoteLayout } from '../annotate/useNoteLayout';
 import { SelectionBar } from './SelectionBar';
 import { useFollowScroll, type OnAway } from './useFollowScroll';
 import type { ReaderLook } from './ReaderToolbar';
+import 'katex/dist/katex.min.css';
 import './reader.css';
 import '../annotate/notes.css';
 

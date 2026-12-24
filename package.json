@@ -22,6 +22,9 @@
   },
   "devDependencies": {
     "@firebase/eslint-plugin-security-rules": "0.0.2",
+    "@fontsource-variable/instrument-sans": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/newsreader": "^5.3.1",
     "@fontsource/caveat": "^5.3.1",
     "@fontsource/cmu-serif": "^5.2.2",
     "@types/katex": "^0.16.7",
