@@ -184,12 +184,13 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
       continue;
     }
     if (isTextBox(inside)) {
+      if (!isFrame(d, page)) continue;
       // Who wrote what and who owns it stands in a box on the first page; "Significance" is worth reading
       const isNotice = page.pageNumber < 3 && inside.some((l) => /^(?:Author (?:affiliations|contributions)|Copyright|©|\W?To whom correspondence)/.test(l.text));
       const isNarrow = d.x1 - d.x0 < page.width * 0.6;
       const isAside = (isNarrow && !inside.some((l) => /^abstract\b/i.test(l.text))) || inside.some((l) => /^significance\b/i.test(l.text));
       if (isNotice && isNarrow) inside.forEach((l) => (l.role = 'margin'));
-      else if (isAside) inside.forEach((l) => (l.inBox = true));
+      else if (isAside) inside.forEach((l) => (l.inBox = isNarrow ? 'beside' : 'across'));
       continue;
     }
     if (d.rules === 2 && d.x1 - d.x0 < 130) continue; // the bars of two fractions
@@ -207,6 +208,12 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
 }
 
 /** Sentences set one below the other, in a frame or on a tint */
+/** Whether something is drawn around, behind, or above and below this part of the page; a strip down the margin is not. */
+function isFrame(d: Rect, page: PdfPageText): boolean {
+  const wide = page.graphics.filter((g) => Math.min(g.x1, d.x1) - Math.max(g.x0, d.x0) > (d.x1 - d.x0) * 0.8);
+  return wide.some((g) => g.y0 < d.y0 + 12) && wide.some((g) => g.y1 > d.y1 - 12);
+}
+
 function isTextBox(inside: Line[]): boolean {
   const sentences = inside.filter((l) => l.words >= 3 && l.math < 0.3);
   const length = (ls: Line[]) => ls.reduce((n, l) => n + l.text.length, 0);

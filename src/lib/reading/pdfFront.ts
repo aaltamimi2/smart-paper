@@ -12,7 +12,7 @@ export function markFrontMatter(first: Line[], bodySize: number, page: PdfPageTe
   if (!titleLines.length) return { title: '', authors: '' };
   const title = titleLines.map((l) => l.text).join(' ').replace(/\s+/g, ' ').trim();
   const titleEnd = Math.min(...titleLines.map((l) => l.y));
-  const between = upper.filter((l) => !titleLines.includes(l) && l.y < titleEnd);
+  const between = upper.filter((l) => !titleLines.includes(l) && l.y < titleEnd).sort((a, b) => (Math.abs(a.y - b.y) < 2 ? a.x0 - b.x0 : b.y - a.y));
   if (start >= 0) {
     const abstract = /^(abstract|summary)\b/i.test(first[start].text) ? [] : unnamedAbstract(first.slice(0, start).filter((l) => l.y < titleEnd));
     if (abstract.length) abstract[0].opensAbstract = true;
@@ -52,12 +52,28 @@ export function markFrontMatter(first: Line[], bodySize: number, page: PdfPageTe
       if (l.role === 'body' && l.y < foot && l.size < bodySize * 0.9) l.role = 'front';
     });
   }
-  const names = between
-    .filter((l) => !/^(?:read online|cite this|access|metrics|open(?: access)?|article|published|received|accepted)\b/i.test(l.text) && !l.opensAbstract && plainWords(l.text) < 5 && !looksNumbered(l) && !/:$|^(?:fax|phone|tel)\b|^(?:supporting information|running title|key ?words)\b/i.test(l.text) && l.size >= bodySize * 0.85 && !/@|universit|institut|department|laborator|school|college|research|inc\.|google|openai|microsoft|\d{4,}|https?\s*:|www\.|openreview|\bgroup\b/i.test(l.text))
+  const found = between
+    .filter((l) => !/^(?:read online|cite this|access|metrics|open(?: access)?|article|published|received|accepted)\b/i.test(l.text) && !l.opensAbstract && plainWords(l.text) < 5 && !looksNumbered(l) && !/:$|^(?:fax|phone|tel)\b|^(?:supporting information|running title|key ?words)\b/i.test(l.text) && (l.size >= bodySize * 0.85 || isNameList(l.text)) && !/@|universit|institut|department|laborator|school|college|research|inc\.|google|openai|microsoft|\d{4,}|https?\s*:|www\.|openreview|\bgroup\b/i.test(l.text))
     .map((l) => plainText(l.items.map((it) => (it.size > l.size * 0.85 && !/^[\d∗†‡*,§¶\s–-]+$/.test(it.str) ? it : { ...it, str: /,\s*$/.test(it.str) ? ',' : ' ' })), l.y, l.size).replace(/[∗†‡*§¶]/g, '').replace(/\s+/g, ' ').replace(/\s?,(?:\s?,)*/g, ',').trim())
     .filter((s) => /\p{Lu}\p{Ll}+/u.test(s) && s.length < 160);
+  // "Check for updates" and "eLife Assessment" stand among the names in some journals
+  const names = found.some((s) => isNames(s)) ? found.filter(isNames) : found;
   return { title, authors: names.slice(0, 12).reduce((all, name) => (!all ? name : /(?:^|[\s.,])\p{Lu}\.$/u.test(all) ? `${all} ${name}` : `${all}, ${name}`), '').replace(/\s+,/g, ',').replace(/,\s*,/g, ',') };
 }
+
+/** "Ada Example^a, Bo C. Sample^b, and Cy de Test", which some journals print smaller than the text */
+const isNameList = (text: string): boolean => {
+  const names = text.replace(/[\d∗*†‡§¶]/g, '').split(/\s*,\s*(?:and\s+)?|\s+and\s+|\s+&\s+/).filter((n) => n.length > 2);
+  return names.length > 1 && names.every((n) => NAME.test(n) && /\s/.test(n));
+};
+const NAME = /^\p{Lu}[\p{L}\p{M}.’'-]*(?:\s+(?:de|del|van|von|den|der|la|le|di|da|dos|\p{Lu}[\p{L}\p{M}.’'-]*)){0,4}$/u;
+/** A line that holds nothing but names, of which the first and last can go on in the next line */
+const isNames = (text: string, _i?: number, all: string[] = []): boolean => {
+  const parts = text.replace(/[\s,]+(?:and|&)[\s,]*$/, '').split(/\s*[,;]\s*(?:(?:and|&)\s+)?|(?:^|\s+)(?:and|&)\s+/).map((n) => n.trim()).filter(Boolean);
+  // "… and Isabella" / "Daidone"
+  const goesOn = /(?:and|,)\s+\p{Lu}\p{Ll}+$/u.test(all[all.indexOf(text) - 1] ?? '');
+  return parts.every((n) => NAME.test(n)) && (goesOn || parts.some((n) => /\s/.test(n)));
+};
 
 /** Physical Review and others print the abstract under the authors without calling it one: the longest run of full sentences. */
 function unnamedAbstract(lines: Line[]): Line[] {

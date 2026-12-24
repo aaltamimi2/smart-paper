@@ -47,6 +47,11 @@ export function assignColumns(lines: Line[], page: PdfPageText, count: number, b
     const crosses = l.x0 < mid - 14 && l.x1 > mid + 14;
     l.col = crosses ? 0 : (l.x0 + l.x1) / 2 < mid ? 1 : 2;
   }
+  // The short last line of a paragraph as wide as the page belongs to it, not to the left column
+  for (const l of [...lines].sort((a, b) => b.y - a.y)) {
+    const above = l.col === 1 && lines.find((o) => o.col === 0 && o.words >= 4 && o.font === l.font && Math.abs(o.size - l.size) < 0.3 && o.y > l.y && o.y - l.y < l.size * 1.6 && Math.abs(o.x0 - l.x0) < 2);
+    if (above && !lines.some((o) => o.col === 2 && Math.abs(o.y - l.y) < l.size * 0.9)) l.col = 0;
+  }
   const left = span(prose.filter((l) => l.col === 1), { x0: page.width * 0.08, x1: mid - 10 });
   const right = span(prose.filter((l) => l.col === 2), { x0: mid + 10, x1: page.width * 0.92 });
   return [{ x0: left.x0, x1: right.x1 }, left, right];

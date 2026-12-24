@@ -1,3 +1,4 @@
+import { joinAccents } from './accents.ts';
 import { ACCENT_CHAR, type Bar, decodeBig, layoutTex, ROMAN_MATH_FONT } from './mathLayout.ts';
 import { isMathItem, type Line, MATH_CHAR, type PdfTextItem } from './pdfLines.ts';
 
@@ -113,7 +114,7 @@ export function lineText(l: Line): { display: string } {
     }
   }
   // "<S>" is an average
-  return { display: tidy(out.replace(/\$<\$\s*(\p{L}{1,3})\s*\$>\$/gu, '$\\langle $1\\rangle$')) };
+  return { display: tidy(joinAccents(out).replace(/\$<\$\s*(\p{L}{1,3})\s*\$>\$/gu, '$\\langle $1\\rangle$')) };
 }
 
 function previousInk(items: PdfTextItem[], i: number): PdfTextItem | undefined {

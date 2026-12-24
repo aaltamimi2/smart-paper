@@ -114,7 +114,7 @@ function* analyse(pages: PdfPageText[]) {
 
 /** A box beside the text of the first page, such as "Significance", would cut a paragraph in two. */
 function asidesFirst(lines: Line[]): Line[] {
-  const aside = lines.filter((l) => l.inBox && l.col !== 0 && l.role === 'body');
+  const aside = lines.filter((l) => l.inBox === 'beside' && l.role === 'body');
   if (!aside.length) return lines;
   if (/^significance(?: statement)?$/i.test(aside[0].text)) aside[0].runIn = true;
   const rest = lines.filter((l) => !aside.includes(l));

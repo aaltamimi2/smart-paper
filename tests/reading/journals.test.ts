@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { joinAccents } from '../../src/lib/reading/accents.ts';
 import { outline, signOfShape } from '../../src/lib/reading/glyphShapes.ts';
 import { readPageItems } from '../../src/lib/reading/pdfItems.ts';
 import { readPdfLayout } from '../../src/lib/reading/pdfLayout.ts';
@@ -109,4 +110,36 @@ test('words that a cut-out figure keeps out of sight are not read', async () => 
   };
   const read = await readPageItems(sheet as unknown as Parameters<typeof readPageItems>[0], OPS);
   assert.deepEqual(read.items.map((it) => it.str), ['axis', 'Prose below.']);
+});
+
+test('a box beside the abstract is read before it, and never between its lines', () => {
+  const box = ['SIGNIFICANCE', 'Drops are everywhere, and yet', 'nobody knew how slowly they', 'come to rest on a warm glass.', 'We show what holds them back', 'and how to set them free.'];
+  const doc = readPdfLayout([page([
+    item('How drops of honey settle in warm water', 60, 740, 18, 'Body-Bold'),
+    item('Ada Example^a, Bo C. Sample^b, and Cy de Test'.replace(/\^./g, ''), 60, 715, 7.5),
+    ...column([...Array.from({ length: 11 }, () => `the ${long}`.slice(0, 70)), 'the end of it.'], 60, 680),
+    ...column(box, 410, 670, 8),
+    ...body(30, 60, 500),
+  ], 1, [{ x0: 402, y0: 600, x1: 560, y1: 690, image: false }]), page(body(40), 2)]);
+  assert.equal(doc.authors, 'Ada Example, Bo C. Sample, and Cy de Test');
+  const texts = of(doc, 'prose').map((b) => b.text);
+  assert.match(texts.find((t) => /everywhere/.test(t)) ?? '', /set them free\.$/);
+  assert.ok(texts.some((t) => /the end of it\.$/.test(t) && !/Drops|warm glass/.test(t)));
+});
+
+test('the short last line of a wide paragraph stays above the two columns', () => {
+  const half = (x: number) => column(Array.from({ length: 24 }, () => long.slice(0, 52)), x, 520);
+  const doc = readPdfLayout([page([
+    item('How drops of honey settle in warm water', 60, 740, 18, 'Body-Bold'),
+    item('Abstract', 60, 660, 10, 'Body-Bold'),
+    ...column([long.slice(0, 98).padEnd(110, ' glass'), long.slice(0, 98).padEnd(110, ' glass'), 'come to rest.'], 60, 646, 9).map((it) => ({ ...it, font: 'Small-Regular' })),
+    ...half(60), ...half(320),
+  ]), page([...half(60), ...half(320)], 2)]);
+  assert.match(of(doc, 'prose')[0].text, /come to rest\.$/);
+});
+
+test('letters and their accents are put together', () => {
+  assert.equal(joinAccents('Marcus Mu¨ ller, Go´ra, Gonza´lez and Presse´'), 'Marcus Müller, Góra, González and Pressé');
+  assert.equal(joinAccents('J¨ulicher, Mart´ınez, Gr¨uneis, Bucˇar'), 'Jülicher, Martínez, Grüneis, Bučar');
+  assert.equal(joinAccents('the authors´ work at t´'), 'the authors´ work at t´');
 });

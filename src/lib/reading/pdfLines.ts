@@ -1,3 +1,4 @@
+import { joinAccents } from './accents.ts';
 import type { Box } from './blocks.ts';
 import { ACCENT_CHAR, BIG_FONT, decodeBig, MATH_FONT } from './mathLayout.ts';
 
@@ -56,7 +57,7 @@ export interface Line {
   /** A section title cut off the paragraph that follows it on the same line */
   runIn?: boolean;
   /** Text in a frame of its own, beside or between the columns */
-  inBox?: boolean;
+  inBox?: 'beside' | 'across';
   /** The word on the left of a list of symbols and what they mean */
   term?: boolean;
   /** Share of characters set in mathematics */
@@ -263,7 +264,7 @@ export function plainText(items: PdfTextItem[], _y: number, size: number): strin
     out += s;
     end = it.x + it.width;
   }
-  return out.replace(/\s+/g, ' ').trim();
+  return joinAccents(out.replace(/\s+/g, ' ').trim());
 }
 
 export function startsWithMark(l: Line): boolean {
