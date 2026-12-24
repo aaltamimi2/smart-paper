@@ -1,11 +1,16 @@
 import { useLayoutEffect, useState, type RefObject } from 'react';
 
+/** Below this height, as on a phone on its side, a chat in the margin would show little more than its own frame */
+const CHAT_PX = 420;
+
 /**
  * Whether the page has a margin beside the text now, which notes.css decides by the room there is. Tells the
  * layout around it where the margin is, for what floats over the page to stand there instead of on the text.
+ * `fitsChat` tells whether the margin is high enough for the chat too.
  */
-export function useMargin(scroller: RefObject<HTMLElement | null>): boolean {
+export function useMargin(scroller: RefObject<HTMLElement | null>): { hasMargin: boolean; fitsChat: boolean } {
   const [hasMargin, setHasMargin] = useState(false);
+  const [isHigh, setIsHigh] = useState(false);
   useLayoutEffect(() => {
     const box = scroller.current;
     const layout = box?.closest<HTMLElement>('.reader-layout');
@@ -20,6 +25,7 @@ export function useMargin(scroller: RefObject<HTMLElement | null>): boolean {
         layout.style.setProperty('--rd-margin-width', `${Math.round(width)}px`);
       } else delete layout.dataset.margin;
       setHasMargin(width > 0);
+      setIsHigh(box.clientHeight >= CHAT_PX);
     };
     look();
     const resized = new ResizeObserver(look);
@@ -31,5 +37,5 @@ export function useMargin(scroller: RefObject<HTMLElement | null>): boolean {
       delete layout.dataset.margin;
     };
   }, [scroller]);
-  return hasMargin;
+  return { hasMargin, fitsChat: hasMargin && isHigh };
 }

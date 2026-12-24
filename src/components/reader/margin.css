@@ -29,13 +29,13 @@
     --on-accent: var(--rd-paper);
     --pb-press: color-mix(in srgb, var(--rd-ink) 8%, transparent);
     position: absolute;
-    top: 72px;
+    top: calc(72px + var(--rd-chat-shift, 0px));
     left: calc(var(--rd-notes-left) - 13px);
     display: flex;
     flex-direction: column;
     width: calc(var(--rd-note) + 26px);
     /* Down to the button that leads back to the voice */
-    height: calc(100cqh - 72px - 68px);
+    height: calc(100cqh - 72px - var(--rd-chat-shift, 0px) - max(68px, var(--rd-chat-covered, 0px) + 8px));
     pointer-events: none;
   }
   /* Holds the chat down at the line it is about, and gives way as the answer needs room */
@@ -253,4 +253,18 @@
   width: var(--rd-margin-width);
   max-width: none;
   transform: none;
+}
+/* The words have the width to themselves, and the button to take it back stands under them */
+[data-margin] > .rd-notice.is-news:not(.lab-strip) {
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 16px;
+}
+[data-margin] > .rd-notice .rd-news-words {
+  flex-basis: calc(100% - 38px);
+}
+[data-margin] > .rd-notice .rd-news-undo {
+  order: 1;
+  margin: 2px 0 2px -4px;
 }

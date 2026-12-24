@@ -46,6 +46,26 @@ export function useMarginChat(scroller: RefObject<HTMLElement | null>, segments:
     // Only a new topic moves it, not the page that scrolls under it
   }, [isOpen, key, margin]);
 
+  // A tablet's keyboard lies over the page, and the browser may move the page up under it
+  useEffect(() => {
+    const view = window.visualViewport;
+    const box = scroller.current;
+    if (!isOpen || !margin || !view || !box) return;
+    const place = () => {
+      const isPinched = view.scale > 1.01;
+      const covered = box.getBoundingClientRect().bottom - view.offsetTop - view.height;
+      margin.style.setProperty('--rd-chat-shift', `${isPinched ? 0 : Math.round(view.offsetTop)}px`);
+      margin.style.setProperty('--rd-chat-covered', `${isPinched ? 0 : Math.max(0, Math.round(covered))}px`);
+    };
+    place();
+    view.addEventListener('resize', place);
+    view.addEventListener('scroll', place);
+    return () => {
+      view.removeEventListener('resize', place);
+      view.removeEventListener('scroll', place);
+    };
+  }, [isOpen, margin, scroller]);
+
   // The words it is about are marked without a change to the page. The voice's own marks rewrite the passage it enters.
   const isHere = topic?.segmentIndex === activeIndex;
   useEffect(() => {

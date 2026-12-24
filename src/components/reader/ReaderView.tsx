@@ -92,7 +92,7 @@ export function ReaderView({ paper, pictures, player, look, annotations, page: n
   const latestNotes = useRef(notes);
   latestNotes.current = notes;
 
-  const hasMargin = useMargin(scrollRef);
+  const { hasMargin, fitsChat } = useMargin(scrollRef);
   /** The note whose words were tapped, open at its own line in the margin */
   const [shownNote, setShownNote] = useState<{ id: string } | null>(null);
   const page = useMemo(() => (shownNote ? { ...notesPage, opened: shownNote } : notesPage), [notesPage, shownNote]);
@@ -126,7 +126,7 @@ export function ReaderView({ paper, pictures, player, look, annotations, page: n
   useNoteLayout(scrollRef, notes, { lineOf, shown: shownNote?.id });
   const [chatPlace, setChatPlace] = useState<HTMLDivElement | null>(null);
   const { setMargin, close: closeChat } = chat;
-  useLayoutEffect(() => setMargin(hasMargin ? chatPlace : null), [chatPlace, hasMargin, setMargin]);
+  useLayoutEffect(() => setMargin(fitsChat ? chatPlace : null), [chatPlace, fitsChat, setMargin]);
   const wasInMargin = useRef(false);
   wasInMargin.current = Boolean(chat.margin);
   // It is a part of this page, so it doesn't go on in the play bar when the page is left for the video
