@@ -3217,6 +3217,12 @@ a.article-owned,
 }
 
 /* Notes and answers, in a project and beside an open paper */
+.panel-part {
+  margin: 10px 2px 0;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
 .note-row {
   display: flex;
   align-items: flex-start;

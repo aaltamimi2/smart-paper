@@ -2,23 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { Highlighter, MessageCircle, Mic, NotebookPen, Trash2 } from 'lucide-react';
 import type { NoteSpot, PaperDocument } from '../../types/paper';
 import { MAX_QUOTE, quoteBetween, shownText, wordsBetween } from '../../lib/reader/notes';
-import { sentencesHtml } from '../../lib/reader/render';
-import { tokenizeDisplay } from '../../lib/reader/wordMap';
+import { wordEnds } from '../../lib/reader/wordRange';
 import type { Annotations, PageNote } from '../../lib/annotate/useAnnotations';
 import type { NoteDraft } from '../../lib/useNotebook';
-
-/** Where each word of a passage starts and ends in its text on the page. */
-function wordEnds(text: string): { start: number; end: number }[] {
-  const box = document.createElement('div');
-  box.innerHTML = sentencesHtml(tokenizeDisplay(text), true);
-  let at = 0;
-  return [...box.querySelectorAll('[data-w]')].map((word) => {
-    const start = at;
-    const end = start + (word.textContent ?? '').length;
-    at = end + 1;
-    return { start, end };
-  });
-}
 
 /** How much text lies between the start of a passage and a point in it */
 function offsetIn(run: HTMLElement, node: Node, offset: number): number {
@@ -34,6 +20,9 @@ export function readSelection(page: HTMLElement, paper: PaperDocument): NoteDraf
   if (!selection || selection.isCollapsed || !selection.rangeCount) return null;
   const range = selection.getRangeAt(0);
   if (!page.contains(range.commonAncestorContainer)) return null;
+  // Words of an answer are there to be read and copied
+  const within = range.commonAncestorContainer;
+  if ((within instanceof Element ? within : within.parentElement)?.closest('.rd-chat, .rd-asked')) return null;
 
   const touched = [...page.querySelectorAll<HTMLElement>('.rd-run')].flatMap((run): { first: NoteSpot; last: NoteSpot }[] => {
     if (!range.intersectsNode(run)) return [];

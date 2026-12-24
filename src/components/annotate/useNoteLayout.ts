@@ -4,11 +4,18 @@ import { stackNotes } from '../../lib/reader/notes';
 
 const GAP = 14;
 
+interface MarginCards {
+  /** The first line of what a question's card is about. Its words carry no mark on the page. */
+  lineOf: (page: HTMLElement, id: string) => DOMRect | undefined;
+  /** The note that was asked for, which gets its own line */
+  shown?: string;
+}
+
 /**
  * Puts every note of the margin beside its line. Where there is no margin the notes stand in the text, and
  * the page lays them out itself.
  */
-export function useNoteLayout(scroller: RefObject<HTMLElement | null>, notes: PageNote[]): void {
+export function useNoteLayout(scroller: RefObject<HTMLElement | null>, notes: PageNote[], { lineOf, shown }: MarginCards): void {
   useLayoutEffect(() => {
     const page = scroller.current?.querySelector<HTMLElement>('.rd-page');
     if (!page) return;
@@ -20,13 +27,15 @@ export function useNoteLayout(scroller: RefObject<HTMLElement | null>, notes: Pa
       const top = page.getBoundingClientRect().top;
       const placed = cards.map((card, order) => {
         const id = CSS.escape(card.dataset.noteId!);
-        const line = page.querySelector(`[data-note="${id}"]`) ?? card.parentElement!.previousElementSibling;
+        const isAsked = card.classList.contains('rd-asked');
+        const line = isAsked ? null : (page.querySelector(`[data-note="${id}"]`) ?? card.parentElement!.previousElementSibling);
         // Of a highlight over several lines, the first one
-        const box = line?.getClientRects()[0] ?? line?.getBoundingClientRect();
+        const box = isAsked ? lineOf(page, card.dataset.noteId!) : (line?.getClientRects()[0] ?? line?.getBoundingClientRect());
         return { card, order, anchor: (box?.top ?? top) - top, height: card.offsetHeight };
       });
       placed.sort((a, b) => a.anchor - b.anchor || a.order - b.order);
-      const pivot = placed.findIndex(({ card }) => card.matches('.is-writing, .is-listening'));
+      const written = placed.findIndex(({ card }) => card.matches('.is-writing, .is-listening'));
+      const pivot = written < 0 && shown ? placed.findIndex(({ card }) => card.dataset.noteId === shown) : written;
       const tops = stackNotes(placed, pivot, GAP);
       placed.forEach(({ card }, i) => {
         card.style.top = `${Math.round(tops[i])}px`;
@@ -38,5 +47,5 @@ export function useNoteLayout(scroller: RefObject<HTMLElement | null>, notes: Pa
     resized.observe(page);
     cards.forEach((card) => resized.observe(card));
     return () => resized.disconnect();
-  }, [notes, scroller]);
+  }, [lineOf, notes, scroller, shown]);
 }

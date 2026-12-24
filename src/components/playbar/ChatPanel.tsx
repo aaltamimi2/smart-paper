@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowUp, Check, ChevronDown, NotebookPen, Trash2, X } from 'lucide-react';
 import type { Exchange, PaperDocument, PaperSegment } from '../../types/paper';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { usePassageInView } from '../../lib/playback/usePaperPlayer';
 import { describeFailure } from '../../lib/noSignal';
 import { readQuestion, withQuote } from '../../lib/question';
+import { topicKey, topicOf, type AskedTopic } from '../../lib/reader/asked';
 import { textHtml } from '../../lib/reader/render';
 import type { ChatDoor } from '../../lib/useChatDoor';
+import type { FigureAt } from '../../lib/usePaperPictures';
 import type { PaperNotebook } from '../../lib/useNotebook';
 import { AgentNoteStatus } from '../AgentNoteStatus';
 import { AnswerText } from '../AnswerText';
@@ -26,8 +29,9 @@ export interface ChatPanelProps {
   /** Opens the full text of an entry that has more than fits here */
   onOpenExchange?: (exchange: Exchange) => void;
   onOpenSettings: () => void;
-  /** An answer arrived while the chat was closed */
-  onNews: () => void;
+  figureAt?: FigureAt;
+  /** An answer arrived while the chat was closed, to a question about this */
+  onNews: (topic: AskedTopic) => void;
   onClose: () => void;
 }
 
@@ -53,13 +57,21 @@ const promptsFor = (s?: PaperSegment) => [
   'What are the weak points here?',
 ];
 
-/** Questions about the paper, inside the play bar. The voice reads on while one is asked and answered. */
-export function ChatPanel({ paper, player, notebook, door, onAsk, onShow, onKeep, onOpenExchange, onOpenSettings, onNews, onClose }: ChatPanelProps) {
-  const { isOpen, quote, dropQuote } = door;
-  const segmentIndex = usePassageInView(player);
-  const { enabled, status, retry, exchanges, notes, addExchange, removeExchange } = notebook;
+/**
+ * Questions about the paper. The voice reads on while one is asked and answered. With a margin beside the text the
+ * chat stands there and holds what was asked about one place. Otherwise the play bar has it, with every question.
+ */
+export function ChatPanel({ paper, player, notebook, door, figureAt, onAsk, onShow, onKeep, onOpenExchange, onOpenSettings, onNews, onClose }: ChatPanelProps) {
+  const { isOpen, quote, dropQuote, margin } = door;
+  const passageInView = usePassageInView(player);
+  const topic = margin && door.topic;
+  const segmentIndex = topic?.segmentIndex ?? passageInView;
+  const isHere = (question: string, at?: number) => !topic || topicKey(topicOf({ question, segmentIndex: at })) === topicKey(topic);
+  const { enabled, status, retry, notes, addExchange, removeExchange } = notebook;
+  const exchanges = notebook.exchanges.filter((e) => isHere(e.question, e.segmentIndex));
   const [draft, setDraft] = useState('');
-  const [sent, setSent] = useState<Sent[]>([]);
+  const [allSent, setSent] = useState<Sent[]>([]);
+  const sent = allSent.filter((s) => isHere(s.question, s.segmentIndex));
   const [removeFailed, setRemoveFailed] = useState(false);
   /** A question is about the passage the reader was at when its first letter was typed */
   const [aboutIndex, setAboutIndex] = useState<number | null>(null);
@@ -70,20 +82,21 @@ export function ChatPanel({ paper, player, notebook, door, onAsk, onShow, onKeep
 
   const isEmpty = !exchanges.length && !sent.length;
 
-  const latest = useRef({ isOpen, onNews });
-  latest.current = { isOpen, onNews };
+  const latest = useRef({ isHere, isOpen, onNews });
+  latest.current = { isHere, isOpen, onNews };
+  const openKey = topic && topicKey(topic);
 
   useEffect(() => {
     // On a phone the keyboard would cover the conversation before it has been seen
     if (isOpen && (quote || window.matchMedia('(pointer: fine)').matches)) input.current?.focus({ preventScroll: true });
-  }, [isOpen, quote]);
+  }, [isOpen, openKey, quote]);
 
   // The latest question is at the top of the view, with its answer under it
   useEffect(() => {
     const box = list.current;
     const last = box?.querySelector<HTMLElement>('.exchange:last-of-type');
     if (box && last) box.scrollTop = last.offsetTop - box.offsetTop - 8;
-  }, [exchanges.length, isOpen, sent.length]);
+  }, [exchanges.length, isOpen, openKey, sent.length]);
   // What went wrong, and the button to try again, are under the question
   const problems = sent.filter((s) => s.problem).length + Number(removeFailed);
   useEffect(() => {
@@ -94,15 +107,19 @@ export function ChatPanel({ paper, player, notebook, door, onAsk, onShow, onKeep
   const ask = async ({ question, segmentIndex: from }: Pick<Sent, 'question' | 'segmentIndex'>) => {
     const id = crypto.randomUUID();
     setSent((all) => [...all, { id, question, segmentIndex: from }]);
+    const tell = () => {
+      const { isHere, isOpen, onNews } = latest.current;
+      if (!isOpen || !isHere(question, from)) onNews(topicOf({ question, segmentIndex: from }));
+    };
     try {
       const answered = await onAsk(question, from);
       if (answered) addExchange(answered);
       setSent((all) => all.filter((s) => s.id !== id));
-      if (answered && !latest.current.isOpen) latest.current.onNews();
+      if (answered) tell();
     } catch (err) {
       const problem = describeFailure(err, 'Your question could not be sent. Check your connection.');
       setSent((all) => all.map((s) => (s.id === id ? { ...s, problem } : s)));
-      if (!latest.current.isOpen) latest.current.onNews();
+      tell();
     }
   };
   const askAgain = (failed: Sent) => {
@@ -116,15 +133,11 @@ export function ChatPanel({ paper, player, notebook, door, onAsk, onShow, onKeep
     if (typed === draft) setDraft('');
     setAboutIndex(null);
     dropQuote();
-    void ask({ question: withQuote(quote?.text, question), segmentIndex: about });
+    void ask({ question: withQuote(topic ? topic.text : quote?.text, question), segmentIndex: about });
   };
 
-  return (
-    <section className="pb-chat" data-empty={isEmpty || undefined} data-quote={quote ? '' : undefined} aria-label="Chat about this paper" inert={!isOpen} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-      <div className="pb-chat-body">
-        <button type="button" className="pb-tool pb-chat-close" onClick={onClose} aria-label="Close chat" title="Close chat">
-          <ChevronDown size={18} />
-        </button>
+  const chat = (
+    <>
         <div className="pb-messages" ref={list}>
           {enabled && status === 'error' && (
             <p className="pb-note">
@@ -136,7 +149,7 @@ export function ChatPanel({ paper, player, notebook, door, onAsk, onShow, onKeep
           )}
           {isEmpty && (
             <div className="pb-empty">
-              <p>Ask anything about the paper. The voice keeps reading.</p>
+              {!topic && <p>Ask anything about the paper. The voice keeps reading.</p>}
               {promptsFor(segment).map((prompt) => (
                 <button key={prompt} type="button" onClick={() => send(prompt)}>
                   {prompt}
@@ -147,9 +160,9 @@ export function ChatPanel({ paper, player, notebook, door, onAsk, onShow, onKeep
 
           {exchanges.map((e) => (
             <div key={e.id} className="exchange">
-              <Question text={e.question} place={e.placeLabel} onShow={e.segmentIndex === undefined ? undefined : () => onShow(String(e.segmentIndex))} />
+              <Question text={e.question} isAlone={Boolean(topic)} place={e.placeLabel} onShow={e.segmentIndex === undefined ? undefined : () => onShow(String(e.segmentIndex))} />
               <div className="pb-answer">
-                <AnswerText answer={e.answer} sources={e.sources} />
+                <AnswerText answer={e.answer} sources={e.sources} figureAt={figureAt} />
                 <AgentNoteStatus note={notes.find((n) => n.exchangeId === e.id)} />
                 <div className="pb-answer-foot">
                   {onOpenExchange && e.findingId ? (
@@ -158,7 +171,7 @@ export function ChatPanel({ paper, player, notebook, door, onAsk, onShow, onKeep
                     </button>
                   ) : null}
                   <CopyAnswer {...e} />
-                  {onKeep && !e.findingId && (
+                  {onKeep && !topic && !e.findingId && (
                     <button type="button" className="text-btn" disabled={notes.some((n) => n.note === e.answer)} onClick={() => onKeep(e)}>
                       {notes.some((n) => n.note === e.answer) ? <Check size={15} /> : <NotebookPen size={15} />}
                       {notes.some((n) => n.note === e.answer) ? 'Kept as a note' : 'Keep as a note'}
@@ -184,7 +197,7 @@ export function ChatPanel({ paper, player, notebook, door, onAsk, onShow, onKeep
 
           {sent.map((s) => (
             <div key={s.id} className="exchange">
-              <Question text={s.question} place={placeName(paper.segments[s.segmentIndex])} onShow={() => onShow(String(s.segmentIndex))} />
+              <Question text={s.question} isAlone={Boolean(topic)} place={placeName(paper.segments[s.segmentIndex])} onShow={() => onShow(String(s.segmentIndex))} />
               {s.problem ? (
                 <p className="pb-problem" role="alert">
                   {s.problem}
@@ -223,7 +236,7 @@ export function ChatPanel({ paper, player, notebook, door, onAsk, onShow, onKeep
             send(draft);
           }}
         >
-          {quote && (
+          {quote && !topic && (
             <div className="pb-about">
               <p dangerouslySetInnerHTML={{ __html: textHtml(quote.text) }} />
               <button type="button" onClick={dropQuote} aria-label="Ask without these words" title="Ask without these words">
@@ -235,7 +248,7 @@ export function ChatPanel({ paper, player, notebook, door, onAsk, onShow, onKeep
             ref={input}
             rows={1}
             aria-label="Your question"
-            placeholder={quote ? 'Ask about these words' : `Ask about ${inSentence(placeName(segment))}`}
+            placeholder={topic?.text && !isEmpty ? 'Ask more' : quote || topic?.text ? 'Ask about these words' : `Ask about ${inSentence(placeName(segment))}`}
             value={draft}
             onChange={(e) => {
               if (!draft.trim()) setAboutIndex(e.target.value.trim() ? segmentIndex : null);
@@ -251,21 +264,53 @@ export function ChatPanel({ paper, player, notebook, door, onAsk, onShow, onKeep
             <ArrowUp size={19} strokeWidth={2.4} />
           </button>
         </form>
+    </>
+  );
+  const onKeyDown = (e: React.KeyboardEvent) => e.key === 'Escape' && onClose();
+
+  if (topic && margin) {
+    const place = placeName(segment);
+    return createPortal(
+      isOpen && (
+        <section className="mc" aria-label="Chat about this paper" onKeyDown={onKeyDown}>
+          <header>
+            <button type="button" className="mc-place one-line" onClick={() => onShow(String(topic.segmentIndex))} title="Show this place in the paper">
+              {place}
+            </button>
+            <button type="button" className="pb-tool" onClick={onClose} aria-label="Close chat" title="Close chat">
+              <X size={16} />
+            </button>
+          </header>
+          {topic.text && <blockquote dangerouslySetInnerHTML={{ __html: textHtml(topic.text) }} />}
+          {chat}
+        </section>
+      ),
+      margin
+    );
+  }
+  return (
+    <section className="pb-chat" data-empty={isEmpty || undefined} data-quote={quote ? '' : undefined} aria-label="Chat about this paper" inert={!isOpen} onKeyDown={onKeyDown}>
+      <div className="pb-chat-body">
+        <button type="button" className="pb-tool pb-chat-close" onClick={onClose} aria-label="Close chat" title="Close chat">
+          <ChevronDown size={18} />
+        </button>
+        {chat}
       </div>
     </section>
   );
 }
 
-function Question({ text, place, onShow }: { text: string; place?: string; onShow?: () => void }) {
+/** `isAlone` is where the chat names the place and the words above all its questions */
+function Question({ text, isAlone, place, onShow }: { text: string; isAlone: boolean; place?: string; onShow?: () => void }) {
   const { quote, question } = readQuestion(text);
   return (
     <div className="pb-question">
-      {place && (
+      {place && !isAlone && (
         <button type="button" className="one-line" disabled={!onShow} onClick={onShow} title="Show this place in the paper">
           {place}
         </button>
       )}
-      {quote && <blockquote dangerouslySetInnerHTML={{ __html: textHtml(quote) }} />}
+      {quote && !isAlone && <blockquote dangerouslySetInnerHTML={{ __html: textHtml(quote) }} />}
       <p>{question}</p>
     </div>
   );

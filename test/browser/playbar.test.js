@@ -160,7 +160,8 @@ browserTests('The play bar', () => {
     assert((await screen.wordsSaid()) > said + 3, 'the voice stopped');
 
     await screen.reload();
-    await page.click('.pb-chat-button');
+    // Beside the passage it was asked at, wherever the voice is by now
+    await page.locator('.rd-asked', { hasText: 'keeps it small' }).getByRole('button', { name: 'Why is this scaled?' }).click();
     await page.locator('.pb-answer', { hasText: 'keeps it small' }).waitFor();
   });
 

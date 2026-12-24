@@ -1,16 +1,18 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { flushSync } from 'react-dom';
-import { ArrowDown, ArrowUp, X } from 'lucide-react';
-import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
+import { ArrowDown, ArrowUp } from 'lucide-react';
+import type { Exchange, PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
 import { buildReaderBlocks, captionText, type PlacedSegment, type ReaderBlock } from '../../lib/reader/document';
 import { marksOf, notesByBlock, type Mark, type Marks } from '../../lib/reader/notes';
 import { equationHtml, sentencesHtml, textHtml } from '../../lib/reader/render';
 import { activeCue, mapSpokenToDisplay, spokenWords, tokenizeDisplay } from '../../lib/reader/wordMap';
 import type { Annotations, PageNote } from '../../lib/annotate/useAnnotations';
+import { threadsAsked } from '../../lib/reader/asked';
+import type { ChatDoor } from '../../lib/useChatDoor';
 import type { NoteDraft } from '../../lib/useNotebook';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { useCurrentWord } from '../../lib/playback/usePaperPlayer';
+import { AskedCards } from '../annotate/AskedCards';
 import { MarginPen } from '../annotate/MarginPen';
 import { isInSight } from '../annotate/NoteStrip';
 import { PaperNotes, type NotesOnPage } from '../annotate/PaperNotes';
@@ -18,11 +20,15 @@ import { useNoteLayout } from '../annotate/useNoteLayout';
 import { FinishButton } from '../site/FinishButton';
 import { SelectionBar } from './SelectionBar';
 import { useFollowScroll } from './useFollowScroll';
+import { useMargin } from './useMargin';
+import { useAskedLines, useMarginChat } from './useMarginChat';
+import { Zoom } from './Zoom';
 import type { ReaderLook } from './ReaderToolbar';
 import '../../lib/reader/copyFormulas';
 import 'katex/dist/katex.min.css';
 import './reader.css';
 import '../annotate/notes.css';
+import './margin.css';
 
 interface ReaderViewProps {
   paper: PaperDocument;
@@ -33,6 +39,9 @@ interface ReaderViewProps {
   page: NotesOnPage;
   /** A passage to show without moving the voice. A new object shows it again. */
   visit: { at: string } | null;
+  chat: ChatDoor;
+  /** Typed questions and what was said in calls */
+  conversation: Exchange[];
   /** Opens the chat about words of the paper */
   onAsk: (about: NoteDraft) => void;
   /** The words of an AI lab's note were tapped, and the note can't be read where the page is now */
@@ -44,7 +53,7 @@ const NOTE = 'note:';
 export const noteLink = (id: string) => NOTE + id;
 
 /** The whole paper as one page. The part being read is highlighted where it stands. */
-export function ReaderView({ paper, pictures, player, look, annotations, page, visit, onAsk, onLabNote }: ReaderViewProps) {
+export function ReaderView({ paper, pictures, player, look, annotations, page: notesPage, visit, chat, conversation, onAsk, onLabNote }: ReaderViewProps) {
   const { segmentIndex } = useCurrentWord(player);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
@@ -84,6 +93,17 @@ export function ReaderView({ paper, pictures, player, look, annotations, page, v
   const leaveChosen = useCallback(() => setChosen(null), []);
   const latestNotes = useRef(notes);
   latestNotes.current = notes;
+
+  const { hasMargin, fitsChat } = useMargin(scrollRef);
+  /** The note whose words were tapped, open at its own line in the margin */
+  const [shownNote, setShownNote] = useState<{ id: string } | null>(null);
+  const page = useMemo(() => (shownNote ? { ...notesPage, opened: shownNote } : notesPage), [notesPage, shownNote]);
+  useEffect(() => setShownNote(null), [notesPage.opened]);
+  useEffect(() => {
+    const card = shownNote && document.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(shownNote.id)}"]`);
+    if (card) pointOut(card);
+  }, [shownNote]);
+
   /**
    * A tap on a highlight: its words open for a change, and one without words offers what can be done with it.
    * What an AI lab wrote is shown.
@@ -94,23 +114,53 @@ export function ReaderView({ paper, pictures, player, look, annotations, page, v
       if (note?.lab) {
         const card = readableCard(id);
         if (card) pointOut(card);
+        else if (hasMargin) setShownNote({ id });
         else onLabNote(id);
       } else if (note?.note) write(note);
       else if (note) setChosen(id);
     },
-    [onLabNote, write]
+    [hasMargin, onLabNote, write]
   );
-  useNoteLayout(scrollRef, notes);
+
+  // Without a margin the questions stay in the chat of the play bar, and the text is left as it is
+  const threads = useMemo(() => (hasMargin ? threadsAsked(conversation, paper.segments) : []), [conversation, hasMargin, paper.segments]);
+  const lineOf = useAskedLines(threads, paper.segments);
+  useNoteLayout(scrollRef, notes, { lineOf, shown: shownNote?.id });
+  const [chatPlace, setChatPlace] = useState<HTMLDivElement | null>(null);
+  const { setMargin, close: closeChat } = chat;
+  useLayoutEffect(() => setMargin(fitsChat ? chatPlace : null), [chatPlace, fitsChat, setMargin]);
+  const wasInMargin = useRef(false);
+  wasInMargin.current = Boolean(chat.margin);
+  // It is a part of this page, so it doesn't go on in the play bar when the page is left for the video
+  useEffect(
+    () => () => {
+      setMargin(null);
+      if (wasInMargin.current) closeChat();
+    },
+    [closeChat, setMargin]
+  );
+  useMarginChat(scrollRef, paper.segments, chat, segmentIndex);
+
   useLinkedMarks(scrollRef);
 
   // The page doesn't run off with the voice while someone writes on it
   const isWriting = notes.some((n) => n.state === 'writing');
   useLayoutEffect(() => (isWriting ? hold() : undefined), [hold, isWriting]);
+  // The margin is for one thing at a time
+  const isNoting = isWriting || notes.some((n) => n.state === 'listening');
+  useEffect(() => {
+    if (isNoting && wasInMargin.current) closeChat();
+  }, [closeChat, isNoting]);
 
   return (
     <div className="rd-frame" data-theme={look.theme} style={{ '--rd-size': `${look.size}px` } as React.CSSProperties}>
       <div className={`rd-scroll${canNote ? ' can-note' : ''}`} ref={scrollRef} tabIndex={0} aria-label={`Full text of ${paper.title}`}>
-        <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} notes={notes} page={page} onOpenNote={openNote} end={<FinishButton paper={paper} />} />
+        <div className="rd-chat-rail">
+          <div ref={setChatPlace} className="rd-chat" />
+        </div>
+        <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} notes={notes} page={page} onOpenNote={openNote} end={<FinishButton paper={paper} />}>
+          <AskedCards threads={threads} open={chat.isOpen ? chat.topic : null} figureAt={page.figureAt} onOpen={chat.openAt} onOpenSource={page.onOpenSource} />
+        </PaperArticle>
         {canNote && <MarginPen scroller={scrollRef} paper={paper} onWrite={write} />}
       </div>
 
@@ -155,10 +205,12 @@ interface PaperArticleProps extends Pick<BlockProps, 'player' | 'onPlayFrom' | '
   onOpenNote?: (id: string) => void;
   /** Stands below the last part that is read aloud, above the references */
   end?: ReactNode;
+  /** Stands in the margin */
+  children?: ReactNode;
 }
 
 /** The paper's title, text, equations and figures in order, with the passage being read marked. */
-export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, page, end, ...shared }: PaperArticleProps) {
+export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, page, end, children, ...shared }: PaperArticleProps) {
   const blocks = useMemo(() => buildReaderBlocks(paper), [paper]);
   const marks = useMemo(() => marksOf(notes), [notes]);
   const written = useMemo(() => notesByBlock(notes.filter((n) => n.note || n.state !== 'saved'), blocks), [blocks, notes]);
@@ -211,6 +263,7 @@ export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, 
           </Fragment>
         )
       )}
+      {children}
     </article>
   );
 }
@@ -529,34 +582,4 @@ export function useCue(cues: { spokenCue?: string }[] | undefined, segment: Pape
   const { segmentIndex, wordIndex } = useCurrentWord(player);
   const spoken = useMemo(() => spokenWords(segment.spokenText), [segment.spokenText]);
   return segmentIndex === index ? activeCue(spoken, cues, wordIndex) : -1;
-}
-
-export function Zoom({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement | null>(null);
-  const [isLarge, setLarge] = useState(false);
-  useEffect(() => ref.current?.showModal(), []);
-  /** Larger around the place that was tapped, or back to all of it */
-  const zoom = (e: React.MouseEvent<HTMLImageElement>) => {
-    const img = e.currentTarget;
-    const box = img.parentElement!;
-    const { left, top, width, height } = img.getBoundingClientRect();
-    // The picture is in the middle of its box, with room left over on two sides
-    const scale = Math.min(width / img.naturalWidth, height / img.naturalHeight);
-    const part = (at: number, size: number, drawn: number) => (at - (size - drawn) / 2) / drawn;
-    const x = part(e.clientX - left, width, img.naturalWidth * scale);
-    const y = part(e.clientY - top, height, img.naturalHeight * scale);
-    if (Math.min(x, y) < 0 || Math.max(x, y) > 1) return ref.current?.close();
-    flushSync(() => setLarge(!isLarge));
-    box.scrollTo(img.offsetLeft + x * img.offsetWidth - box.clientWidth / 2, img.offsetTop + y * img.offsetHeight - box.clientHeight / 2);
-  };
-  return (
-    <dialog ref={ref} className={`rd-zoom${isLarge ? ' is-large' : ''}`} onClose={onClose} aria-label={alt}>
-      <button type="button" className="rd-zoom-close" onClick={() => ref.current?.close()} aria-label="Close">
-        <X size={20} />
-      </button>
-      <div className="rd-zoom-scroll" onClick={(e) => e.target === e.currentTarget && ref.current?.close()}>
-        <img src={src} alt={alt} onClick={zoom} />
-      </div>
-    </dialog>
-  );
 }

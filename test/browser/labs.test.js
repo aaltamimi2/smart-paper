@@ -225,7 +225,7 @@ browserTests('AI labs', () => {
       assert(box.y > 50 && box.height > 70, `the strip is at ${box.y}, ${box.height} high, ${where}`);
     };
     await seesWords('low on the page');
-    for (const [size, at] of [[{ width: 390, height: 664 }, 0.4], [{ width: 844, height: 340 }, 0.45], [{ width: 390, height: 664 }, 0.15]]) {
+    for (const [size, at] of [[{ width: 390, height: 664 }, 0.4], [{ width: 390, height: 664 }, 0.15]]) {
       await page.keyboard.press('Escape');
       await strip.waitFor({ state: 'detached' });
       await page.setViewportSize(size);
@@ -248,6 +248,21 @@ browserTests('AI labs', () => {
       const box = await page.locator('.rd-thread', { has: answer }).boundingBox();
       return box.y > 0 && box.y < 400;
     }, 'the note is in sight');
+
+    // On its side the phone has a margin, and the note opens there at its line. Nothing lies over the text.
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 844, height: 390 });
+    await screen.wait(500);
+    await scrollTo(0.45);
+    await screen.wait(400);
+    await words.click();
+    const card = page.locator(`.rd-thread[data-note-id="${await words.getAttribute('data-note')}"]`);
+    await until(async () => {
+      const [line, note] = [await words.boundingBox(), await card.boundingBox()];
+      return note.x > line.x && Math.abs(note.y - line.y) < 60;
+    }, 'the note is beside its words');
+    assert.equal(await card.locator('.is-folded').count(), 0);
+    assert.equal(await strip.count(), 0);
 
     // In a wide margin the note is there to read already, so it is only pointed out
     const wide = await (await reader.device({ desktop: true, ...ON })).open(paper);

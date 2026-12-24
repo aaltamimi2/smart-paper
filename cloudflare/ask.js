@@ -4,6 +4,7 @@
 
 import { captionOf, isTable, tableForModel, tablePassages } from '../server/tableText.js';
 import { labName } from '../src/lib/readers/roster.ts';
+import { asAsked, inWords, PICTURES, withPictures } from './pictures.js';
 import { agentNoteRules, saveAgentNote, sendingForModel, splitAnswer, withUnsavedNote } from './agentNotes.js';
 import { StoreError } from './store.js';
 
@@ -112,7 +113,7 @@ const earlierTurns = (exchanges) =>
   exchanges.slice(-TURNS_KEPT).flatMap((e) => [
     { role: 'reader', text: e.question },
     // The numbers of sources change with every question
-    { role: 'model', text: withoutCites(e.answer) },
+    { role: 'model', text: asAsked(withoutCites(e.answer)) },
   ]);
 
 /**
@@ -146,7 +147,7 @@ const FORMAT =
 /* ----------------------------------------------------------- One paper */
 
 /** Answers a question asked while reading, and keeps both when the paper is in the reader's library. */
-export async function askAboutPaper({ store, ownerId, headers, env, body }) {
+export async function askAboutPaper({ store, ownerId, headers, env, body, drawings }) {
   const question = cleanQuestion(body?.question);
   const model = requireModel(headers, env, body?.provider);
   const { paperTitle = '', currentSegment = null, symbolRegistry = [], surroundingContext = '' } = body;
@@ -178,15 +179,19 @@ ${notesForModel(notes, body.segmentIndex) || '(none yet)'}
 From their voice calls about this paper, where an earlier answer can be wrong:
 ${callsFor(calls, question, earlier.at(-1)?.question) || '(none yet)'}
 
-Answer in 2 to 5 crisp sentences. Refer to the exact equations, symbols or figures on screen, without filler. Where the answer comes from another part of the paper, name its section. If the paper's text here doesn't give the answer, say so, and never fill in numbers or results from memory. ${PLAINLY} ${TABLES} ${FORMAT}${
+Answer in 2 to 5 crisp sentences. Refer to the exact equations, symbols or figures on screen, without filler. Where the answer comes from another part of the paper, name its section. If the paper's text here doesn't give the answer, say so, and never fill in numbers or results from memory. ${PLAINLY} ${TABLES} ${FORMAT}
+
+${PICTURES}${
     paper ? `\n\n${agentNoteRules(await sendingForModel(store, env, ownerId, notes))}` : ''
   }`;
   const written = await askModel(model, instructions, [...earlierTurns(earlier), { role: 'reader', text: question }]);
-  if (!paper) return { answer: written };
+  if (!paper) return { answer: await withPictures(written, segments, drawings) };
   const id = crypto.randomUUID();
-  const { answer: said, note: forAgents } = splitAnswer(written);
+  const { answer: said, note: left } = splitAnswer(written);
+  const forAgents = inWords(left);
   const note = forAgents && (await saveAgentNote(store, ownerId, paper, { question, segmentIndex: body.segmentIndex, exchangeId: id }, forAgents));
-  const answer = forAgents && !note ? withUnsavedNote(said, forAgents) : said;
+  const pictured = await withPictures(said, segments, drawings);
+  const answer = forAgents && !note ? withUnsavedNote(pictured, forAgents) : pictured;
   const exchange = await store.saveExchange(ownerId, {
     id,
     model: model.name,
@@ -429,7 +434,7 @@ const placeOf = (place) => place?.from?.[0] ?? place?.block;
 
 function describeNote({ quote, note, via, by, lab, forAgents }) {
   if (forAgents) return `the reader left this for their coding agents: "${note}"${quote ? ` on "${quote}"` : ''}`;
-  if (by === 'ai') return `${lab ? `an AI in the role of the ${labName(lab)}` : 'the AI'} noted "${note}"${quote ? ` on "${quote}"` : ''}`;
+  if (by === 'ai') return `${lab ? `an AI in the role of the ${labName(lab)}` : 'the AI'} noted "${asAsked(note)}"${quote ? ` on "${quote}"` : ''}`;
   return [quote && `highlighted "${quote}"`, note && `${via ? 'said' : 'wrote'} "${note}"`].filter(Boolean).join(' and ');
 }
 
@@ -444,7 +449,7 @@ const exchangeSource = (e) => ({
   kind: 'question',
   at: e.segmentIndex,
   label: e.placeLabel || '',
-  text: `"${e.question}" Answer then: ${clip(e.answer, 1500)}`,
+  text: `"${e.question}" Answer then: ${clip(asAsked(e.answer), 1500)}`,
 });
 
 /** What was said in a voice call, a thought with its answer at a time, and what its background checks found. */
