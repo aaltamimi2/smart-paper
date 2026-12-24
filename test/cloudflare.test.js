@@ -1,0 +1,450 @@
+// End-to-end tests for the Cloudflare Pages Worker, Access RS256 JWT verification,
+// D1 SQLite schema + queries (executed against real SQLite via node:sqlite), KV blob storage,
+// owner isolation, and revocable read-only preview links.
+
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { before, test } from 'node:test';
+import { clearJwksCache, verifyAccessRequest } from '../cloudflare/auth.js';
+import { createWorkerHandler } from '../cloudflare/worker.js';
+
+const SCHEMA_SQL = fs.readFileSync(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8');
+const TEAM_DOMAIN = 'wispy-cloud-1792.cloudflareaccess.com';
+const AUD_TAG = 'test-access-aud-123456';
+const OWNER_A = 'altamimialim1@gmail.com';
+const OWNER_B = 'aaltamimi2@wisc.edu';
+const TINY_JPEG_BYTES = Buffer.from(
+  '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=',
+  'base64'
+);
+
+/** Wraps Node's built-in SQLite with Cloudflare D1's prepare/bind/first/all/run/batch API. */
+function createTestD1() {
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(SCHEMA_SQL);
+
+  function wrapStatement(sql, bound = []) {
+    return {
+      bind(...args) {
+        return wrapStatement(sql, args);
+      },
+      async first() {
+        const row = sqlite.prepare(sql).get(...bound);
+        return row ?? null;
+      },
+      async all() {
+        const results = sqlite.prepare(sql).all(...bound);
+        return { results };
+      },
+      async run() {
+        const info = sqlite.prepare(sql).run(...bound);
+        return { success: true, meta: { changes: info.changes } };
+      },
+    };
+  }
+
+  return {
+    prepare(sql) {
+      return wrapStatement(sql);
+    },
+    async batch(statements) {
+      const results = [];
+      for (const stmt of statements) results.push(await stmt.run());
+      return results;
+    },
+  };
+}
+
+/** In-memory Cloudflare Workers KV mock supporting text + ArrayBuffer values. */
+function createTestKv() {
+  const map = new Map();
+  let getCount = 0;
+  return {
+    get stats() {
+      return { size: map.size, getCount };
+    },
+    resetCounts() {
+      getCount = 0;
+    },
+    async put(key, value) {
+      if (value instanceof Uint8Array) {
+        map.set(key, value.slice());
+      } else if (value instanceof ArrayBuffer) {
+        map.set(key, new Uint8Array(value).slice());
+      } else {
+        map.set(key, String(value));
+      }
+    },
+    async get(key, type = 'text') {
+      getCount += 1;
+      if (!map.has(key)) return null;
+      const val = map.get(key);
+      if (type === 'arrayBuffer') {
+        if (val instanceof Uint8Array) {
+          return val.buffer.slice(val.byteOffset, val.byteOffset + val.byteLength);
+        }
+        return new TextEncoder().encode(String(val)).buffer;
+      }
+      return val instanceof Uint8Array ? new TextDecoder().decode(val) : String(val);
+    },
+    async delete(key) {
+      map.delete(key);
+    },
+  };
+}
+
+let privateKey;
+let publicJwk;
+const KID = 'test-key-1';
+
+before(() => {
+  const pair = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  privateKey = pair.privateKey;
+  publicJwk = { ...pair.publicKey.export({ format: 'jwk' }), kid: KID, alg: 'RS256', use: 'sig' };
+});
+
+function signAccessJwt(claims, options = {}) {
+  const header = { alg: options.alg || 'RS256', kid: options.kid ?? KID, typ: 'JWT' };
+  const now = Math.floor(Date.now() / 1000);
+  const payload = {
+    iss: `https://${TEAM_DOMAIN}`,
+    aud: [AUD_TAG],
+    iat: now - 10,
+    exp: now + 3600,
+    email: OWNER_A,
+    ...claims,
+  };
+  const encode = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  const signingInput = `${encode(header)}.${encode(payload)}`;
+  const signature =
+    options.tamperSignature ||
+    crypto.sign('RSA-SHA256', Buffer.from(signingInput), privateKey).toString('base64url');
+  return `${signingInput}.${signature}`;
+}
+
+function makeEnv(overrides = {}) {
+  return {
+    DB: createTestD1(),
+    BLOBS: createTestKv(),
+    ALLOWED_EMAILS: `${OWNER_A};${OWNER_B}`,
+    CF_ACCESS_TEAM_DOMAIN: TEAM_DOMAIN,
+    CF_ACCESS_AUD: AUD_TAG,
+    ASSETS: {
+      async fetch(req) {
+        const u = new URL(req.url);
+        if (u.pathname === '/' || u.pathname === '/index.html') {
+          return new Response('<!doctype html><html><body>Smart Paper</body></html>', {
+            status: 200,
+            headers: { 'Content-Type': 'text/html; charset=utf-8' },
+          });
+        }
+        return new Response('Not found', { status: 404 });
+      },
+    },
+    ...overrides,
+  };
+}
+
+function mockJwksFetch() {
+  return async (url) => {
+    assert.equal(url, `https://${TEAM_DOMAIN}/cdn-cgi/access/certs`);
+    return Response.json({ keys: [publicJwk] });
+  };
+}
+
+function makeWorker() {
+  clearJwksCache();
+  return createWorkerHandler({
+    verifyAuth: (req, env) => verifyAccessRequest(req, env, { fetchImpl: mockJwksFetch() }),
+  });
+}
+
+test('Cloudflare Access RS256 JWT verification enforces signatures, claims, and ALLOWED_EMAILS', async () => {
+  const worker = makeWorker();
+  const env = makeEnv();
+
+  // Public health check works without auth
+  const health = await worker(new Request('https://smart-paper.pages.dev/api/health'), env);
+  assert.equal(health.status, 200);
+  const healthJson = await health.json();
+  assert.equal(healthJson.backend, 'cloudflare');
+  assert.equal(healthJson.serverKeys.gemini, false);
+
+  // Missing JWT -> 401
+  assert.equal(
+    (await worker(new Request('https://smart-paper.pages.dev/api/auth/check'), env)).status,
+    401
+  );
+
+  // Tampered signature -> 401
+  const tampered = signAccessJwt({}, { tamperSignature: 'invalid-signature' });
+  assert.equal(
+    (
+      await worker(
+        new Request('https://smart-paper.pages.dev/api/auth/check', {
+          headers: { 'Cf-Access-Jwt-Assertion': tampered },
+        }),
+        env
+      )
+    ).status,
+    401
+  );
+
+  // Wrong audience -> 401
+  const wrongAud = signAccessJwt({ aud: ['other-app'] });
+  assert.equal(
+    (
+      await worker(
+        new Request('https://smart-paper.pages.dev/api/auth/check', {
+          headers: { 'Cf-Access-Jwt-Assertion': wrongAud },
+        }),
+        env
+      )
+    ).status,
+    401
+  );
+
+  // Expired JWT -> 401
+  const expired = signAccessJwt({ exp: Math.floor(Date.now() / 1000) - 60 });
+  assert.equal(
+    (
+      await worker(
+        new Request('https://smart-paper.pages.dev/api/auth/check', {
+          headers: { 'Cf-Access-Jwt-Assertion': expired },
+        }),
+        env
+      )
+    ).status,
+    401
+  );
+
+  // Valid signature for stranger email -> 403
+  const stranger = signAccessJwt({ email: 'stranger@example.com' });
+  const strangerResp = await worker(
+    new Request('https://smart-paper.pages.dev/api/auth/check', {
+      headers: { 'Cf-Access-Jwt-Assertion': stranger },
+    }),
+    env
+  );
+  assert.equal(strangerResp.status, 403);
+
+  // Unconfigured ALLOWED_EMAILS -> 503
+  const validJwt = signAccessJwt({ email: 'AltamimiAlim1@gmail.com' });
+  const unconfigured = await worker(
+    new Request('https://smart-paper.pages.dev/api/auth/check', {
+      headers: { 'Cf-Access-Jwt-Assertion': validJwt },
+    }),
+    makeEnv({ ALLOWED_EMAILS: '' })
+  );
+  assert.equal(unconfigured.status, 503);
+
+  // Valid header JWT -> 200 with normalized email uid
+  const okHeader = await worker(
+    new Request('https://smart-paper.pages.dev/api/auth/check', {
+      headers: { 'Cf-Access-Jwt-Assertion': validJwt },
+    }),
+    env
+  );
+  assert.equal(okHeader.status, 200);
+  const okData = await okHeader.json();
+  assert.equal(okData.uid, OWNER_A);
+  assert.equal(okData.authMode, 'cloudflare');
+
+  // Valid CF_Authorization cookie -> 200
+  const okCookie = await worker(
+    new Request('https://smart-paper.pages.dev/api/auth/check', {
+      headers: { Cookie: `other=1; CF_Authorization=${encodeURIComponent(validJwt)}` },
+    }),
+    env
+  );
+  assert.equal(okCookie.status, 200);
+});
+
+test('full D1 + KV paper lifecycle, large body spill, binary assets, shelves/queue/topics, isolation, and preview links', async () => {
+  const worker = makeWorker();
+  const env = makeEnv();
+  const jwtA = signAccessJwt({ email: OWNER_A });
+  const jwtB = signAccessJwt({ email: OWNER_B });
+
+  const call = (path, { method = 'GET', jwt = jwtA, body, headers = {} } = {}) =>
+    worker(
+      new Request(`https://smart-paper.pages.dev${path}`, {
+        method,
+        headers: {
+          ...(jwt ? { 'Cf-Access-Jwt-Assertion': jwt } : {}),
+          ...(body && typeof body === 'string' ? { 'Content-Type': 'application/json' } : {}),
+          ...headers,
+        },
+        body,
+      }),
+      env
+    );
+
+  // 1. Save a large paper (>450 KB body so it spills cleanly to KV without dropping anything)
+  const largeSegments = Array.from({ length: 120 }, (_, i) => ({
+    id: `seg_${i}`,
+    index: i,
+    chapterId: 'ch_1',
+    chapterTitle: 'Introduction',
+    type: i === 0 ? 'figure' : 'prose',
+    assetKey: i === 0 ? 'fig_1' : undefined,
+    pageNumber: 1,
+    displayText: `Paragraph ${i}: ${'quantum thermodynamics '.repeat(120)}`,
+    spokenText: `Paragraph ${i}: ${'quantum thermodynamics '.repeat(120)}`,
+    estimatedDurationMs: 5000,
+  }));
+
+  const saveResp = await call('/api/papers', {
+    method: 'POST',
+    body: JSON.stringify({
+      paper: {
+        id: 'paper_large_1',
+        ownerId: OWNER_A,
+        title: 'Large Journal Paper',
+        authors: 'A. Researcher',
+        venue: 'Physical Review Letters',
+        abstract: 'Test abstract.',
+        sourceType: 'pdf',
+        sourceRef: 'prl.pdf',
+        pageCount: 12,
+        status: 'ready',
+        mathMode: 'professor',
+        figureInterludes: false,
+        chapters: [{ id: 'ch_1', title: 'Introduction', startSegmentIndex: 0, endSegmentIndex: 119 }],
+        symbolRegistry: [],
+        pronunciationGlossary: [],
+        segments: largeSegments,
+        unread: [{ afterSegmentIndex: 0, kind: 'footnote', text: 'Footnote 1 preserved' }],
+        estimatedDurationMs: 600_000,
+        progressSegmentIndex: 0,
+        createdAt: 1000,
+        updatedAt: 1000,
+      },
+    }),
+  });
+  assert.equal(saveResp.status, 201);
+  const { paper: savedPaper } = await saveResp.json();
+  assert.equal(savedPaper.segments.length, 120);
+  assert.equal(savedPaper.unread.length, 1);
+
+  // 2. Upload binary figure asset directly (zero base64 overhead)
+  const putAsset = await call('/api/papers/paper_large_1/assets/fig_1', {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'image/jpeg',
+      'X-Asset-Kind': 'figure',
+      'X-Asset-Page': '1',
+      'X-Asset-Width': '800',
+      'X-Asset-Height': '600',
+      'X-Asset-Created': '1000',
+    },
+    body: TINY_JPEG_BYTES,
+  });
+  assert.equal(putAsset.status, 201);
+
+  // 3. HEAD cover check uses ZERO KV reads (D1 metadata only)
+  env.BLOBS.resetCounts();
+  const headAsset = await call('/api/papers/paper_large_1/assets/fig_1', { method: 'HEAD' });
+  assert.equal(headAsset.status, 200);
+  assert.equal(headAsset.headers.get('content-type'), 'image/jpeg');
+  assert.equal(env.BLOBS.stats.getCount, 0);
+
+  // 4. GET asset streams raw JPEG with immutable Cache-Control (1 KV read)
+  const getAsset = await call('/api/papers/paper_large_1/assets/fig_1');
+  assert.equal(getAsset.status, 200);
+  assert.match(getAsset.headers.get('cache-control') || '', /immutable/);
+  assert.equal((await getAsset.arrayBuffer()).byteLength, TINY_JPEG_BYTES.byteLength);
+  assert.equal(env.BLOBS.stats.getCount, 1);
+
+  // 5. List assets returns fast direct URLs, not giant base64 blobs
+  const listAssets = await (await call('/api/papers/paper_large_1/assets')).json();
+  assert.equal(listAssets.assets.fig_1.dataUrl, '/api/papers/paper_large_1/assets/fig_1');
+
+  // 6. Update reading metadata (shelf, rating, dates, tags) and clear a field with null
+  assert.equal(
+    (
+      await call('/api/papers/paper_large_1/reading', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          patch: { shelf: 'read', rating: 4.5, startedOn: '2026-12-20', finishedOn: '2026-12-23', tags: ['physics'] },
+        }),
+      })
+    ).status,
+    200
+  );
+  assert.equal(
+    (
+      await call('/api/papers/paper_large_1/reading', {
+        method: 'PATCH',
+        body: JSON.stringify({ patch: { rating: null } }),
+      })
+    ).status,
+    200
+  );
+  const { papers: afterReading } = await (await call('/api/papers')).json();
+  assert.equal(afterReading[0].shelf, 'read');
+  assert.equal('rating' in afterReading[0], false);
+  assert.deepEqual(afterReading[0].tags, ['physics']);
+
+  // 7. Reading goals, queue, followed topics (topics returns null before first save)
+  assert.equal((await (await call('/api/topics')).json()).topics, null);
+  assert.equal(
+    (await call('/api/topics', { method: 'PUT', body: JSON.stringify({ topics: ['Martini', 'lipids'] }) })).status,
+    200
+  );
+  assert.deepEqual((await (await call('/api/topics')).json()).topics, ['Martini', 'lipids']);
+
+  assert.equal(
+    (await call('/api/queue', { method: 'PUT', body: JSON.stringify({ paperIds: ['paper_large_1'] }) })).status,
+    200
+  );
+  assert.deepEqual((await (await call('/api/queue')).json()).paperIds, ['paper_large_1']);
+
+  assert.equal(
+    (await call('/api/reading-goals/2026', { method: 'PUT', body: JSON.stringify({ target: 24 }) })).status,
+    200
+  );
+  assert.deepEqual((await (await call('/api/reading-goals')).json()).goals, { 2026: 24 });
+
+  // 8. Owner B cannot see or mutate Owner A's paper
+  assert.deepEqual((await (await call('/api/papers', { jwt: jwtB })).json()).papers, []);
+  assert.equal(
+    (
+      await call('/api/papers/paper_large_1/reading', {
+        method: 'PATCH',
+        jwt: jwtB,
+        body: JSON.stringify({ patch: { shelf: 'dropped' } }),
+      })
+    ).status,
+    404
+  );
+  assert.equal((await call('/api/papers/paper_large_1', { method: 'DELETE', jwt: jwtB })).status, 404);
+
+  // 9. Read-only revocable preview link strips private reading metadata and serves single asset directly
+  const createdLink = await (
+    await call('/api/preview-links', { method: 'POST', body: JSON.stringify({ scope: 'library' }) })
+  ).json();
+  const tok = createdLink.link.token;
+  const latest = await (await call(`/preview-api/${tok}/latest`, { jwt: null })).json();
+  assert.equal(latest.paper.id, 'paper_large_1');
+  assert.equal(latest.paper.ownerId, 'preview');
+  assert.equal('shelf' in latest.paper, false);
+  assert.equal('tags' in latest.paper, false);
+  assert.deepEqual(latest.assetKeys, ['fig_1']);
+
+  env.BLOBS.resetCounts();
+  assert.equal((await call(`/preview-api/${tok}/papers/paper_large_1/assets/fig_1`, { method: 'HEAD', jwt: null })).status, 200);
+  assert.equal(env.BLOBS.stats.getCount, 0);
+  assert.equal((await call(`/preview-api/${tok}/papers/paper_large_1/assets/fig_1`, { jwt: null })).status, 200);
+  assert.equal(env.BLOBS.stats.getCount, 1);
+  assert.equal((await call(`/preview-api/${tok}/papers`, { method: 'POST', jwt: null })).status, 405);
+
+  // 10. Cascade delete removes D1 rows + KV blobs
+  const blobsBefore = env.BLOBS.stats.size;
+  assert.ok(blobsBefore >= 2);
+  assert.equal((await call('/api/papers/paper_large_1', { method: 'DELETE' })).status, 200);
+  assert.equal(env.BLOBS.stats.size, 0);
+  assert.deepEqual((await (await call('/api/papers')).json()).papers, []);
+});

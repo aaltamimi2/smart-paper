@@ -4,7 +4,6 @@ import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/
 import { buildReaderBlocks, captionText, type PlacedSegment, type ReaderBlock } from '../../lib/reader/document';
 import { equationHtml, sentencesHtml, textHtml } from '../../lib/reader/render';
 import { activeCue, mapSpokenToDisplay, spokenWords, tokenizeDisplay } from '../../lib/reader/wordMap';
-import { ALLOWANCE_MESSAGE } from '../../lib/pictures';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { useCurrentWord } from '../../lib/playback/usePaperPlayer';
@@ -49,8 +48,8 @@ export function ReaderView({ paper, pictures, player, look }: ReaderViewProps) {
   }, [returnToVoice, segmentIndex]);
 
   const shared = { player, onPlayFrom: playFrom, onZoom: setZoomed, onMove: follow };
-  const { status, problem, retry } = pictures;
-  const missing = useMemo(() => <MissingPicture {...{ status, problem, retry }} />, [problem, retry, status]);
+  const { status, retry } = pictures;
+  const missing = useMemo(() => <MissingPicture {...{ status, retry }} />, [retry, status]);
   // A block is given only its own picture, so it isn't drawn again when others arrive
   const pictureOf = (b: ReaderBlock) => {
     const key = b.kind === 'figure' || b.kind === 'table' || b.kind === 'equation' ? b.placed.segment.assetKey : undefined;
@@ -160,10 +159,14 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
   return (
     <figure className={`rd-figure rd-${block.kind}${active === index ? ' is-active' : ''}`} data-segment={index}>
       {image && (
-        <button type="button" className="rd-image" onClick={() => onZoom({ src: image.dataUrl, alt: label })} aria-label={`Enlarge ${label}`}>
-          <img src={image.dataUrl} alt={label} width={image.width || undefined} height={image.height || undefined} />
-          {active === index && <Callout segment={segment} index={index} player={player} />}
-        </button>
+        <Picture image={image} alt={label}>
+          {(img) => (
+            <button type="button" className="rd-image" onClick={() => onZoom({ src: image.dataUrl, alt: label })} aria-label={`Enlarge ${label}`}>
+              {img}
+              {active === index && <Callout segment={segment} index={index} player={player} />}
+            </button>
+          )}
+        </Picture>
       )}
       {missing}
       <figcaption>{run(block.placed, captionText(segment))}</figcaption>
@@ -171,12 +174,28 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
   );
 });
 
-function MissingPicture({ status, problem, retry }: Pick<PaperPictures, 'status' | 'problem' | 'retry'>) {
+/** A picture that is fetched when it comes near. One that fails says so and can be asked for again. */
+function Picture({ image, alt, children = (img) => img }: { image: PaperAssetRecord; alt: string; children?: (img: ReactNode) => ReactNode }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <MissingPicture status="incomplete" retry={() => setFailed(false)} />;
+  return children(
+    <img
+      src={image.dataUrl}
+      alt={alt}
+      width={image.width || undefined}
+      height={image.height || undefined}
+      loading="lazy"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+function MissingPicture({ status, retry }: Pick<PaperPictures, 'status' | 'retry'>) {
   if (status === 'loading') return <div className="rd-missing">Loading the picture…</div>;
   if (status === 'restoring') return <div className="rd-missing">Getting this picture from the original paper…</div>;
   return (
     <div className="rd-missing">
-      {problem === 'allowance' ? `This picture can’t be loaded. ${ALLOWANCE_MESSAGE}` : 'This picture could not be loaded.'}
+      This picture could not be loaded.
       <button type="button" onClick={(e) => (e.stopPropagation(), retry())}>
         Try again
       </button>
@@ -268,7 +287,7 @@ function Equation({ placed, active, image, missing, player, onPlayFrom, onMove }
         {segment.latex ? (
           <EquationTex segment={segment} index={index} isActive={isActive} player={player} />
         ) : image ? (
-          <img src={image.dataUrl} alt={segment.spokenText} />
+          <Picture image={image} alt={segment.spokenText} />
         ) : (
           (missing ?? <span>{segment.displayText}</span>)
         )}

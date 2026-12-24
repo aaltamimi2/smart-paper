@@ -1,23 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   auth,
   ensureLocalhostOrigin,
-  forgetLibrary,
   isEmbeddedWebview,
+  onAuthStateChanged,
   signInWithGoogle,
   signOutUser,
+  type User,
 } from './lib/firebase';
 import {
   deletePaperCascade,
   getCachedAudioLocal,
-  loadPaperAudio,
+  loadPaperAudioMap,
+  PicturesUnsavedError,
   saveCompiledPaper,
+  saveHeldPictures,
   savePaperAudioChunk,
   setCachedAudioLocal,
   saveReadingGoal,
   subscribeReadingGoals,
   subscribeUserPapers,
+  updatePaperProgress,
   updatePaperReading,
 } from './lib/paperStore';
 import { forgetAllCovers, forgetCover } from './lib/covers';
@@ -36,11 +39,9 @@ import { go, goBack, useRoute } from './lib/route';
 import { compilePdfIntoPaper } from './lib/pdfProcessor';
 import { compileWordIntoPaper, isWordFile } from './lib/wordProcessor';
 import { picturesThatFit } from './lib/pictureKeys';
-import { forgetAllPictures, PicturesUnsavedError, savePending } from './lib/pictures';
-import { withPositions } from './lib/positions';
 import { SAMPLE_PAPER } from './lib/samplePaper';
+import { forgetHeldPictures } from './lib/unsavedPictures';
 import { setFreshPictures, usePaperPictures } from './lib/usePaperPictures';
-import { useReadingProgress } from './lib/useReadingProgress';
 import {
   DEFAULT_SETTINGS,
   type CompileProgress,
@@ -128,7 +129,7 @@ async function downloadPaper(user: User, ref: string): Promise<DownloadedPaper> 
 
 function describeSaveFailure(err: unknown): string {
   if (err instanceof PicturesUnsavedError) {
-    return 'This paper is saved, but some of its pictures are only on this device so far. Smart Paper will save the rest the next time you open it.';
+    return 'This paper is saved, but some of its pictures are only on this device so far. Smart Paper will save the rest the next time you open it here.';
   }
   return 'This paper is open, but it could not be saved to your library. You can keep listening; import it again later to find it on your other devices.';
 }
@@ -150,13 +151,10 @@ export function App() {
   const [libraryReady, setLibraryReady] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [playWhenReady, setPlayWhenReady] = useState(false);
-  const [savedPapers, setPapers] = useState<PaperDocument[]>([]);
-  const [positions, rememberPosition] = useReadingProgress(user?.uid ?? null);
-  const papers = useMemo(() => withPositions(savedPapers, positions), [positions, savedPapers]);
+  const [papers, setPapers] = useState<PaperDocument[]>([]);
   const [goals, setGoals] = useState<Record<number, number>>({});
   const [finishedId, setFinishedId] = useState<string | null>(null);
   const [activePaper, setActivePaper] = useState<PaperDocument | null>(null);
-  const [videoOpen, setVideoOpen] = useState(false);
   const [activeAudioMap, setActiveAudioMap] = useState<Record<string, PaperAudioRecord>>({});
   const [activeIndex, setActiveIndex] = useState(0);
   const [highlightedSymbol, setHighlightedSymbol] = useState<string | null>(null);
@@ -196,17 +194,19 @@ export function App() {
     try {
       const token = await candidate.getIdToken();
       const resp = await fetch('/api/auth/check', {
+        credentials: 'same-origin',
+        cache: 'no-store',
         headers: { Authorization: `Bearer ${token}` },
       });
       if (resp.ok) return true;
       const errBody = await resp.json().catch(() => ({}));
-      await signOutUser().catch(() => {});
+      auth.currentUser = null;
       setUser(null);
       setPapers([]);
       setAuthNotice({
         message:
           errBody.error ||
-          'This private Smart Paper instance is restricted to the owner account. You have been signed out.',
+          'This private Smart Paper instance is restricted to the owner account.',
       });
       return false;
     } catch {
@@ -332,15 +332,26 @@ export function App() {
     return null;
   }, [verifyOwnerAccess]);
 
+  // The paper whose audio is loading, so a slower earlier one can't replace it.
+  const openRequest = useRef('');
   const handleOpenPaper = useCallback(
-    (paper: PaperDocument, startIndex = paper.progressSegmentIndex || 0) => {
+    async (paper: PaperDocument, startIndex = paper.progressSegmentIndex || 0) => {
+      openRequest.current = paper.id;
       setErrorMessage(null);
       setActivePaper(paper);
       setActiveIndex(Math.min(Math.max(0, startIndex), Math.max(0, paper.segments.length - 1)));
       setHighlightedSymbol(null);
       setActiveAudioMap({});
+      if (paper.isSample || !auth.currentUser) return;
+      try {
+        const audioMap = await loadPaperAudioMap(auth.currentUser.uid, paper.id, settings.elevenLabsVoiceId);
+        if (openRequest.current === paper.id) setActiveAudioMap(audioMap);
+      } catch (err) {
+        // Passages without stored audio are made again when they are played
+        console.warn('Stored audio could not be loaded', err);
+      }
     },
-    []
+    [settings.elevenLabsVoiceId]
   );
 
   const papersRef = useRef(papers);
@@ -356,7 +367,7 @@ export function App() {
   const startPaper = useCallback(
     (paper: PaperDocument, segmentIndex = resumeIndex(paper)) => {
       setPlayWhenReady(true);
-      handleOpenPaper(paper, segmentIndex);
+      void handleOpenPaper(paper, segmentIndex);
     },
     [handleOpenPaper]
   );
@@ -405,9 +416,11 @@ export function App() {
   const handleChangeIndex = useCallback(
     (nextIndex: number) => {
       setActiveIndex(nextIndex);
-      if (activePaper && !activePaper.isSample) rememberPosition(activePaper.id, nextIndex);
+      if (activePaper && !activePaper.isSample && auth.currentUser) {
+        void updatePaperProgress(activePaper.id, nextIndex, activePaper.updatedAt).catch(() => {});
+      }
     },
-    [activePaper, rememberPosition]
+    [activePaper]
   );
 
   const compilePaper = useCallback(
@@ -569,11 +582,6 @@ export function App() {
       const key = audioCacheKey(paper.id, seg.id, settings.elevenLabsVoiceId);
       const localCached = await getCachedAudioLocal(key);
       if (localCached?.audioBase64) return localCached;
-      const stored = await loadPaperAudio(paper.id, seg.id, settings.elevenLabsVoiceId, settings.elevenLabsModelId);
-      if (stored?.audioBase64) {
-        void setCachedAudioLocal(key, stored);
-        return stored;
-      }
 
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (settings.elevenLabsApiKey) headers['x-elevenlabs-key'] = settings.elevenLabsApiKey;
@@ -656,18 +664,18 @@ export function App() {
   const pictures = usePaperPictures(activePaper, {
     userId: user?.uid ?? null,
     previewToken,
-    withPages: videoOpen,
     restore: user ? restorePictures : undefined,
   });
 
   // Pictures whose saving was cut short are saved as soon as that works again.
+  const userId = user?.uid;
   useEffect(() => {
-    if (!user) return;
-    const save = () => void savePending().catch((err) => console.warn('Some pictures are not saved yet', err));
+    if (!userId) return;
+    const save = () => void saveHeldPictures(userId).catch((err) => console.warn('Some pictures are not saved yet', err));
     save();
     window.addEventListener('online', save);
     return () => window.removeEventListener('online', save);
-  }, [user]);
+  }, [userId]);
 
   const hasStudioVoice = !isPreview && Boolean(settings.elevenLabsApiKey || serverKeys.elevenlabs);
   const player = usePaperPlayer({
@@ -708,9 +716,13 @@ export function App() {
     let done = false;
     let cancelled = false;
     const prepare = async (paper: PaperDocument) => {
+      const saved = await loadPaperAudioMap(paper.ownerId, paper.id, settings.elevenLabsVoiceId);
       let ready = 0;
       for (let i = nextStart; i < paper.segments.length && ready < PREPARE_LENGTH_MS && !cancelled; i++) {
-        ready += (await loadPassageAudio(paper, i)).durationMs;
+        const seg = paper.segments[i];
+        const record = saved[seg.id];
+        if (record) await setCachedAudioLocal(audioCacheKey(paper.id, seg.id, record.voiceId), record);
+        ready += (record ?? (await loadPassageAudio(paper, i))).durationMs;
       }
     };
     const check = () => {
@@ -727,7 +739,7 @@ export function App() {
       cancelled = true;
       unsubscribe();
     };
-  }, [hasStudioVoice, loadPassageAudio, nextPaper?.id, nextStart, player]);
+  }, [hasStudioVoice, loadPassageAudio, nextPaper?.id, nextStart, player, settings.elevenLabsVoiceId]);
 
   const handleAskQuestion = useCallback(
     async (questionText: string): Promise<string> => {
@@ -778,7 +790,7 @@ export function App() {
       const loss = paper.shelf === 'read' ? ' It will no longer count in your reading challenge.' : '';
       if (!window.confirm(`Delete "${paper.title}" from your library?${loss}`)) return;
       try {
-        await deletePaperCascade(auth.currentUser.uid, paper);
+        await deletePaperCascade(auth.currentUser.uid, paper.id);
         forgetCover(paper.id);
         changeQueue((q) => dequeue(q, paper.id));
         if (activePaper?.id === paper.id) {
@@ -803,7 +815,7 @@ export function App() {
   // Opening the reading screen by its address opens the paper too.
   const mustOpen = route.screen === 'read' && routePaper && routePaper.id !== activePaper?.id;
   useEffect(() => {
-    if (mustOpen) handleOpenPaper(routePaper);
+    if (mustOpen) void handleOpenPaper(routePaper);
   }, [handleOpenPaper, mustOpen, routePaper]);
 
   // A new paper has no player until the next render, so the tap that asked for sound waits here.
@@ -863,9 +875,7 @@ export function App() {
     forgetFeed();
     forgetTopics();
     go({ screen: 'home' });
-    void signOutUser()
-      .then(() => Promise.allSettled([forgetAllPictures(), forgetLibrary()]))
-      .then(() => window.location.reload());
+    void forgetHeldPictures().then(signOutUser);
   }, []);
 
   const importArxiv = useCallback(
@@ -927,7 +937,6 @@ export function App() {
               <PaperScreen
                 paper={activePaper}
                 pictures={pictures}
-                onShowVideo={setVideoOpen}
                 player={player}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
                 renderVideo={() => (

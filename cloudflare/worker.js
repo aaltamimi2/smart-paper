@@ -1,0 +1,980 @@
+// Smart Paper Cloudflare Pages Worker (`dist/_worker.js`).
+// Uses Cloudflare Access JWT verification, D1 for structured library state, KV (or optional R2)
+// for binary figure/page images, audio chunks, and oversized paper bodies, and reuses the shared
+// open-archive route modules from `server/`.
+
+import { registerArxivSourceRoute } from '../server/arxivSource.js';
+import { registerFeedRoutes } from '../server/feed.js';
+import { registerOpenPaperRoute } from '../server/openPaper.js';
+import { registerSuggestionRoute } from '../server/suggestions.js';
+import { verifyAccessRequest } from './auth.js';
+import { createCloudflareStore, StoreError } from './store.js';
+
+const TOKEN_PATTERN = /^[A-Za-z0-9_-]{24,96}$/;
+const MAX_ARXIV_PDF_BYTES = 35 * 1024 * 1024;
+
+function json(body, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...extraHeaders,
+    },
+  });
+}
+
+function randomBase64UrlToken(byteCount = 24) {
+  const bytes = new Uint8Array(byteCount);
+  crypto.getRandomValues(bytes);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function getBaseOrigin(request) {
+  const url = new URL(request.url);
+  return url.origin;
+}
+
+function formatLinkResponse(request, record) {
+  const origin = getBaseOrigin(request);
+  const enc = encodeURIComponent(record.token);
+  const url =
+    record.scope === 'paper' && record.paperId
+      ? `${origin}/?preview=${enc}#/paper/${encodeURIComponent(record.paperId)}`
+      : `${origin}/?preview=${enc}#/`;
+  const readUrl =
+    record.scope === 'paper' && record.paperId
+      ? `${origin}/?preview=${enc}#/paper/${encodeURIComponent(record.paperId)}/read`
+      : url;
+  const apiBase = `${origin}/preview-api/${enc}`;
+  return {
+    token: record.token,
+    scope: record.scope,
+    paperId: record.paperId || null,
+    createdAt: record.createdAt,
+    url,
+    readUrl,
+    apiBase,
+    latestApiUrl: `${apiBase}/latest`,
+    papersApiUrl: `${apiBase}/papers`,
+  };
+}
+
+function sanitizePaperForPreview(paper) {
+  const {
+    ownerId: _omitOwner,
+    shelf: _shelf,
+    rating: _rating,
+    startedOn: _startedOn,
+    finishedOn: _finishedOn,
+    tags: _tags,
+    ...rest
+  } = paper;
+  return { ...rest, ownerId: 'preview' };
+}
+
+function sanitizeAssetForPreview(asset) {
+  const { ownerId: _omitOwner, ...rest } = asset;
+  return { ...rest, ownerId: 'preview' };
+}
+
+/* ------------------------------------------- Express-compatible adapter */
+
+function createMiniRouter() {
+  const routes = [];
+  const register = (method, routePath, ...handlers) => {
+    const handler = handlers[handlers.length - 1];
+    routes.push({ method, path: routePath, handler });
+  };
+  return {
+    get: (p, ...h) => register('GET', p, ...h),
+    post: (p, ...h) => register('POST', p, ...h),
+    async dispatch(request, url, body) {
+      const match = routes.find((r) => r.method === request.method && r.path === url.pathname);
+      if (!match) return null;
+
+      const query = {};
+      for (const [k, v] of url.searchParams.entries()) query[k] = v;
+      const headers = {};
+      request.headers.forEach((v, k) => {
+        headers[k.toLowerCase()] = v;
+      });
+      const req = { method: request.method, query, body, headers, params: {} };
+
+      let statusCode = 200;
+      const resHeaders = new Headers();
+      let finalResponse = null;
+
+      const res = {
+        status(code) {
+          statusCode = code;
+          return res;
+        },
+        setHeader(name, value) {
+          resHeaders.set(name, String(value));
+          return res;
+        },
+        json(payload) {
+          if (!resHeaders.has('Content-Type')) {
+            resHeaders.set('Content-Type', 'application/json; charset=utf-8');
+          }
+          finalResponse = new Response(JSON.stringify(payload), {
+            status: statusCode,
+            headers: resHeaders,
+          });
+          return finalResponse;
+        },
+        send(payload) {
+          finalResponse = new Response(payload, {
+            status: statusCode,
+            headers: resHeaders,
+          });
+          return finalResponse;
+        },
+      };
+
+      await match.handler(req, res);
+      return finalResponse || new Response(null, { status: statusCode, headers: resHeaders });
+    },
+  };
+}
+
+const sharedRouter = createMiniRouter();
+registerArxivSourceRoute(sharedRouter);
+registerOpenPaperRoute(sharedRouter);
+registerSuggestionRoute(sharedRouter);
+registerFeedRoutes(sharedRouter);
+
+/* ------------------------------------------- AI / TTS helpers (identical semantics to server.js) */
+
+function buildSurgicalEnrichPrompt({ mathMode, figureInterludes, isContinuation, knownSymbols }) {
+  const mathGuidance =
+    mathMode === 'strict'
+      ? 'Speak equations with accurate, natural mathematical phrasing ("the sum over i from 1 to N of...") without raw LaTeX punctuation.'
+      : mathMode === 'guided'
+        ? 'Speak equations like a clear professor at a whiteboard: explain what each major term computes in plain researcher English while referencing the symbol names, plus one crisp sentence of intuition.'
+        : 'Speak equations the way a professor or researcher actually says them aloud in a seminar: convey the semantic meaning and key symbol names naturally without reading LaTeX syntax or subscripts robotically.';
+
+  const figureGuidance = figureInterludes
+    ? 'For each figure/table, include the exact verbatim figureCaption AND a concise 1-2 sentence spokenText walkthrough explaining the key visual pattern or winning table result.'
+    : 'For each figure/table, include the exact verbatim figureCaption AND set spokenText to a clean spoken reading of the label and verbatim caption (no extra podcast commentary).';
+
+  const continuityNote = isContinuation
+    ? `This is a continuation batch of pages from the same paper. Reuse these already-defined symbols consistently: ${JSON.stringify(
+        knownSymbols.slice(0, 45)
+      )}. Leave metadata fields empty unless missing; return newly discovered symbols, equations, figures/tables, and inlineMathFixes for these pages.`
+    : 'On this first batch, extract clean paper metadata (title, authors, venue, abstract) from page 1 in addition to symbols, equations, figures/tables, and inlineMathFixes.';
+
+  return `You are Smart Paper's Surgical Math & Figure Enricher for an Audible/Kindle-style verbatim scientific paper reader.
+
+CRITICAL RULE: Do NOT rewrite or output body prose! The client already reads 100% of the authors' body prose literally word-for-word from the PDF.
+Your ONLY job is to inspect the page images and extracted page text and produce surgical overlays for:
+1. DISPLAY EQUATIONS (every numbered or prominent display formula visible on these pages):
+   - Provide clean KaTeX latex (double-escaped for JSON), equationLabel (e.g. "Equation (1)"), pageNumber.
+   - anchorBefore: copy an EXACT 4-9 word verbatim phrase from the prose immediately preceding this equation on that page so we splice it at the exact right position.
+   - rawSnippet: copy a short 12-45 character snippet of the raw PDF text belonging to this equation (if present in the extracted text) so we replace garbled equation text rather than reading it twice.
+   - spokenText: ${mathGuidance}
+   - equationTerms: 2-4 sub-expressions [{ id, latex, label, spokenCue }] where spokenCue is an EXACT 2-6 word phrase appearing verbatim inside spokenText so the player spotlights each term in lockstep with the voice.
+   - activeSymbols: list of key LaTeX symbols used in this equation.
+2. FIGURES & TABLES (every Figure, Diagram, Chart, Algorithm box, or Table visible on these pages):
+   - kind: "figure" or "table", figureLabel (e.g. "Figure 1", "Table 2"), pageNumber.
+   - cropBox: [x, y, w, h] in normalized 0..1 coordinates tightly framing the figure graphic or table on that page (exclude surrounding body columns; avoid cutting off axis labels or column headers).
+   - figureCaption: the COMPLETE, EXACT verbatim caption printed below/above the figure or table.
+   - spokenText: ${figureGuidance}
+   - callouts: 1-3 visual spotlight boxes [{ label, box: [x, y, w, h], spokenCue }] normalized 0..1 RELATIVE TO THE CROPPED FIGURE (not the full page!), with spokenCue matching an exact phrase in spokenText.
+3. GLOBAL SYMBOL REGISTRY & PRONUNCIATION GLOSSARY:
+   - Extract key mathematical symbols (symbol, spoken, meaning, firstChapter) and tricky domain pronunciations (e.g. arXiv -> archive, ReLU -> rel-you, BLEU -> blue).
+4. INLINE MATH SPEECH FIXES (inlineMathFixes):
+   - Spot garbled inline math tokens in the extracted PDF prose (for example "dk", "dv", "dmodel", "QK T", "WO", "R d") and provide clean spoken replacements (e.g. "d sub k", "d-model", "Q times K transpose") so the verbatim audio never trips on inline notation.
+5. ${continuityNote}
+
+Return ONLY valid JSON with keys: title, authors, venue, abstract, symbolRegistry, pronunciationGlossary, inlineMathFixes, equations, figures.`;
+}
+
+function extractJsonObject(rawText) {
+  const trimmed = String(rawText || '').trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (fenced) return JSON.parse(fenced[1].trim());
+    const first = trimmed.indexOf('{');
+    const last = trimmed.lastIndexOf('}');
+    if (first >= 0 && last > first) return JSON.parse(trimmed.slice(first, last + 1));
+    throw new Error('Model response did not contain valid JSON.');
+  }
+}
+
+async function runGeminiJson({ apiKey, prompt, pages }) {
+  const parts = [{ text: prompt }];
+  for (const page of pages) {
+    parts.push({
+      text: `\n=== PAGE ${page.pageNumber} EXTRACTED TEXT ===\n${String(page.text || '').slice(0, 6500)}`,
+    });
+    if (page.imageDataUrl && page.imageDataUrl.startsWith('data:image/')) {
+      const [meta, data] = page.imageDataUrl.split(',');
+      const mimeMatch = meta.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64$/);
+      if (mimeMatch && data) {
+        parts.push({ inline_data: { mime_type: mimeMatch[1], data } });
+      }
+    }
+  }
+  const resp = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts }],
+        generationConfig: {
+          temperature: 0.15,
+          responseMimeType: 'application/json',
+          maxOutputTokens: 12000,
+        },
+      }),
+    }
+  );
+  if (!resp.ok) {
+    throw new Error(`Gemini API error (${resp.status}): ${(await resp.text()).slice(0, 300)}`);
+  }
+  const data = await resp.json();
+  const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+  if (!text) throw new Error('Gemini returned an empty response.');
+  return extractJsonObject(text);
+}
+
+async function runOpenAiJson({ apiKey, prompt, pages }) {
+  const content = [{ type: 'text', text: prompt }];
+  for (const page of pages) {
+    content.push({
+      type: 'text',
+      text: `\n=== PAGE ${page.pageNumber} EXTRACTED TEXT ===\n${String(page.text || '').slice(0, 6500)}`,
+    });
+    if (page.imageDataUrl && page.imageDataUrl.startsWith('data:image/')) {
+      content.push({ type: 'image_url', image_url: { url: page.imageDataUrl, detail: 'high' } });
+    }
+  }
+  const resp = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({
+      model: 'gpt-4o-mini',
+      temperature: 0.15,
+      response_format: { type: 'json_object' },
+      max_tokens: 10000,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You extract structured LaTeX equations, professor-style equation narration, figure/table crop boxes, exact captions, and mathematical symbol definitions as valid JSON.',
+        },
+        { role: 'user', content },
+      ],
+    }),
+  });
+  if (!resp.ok) {
+    throw new Error(`OpenAI API error (${resp.status}): ${(await resp.text()).slice(0, 300)}`);
+  }
+  const data = await resp.json();
+  const text = data?.choices?.[0]?.message?.content || '';
+  if (!text) throw new Error('OpenAI returned an empty response.');
+  return extractJsonObject(text);
+}
+
+function alignmentToWordTimings(alignment) {
+  if (!alignment || !Array.isArray(alignment.characters)) {
+    return { wordTimings: [], durationMs: 0 };
+  }
+  const chars = alignment.characters;
+  const starts = alignment.character_start_times_seconds || [];
+  const ends = alignment.character_end_times_seconds || [];
+  const wordTimings = [];
+  let currentWord = '';
+  let wordStart = -1;
+  let wordEnd = 0;
+
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    const s = Number(starts[i] ?? 0);
+    const e = Number(ends[i] ?? s);
+    if (/\s/.test(ch)) {
+      if (currentWord) {
+        wordTimings.push({
+          word: currentWord,
+          startMs: Math.round(wordStart * 1000),
+          endMs: Math.round(wordEnd * 1000),
+        });
+        currentWord = '';
+        wordStart = -1;
+      }
+    } else {
+      if (wordStart < 0) wordStart = s;
+      wordEnd = Math.max(wordEnd, e);
+      currentWord += ch;
+    }
+  }
+  if (currentWord) {
+    wordTimings.push({
+      word: currentWord,
+      startMs: Math.round(wordStart * 1000),
+      endMs: Math.round(wordEnd * 1000),
+    });
+  }
+  const lastEnd = ends.length > 0 ? Math.round(Number(ends[ends.length - 1] || 0) * 1000) : 0;
+  const durationMs = Math.max(
+    lastEnd,
+    wordTimings.length > 0 ? wordTimings[wordTimings.length - 1].endMs : 0
+  );
+  return { wordTimings, durationMs };
+}
+
+function applyPronunciationGlossary(text, glossary) {
+  let out = String(text || '');
+  if (!Array.isArray(glossary) || glossary.length === 0) return out;
+  for (const item of glossary) {
+    const term = String(item?.term || '').trim();
+    const spoken = String(item?.spoken || '').trim();
+    if (!term || !spoken || term.toLowerCase() === spoken.toLowerCase()) continue;
+    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out.replace(new RegExp(`\\b${escaped}\\b`, 'g'), spoken);
+  }
+  return out;
+}
+
+async function readJsonBody(request) {
+  const text = await request.text();
+  if (!text.trim()) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new StoreError(400, 'Request body must be valid JSON.');
+  }
+}
+
+/* ------------------------------------------- Preview API (strictly read-only) */
+
+async function handlePreviewRoute(request, url, store) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return json({ error: 'Preview links are strictly read-only.' }, 405);
+  }
+
+  const segments = url.pathname.split('/').filter(Boolean); // ['preview-api', token, ...]
+  const token = decodeURIComponent(segments[1] || '').trim();
+  if (!TOKEN_PATTERN.test(token)) {
+    return json({ error: 'Preview link not found or revoked.' }, 404);
+  }
+  const tok = await store.getToken(token);
+  if (!tok) {
+    return json({ error: 'Preview link not found or revoked.' }, 404);
+  }
+
+  const sub = segments.slice(2).map((s) => decodeURIComponent(s));
+  const origin = getBaseOrigin(request);
+  const enc = encodeURIComponent(tok.token);
+
+  // GET /preview-api/:token/papers
+  if (sub.length === 1 && sub[0] === 'papers') {
+    if (tok.scope === 'paper' && tok.paperId) {
+      const paper = await store.getPaper(tok.paperId);
+      if (!paper || paper.ownerId !== tok.ownerId) {
+        return json({ error: 'Shared paper no longer exists.' }, 404);
+      }
+      return json({
+        scope: 'paper',
+        paperId: paper.id,
+        papers: [sanitizePaperForPreview(paper)],
+      });
+    }
+    const papers = await store.listPapersForOwner(tok.ownerId);
+    return json({
+      scope: 'library',
+      paperId: null,
+      papers: papers.map(sanitizePaperForPreview),
+    });
+  }
+
+  // GET /preview-api/:token/latest
+  if (sub.length === 1 && sub[0] === 'latest') {
+    let paper = null;
+    if (tok.scope === 'paper' && tok.paperId) {
+      const p = await store.getPaper(tok.paperId);
+      if (p && p.ownerId === tok.ownerId) paper = p;
+    } else {
+      const papers = await store.listPapersForOwner(tok.ownerId);
+      paper = papers[0] || null;
+    }
+    if (!paper) return json({ error: 'No uploaded papers found yet.' }, 404);
+    const assets = await store.listAssetsForPaper(
+      tok.ownerId,
+      paper.id,
+      (key) => `${origin}/preview-api/${enc}/papers/${encodeURIComponent(paper.id)}/assets/${encodeURIComponent(key)}`
+    );
+    const assetUrls = {};
+    for (const [k, rec] of Object.entries(assets)) assetUrls[k] = rec.dataUrl;
+    return json({
+      scope: tok.scope,
+      liveUrl: `${origin}/?preview=${enc}#/paper/${encodeURIComponent(paper.id)}`,
+      liveReadUrl: `${origin}/?preview=${enc}#/paper/${encodeURIComponent(paper.id)}/read`,
+      paper: sanitizePaperForPreview(paper),
+      assetKeys: Object.keys(assets),
+      assetUrls,
+    });
+  }
+
+  // /preview-api/:token/papers/:paperId[/assets[/:assetKey]]
+  if (sub[0] === 'papers' && sub.length >= 2) {
+    const paperId = sub[1];
+    if (tok.scope === 'paper' && tok.paperId !== paperId) {
+      return json({ error: 'This preview link is scoped to a different paper.' }, 403);
+    }
+
+    // Single asset HEAD/GET: fast single-document lookup (zero full-paper or all-assets scans!)
+    if (sub.length === 4 && sub[2] === 'assets') {
+      const assetKey = sub[3];
+      if (request.method === 'HEAD') {
+        const meta = await store.getAssetMeta(tok.ownerId, paperId, assetKey);
+        if (!meta) return new Response(null, { status: 404 });
+        return new Response(null, {
+          status: 200,
+          headers: {
+            'Content-Type': meta.mime_type || 'image/jpeg',
+            'Cache-Control': 'private, max-age=300',
+          },
+        });
+      }
+      const binary = await store.getAssetBinary(tok.ownerId, paperId, assetKey);
+      if (!binary) return json({ error: 'Asset not found.' }, 404);
+      return new Response(binary.buffer, {
+        status: 200,
+        headers: {
+          'Content-Type': binary.mimeType,
+          'Cache-Control': 'private, max-age=300',
+        },
+      });
+    }
+
+    const paper = await store.getPaper(paperId);
+    if (!paper || paper.ownerId !== tok.ownerId) {
+      return json({ error: 'Paper not found.' }, 404);
+    }
+
+    if (sub.length === 2) {
+      return json({ paper: sanitizePaperForPreview(paper) });
+    }
+
+    if (sub.length === 3 && sub[2] === 'assets') {
+      const rawAssets = await store.listAssetsForPaper(
+        tok.ownerId,
+        paperId,
+        (key) => `/preview-api/${enc}/papers/${encodeURIComponent(paperId)}/assets/${encodeURIComponent(key)}`
+      );
+      const assets = {};
+      for (const [k, v] of Object.entries(rawAssets)) {
+        assets[k] = sanitizeAssetForPreview(v);
+      }
+      return json({ assets });
+    }
+  }
+
+  return json({ error: 'Preview route not found.' }, 404);
+}
+
+/* ------------------------------------------- Main Worker Handler */
+
+export function createWorkerHandler(options = {}) {
+  const verifyAuth = options.verifyAuth || verifyAccessRequest;
+
+  return async function handleRequest(request, env) {
+    const url = new URL(request.url);
+    const { pathname } = url;
+
+    try {
+      // Public health endpoint (never returns secrets)
+      if (pathname === '/api/health' && request.method === 'GET') {
+        return json({
+          ok: true,
+          backend: 'cloudflare',
+          ownerRestricted: true,
+          serverKeys: {
+            gemini: Boolean(env.GEMINI_API_KEY),
+            openai: Boolean(env.OPENAI_API_KEY),
+            elevenlabs: Boolean(env.ELEVENLABS_API_KEY),
+          },
+        });
+      }
+
+      // Strictly read-only preview routes
+      if (pathname.startsWith('/preview-api/')) {
+        const store = options.store || createCloudflareStore(env);
+        return await handlePreviewRoute(request, url, store);
+      }
+
+      // Authenticated API routes
+      if (pathname.startsWith('/api/')) {
+        const authResult = await verifyAuth(request, env);
+        if (!authResult.ok) {
+          return json(
+            {
+              error: authResult.error,
+              ...(authResult.code ? { code: authResult.code } : {}),
+            },
+            authResult.status
+          );
+        }
+        const { user } = authResult;
+
+        if (pathname === '/api/auth/check' && request.method === 'GET') {
+          return json({
+            authorized: true,
+            uid: user.uid,
+            email: user.email,
+            displayName: user.displayName,
+            photoURL: user.photoURL,
+            authMode: 'cloudflare',
+          });
+        }
+
+        // Open-archive & feed routes shared directly with server/
+        if (
+          pathname === '/api/arxiv-html' ||
+          pathname === '/api/fetch-open-paper' ||
+          pathname === '/api/suggestions' ||
+          pathname.startsWith('/api/feed/')
+        ) {
+          const body = request.method === 'POST' ? await readJsonBody(request) : undefined;
+          const sharedResp = await sharedRouter.dispatch(request, url, body);
+          if (sharedResp) return sharedResp;
+        }
+
+        // Streaming arXiv PDF proxy (avoids buffering 35 MB in Worker memory)
+        if (pathname === '/api/fetch-arxiv' && request.method === 'POST') {
+          const body = await readJsonBody(request);
+          const raw = String(body?.input || '').trim();
+          const idMatch = raw.match(
+            /(?:arxiv\.org\/(?:abs|pdf|html)\/)?(\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+\/\d{7}(?:v\d+)?)/i
+          );
+          if (!idMatch) {
+            return json({ error: 'Invalid arXiv URL or ID (example: 1706.03762).' }, 400);
+          }
+          const arxivId = idMatch[1];
+          const upstream = await fetch(`https://arxiv.org/pdf/${encodeURIComponent(arxivId)}.pdf`, {
+            headers: { 'User-Agent': 'SmartPaperReader/1.0 (+https://github.com/aaltamimi2/smart-paper)' },
+          });
+          if (!upstream.ok) {
+            return json({ error: `Could not fetch arXiv PDF (${upstream.status}).` }, 502);
+          }
+          const contentType = upstream.headers.get('content-type') || '';
+          if (!contentType.includes('pdf') && !contentType.includes('octet-stream')) {
+            return json({ error: 'arXiv did not return a PDF for that identifier.' }, 502);
+          }
+          const contentLength = Number(upstream.headers.get('content-length') || 0);
+          if (contentLength > MAX_ARXIV_PDF_BYTES) {
+            await upstream.body?.cancel();
+            return json({ error: 'PDF exceeds 35 MB limit.' }, 413);
+          }
+          return new Response(upstream.body, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/pdf',
+              'X-Arxiv-Id': arxivId,
+              'Cache-Control': 'private, max-age=3600',
+            },
+          });
+        }
+
+        // Surgical AI enricher
+        if ((pathname === '/api/papers/enrich' || pathname === '/api/papers/compile') && request.method === 'POST') {
+          const body = await readJsonBody(request);
+          const {
+            pages = [],
+            mathMode = 'professor',
+            figureInterludes = false,
+            provider = 'gemini',
+            isContinuation = false,
+            knownSymbols = [],
+          } = body || {};
+          if (!Array.isArray(pages) || pages.length === 0) {
+            return json({ error: 'No pages provided for enrichment.' }, 400);
+          }
+          const geminiKey = String(request.headers.get('x-gemini-key') || env.GEMINI_API_KEY || '').trim();
+          const openaiKey = String(request.headers.get('x-openai-key') || env.OPENAI_API_KEY || '').trim();
+          const useProvider =
+            provider === 'openai' && openaiKey ? 'openai' : geminiKey ? 'gemini' : openaiKey ? 'openai' : null;
+          if (!useProvider) {
+            return json(
+              {
+                error:
+                  'No AI model API key provided. Add a Gemini or OpenAI API key in Settings for multimodal equation & figure enrichment.',
+                code: 'MISSING_LLM_KEY',
+              },
+              400
+            );
+          }
+          const prompt = buildSurgicalEnrichPrompt({
+            mathMode,
+            figureInterludes,
+            isContinuation,
+            knownSymbols,
+          });
+          const enriched =
+            useProvider === 'gemini'
+              ? await runGeminiJson({ apiKey: geminiKey, prompt, pages })
+              : await runOpenAiJson({ apiKey: openaiKey, prompt, pages });
+          return json({ provider: useProvider, result: enriched });
+        }
+
+        // ElevenLabs TTS proxy
+        if (pathname === '/api/tts/elevenlabs' && request.method === 'POST') {
+          const apiKey = String(request.headers.get('x-elevenlabs-key') || env.ELEVENLABS_API_KEY || '').trim();
+          if (!apiKey) {
+            return json({ error: 'No ElevenLabs API key configured.', code: 'MISSING_ELEVENLABS_KEY' }, 400);
+          }
+          const body = await readJsonBody(request);
+          const {
+            text = '',
+            voiceId = 'JBFqnCBsd6RMkjVDRZzb',
+            modelId = 'eleven_flash_v2_5',
+            previousText = '',
+            nextText = '',
+            glossary = [],
+          } = body || {};
+          const cleanText = applyPronunciationGlossary(String(text).trim(), glossary).slice(0, 2600);
+          if (!cleanText) return json({ error: 'Empty text for speech synthesis.' }, 400);
+
+          const payload = {
+            text: cleanText,
+            model_id: modelId,
+            voice_settings: {
+              stability: 0.55,
+              similarity_boost: 0.78,
+              style: 0.12,
+              use_speaker_boost: true,
+            },
+          };
+          if (previousText) payload.previous_text = String(previousText).slice(-400);
+          if (nextText) payload.next_text = String(nextText).slice(0, 400);
+
+          const resp = await fetch(
+            `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}/with-timestamps?output_format=mp3_44100_64`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'xi-api-key': apiKey },
+              body: JSON.stringify(payload),
+            }
+          );
+          if (!resp.ok) {
+            const errText = await resp.text();
+            return json({ error: `ElevenLabs error (${resp.status}): ${errText.slice(0, 300)}` }, resp.status);
+          }
+          const data = await resp.json();
+          const audioBase64 = data.audio_base64 || '';
+          if (!audioBase64) return json({ error: 'ElevenLabs returned empty audio.' }, 502);
+          const { wordTimings, durationMs } = alignmentToWordTimings(data.normalized_alignment || data.alignment);
+          return json({
+            audioBase64,
+            mimeType: 'audio/mpeg',
+            durationMs: durationMs || Math.max(2000, Math.round((cleanText.split(/\s+/).length / 2.6) * 1000)),
+            wordTimings,
+          });
+        }
+
+        // Raise Hand Q&A
+        if (pathname === '/api/ask' && request.method === 'POST') {
+          const body = await readJsonBody(request);
+          const {
+            question = '',
+            paperTitle = '',
+            currentSegment = null,
+            symbolRegistry = [],
+            surroundingContext = '',
+            provider = 'gemini',
+          } = body || {};
+          if (!String(question).trim()) return json({ error: 'Please enter a question.' }, 400);
+
+          const geminiKey = String(request.headers.get('x-gemini-key') || env.GEMINI_API_KEY || '').trim();
+          const openaiKey = String(request.headers.get('x-openai-key') || env.OPENAI_API_KEY || '').trim();
+          const useProvider =
+            provider === 'openai' && openaiKey ? 'openai' : geminiKey ? 'gemini' : openaiKey ? 'openai' : null;
+          if (!useProvider) {
+            return json({ error: 'Add a Gemini or OpenAI API key in Settings to ask questions while watching.' }, 400);
+          }
+
+          const prompt = `You are a sharp, concise research professor answering a reader's question paused mid-paper on "${paperTitle}".
+Current segment:
+${JSON.stringify(currentSegment, null, 2)}
+
+Known paper symbols:
+${JSON.stringify(symbolRegistry.slice(0, 35))}
+
+Surrounding verbatim context:
+${String(surroundingContext).slice(0, 3500)}
+
+Reader's question: ${question}
+
+Answer clearly in 2-5 crisp sentences. Refer to the exact equations, symbols, or figures on screen without filler.`;
+
+          let answer = '';
+          if (useProvider === 'gemini') {
+            const resp = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  contents: [{ role: 'user', parts: [{ text: prompt }] }],
+                  generationConfig: { temperature: 0.3, maxOutputTokens: 600 },
+                }),
+              }
+            );
+            if (!resp.ok) throw new Error(`Gemini error (${resp.status})`);
+            const data = await resp.json();
+            answer = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+          } else {
+            const resp = await fetch('https://api.openai.com/v1/chat/completions', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${openaiKey}` },
+              body: JSON.stringify({
+                model: 'gpt-4o-mini',
+                temperature: 0.3,
+                max_tokens: 600,
+                messages: [{ role: 'user', content: prompt }],
+              }),
+            });
+            if (!resp.ok) throw new Error(`OpenAI error (${resp.status})`);
+            const data = await resp.json();
+            answer = data?.choices?.[0]?.message?.content || '';
+          }
+          return json({ answer: answer.trim() });
+        }
+
+        // Everything below uses D1 + KV storage
+        const store = options.store || createCloudflareStore(env);
+        const segs = pathname.split('/').filter(Boolean).map((s) => decodeURIComponent(s)); // ['api', ...]
+
+        // /api/papers
+        if (segs.length === 2 && segs[1] === 'papers') {
+          if (request.method === 'GET') {
+            const papers = await store.listPapersForOwner(user.uid);
+            return json({ papers });
+          }
+          if (request.method === 'POST') {
+            const body = await readJsonBody(request);
+            const paper = await store.savePaper(user.uid, body?.paper || body);
+            return json({ paper }, 201);
+          }
+        }
+
+        // /api/papers/:paperId...
+        if (segs[1] === 'papers' && segs.length >= 3) {
+          const paperId = segs[2];
+
+          if (segs.length === 3 && request.method === 'DELETE') {
+            await store.deletePaperCascade(user.uid, paperId);
+            return json({ deleted: true });
+          }
+
+          if (segs.length === 4 && segs[3] === 'progress' && request.method === 'PATCH') {
+            const body = await readJsonBody(request);
+            const updated = await store.updatePaperProgress(
+              user.uid,
+              paperId,
+              body?.progressSegmentIndex,
+              body?.previousUpdatedAt
+            );
+            return json(updated);
+          }
+
+          if (segs.length === 4 && segs[3] === 'reading' && request.method === 'PATCH') {
+            const body = await readJsonBody(request);
+            const updated = await store.updatePaperReading(user.uid, paperId, body?.patch || body);
+            return json(updated);
+          }
+
+          if (segs.length === 4 && segs[3] === 'assets' && request.method === 'GET') {
+            const assets = await store.listAssetsForPaper(user.uid, paperId);
+            return json({ assets });
+          }
+
+          if (segs.length === 5 && segs[3] === 'assets') {
+            const assetKey = segs[4];
+            if (request.method === 'HEAD') {
+              const meta = await store.getAssetMeta(user.uid, paperId, assetKey);
+              if (!meta) return new Response(null, { status: 404 });
+              return new Response(null, {
+                status: 200,
+                headers: {
+                  'Content-Type': meta.mime_type || 'image/jpeg',
+                  'Cache-Control': 'private, max-age=31536000, immutable',
+                },
+              });
+            }
+            if (request.method === 'GET') {
+              const binary = await store.getAssetBinary(user.uid, paperId, assetKey);
+              if (!binary) return json({ error: 'Asset not found.' }, 404);
+              return new Response(binary.buffer, {
+                status: 200,
+                headers: {
+                  'Content-Type': binary.mimeType,
+                  'Cache-Control': 'private, max-age=31536000, immutable',
+                },
+              });
+            }
+            if (request.method === 'PUT') {
+              const contentType = (request.headers.get('content-type') || '').toLowerCase();
+              let saved;
+              if (contentType.startsWith('image/')) {
+                const bytes = new Uint8Array(await request.arrayBuffer());
+                saved = await store.saveAsset(user.uid, paperId, assetKey, {
+                  kind: request.headers.get('x-asset-kind') || 'figure',
+                  pageNumber: Number(request.headers.get('x-asset-page') || 1),
+                  width: Number(request.headers.get('x-asset-width') || 1),
+                  height: Number(request.headers.get('x-asset-height') || 1),
+                  createdAt: Number(request.headers.get('x-asset-created') || Date.now()),
+                  mimeType: contentType.split(';')[0].trim(),
+                  bytes,
+                });
+              } else {
+                const body = await readJsonBody(request);
+                saved = await store.saveAsset(user.uid, paperId, assetKey, body);
+              }
+              return json({ asset: saved }, 201);
+            }
+          }
+
+          if (segs.length === 4 && segs[3] === 'audio') {
+            if (request.method === 'GET') {
+              const voiceId = url.searchParams.get('voiceId') || '';
+              if (!voiceId) return json({ audio: {} });
+              const audio = await store.listAudioForPaper(user.uid, paperId, voiceId);
+              return json({ audio });
+            }
+            if (request.method === 'PUT') {
+              const body = await readJsonBody(request);
+              const saved = await store.saveAudioChunk(user.uid, { ...body, paperId });
+              return json(saved, 201);
+            }
+          }
+        }
+
+        // /api/reading-goals
+        if (segs.length === 2 && segs[1] === 'reading-goals' && request.method === 'GET') {
+          return json({ goals: await store.getReadingGoals(user.uid) });
+        }
+        if (segs.length === 3 && segs[1] === 'reading-goals' && request.method === 'PUT') {
+          const body = await readJsonBody(request);
+          const saved = await store.saveReadingGoal(user.uid, Number(segs[2]), body?.target);
+          return json(saved);
+        }
+
+        // /api/queue
+        if (segs.length === 2 && segs[1] === 'queue') {
+          if (request.method === 'GET') {
+            return json({ paperIds: await store.getQueue(user.uid) });
+          }
+          if (request.method === 'PUT') {
+            const body = await readJsonBody(request);
+            return json(await store.saveQueue(user.uid, body?.paperIds));
+          }
+        }
+
+        // /api/topics
+        if (segs.length === 2 && segs[1] === 'topics') {
+          if (request.method === 'GET') {
+            return json({ topics: await store.getTopics(user.uid) });
+          }
+          if (request.method === 'PUT') {
+            const body = await readJsonBody(request);
+            return json(await store.saveTopics(user.uid, body?.topics));
+          }
+        }
+
+        // /api/preview-links
+        if (segs.length === 2 && segs[1] === 'preview-links') {
+          if (request.method === 'GET') {
+            const tokens = await store.listTokensForOwner(user.uid);
+            return json({ links: tokens.map((rec) => formatLinkResponse(request, rec)) });
+          }
+          if (request.method === 'POST') {
+            const body = await readJsonBody(request);
+            const scope = body?.scope === 'paper' ? 'paper' : 'library';
+            const paperId = scope === 'paper' ? String(body?.paperId || '').trim() : null;
+            const rotate = Boolean(body?.rotate);
+
+            if (scope === 'paper') {
+              if (!paperId) return json({ error: 'paperId is required for paper preview links.' }, 400);
+              const paper = await store.getPaper(paperId);
+              if (!paper || paper.ownerId !== user.uid) {
+                return json({ error: 'Paper not found in your library.' }, 404);
+              }
+            }
+
+            const existing = await store.listTokensForOwner(user.uid);
+            const matching = existing.filter(
+              (t) => t.scope === scope && (scope === 'library' || t.paperId === paperId)
+            );
+            if (matching.length > 0 && !rotate) {
+              return json({ link: formatLinkResponse(request, matching[0]) });
+            }
+            if (rotate && matching.length > 0) {
+              await Promise.all(matching.map((m) => store.deleteToken(m.token)));
+            }
+
+            const token = randomBase64UrlToken(24);
+            const record = {
+              token,
+              scope,
+              paperId,
+              ownerId: user.uid,
+              createdAt: Date.now(),
+              active: true,
+            };
+            await store.saveToken(record);
+            return json({ link: formatLinkResponse(request, record) }, 201);
+          }
+        }
+
+        if (segs.length === 3 && segs[1] === 'preview-links' && request.method === 'DELETE') {
+          const token = segs[2].trim();
+          if (!TOKEN_PATTERN.test(token)) return json({ error: 'Preview link not found.' }, 404);
+          const existing = await store.getToken(token);
+          if (!existing || existing.ownerId !== user.uid) {
+            return json({ error: 'Preview link not found.' }, 404);
+          }
+          await store.deleteToken(token);
+          return json({ revoked: true });
+        }
+
+        return json({ error: 'Not found.' }, 404);
+      }
+
+      // Static frontend assets & SPA fallback via Cloudflare Pages ASSETS binding
+      if (env.ASSETS) {
+        const assetResp = await env.ASSETS.fetch(request);
+        if (assetResp.status !== 404) return assetResp;
+        // SPA navigation fallback for paths without a file extension
+        if (request.method === 'GET' && !/\.[a-z0-9]{1,8}$/i.test(pathname)) {
+          return env.ASSETS.fetch(new Request(new URL('/index.html', url.origin), request));
+        }
+        return assetResp;
+      }
+
+      return new Response('Not found', { status: 404 });
+    } catch (err) {
+      if (err instanceof StoreError) {
+        return json({ error: err.message }, err.status);
+      }
+      console.error('Worker request failed:', err);
+      return json({ error: err instanceof Error ? err.message : 'Internal server error.' }, 500);
+    }
+  };
+}
+
+const defaultHandler = createWorkerHandler();
+
+export default {
+  fetch(request, env, ctx) {
+    return defaultHandler(request, env, ctx);
+  },
+};

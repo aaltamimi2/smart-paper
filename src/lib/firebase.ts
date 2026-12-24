@@ -1,37 +1,89 @@
-import { initializeApp } from 'firebase/app';
-import {
-  getAuth,
-  GoogleAuthProvider,
-  signInWithPopup,
-  signOut as firebaseSignOut,
-  type User,
-} from 'firebase/auth';
-import {
-  clearIndexedDbPersistence,
-  initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
-  terminate,
-} from 'firebase/firestore';
-import { getFirestore as getPlainFirestore } from 'firebase/firestore/lite';
-import firebaseConfig from '../../firebase-applet-config.json';
+// Cloudflare Access session authentication shim (replaces Firebase client auth on Cloudflare Pages).
+// The browser carries the Cloudflare Access CF_Authorization cookie automatically on same-origin
+// requests; the Worker cryptographically verifies the Access JWT and enforces ALLOWED_EMAILS.
 
-const app = initializeApp(firebaseConfig);
-/**
- * The library stays on the device too: it opens without a connection, and papers that have not
- * changed are not always read from the database again.
- */
-export const db = initializeFirestore(
-  app,
-  { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) },
-  firebaseConfig.firestoreDatabaseId
-);
-/**
- * Single requests that answer or fail at once. `db` instead waits and tries again without saying so,
- * for example when the free daily allowance is used up.
- */
-export const plainDb = getPlainFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
+export interface User {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  photoURL: string | null;
+  getIdToken: () => Promise<string>;
+}
+
+type AuthListener = (user: User | null) => void;
+
+const listeners = new Set<AuthListener>();
+let resolved = false;
+let initPromise: Promise<User | null> | null = null;
+
+export const auth: { currentUser: User | null } = {
+  currentUser: null,
+};
+
+function notify(nextUser: User | null): void {
+  auth.currentUser = nextUser;
+  resolved = true;
+  for (const listener of listeners) {
+    try {
+      listener(nextUser);
+    } catch (err) {
+      console.error('Auth listener failed:', err);
+    }
+  }
+}
+
+async function fetchSessionUser(): Promise<User | null> {
+  try {
+    const resp = await fetch('/api/auth/check', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (!resp.ok) return null;
+    const contentType = resp.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) return null;
+    const data = (await resp.json()) as {
+      authorized?: boolean;
+      uid?: string;
+      email?: string;
+      displayName?: string | null;
+      photoURL?: string | null;
+    };
+    if (!data?.authorized || !data?.uid) return null;
+    return {
+      uid: data.uid,
+      email: data.email || data.uid,
+      displayName: data.displayName || null,
+      photoURL: data.photoURL || null,
+      getIdToken: async () => 'cloudflare-access-session',
+    };
+  } catch {
+    return null;
+  }
+}
+
+function ensureSessionChecked(): Promise<User | null> {
+  if (!initPromise) {
+    initPromise = fetchSessionUser().then((user) => {
+      notify(user);
+      return user;
+    });
+  }
+  return initPromise;
+}
+
+export function onAuthStateChanged(_authRef: typeof auth, callback: AuthListener): () => void {
+  listeners.add(callback);
+  if (resolved) {
+    queueMicrotask(() => {
+      if (listeners.has(callback)) callback(auth.currentUser);
+    });
+  } else {
+    void ensureSessionChecked();
+  }
+  return () => {
+    listeners.delete(callback);
+  };
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -42,45 +94,14 @@ export enum OperationType {
   WRITE = 'write',
 }
 
-export interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: { providerId?: string | null; email?: string | null }[];
-  };
-}
-
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
 ): never {
-  const u = auth.currentUser;
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    operationType,
-    path,
-    authInfo: {
-      userId: u?.uid ?? null,
-      email: u?.email ?? null,
-      emailVerified: u?.emailVerified ?? null,
-      isAnonymous: u?.isAnonymous ?? null,
-      tenantId: u?.tenantId ?? null,
-      providerInfo:
-        u?.providerData?.map((p) => ({
-          providerId: p.providerId,
-          email: p.email,
-        })) || [],
-    },
-  };
-  console.error('Firestore Error:', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  const message = error instanceof Error ? error.message : String(error);
+  console.error('Storage Error:', JSON.stringify({ error: message, operationType, path }));
+  throw new Error(message);
 }
 
 export function getStandaloneBrowserUrl(): string {
@@ -116,45 +137,23 @@ export interface SignInResult {
 }
 
 export async function signInWithGoogle(): Promise<SignInResult> {
-  if (!ensureLocalhostOrigin()) {
-    return { user: null };
+  initPromise = null;
+  const existing = await ensureSessionChecked();
+  if (existing) return { user: existing };
+  if (typeof window !== 'undefined') {
+    // Reloading triggers Cloudflare Access Email OTP sign-in if the session expired.
+    window.location.reload();
   }
-  const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: 'select_account' });
-  try {
-    const cred = await signInWithPopup(auth, provider);
-    return { user: cred.user };
-  } catch (err: unknown) {
-    const code = (err as { code?: string })?.code || '';
-    const popupFallbackCodes = new Set([
-      'auth/popup-blocked',
-      'auth/popup-closed-by-user',
-      'auth/cancelled-popup-request',
-      'auth/unauthorized-domain',
-    ]);
-    if (popupFallbackCodes.has(code) || isEmbeddedWebview()) {
-      return {
-        user: null,
-        needsStandaloneBrowser: true,
-        errorMessage:
-          code === 'auth/unauthorized-domain'
-            ? 'This domain is still propagating for sign-in (wait ~60s and reload) or open in a standalone browser tab.'
-            : 'Pop-up sign-in was blocked or cancelled. Open Smart Paper in a regular browser tab to sign in with Google.',
-      };
-    }
-    return {
-      user: null,
-      errorMessage: err instanceof Error ? err.message : 'Google Sign-In failed.',
-    };
-  }
+  return {
+    user: null,
+    errorMessage: 'Please sign in through Cloudflare Access to save papers to your library.',
+  };
 }
 
 export async function signOutUser(): Promise<void> {
-  await firebaseSignOut(auth);
-}
-
-/** Takes the library off this device. The page has to be loaded again before `db` can be used. */
-export async function forgetLibrary(): Promise<void> {
-  await terminate(db);
-  await clearIndexedDbPersistence(db);
+  initPromise = null;
+  notify(null);
+  if (typeof window !== 'undefined') {
+    window.location.assign('/cdn-cgi/access/logout');
+  }
 }

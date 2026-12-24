@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { User } from 'firebase/auth';
+import type { User } from '../lib/firebase';
 import { Check, Copy, Link2, RefreshCw, Trash2 } from 'lucide-react';
 import { Sheet } from './site/Sheet';
 import {

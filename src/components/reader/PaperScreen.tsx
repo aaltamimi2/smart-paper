@@ -10,8 +10,6 @@ import { ReaderView } from './ReaderView';
 interface PaperScreenProps {
   paper: PaperDocument;
   pictures: PaperPictures;
-  /** Told when the video stage is shown or left, because it needs more pictures */
-  onShowVideo: (shown: boolean) => void;
   player: PaperPlayer;
   panel: Omit<ComponentProps<typeof CompanionDrawer>, 'paper' | 'assets' | 'outline' | 'onClose'>;
   /** The video stage, drawn only while it is chosen */
@@ -20,7 +18,7 @@ interface PaperScreenProps {
 }
 
 /** An open paper: the full text by default, or the video stage, with contents and Q&A beside it. */
-export function PaperScreen({ paper, pictures, onShowVideo, player, panel, renderVideo, onBack }: PaperScreenProps) {
+export function PaperScreen({ paper, pictures, player, panel, renderVideo, onBack }: PaperScreenProps) {
   const [view, setView] = useState<PaperView>('read');
   const [panelOpen, setPanelOpen] = useState(() => window.matchMedia(WIDE_SCREEN).matches);
   const [look, changeLook] = useReaderLook();
@@ -28,11 +26,6 @@ export function PaperScreen({ paper, pictures, onShowVideo, player, panel, rende
   useEffect(() => {
     if (panel.highlightedSymbol) setPanelOpen(true);
   }, [panel.highlightedSymbol]);
-
-  useEffect(() => {
-    onShowVideo(view !== 'read');
-    return () => onShowVideo(false);
-  }, [onShowVideo, view]);
 
   return (
     <div className={`reader-layout${panelOpen ? ' has-panel' : ''}`}>

@@ -1,4 +1,4 @@
-import type { PaperDocument } from '../types/paper';
+import type { PaperAssetRecord, PaperDocument } from '../types/paper';
 
 const SESSION_KEY = 'smart_paper_preview_token_v1';
 const TOKEN_RE = /^[A-Za-z0-9_-]{24,96}$/;
@@ -94,6 +94,20 @@ export async function fetchPreviewPapers(token: string): Promise<{
     paperId: data.paperId || null,
     papers: Array.isArray(data.papers) ? data.papers : [],
   };
+}
+
+export async function fetchPreviewPaperAssets(
+  token: string,
+  paperId: string
+): Promise<Record<string, PaperAssetRecord>> {
+  const resp = await fetch(
+    `/preview-api/${encodeURIComponent(token)}/papers/${encodeURIComponent(paperId)}/assets`
+  );
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data.error || 'Could not load preview paper assets.');
+  }
+  return (data.assets || {}) as Record<string, PaperAssetRecord>;
 }
 
 export async function listPreviewLinks(idToken: string): Promise<PreviewLinkInfo[]> {

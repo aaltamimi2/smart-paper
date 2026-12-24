@@ -1,0 +1,763 @@
+// Cloudflare D1 + Workers KV (or optional R2) storage adapter for Smart Paper.
+// Keeps lightweight structured metadata in D1 and binary images/audio + large paper bodies in KV,
+// eliminating Firestore's 1 MiB document cap and 4 KiB read-unit metering.
+
+const D1_BODY_THRESHOLD_BYTES = 450_000;
+const MAX_PAPER_BODY_BYTES = 20 * 1024 * 1024;
+const MAX_ASSET_BYTES = 20 * 1024 * 1024;
+const MAX_AUDIO_BASE64_CHARS = 16 * 1024 * 1024;
+
+const VALID_SHELVES = new Set(['want', 'reading', 'read', 'dropped']);
+const VALID_RATINGS = new Set([0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]);
+const VALID_SOURCE_TYPES = new Set(['pdf', 'arxiv']);
+const VALID_STATUSES = new Set(['compiling', 'ready', 'error']);
+const VALID_MATH_MODES = new Set(['professor', 'guided', 'strict']);
+const VALID_ASSET_KINDS = new Set(['page', 'figure', 'table']);
+const VALID_IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+const VALID_AUDIO_MIMES = new Set(['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/ogg']);
+const DAY_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+const SAFE_ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
+
+export class StoreError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function safeJsonParse(raw, fallback) {
+  if (!raw || typeof raw !== 'string') return fallback;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+export function decodeImageDataUrl(dataUrl) {
+  const match = String(dataUrl || '').match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) return null;
+  const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+  if (!VALID_IMAGE_MIMES.has(mimeType)) return null;
+  const binary = atob(match[2]);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return { mimeType, bytes };
+}
+
+function paperBodyKvKey(ownerId, paperId) {
+  return `paper_body:${ownerId}:${paperId}`;
+}
+
+function assetKvKey(ownerId, paperId, assetKey) {
+  return `asset:${ownerId}:${paperId}:${assetKey}`;
+}
+
+function audioKvKey(ownerId, audioId) {
+  return `audio:${ownerId}:${audioId}`;
+}
+
+function createBlobBackend(env) {
+  if (env.R2) {
+    return {
+      async putBytes(key, bytes, contentType) {
+        await env.R2.put(key, bytes, { httpMetadata: contentType ? { contentType } : undefined });
+      },
+      async getBytes(key) {
+        const obj = await env.R2.get(key);
+        return obj ? await obj.arrayBuffer() : null;
+      },
+      async putText(key, text) {
+        await env.R2.put(key, text, { httpMetadata: { contentType: 'application/json; charset=utf-8' } });
+      },
+      async getText(key) {
+        const obj = await env.R2.get(key);
+        return obj ? await obj.text() : null;
+      },
+      async remove(key) {
+        await env.R2.delete(key);
+      },
+    };
+  }
+  if (!env.BLOBS) {
+    throw new StoreError(503, 'Blob storage (BLOBS KV or R2) is not bound.');
+  }
+  return {
+    async putBytes(key, bytes) {
+      await env.BLOBS.put(key, bytes);
+    },
+    async getBytes(key) {
+      return env.BLOBS.get(key, 'arrayBuffer');
+    },
+    async putText(key, text) {
+      await env.BLOBS.put(key, text);
+    },
+    async getText(key) {
+      return env.BLOBS.get(key, 'text');
+    },
+    async remove(key) {
+      await env.BLOBS.delete(key);
+    },
+  };
+}
+
+function sanitizeId(value, label) {
+  const s = String(value || '').trim();
+  if (!SAFE_ID_RE.test(s)) {
+    throw new StoreError(400, `Invalid ${label}.`);
+  }
+  return s;
+}
+
+async function hydratePaperRow(row, blobs) {
+  let bodyRaw = row.body_json;
+  if (row.body_in_kv) {
+    bodyRaw = await blobs.getText(paperBodyKvKey(row.owner_id, row.id));
+  }
+  const body = safeJsonParse(bodyRaw, {});
+  const paper = {
+    id: row.id,
+    ownerId: row.owner_id,
+    title: row.title,
+    authors: row.authors,
+    venue: row.venue,
+    abstract: row.abstract,
+    sourceType: row.source_type,
+    sourceRef: row.source_ref,
+    pageCount: Number(row.page_count) || 1,
+    status: row.status,
+    mathMode: row.math_mode,
+    figureInterludes: Boolean(row.figure_interludes),
+    chapters: Array.isArray(body.chapters) ? body.chapters : [],
+    symbolRegistry: Array.isArray(body.symbolRegistry) ? body.symbolRegistry : [],
+    pronunciationGlossary: Array.isArray(body.pronunciationGlossary) ? body.pronunciationGlossary : [],
+    segments: Array.isArray(body.segments) ? body.segments : [],
+    estimatedDurationMs: Number(row.estimated_duration_ms) || 0,
+    progressSegmentIndex: Number(row.progress_segment_index) || 0,
+    createdAt: Number(row.created_at) || 0,
+    updatedAt: Number(row.updated_at) || 0,
+  };
+  if (Array.isArray(body.unread)) paper.unread = body.unread;
+  if (row.shelf) paper.shelf = row.shelf;
+  if (row.rating !== null && row.rating !== undefined) paper.rating = Number(row.rating);
+  if (row.started_on) paper.startedOn = row.started_on;
+  if (row.finished_on) paper.finishedOn = row.finished_on;
+  if (row.tags_json) {
+    const tags = safeJsonParse(row.tags_json, null);
+    if (Array.isArray(tags)) paper.tags = tags;
+  }
+  return paper;
+}
+
+export function createCloudflareStore(env) {
+  const db = env.DB;
+  if (!db) {
+    throw new StoreError(503, 'D1 database (DB) is not bound.');
+  }
+  const blobs = createBlobBackend(env);
+
+  async function requirePaperOwner(ownerId, paperId) {
+    const row = await db
+      .prepare('SELECT id, owner_id, body_in_kv FROM papers WHERE id = ?')
+      .bind(paperId)
+      .first();
+    if (!row || row.owner_id !== ownerId) {
+      throw new StoreError(404, 'Paper not found in your library.');
+    }
+    return row;
+  }
+
+  return {
+    /* ----------------------------------------------------------- Papers */
+
+    async listPapersForOwner(ownerId) {
+      const { results } = await db
+        .prepare('SELECT * FROM papers WHERE owner_id = ? ORDER BY updated_at DESC, created_at DESC')
+        .bind(ownerId)
+        .all();
+      return Promise.all((results || []).map((row) => hydratePaperRow(row, blobs)));
+    },
+
+    async getPaper(paperId) {
+      const row = await db.prepare('SELECT * FROM papers WHERE id = ?').bind(paperId).first();
+      if (!row) return null;
+      return hydratePaperRow(row, blobs);
+    },
+
+    async savePaper(ownerId, input) {
+      if (!input || typeof input !== 'object') {
+        throw new StoreError(400, 'Missing paper payload.');
+      }
+      const id = sanitizeId(input.id, 'paper ID');
+      const existing = await db.prepare('SELECT owner_id FROM papers WHERE id = ?').bind(id).first();
+      if (existing && existing.owner_id !== ownerId) {
+        throw new StoreError(403, 'Cannot overwrite another account paper.');
+      }
+
+      const title = String(input.title || '').trim().slice(0, 400);
+      if (!title) throw new StoreError(400, 'Paper title is required.');
+      const authors = String(input.authors || '').slice(0, 600);
+      const venue = String(input.venue || '').slice(0, 200);
+      const abstract = String(input.abstract || '').slice(0, 4000);
+      const sourceType = VALID_SOURCE_TYPES.has(input.sourceType) ? input.sourceType : 'pdf';
+      const sourceRef = String(input.sourceRef || '').slice(0, 300);
+      const pageCount = Math.min(2000, Math.max(1, Math.round(Number(input.pageCount) || 1)));
+      const status = VALID_STATUSES.has(input.status) ? input.status : 'ready';
+      const mathMode = VALID_MATH_MODES.has(input.mathMode) ? input.mathMode : 'professor';
+      const figureInterludes = input.figureInterludes ? 1 : 0;
+      const estimatedDurationMs = Math.min(36_000_000, Math.max(0, Math.round(Number(input.estimatedDurationMs) || 0)));
+      const progressSegmentIndex = Math.min(10_000, Math.max(0, Math.round(Number(input.progressSegmentIndex) || 0)));
+      const now = Date.now();
+      const createdAt = Math.max(1, Math.round(Number(input.createdAt) || now));
+      const updatedAt = Math.max(createdAt, Math.round(Number(input.updatedAt) || now));
+
+      const shelf = input.shelf && VALID_SHELVES.has(input.shelf) ? input.shelf : null;
+      const rating = input.rating !== undefined && VALID_RATINGS.has(Number(input.rating)) ? Number(input.rating) : null;
+      const startedOn = typeof input.startedOn === 'string' && DAY_RE.test(input.startedOn) ? input.startedOn : null;
+      const finishedOn = typeof input.finishedOn === 'string' && DAY_RE.test(input.finishedOn) ? input.finishedOn : null;
+      let tagsJson = null;
+      if (Array.isArray(input.tags)) {
+        const cleanTags = input.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 20);
+        tagsJson = JSON.stringify(cleanTags);
+      }
+
+      const bodyPayload = {
+        chapters: Array.isArray(input.chapters) ? input.chapters : [],
+        symbolRegistry: Array.isArray(input.symbolRegistry) ? input.symbolRegistry : [],
+        pronunciationGlossary: Array.isArray(input.pronunciationGlossary) ? input.pronunciationGlossary : [],
+        segments: Array.isArray(input.segments) ? input.segments : [],
+        ...(Array.isArray(input.unread) ? { unread: input.unread } : {}),
+      };
+      const bodyStr = JSON.stringify(bodyPayload);
+      const bodyByteLength = new TextEncoder().encode(bodyStr).byteLength;
+      if (bodyByteLength > MAX_PAPER_BODY_BYTES) {
+        throw new StoreError(413, 'Compiled paper exceeds maximum supported size.');
+      }
+
+      let bodyInKv = 0;
+      let d1BodyJson = bodyStr;
+      if (bodyByteLength > D1_BODY_THRESHOLD_BYTES) {
+        bodyInKv = 1;
+        d1BodyJson = null;
+        await blobs.putText(paperBodyKvKey(ownerId, id), bodyStr);
+      }
+
+      await db
+        .prepare(
+          `INSERT INTO papers (
+            id, owner_id, title, authors, venue, abstract,
+            source_type, source_ref, page_count, status, math_mode,
+            figure_interludes, estimated_duration_ms, progress_segment_index,
+            shelf, rating, started_on, finished_on, tags_json,
+            body_in_kv, body_json, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            title = excluded.title,
+            authors = excluded.authors,
+            venue = excluded.venue,
+            abstract = excluded.abstract,
+            page_count = excluded.page_count,
+            status = excluded.status,
+            math_mode = excluded.math_mode,
+            figure_interludes = excluded.figure_interludes,
+            estimated_duration_ms = excluded.estimated_duration_ms,
+            progress_segment_index = excluded.progress_segment_index,
+            shelf = excluded.shelf,
+            rating = excluded.rating,
+            started_on = excluded.started_on,
+            finished_on = excluded.finished_on,
+            tags_json = excluded.tags_json,
+            body_in_kv = excluded.body_in_kv,
+            body_json = excluded.body_json,
+            updated_at = MAX(papers.updated_at, excluded.updated_at)`
+        )
+        .bind(
+          id,
+          ownerId,
+          title,
+          authors,
+          venue,
+          abstract,
+          sourceType,
+          sourceRef,
+          pageCount,
+          status,
+          mathMode,
+          figureInterludes,
+          estimatedDurationMs,
+          progressSegmentIndex,
+          shelf,
+          rating,
+          startedOn,
+          finishedOn,
+          tagsJson,
+          bodyInKv,
+          d1BodyJson,
+          createdAt,
+          updatedAt
+        )
+        .run();
+
+      return this.getPaper(id);
+    },
+
+    async updatePaperProgress(ownerId, paperId, progressSegmentIndex, previousUpdatedAt = 0) {
+      sanitizeId(paperId, 'paper ID');
+      await requirePaperOwner(ownerId, paperId);
+      const nextIdx = Math.min(10_000, Math.max(0, Math.round(Number(progressSegmentIndex) || 0)));
+      const nextUpdated = Math.max(Date.now(), Math.round(Number(previousUpdatedAt) || 0));
+      await db
+        .prepare(
+          'UPDATE papers SET progress_segment_index = ?, updated_at = MAX(updated_at, ?) WHERE id = ? AND owner_id = ?'
+        )
+        .bind(nextIdx, nextUpdated, paperId, ownerId)
+        .run();
+      return { progressSegmentIndex: nextIdx, updatedAt: nextUpdated };
+    },
+
+    async updatePaperReading(ownerId, paperId, patch) {
+      sanitizeId(paperId, 'paper ID');
+      await requirePaperOwner(ownerId, paperId);
+      if (!patch || typeof patch !== 'object') {
+        throw new StoreError(400, 'Invalid reading patch.');
+      }
+
+      const sets = [];
+      const values = [];
+
+      if ('shelf' in patch) {
+        if (patch.shelf === null) {
+          sets.push('shelf = NULL');
+        } else if (typeof patch.shelf === 'string' && VALID_SHELVES.has(patch.shelf)) {
+          sets.push('shelf = ?');
+          values.push(patch.shelf);
+        } else {
+          throw new StoreError(400, 'Invalid shelf value.');
+        }
+      }
+      if ('rating' in patch) {
+        if (patch.rating === null) {
+          sets.push('rating = NULL');
+        } else if (typeof patch.rating === 'number' && VALID_RATINGS.has(patch.rating)) {
+          sets.push('rating = ?');
+          values.push(patch.rating);
+        } else {
+          throw new StoreError(400, 'Rating must be 0.5 to 5 in halves.');
+        }
+      }
+      if ('startedOn' in patch) {
+        if (patch.startedOn === null) {
+          sets.push('started_on = NULL');
+        } else if (typeof patch.startedOn === 'string' && DAY_RE.test(patch.startedOn)) {
+          sets.push('started_on = ?');
+          values.push(patch.startedOn);
+        } else {
+          throw new StoreError(400, 'Invalid startedOn date.');
+        }
+      }
+      if ('finishedOn' in patch) {
+        if (patch.finishedOn === null) {
+          sets.push('finished_on = NULL');
+        } else if (typeof patch.finishedOn === 'string' && DAY_RE.test(patch.finishedOn)) {
+          sets.push('finished_on = ?');
+          values.push(patch.finishedOn);
+        } else {
+          throw new StoreError(400, 'Invalid finishedOn date.');
+        }
+      }
+      if ('tags' in patch) {
+        if (patch.tags === null) {
+          sets.push('tags_json = NULL');
+        } else if (Array.isArray(patch.tags) && patch.tags.length <= 20) {
+          const clean = patch.tags.map((t) => {
+            if (typeof t !== 'string') throw new StoreError(400, 'Tags must be strings.');
+            return t;
+          });
+          if (clean.join('').length > 800) {
+            throw new StoreError(400, 'Tags exceed maximum length.');
+          }
+          sets.push('tags_json = ?');
+          values.push(JSON.stringify(clean));
+        } else {
+          throw new StoreError(400, 'Tags must be an array of up to 20 strings.');
+        }
+      }
+
+      if (sets.length === 0) return { updated: false };
+      values.push(paperId, ownerId);
+      await db
+        .prepare(`UPDATE papers SET ${sets.join(', ')} WHERE id = ? AND owner_id = ?`)
+        .bind(...values)
+        .run();
+      return { updated: true };
+    },
+
+    async deletePaperCascade(ownerId, paperId) {
+      sanitizeId(paperId, 'paper ID');
+      const paperRow = await requirePaperOwner(ownerId, paperId);
+
+      const { results: assetRows } = await db
+        .prepare('SELECT kv_key FROM paper_assets WHERE owner_id = ? AND paper_id = ?')
+        .bind(ownerId, paperId)
+        .all();
+      const { results: audioRows } = await db
+        .prepare('SELECT kv_key FROM paper_audio WHERE owner_id = ? AND paper_id = ?')
+        .bind(ownerId, paperId)
+        .all();
+
+      const kvKeys = [
+        ...(paperRow.body_in_kv ? [paperBodyKvKey(ownerId, paperId)] : []),
+        ...(assetRows || []).map((r) => r.kv_key),
+        ...(audioRows || []).map((r) => r.kv_key),
+      ];
+      await Promise.allSettled(kvKeys.map((k) => blobs.remove(k)));
+
+      await db.batch([
+        db.prepare('DELETE FROM paper_assets WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
+        db.prepare('DELETE FROM paper_audio WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
+        db.prepare('DELETE FROM preview_tokens WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
+        db.prepare('DELETE FROM papers WHERE id = ? AND owner_id = ?').bind(paperId, ownerId),
+      ]);
+      return { deleted: true };
+    },
+
+    /* ----------------------------------------------------------- Assets */
+
+    async saveAsset(ownerId, paperId, assetKey, input) {
+      sanitizeId(paperId, 'paper ID');
+      sanitizeId(assetKey, 'asset key');
+      await requirePaperOwner(ownerId, paperId);
+
+      const kind = VALID_ASSET_KINDS.has(input.kind) ? input.kind : 'figure';
+      const pageNumber = Math.min(2000, Math.max(1, Math.round(Number(input.pageNumber) || 1)));
+      const width = Math.min(8192, Math.max(1, Math.round(Number(input.width) || 1)));
+      const height = Math.min(8192, Math.max(1, Math.round(Number(input.height) || 1)));
+      const createdAt = Math.max(1, Math.round(Number(input.createdAt) || Date.now()));
+
+      let mimeType = String(input.mimeType || '').toLowerCase();
+      let bytes = input.bytes;
+
+      if (!bytes && input.dataUrl) {
+        const decoded = decodeImageDataUrl(input.dataUrl);
+        if (!decoded) {
+          throw new StoreError(400, 'Asset image must be a valid JPEG, PNG, or WebP data URL.');
+        }
+        mimeType = decoded.mimeType;
+        bytes = decoded.bytes;
+      }
+
+      if (mimeType === 'image/jpg') mimeType = 'image/jpeg';
+      if (!VALID_IMAGE_MIMES.has(mimeType) || !(bytes instanceof Uint8Array) || bytes.byteLength === 0) {
+        throw new StoreError(400, 'Invalid image asset payload.');
+      }
+      if (bytes.byteLength > MAX_ASSET_BYTES) {
+        throw new StoreError(413, 'Asset image exceeds maximum size.');
+      }
+
+      const key = assetKvKey(ownerId, paperId, assetKey);
+      await blobs.putBytes(key, bytes, mimeType);
+
+      await db
+        .prepare(
+          `INSERT INTO paper_assets (
+            paper_id, asset_key, owner_id, kind, page_number, mime_type, width, height, kv_key, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(paper_id, asset_key) DO UPDATE SET
+            kind = excluded.kind,
+            page_number = excluded.page_number,
+            mime_type = excluded.mime_type,
+            width = excluded.width,
+            height = excluded.height,
+            kv_key = excluded.kv_key`
+        )
+        .bind(paperId, assetKey, ownerId, kind, pageNumber, mimeType, width, height, key, createdAt)
+        .run();
+
+      return { assetKey, kind, pageNumber, mimeType, width, height, createdAt };
+    },
+
+    async listAssetsForPaper(ownerId, paperId, urlForKey) {
+      const { results } = await db
+        .prepare('SELECT * FROM paper_assets WHERE owner_id = ? AND paper_id = ?')
+        .bind(ownerId, paperId)
+        .all();
+      const assets = {};
+      for (const row of results || []) {
+        assets[row.asset_key] = {
+          id: `${row.paper_id}__${row.asset_key}`,
+          ownerId: row.owner_id,
+          paperId: row.paper_id,
+          assetKey: row.asset_key,
+          kind: row.kind,
+          pageNumber: Number(row.page_number) || 1,
+          dataUrl: urlForKey
+            ? urlForKey(row.asset_key)
+            : `/api/papers/${encodeURIComponent(row.paper_id)}/assets/${encodeURIComponent(row.asset_key)}`,
+          width: Number(row.width) || 1,
+          height: Number(row.height) || 1,
+          createdAt: Number(row.created_at) || 0,
+        };
+      }
+      return assets;
+    },
+
+    async getAssetMeta(ownerId, paperId, assetKey) {
+      return db
+        .prepare('SELECT * FROM paper_assets WHERE owner_id = ? AND paper_id = ? AND asset_key = ?')
+        .bind(ownerId, paperId, assetKey)
+        .first();
+    },
+
+    async getAssetBinary(ownerId, paperId, assetKey) {
+      const meta = await this.getAssetMeta(ownerId, paperId, assetKey);
+      if (!meta) return null;
+      const buffer = await blobs.getBytes(meta.kv_key);
+      if (!buffer) return null;
+      return {
+        mimeType: meta.mime_type || 'image/jpeg',
+        buffer,
+        meta,
+      };
+    },
+
+    /* ----------------------------------------------------------- Audio */
+
+    async listAudioForPaper(ownerId, paperId, voiceId) {
+      const { results } = await db
+        .prepare('SELECT * FROM paper_audio WHERE owner_id = ? AND paper_id = ? AND voice_id = ?')
+        .bind(ownerId, paperId, voiceId)
+        .all();
+      const map = {};
+      await Promise.all(
+        (results || []).map(async (row) => {
+          const audioBase64 = await blobs.getText(row.kv_key);
+          if (!audioBase64) return;
+          map[row.segment_id] = {
+            id: row.id,
+            ownerId: row.owner_id,
+            paperId: row.paper_id,
+            segmentId: row.segment_id,
+            voiceId: row.voice_id,
+            modelId: row.model_id,
+            mimeType: row.mime_type,
+            audioBase64,
+            durationMs: Number(row.duration_ms) || 0,
+            wordTimings: safeJsonParse(row.word_timings_json, []),
+            createdAt: Number(row.created_at) || 0,
+          };
+        })
+      );
+      return map;
+    },
+
+    async saveAudioChunk(ownerId, record) {
+      if (!record || typeof record !== 'object') {
+        throw new StoreError(400, 'Missing audio payload.');
+      }
+      const paperId = sanitizeId(record.paperId, 'paper ID');
+      const segmentId = sanitizeId(record.segmentId, 'segment ID');
+      const voiceId = sanitizeId(record.voiceId, 'voice ID');
+      const modelId = sanitizeId(record.modelId || 'default', 'model ID');
+      await requirePaperOwner(ownerId, paperId);
+
+      const mimeType = String(record.mimeType || 'audio/mpeg').toLowerCase();
+      if (!VALID_AUDIO_MIMES.has(mimeType)) {
+        throw new StoreError(400, 'Unsupported audio MIME type.');
+      }
+      const audioBase64 = String(record.audioBase64 || '');
+      if (!audioBase64 || audioBase64.length > MAX_AUDIO_BASE64_CHARS) {
+        throw new StoreError(400, 'Invalid audio payload size.');
+      }
+      const durationMs = Math.min(600_000, Math.max(100, Math.round(Number(record.durationMs) || 1000)));
+      const wordTimings = Array.isArray(record.wordTimings) ? record.wordTimings.slice(0, 2000) : [];
+      const createdAt = Math.max(1, Math.round(Number(record.createdAt) || Date.now()));
+
+      const id = `${paperId}__${segmentId}__${voiceId}__${modelId}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const key = audioKvKey(ownerId, id);
+      await blobs.putText(key, audioBase64);
+
+      await db
+        .prepare(
+          `INSERT INTO paper_audio (
+            id, owner_id, paper_id, segment_id, voice_id, model_id,
+            mime_type, duration_ms, word_timings_json, kv_key, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            mime_type = excluded.mime_type,
+            duration_ms = excluded.duration_ms,
+            word_timings_json = excluded.word_timings_json,
+            kv_key = excluded.kv_key`
+        )
+        .bind(
+          id,
+          ownerId,
+          paperId,
+          segmentId,
+          voiceId,
+          modelId,
+          mimeType,
+          durationMs,
+          JSON.stringify(wordTimings),
+          key,
+          createdAt
+        )
+        .run();
+
+      return { id };
+    },
+
+    /* ----------------------------------------------------------- Reading Goals */
+
+    async getReadingGoals(ownerId) {
+      const { results } = await db
+        .prepare('SELECT year, target FROM reading_goals WHERE owner_id = ?')
+        .bind(ownerId)
+        .all();
+      const goals = {};
+      for (const row of results || []) {
+        goals[Number(row.year)] = Number(row.target);
+      }
+      return goals;
+    },
+
+    async saveReadingGoal(ownerId, year, target) {
+      const y = Math.round(Number(year));
+      const t = Math.round(Number(target));
+      if (!Number.isInteger(y) || y < 2000 || y > 2200) {
+        throw new StoreError(400, 'Year must be between 2000 and 2200.');
+      }
+      if (!Number.isInteger(t) || t < 1 || t > 1000) {
+        throw new StoreError(400, 'Reading goal target must be between 1 and 1000.');
+      }
+      const updatedAt = Date.now();
+      await db
+        .prepare(
+          `INSERT INTO reading_goals (owner_id, year, target, updated_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(owner_id, year) DO UPDATE SET target = excluded.target, updated_at = excluded.updated_at`
+        )
+        .bind(ownerId, y, t, updatedAt)
+        .run();
+      return { year: y, target: t, updatedAt };
+    },
+
+    /* ----------------------------------------------------------- Queue */
+
+    async getQueue(ownerId) {
+      const row = await db
+        .prepare('SELECT paper_ids_json FROM queues WHERE owner_id = ?')
+        .bind(ownerId)
+        .first();
+      return safeJsonParse(row?.paper_ids_json, []);
+    },
+
+    async saveQueue(ownerId, paperIds) {
+      if (!Array.isArray(paperIds) || paperIds.length > 100) {
+        throw new StoreError(400, 'Queue must contain up to 100 paper IDs.');
+      }
+      const clean = paperIds.map((id) => sanitizeId(id, 'paper ID'));
+      const updatedAt = Date.now();
+      await db
+        .prepare(
+          `INSERT INTO queues (owner_id, paper_ids_json, updated_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(owner_id) DO UPDATE SET paper_ids_json = excluded.paper_ids_json, updated_at = excluded.updated_at`
+        )
+        .bind(ownerId, JSON.stringify(clean), updatedAt)
+        .run();
+      return { paperIds: clean, updatedAt };
+    },
+
+    /* ----------------------------------------------------------- Followed Topics */
+
+    async getTopics(ownerId) {
+      const row = await db
+        .prepare('SELECT topics_json FROM followed_topics WHERE owner_id = ?')
+        .bind(ownerId)
+        .first();
+      if (!row) return null;
+      return safeJsonParse(row.topics_json, []);
+    },
+
+    async saveTopics(ownerId, topics) {
+      if (!Array.isArray(topics) || topics.length > 20) {
+        throw new StoreError(400, 'Followed topics must contain up to 20 entries.');
+      }
+      const clean = topics.map((t) => {
+        if (typeof t !== 'string') throw new StoreError(400, 'Topics must be strings.');
+        return t;
+      });
+      if (clean.join('').length > 1200) {
+        throw new StoreError(400, 'Followed topics exceed maximum length.');
+      }
+      const updatedAt = Date.now();
+      await db
+        .prepare(
+          `INSERT INTO followed_topics (owner_id, topics_json, updated_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(owner_id) DO UPDATE SET topics_json = excluded.topics_json, updated_at = excluded.updated_at`
+        )
+        .bind(ownerId, JSON.stringify(clean), updatedAt)
+        .run();
+      return { topics: clean, updatedAt };
+    },
+
+    /* ----------------------------------------------------------- Preview Tokens */
+
+    async listTokensForOwner(ownerId) {
+      const { results } = await db
+        .prepare(
+          'SELECT token, owner_id, scope, paper_id, active, created_at FROM preview_tokens WHERE owner_id = ? AND active != 0 ORDER BY created_at DESC'
+        )
+        .bind(ownerId)
+        .all();
+      return (results || []).map((row) => ({
+        token: row.token,
+        ownerId: row.owner_id,
+        scope: row.scope,
+        paperId: row.paper_id || null,
+        active: Boolean(row.active),
+        createdAt: Number(row.created_at) || 0,
+      }));
+    },
+
+    async getToken(token) {
+      const row = await db
+        .prepare('SELECT token, owner_id, scope, paper_id, active, created_at FROM preview_tokens WHERE token = ?')
+        .bind(token)
+        .first();
+      if (!row || !row.active) return null;
+      return {
+        token: row.token,
+        ownerId: row.owner_id,
+        scope: row.scope,
+        paperId: row.paper_id || null,
+        active: true,
+        createdAt: Number(row.created_at) || 0,
+      };
+    },
+
+    async saveToken(record) {
+      await db
+        .prepare(
+          `INSERT INTO preview_tokens (token, owner_id, scope, paper_id, active, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          record.token,
+          record.ownerId,
+          record.scope,
+          record.paperId || null,
+          record.active === false ? 0 : 1,
+          Number(record.createdAt) || Date.now()
+        )
+        .run();
+    },
+
+    async deleteToken(token) {
+      await db.prepare('DELETE FROM preview_tokens WHERE token = ?').bind(token).run();
+    },
+  };
+}

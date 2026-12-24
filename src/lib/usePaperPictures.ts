@@ -1,82 +1,93 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PaperAssetRecord, PaperDocument } from '../types/paper';
-import { figureKeys, pageKeys } from './pictureKeys';
-import { loadPictures, savePictures, type PictureMap, type PictureProblem } from './pictures';
+import { loadPaperAssets, savePictures } from './paperStore';
+import { pictureKeys } from './pictureKeys';
+import { fetchPreviewPaperAssets } from './previewClient';
 import { SAMPLE_PAPER_ASSETS } from './samplePaper';
+import { heldPictures } from './unsavedPictures';
+
+export type PictureMap = Record<string, PaperAssetRecord>;
 
 export interface PaperPictures {
   pictures: PictureMap;
   status: 'loading' | 'restoring' | 'ready' | 'incomplete';
-  problem: PictureProblem | null;
   retry: () => void;
 }
 
 interface Options {
   userId: string | null;
   previewToken: string | null;
-  /** Page pictures too, which only the video shows */
-  withPages?: boolean;
   /** Cuts the pictures out of the paper's own PDF again. Gives none when it can't be downloaded. */
   restore?: (paper: PaperDocument) => Promise<PaperAssetRecord[]>;
 }
 
-/** Pictures of a paper that was just imported, so it can be read before they are stored anywhere. */
+const NONE: PictureMap = {};
+const byKey = (pictures: PaperAssetRecord[]): PictureMap => Object.fromEntries(pictures.map((p) => [p.assetKey, p]));
+
+/** Pictures of a paper that was just imported, so it can be read before they are saved. */
 let fresh: { paperId: string; pictures: PictureMap } | null = null;
 
 export function setFreshPictures(paperId: string, pictures: PaperAssetRecord[]): void {
-  fresh = { paperId, pictures: Object.fromEntries(pictures.map((p) => [p.assetKey, p])) };
+  fresh = { paperId, pictures: byKey(pictures) };
 }
 
-const NONE: PictureMap = {};
-
-export function usePaperPictures(paper: PaperDocument | null, options: Options): PaperPictures {
-  const { userId, previewToken, withPages = false } = options;
+export function usePaperPictures(paper: PaperDocument | null, { userId, previewToken, restore }: Options): PaperPictures {
   const [state, setState] = useState<{ paperId: string } & Omit<PaperPictures, 'retry'>>();
   const [attempt, setAttempt] = useState(0);
-  const latest = useRef({ paper, state, restore: options.restore });
-  latest.current = { paper, state, restore: options.restore };
+  const latest = useRef({ paper, restore });
+  latest.current = { paper, restore };
   const paperId = paper?.id;
 
   useEffect(() => {
-    const { paper: opened, state: before } = latest.current;
+    const opened = latest.current.paper;
     if (!opened || opened.isSample) return;
+    if (fresh?.paperId === opened.id) {
+      setState({ paperId: opened.id, pictures: fresh.pictures, status: 'ready' });
+      return;
+    }
     let current = true;
-    const known = {
-      ...(fresh?.paperId === opened.id ? fresh.pictures : NONE),
-      ...(before?.paperId === opened.id ? before.pictures : NONE),
+    const needed = pictureKeys(opened);
+    let found: PictureMap = {};
+    const show = (more: PictureMap, status?: PaperPictures['status']) => {
+      found = { ...found, ...more };
+      const complete = needed.every((k) => found[k]);
+      if (current) setState({ paperId: opened.id, pictures: found, status: complete ? 'ready' : (status ?? 'incomplete') });
     };
-    const have = new Set(Object.keys(known));
-    const update = (patch: Partial<PaperPictures>) =>
-      current && setState((s) => (s?.paperId === opened.id ? { ...s, ...patch } : s));
-    const show = (found: PictureMap) => {
-      if (!current) return;
-      Object.keys(found).forEach((k) => have.add(k));
-      setState((s) => (s?.paperId === opened.id ? { ...s, pictures: { ...s.pictures, ...found } } : s));
-    };
-    setState({ paperId: opened.id, pictures: known, status: 'loading', problem: null });
+    show({}, 'loading');
 
     void (async () => {
-      const needed = [...figureKeys(opened), ...(withPages ? pageKeys(opened) : [])];
-      const { problem } = await loadPictures(opened.id, needed.filter((k) => !have.has(k)), previewToken, show);
+      const saved = userId
+        ? loadPaperAssets(userId, opened.id)
+        : previewToken
+          ? fetchPreviewPaperAssets(previewToken, opened.id)
+          : Promise.resolve(NONE);
+      const [library, held] = await Promise.all([
+        saved.catch((err) => {
+          console.error('The list of pictures could not be loaded', err);
+          return null;
+        }),
+        userId ? heldPictures(opened.id) : [],
+      ]);
       if (!current) return;
-      const { restore } = latest.current;
-      if (needed.some((k) => !have.has(k)) && restore) {
-        update({ status: 'restoring' });
-        const restored = (await restore(opened).catch(() => [])).filter((p) => !have.has(p.assetKey));
-        // Kept even if another paper was opened in the meantime, so the work isn't done twice
-        void savePictures(restored).catch((err) => console.warn('Restored pictures are not saved yet', err));
-        show(Object.fromEntries(restored.map((p) => [p.assetKey, p])));
-      }
-      const complete = needed.every((k) => have.has(k));
-      update({ status: complete ? 'ready' : 'incomplete', problem: complete ? null : problem });
+      const canRestore = Boolean(latest.current.restore);
+      show({ ...byKey(held), ...library }, canRestore ? 'restoring' : 'incomplete');
+      if (!latest.current.restore || needed.every((k) => found[k])) return;
+
+      const restored = (await latest.current.restore(opened).catch((err) => {
+        console.warn('Missing pictures could not be restored', err);
+        return [];
+      })).filter((p) => !found[p.assetKey]);
+      show(byKey(restored));
+      // Without the library's list, there is no telling which pictures it lacks
+      if (library) await savePictures(restored).catch((err) => console.warn('Restored pictures are not all saved yet', err));
     })();
     return () => {
       current = false;
     };
-  }, [attempt, paperId, previewToken, userId, withPages]);
+  }, [attempt, paperId, previewToken, userId]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
-  if (paper?.isSample) return { pictures: SAMPLE_PAPER_ASSETS, status: 'ready', problem: null, retry };
-  if (!state || state.paperId !== paperId) return { pictures: NONE, status: 'loading', problem: null, retry };
+  if (paper?.isSample) return { pictures: SAMPLE_PAPER_ASSETS, status: 'ready', retry };
+  if (!state || state.paperId !== paperId) return { pictures: NONE, status: 'loading', retry };
   return { ...state, retry };
 }

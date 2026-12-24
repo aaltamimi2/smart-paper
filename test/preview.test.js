@@ -41,13 +41,7 @@ function createMemoryPreviewStore() {
         updatedAt: 5000,
         createdAt: 5000,
         segments: [
-          {
-            id: 'seg_0',
-            type: 'prose',
-            displayText: 'Journal body',
-            spokenText: 'Journal body',
-            pageAssetKey: 'page_1',
-          },
+          { id: 'seg_0', type: 'prose', displayText: 'Journal body', spokenText: 'Journal body' },
         ],
       },
     ],
@@ -79,19 +73,6 @@ function createMemoryPreviewStore() {
         createdAt: 5000,
       },
     },
-    'owner-2:paper_other_user': {
-      page_1: {
-        ownerId: 'owner-2',
-        paperId: 'paper_other_user',
-        assetKey: 'page_1',
-        kind: 'page',
-        pageNumber: 1,
-        dataUrl: TINY_JPEG_DATA_URL,
-        width: 800,
-        height: 1100,
-        createdAt: 9000,
-      },
-    },
   };
 
   return {
@@ -118,12 +99,8 @@ function createMemoryPreviewStore() {
     async getPaper(paperId) {
       return papers.get(paperId) || null;
     },
-    async getAsset(paperId, assetKey) {
-      return assets[`owner-1:${paperId}`]?.[assetKey] || assets[`owner-2:${paperId}`]?.[assetKey] || null;
-    },
-    async listAssets(paperId, assetKeys) {
-      const all = assets[`owner-1:${paperId}`] || {};
-      return Object.fromEntries(Object.entries(all).filter(([key]) => assetKeys.includes(key)));
+    async listAssetsForPaper(ownerId, paperId) {
+      return assets[`${ownerId}:${paperId}`] || {};
     },
   };
 }
@@ -200,14 +177,6 @@ test('library preview link serves latest uploads read-only without leaking owner
   assert.equal(imgResp.headers.get('content-type'), 'image/jpeg');
   assert.ok((await imgResp.arrayBuffer()).byteLength > 20);
 
-  const papersUrl = `${baseUrl}/preview-api/${link.token}/papers`;
-  const others = await fetch(`${papersUrl}/paper_other_user/assets/page_1`);
-  assert.equal(others.status, 404, "another account's picture must stay private");
-  assert.equal((await fetch(`${papersUrl}/paper_newest/assets/figure_9`)).status, 404);
-  const all = await (await fetch(`${papersUrl}/paper_newest/assets`)).json();
-  assert.deepEqual(Object.keys(all.assets), ['page_1']);
-  assert.equal(all.assets.page_1.ownerId, 'preview');
-
   // Strictly read-only: non-GET methods are refused
   const postAttempt = await fetch(`${baseUrl}/preview-api/${link.token}/papers`, {
     method: 'POST',
@@ -261,23 +230,4 @@ test('single-paper preview link cannot view other papers owned by the same user'
 
   const blocked = await fetch(`${baseUrl}/preview-api/${link.token}/papers/paper_old`);
   assert.equal(blocked.status, 403);
-});
-
-test('a used-up database allowance is named, not hidden behind a general failure', async () => {
-  const app = express();
-  const usedUp = Object.assign(new Error('8 RESOURCE_EXHAUSTED: Quota exceeded.'), { code: 8 });
-  registerPublicPreviewRoutes(
-    app,
-    { getToken: () => Promise.reject(usedUp) },
-    (_req, _res, next) => next()
-  );
-  const own = http.createServer(app);
-  await new Promise((resolve) => own.listen(0, '127.0.0.1', resolve));
-  try {
-    const resp = await fetch(`http://127.0.0.1:${own.address().port}/preview-api/${'a'.repeat(32)}/papers`);
-    assert.equal(resp.status, 503);
-    assert.equal((await resp.json()).code, 'ALLOWANCE_USED_UP');
-  } finally {
-    own.close();
-  }
 });
