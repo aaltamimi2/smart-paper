@@ -192,14 +192,18 @@ function cleanProjectName(value) {
 
 /** How a note came to be, for one that wasn't typed. Null for one that was. */
 function cleanNoteOrigin(input) {
-  const { via, by, lab, replyTo, said, callId, sources } = input ?? {};
+  const { via, by, lab, replyTo, said, callId, sources, forAgents, exchangeId, projectId } = input ?? {};
+  const isId = (id) => typeof id === 'string' && SAFE_ID_RE.test(id);
   const origin = {
     ...(via === 'voice' || via === 'call' ? { via } : {}),
     ...(by === 'ai' ? { by } : {}),
     ...(by === 'ai' && isLab(lab) ? { lab } : {}),
-    ...(typeof replyTo === 'string' && SAFE_ID_RE.test(replyTo) ? { replyTo } : {}),
+    ...(isId(replyTo) ? { replyTo } : {}),
     ...(typeof said === 'string' && said.trim() ? { said: said.trim().slice(0, MAX_NOTE) } : {}),
-    ...(typeof callId === 'string' && SAFE_ID_RE.test(callId) ? { callId } : {}),
+    ...(isId(callId) ? { callId } : {}),
+    ...(forAgents === true ? { forAgents } : {}),
+    ...(isId(exchangeId) ? { exchangeId } : {}),
+    ...(isId(projectId) ? { projectId } : {}),
     ...(Array.isArray(sources) && sources.length ? { sources: sources.slice(0, MAX_NOTE_SOURCES) } : {}),
   };
   const json = JSON.stringify(origin);
@@ -1135,6 +1139,8 @@ export function createCloudflareStore(env) {
       return (results || []).map((row) => ({
         projectId: row.project_id,
         folder: row.folder,
+        target: row.target,
+        syncedChange: Number(row.synced_change) || 0,
         syncedAt: Number(row.synced_at) || 0,
         error: row.error,
       }));
@@ -1416,7 +1422,7 @@ export function createCloudflareStore(env) {
     /** Keeps a question with its answer. The caller has checked that the paper or project is the owner's. */
     async saveExchange(ownerId, input) {
       const exchange = {
-        id: crypto.randomUUID(),
+        id: input.id ?? crypto.randomUUID(),
         owner_id: ownerId,
         paper_id: input.paperId ?? null,
         project_id: input.projectId ?? null,

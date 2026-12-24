@@ -4,6 +4,7 @@ import type { Exchange, ExchangeSource, PaperDocument, Project } from '../../typ
 import { describeFailure } from '../../lib/noSignal';
 import { deleteExchange } from '../../lib/useNotebook';
 import { askProject, type useProjectNotebook } from '../../lib/useProjects';
+import { AgentNoteStatus } from '../AgentNoteStatus';
 import { AnswerText } from '../AnswerText';
 import { CopyAnswer } from '../CopyAnswer';
 
@@ -41,7 +42,7 @@ export function ProjectAsk({ project, papers, notebook, setup, onOpenSource, lis
   const [question, setQuestion] = useState('');
   const [asking, setAsking] = useState<string | null>(null);
   const [problem, setProblem] = useState('');
-  const { exchanges, changeExchanges } = notebook;
+  const { exchanges, notes, changeExchanges, addNote } = notebook;
 
   // The latest question is in view when the page opens and when an answer arrives.
   // On a phone the whole page scrolls instead, and only follows a question that was just asked.
@@ -75,8 +76,9 @@ export function ProjectAsk({ project, papers, notebook, setup, onOpenSource, lis
     setProblem('');
     setAsking(q);
     try {
-      const exchange = await askProject(project.id, q, setup.provider, setup.keys);
+      const { exchange, note } = await askProject(project.id, q, setup.provider, setup.keys);
       changeExchanges((now) => (now.some((e) => e.id === exchange.id) ? now : [...now, exchange]));
+      if (note) addNote(note);
     } catch (err) {
       setQuestion((now) => now || q);
       setProblem(describeFailure(err, 'Your question could not be sent. Check your connection.'));
@@ -129,6 +131,7 @@ export function ProjectAsk({ project, papers, notebook, setup, onOpenSource, lis
                 </button>
               </div>
               <AnswerText answer={e.answer} sources={e.sources} onOpenSource={onOpenSource} foldSources />
+              <AgentNoteStatus note={notes.find((n) => n.exchangeId === e.id)} onOpenSource={onOpenSource} />
               <CopyAnswer {...e} papers={papers} />
             </article>
           ))}

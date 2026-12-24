@@ -41,6 +41,7 @@ const current = new AsyncLocalStorage();
  * - `aiRefuses`: the status the AI refuses with, 0 for none, `aiSpeaks`: whether the AI has a voice, and
  *   `fishSpeaks`: whether that can be Fish
  * - `outside(url, options)`: answers any other address, or nothing for an archive without papers
+ * - `settings`: more settings of the worker, such as where notes go
  * - `refuses(request, pathname)`: true makes the app's own server fail that request
  *
  * And what reached the server: `savedSpots`, how often a reading spot was sent, `asked`, the messages to the AI, and
@@ -58,6 +59,7 @@ function createServices() {
     aiSpeaks: true,
     fishSpeaks: true,
     outside: () => undefined,
+    settings: {},
     refuses: () => false,
     savedSpots: 0,
     asked: [],
@@ -98,6 +100,7 @@ export async function startServer() {
         ...storage,
         ELEVENLABS_API_KEY: services.studio === 'elevenlabs' ? 'stand-in' : '',
         OPENROUTER_API_KEY: 'stand-in',
+        ...services.settings,
       };
       const request = new Request(url, { method: req.method, headers: req.headers, body: body.length ? Buffer.concat(body) : undefined });
       const response = await current.run(services, () => handle(request, env, { waitUntil() {} }));

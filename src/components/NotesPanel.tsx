@@ -86,6 +86,7 @@ export function NoteRow({ note, label, answers = 0, onShow, onEdit }: NoteRowPro
         {label && <span className="quiet one-line">{label}</span>}
         {note.quote && <span className="note-quote clamped" dangerouslySetInnerHTML={{ __html: textHtml(note.quote) }} />}
         {note.lab && <span className="note-lab">{labName(note.lab)}</span>}
+        {note.forAgents && <span className="quiet">For your coding agents</span>}
         {note.note && <span className="note-words" dangerouslySetInnerHTML={{ __html: textHtml(note.by === 'ai' ? withoutMarks(note.note) : note.note) }} />}
         {answers > 0 && <span className="quiet">{plural(answers, 'answer')}</span>}
       </button>

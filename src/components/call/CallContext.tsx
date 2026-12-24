@@ -10,6 +10,7 @@ import { keepCall, sendHeldCalls } from '../../lib/call/callStore';
 import { pictureForModel } from '../../lib/call/picture';
 import { notesText } from '../../lib/call/prompts';
 import type { CallVoice } from '../../lib/call/voice';
+import { sendingOf } from '../../lib/agentNotes';
 
 export interface CallValue {
   /** Whether a call is going on, or being set up */
@@ -81,6 +82,7 @@ export function useCallHost(options: CallHostOptions): CallValue {
       // Once another paper is open, its notebook is the one at hand
       saveNote: async (note, callId) =>
         isSaved() && latest.current.paper?.id === of.id ? latest.current.saveNote(note, callId) : null,
+      whereIs: async (noteId) => (await sendingOf(of.id, noteId)).text,
       picture: async (key) => {
         const url = latest.current.pictures.pictures[key]?.dataUrl;
         return url ? pictureForModel(url) : null;
