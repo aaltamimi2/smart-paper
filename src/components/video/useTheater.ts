@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 
 /** A desktop window of that size has a mouse. */
 const PHONE = '(pointer: coarse) and (max-width: 500px), (pointer: coarse) and (max-height: 500px)';
@@ -7,6 +7,8 @@ const SIDEWAYS = '(orientation: landscape)';
 const BARS = 24;
 /** A swipe this long that leaves the bars standing means that they stay */
 const FULL_SWIPE = 90;
+/** Safari changes the size of the window more than once during a turn, all within this many milliseconds */
+const SETTLED = 500;
 
 /**
  * Gives the video the whole screen of a phone, when it is turned sideways or the button is pressed.
@@ -23,6 +25,30 @@ export function useTheater(inside: RefObject<HTMLElement | null>, isVideo: boole
   useEffect(() => setChosen(null), [isSideways, isVideo]);
   const isTheater = isVideo && isPhone && (chosen ?? isSideways);
   const toggle = useCallback(() => setChosen(!isTheater), [isTheater]);
+
+  // Everything takes its new place at once. Gliding there from where it was before the turn looks broken.
+  const wasIn = useRef('');
+  const isIn = `${isSideways} ${isTheater}`;
+  useLayoutEffect(() => {
+    const screen = inside.current?.closest<HTMLElement>('.watch-workspace');
+    const isTurn = wasIn.current !== '' && wasIn.current !== isIn;
+    wasIn.current = isIn;
+    if (!isTurn || !isVideo || !isPhone || !screen) return;
+    screen.classList.add('is-turning');
+    const done = window.setTimeout(() => screen.classList.remove('is-turning'), SETTLED);
+    return () => {
+      window.clearTimeout(done);
+      screen.classList.remove('is-turning');
+    };
+  }, [inside, isIn, isPhone, isVideo]);
+
+  // Sideways without full screen, which takes a press of the button
+  const hasLeft = isVideo && isPhone && isSideways && !isTheater;
+  useLayoutEffect(() => {
+    const screen = inside.current?.closest<HTMLElement>('.watch-workspace');
+    screen?.classList.toggle('left-theater', hasLeft);
+    return () => screen?.classList.remove('left-theater');
+  }, [hasLeft, inside]);
 
   useLayoutEffect(() => {
     const screen = inside.current?.closest<HTMLElement>('.watch-workspace');
@@ -83,14 +109,15 @@ interface Theater {
   toggle: () => void;
 }
 
+/** React must draw the new layout in the same frame as the browser. A frame later, the old one flashes up in the new size. */
 function useMedia(query: string): boolean {
-  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const media = window.matchMedia(query);
-    const onChange = () => setMatches(media.matches);
-    onChange();
-    media.addEventListener('change', onChange);
-    return () => media.removeEventListener('change', onChange);
-  }, [query]);
-  return matches;
+  const [media] = useState(() => window.matchMedia(query));
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      media.addEventListener('change', onChange);
+      return () => media.removeEventListener('change', onChange);
+    },
+    [media]
+  );
+  return useSyncExternalStore(subscribe, () => media.matches);
 }
