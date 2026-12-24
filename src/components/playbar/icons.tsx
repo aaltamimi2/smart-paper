@@ -1,4 +1,4 @@
-// The playback icons: solid and rounded, so that they stay clear without a button drawn around them.
+// The icons for listening: solid and rounded, so that they stay clear without a button drawn around them.
 
 export function PlayIcon() {
   return (
@@ -28,6 +28,18 @@ export function SkipIcon({ to, seconds }: { to: 'back' | 'forward'; seconds: num
       <text x="16" y="21.3" textAnchor="middle" fill="currentColor" fontSize="10.4" fontWeight="800">
         {seconds}
       </text>
+    </svg>
+  );
+}
+
+/** Two lines of a list, each with its dot */
+export function ContentsIcon({ size = 22 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+      <circle cx="7" cy="10" r="3.4" />
+      <circle cx="7" cy="22" r="3.4" />
+      <rect x="14.5" y="8.4" width="13.5" height="3.2" rx="1.6" />
+      <rect x="14.5" y="20.4" width="13.5" height="3.2" rx="1.6" />
     </svg>
   );
 }

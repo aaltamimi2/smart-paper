@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ComponentProps } from 'react';
-import { List, Maximize2, Minimize2, X } from 'lucide-react';
+import { Maximize2, Minimize2, X } from 'lucide-react';
 import type { ExchangeSource, PaperAudioRecord, PaperDocument, PaperNote } from '../../types/paper';
 import { placeKey, spokenWordAt } from '../../lib/reader/notes';
 import { go } from '../../lib/route';
@@ -9,12 +8,13 @@ import type { NoteDraft, PaperNotebook } from '../../lib/useNotebook';
 import type { NotesOnPage } from '../annotate/PaperNotes';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
-import { CompanionDrawer } from '../CompanionDrawer';
+import { ContentsPanel, type ContentsTab } from '../contents/ContentsPanel';
+import { ContentsIcon } from '../playbar/icons';
 import type { TheaterExtra } from '../video/TheaterControls';
 import { useDownloads } from '../video/useDownloads';
 import { useTheater } from '../video/useTheater';
 import { VideoView } from '../video/VideoView';
-import { ReaderToolbar, useReaderLook, WIDE_SCREEN, type PaperView } from './ReaderToolbar';
+import { ReaderToolbar, NARROW_SCREEN, useReaderLook, WIDE_SCREEN, type PaperView } from './ReaderToolbar';
 import { ReaderView } from './ReaderView';
 
 interface PaperScreenProps {
@@ -22,7 +22,10 @@ interface PaperScreenProps {
   pictures: PaperPictures;
   audioMap: Record<string, PaperAudioRecord>;
   player: PaperPlayer;
-  panel: Omit<ComponentProps<typeof CompanionDrawer>, 'paper' | 'assets' | 'outline' | 'onClose' | 'notebook' | 'onNote' | 'onShow' | 'spot'>;
+  /** The passage being read */
+  activeIndex: number;
+  /** Reads on from another passage */
+  onJump: (index: number) => void;
   notebook: PaperNotebook;
   annotations: Annotations;
   /** What stays at hand in a phone's full screen, such as a call */
@@ -33,11 +36,12 @@ interface PaperScreenProps {
 }
 
 /** An open paper: the full text by default, or the video, with contents and notes beside it. */
-export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook, annotations, extras, showAt, onBack }: PaperScreenProps) {
+export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, onJump, notebook, annotations, extras, showAt, onBack }: PaperScreenProps) {
   const [chosen, setView] = useState<PaperView>('read');
   const view = useAfterPaint(chosen);
   // The video starts with the whole screen to itself
   const [panelOpen, setPanelOpen] = useState(() => ({ read: window.matchMedia(WIDE_SCREEN).matches, video: false }));
+  const [tab, setTab] = useState<ContentsTab>('sections');
   const looks = { read: useReaderLook('read'), video: useReaderLook('video') };
   const [look, changeLook] = looks[view];
   const [subtitles, setSubtitles] = useState(true);
@@ -54,6 +58,12 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook
     // Nothing lies over the video on a phone, so there the contents open beside the text
     if (isTheater) setView('read');
     setPanelOpen((now) => ({ ...now, [isTheater ? 'read' : view]: open }));
+  };
+
+  /** On a phone the contents make way for the place that was picked in them */
+  const pick = <T,>(goTo: (place: T) => void) => (place: T) => {
+    goTo(place);
+    if (window.matchMedia(NARROW_SCREEN).matches) showPanel(false);
   };
 
   const { notes, write, notice, dismissNotice } = annotations;
@@ -139,7 +149,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook
                 <input type="checkbox" role="switch" checked={subtitles} onChange={(e) => setSubtitles(e.target.checked)} />
               </label>
               <button type="button" className="vd-contents" onClick={() => showPanel(true)}>
-                <List size={17} />
+                <ContentsIcon size={18} />
                 Contents and notes
               </button>
               {downloads.rows()}
@@ -156,14 +166,15 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook
       />
       {downloads.status}
       {hasPanel && (
-        <CompanionDrawer
-          {...panel}
-          {...{ paper, notebook }}
+        <ContentsPanel
+          {...{ paper, notebook, tab, activeIndex }}
+          onChangeTab={setTab}
+          lengthOf={(index) => player.durationOf(index)}
           assets={pictures.pictures}
           spot={player.getSnapshot}
           onNote={writeAt}
-          onShow={show}
-          outline
+          onShow={pick(show)}
+          onJump={pick(onJump)}
           onClose={() => showPanel(false)}
         />
       )}

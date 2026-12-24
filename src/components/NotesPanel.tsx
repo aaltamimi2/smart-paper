@@ -25,7 +25,7 @@ export function NotesPanel({ paper, notebook, spot, onNote, onShow }: NotesPanel
   };
 
   return (
-    <div className="companion-scroll">
+    <>
       <button type="button" className="btn" onClick={noteHere}>
         <NotebookPen size={17} />
         Note on this sentence
@@ -45,7 +45,7 @@ export function NotesPanel({ paper, notebook, spot, onNote, onShow }: NotesPanel
       {inPaperOrder(notes).map((note) => (
         <NoteRow key={note.id} note={note} label={labelOf(paper, note)} onShow={onShow} onEdit={() => onNote(note)} />
       ))}
-    </div>
+    </>
   );
 }
 

@@ -1287,12 +1287,10 @@ export function App() {
                 showAt={route.at}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
                 audioMap={activeAudioMap}
-                panel={{
-                  activeIndex,
-                  onJumpSegment: (idx) => {
-                    player.seekTo(idx);
-                    player.play();
-                  },
+                activeIndex={activeIndex}
+                onJump={(index) => {
+                  player.seekTo(index);
+                  player.play();
                 }}
               />
               <PlayBar
