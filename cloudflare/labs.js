@@ -42,10 +42,10 @@ A researcher reads a paper, and AI labs from different fields write in its margi
   }
 ${VOICE}`;
 
-/** The paper with a number before every passage */
-function numbered({ title, authors, abstract, segments }) {
+/** The paper with a number before every passage, up to `most` characters. `only` can leave some passages out. */
+export function numbered({ title, authors, abstract, segments }, most = PAPER_LENGTH, only = () => true) {
   const lines = segments.flatMap((s, i) => {
-    if (s.isBoilerplate) return [];
+    if (s.isBoilerplate || !only(i)) return [];
     if (s.type === 'heading') return `\n[${i}] # ${s.displayText}`;
     if (isTable(s)) return `[${i}] ${tableForModel(s)}`;
     if (s.type === 'figure') return `[${i}] (${s.figureLabel || 'Figure'}, only its caption) ${captionOf(s)}`;
@@ -53,7 +53,7 @@ function numbered({ title, authors, abstract, segments }) {
   });
   let text = `${title}\n${authors}\n${abstract ? `Abstract: ${abstract}\n` : ''}`;
   for (const line of lines) {
-    if (text.length + line.length > PAPER_LENGTH) return `${text}\n(The rest is too long and was left out.)`;
+    if (text.length + line.length > most) return `${text}\n(The rest is too long and was left out.)`;
     text += `${line}\n`;
   }
   return text;
