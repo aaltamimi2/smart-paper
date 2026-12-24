@@ -21,10 +21,11 @@ const SPEAKER = { model: 'hexgrad/kokoro-82m', voice: 'af_heart' };
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 
 function keysOf(headers, env) {
-  const key = (header, secret) => String(headers.get(header) || env[secret] || '').trim();
+  const key = (header, ...secrets) => String(headers.get(header) || secrets.map((s) => env[s]).find(Boolean) || '').trim();
   return {
     openrouter: key('x-openrouter-key', 'OPENROUTER_API_KEY'),
-    elevenlabs: key('x-elevenlabs-key', 'ELEVENLABS_API_KEY'),
+    // A key of its own keeps narration, which spends far more, from using the one that is meant for talking
+    elevenlabs: key('x-elevenlabs-key', 'ELEVENLABS_CALL_KEY', 'ELEVENLABS_API_KEY'),
   };
 }
 

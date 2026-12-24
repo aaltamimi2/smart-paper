@@ -98,6 +98,8 @@ test('speech goes to ElevenLabs with its key, and to OpenRouter without one', as
   assert.equal(sent[0][1].body.get('file').size, 1000);
   assert.deepEqual(sent[0][1].body.getAll('keyterms'), ['MACE', 'beads']);
   assert.equal(sent[3][1].headers.Authorization, 'Bearer secret');
+  await ask('speak', { text: 'Hi.' }, {}, { OPENROUTER_API_KEY: 'router', ELEVENLABS_CALL_KEY: 'for calls' });
+  assert.equal(sent[4][1].headers['xi-api-key'], 'for calls');
   await assert.rejects(ask('speak', { text: 'Hi.' }), { status: 400 });
 });
 
