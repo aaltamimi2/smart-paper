@@ -131,6 +131,8 @@ CREATE TABLE IF NOT EXISTS paper_notes (
   note TEXT NOT NULL DEFAULT '',
   -- Where it is: {from: [segment, word], to: [segment, word]} or {block}
   place_json TEXT,
+  -- How it was made, such as by voice. Empty for a typed one.
+  meta_json TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );

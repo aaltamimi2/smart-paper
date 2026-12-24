@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
 import { addTag, allTags, MAX_TAG_LENGTH, moveToShelf, SHELVES, shelfOf, toDay } from '../../lib/shelves';
+import { ProjectChoice } from './projects';
 import { useReading } from './reading';
 import { Sheet } from './Sheet';
 
@@ -15,7 +16,7 @@ export function ReadingSheet({ paper, onClose }: { paper: PaperDocument; onClose
   const choices = [...new Set([...known, ...tags])];
 
   return (
-    <Sheet title="Shelf, dates and tags" onClose={onClose}>
+    <Sheet title="Shelf, projects and tags" onClose={onClose}>
       <div className="shelf-choice" role="group" aria-label="Shelf">
         {SHELVES.map((s) => (
           <button
@@ -30,6 +31,8 @@ export function ReadingSheet({ paper, onClose }: { paper: PaperDocument; onClose
       </div>
 
       {shelf !== 'want' && <DateFields key={shelf} paper={paper} withFinish={shelf === 'read'} />}
+
+      <ProjectChoice paperId={paper.id} />
 
       <div className="choice">
         <strong>Tags</strong>
