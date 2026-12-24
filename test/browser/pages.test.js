@@ -57,6 +57,38 @@ browserTests('The pages', () => {
     });
   }
 
+  browserTest('an article on Home that can be read here opens here, and its own page is a tap away', async (reader) => {
+    const arxiv = madeUpArxiv(await makePdf());
+    let isDown = true;
+    reader.services.outside = (url) => (isDown && /\/pdf\//.test(url) ? new Response('', { status: 500 }) : arxiv(url));
+    const device = await reader.device();
+    const article = (more) => ({ title: 'Lipids in a box', authors: 'A. Author', abstract: '', publishedOn: '2026-12-20', ...more });
+    const papers = [
+      article({ source: 'arxiv', ref: '2501.10003', venue: 'arXiv' }),
+      article({ source: 'doi', ref: '10.1021/jacs.1', doi: '10.1021/jacs.1', venue: 'JACS', title: 'Behind a wall' }),
+    ];
+    await device.context.route('**/api/feed/hot', (route) => route.fulfill({ json: { papers, complete: true } }));
+    const page = await device.visit();
+    const card = page.locator('.article', { hasText: 'Lipids in a box' });
+    assert.equal(await card.getByRole('link', { name: 'Open at arXiv' }).getAttribute('href'), 'https://arxiv.org/abs/2501.10003');
+    await card.locator('h3 a').tap();
+    const sheet = page.locator('dialog[open]');
+    await sheet.getByText('This paper could not be opened').waitFor({ timeout: 60_000 });
+    isDown = false;
+    await sheet.getByRole('button', { name: 'Try again' }).tap();
+    await page.waitForFunction(() => /^#\/paper\/[^/]+$/.test(location.hash), null, { timeout: 60_000 });
+    assert.equal(await sheet.count(), 0, 'the sheet lies over the paper');
+    await page.getByRole('button', { name: /^listen/i }).first().waitFor();
+    await page.goBack();
+
+    const wall = page.locator('.article', { hasText: 'Behind a wall' });
+    // The journal's own page stays closed
+    await page.evaluate(() => document.addEventListener('click', (e) => e.preventDefault()));
+    await wall.locator('h3 a').tap();
+    await wall.getByText('save its PDF').waitFor();
+    assert.equal((await reader.api('papers')).papers.length, 1);
+  });
+
   browserTest('an article with a figure stays in its column, however long its authors’ names are', async (reader) => {
     const wide = `<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="300"><rect width="2400" height="300" fill="red"/></svg>`;
     const papers = [1, 2, 3, 4].map((n) => ({
