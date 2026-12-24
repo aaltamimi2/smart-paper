@@ -26,6 +26,8 @@ interface ProjectAskProps {
   list: RefObject<HTMLDivElement | null>;
   /** The reader comes back to an answer, which the page puts in view itself */
   isBack: boolean;
+  /** On a phone, whether its tab is the open one */
+  isShown: boolean;
 }
 
 const PROMPTS = [
@@ -35,7 +37,7 @@ const PROMPTS = [
 ];
 
 /** The conversation about a whole project. */
-export function ProjectAsk({ project, papers, notebook, setup, onOpenSource, list, isBack }: ProjectAskProps) {
+export function ProjectAsk({ project, papers, notebook, setup, onOpenSource, list, isBack, isShown }: ProjectAskProps) {
   const [question, setQuestion] = useState('');
   const [asking, setAsking] = useState<string | null>(null);
   const [problem, setProblem] = useState('');
@@ -57,6 +59,14 @@ export function ProjectAsk({ project, papers, notebook, setup, onOpenSource, lis
     box.scrollTop = last.offsetTop - box.offsetTop;
     if (wasJustAsked) last.scrollIntoView({ block: 'nearest' });
   }, [asking, count, isBack, list]);
+
+  // On a phone the page opens at the newest question too, with the field right below it
+  const wasShown = useRef(isBack);
+  useEffect(() => {
+    if (!isShown || count === 0) return;
+    if (!wasShown.current) list.current?.lastElementChild?.scrollIntoView({ block: 'start' });
+    wasShown.current = true;
+  }, [count, isShown, list]);
 
   const ask = async (typed: string) => {
     const q = typed.trim();
@@ -118,7 +128,7 @@ export function ProjectAsk({ project, papers, notebook, setup, onOpenSource, lis
                   <Trash2 size={15} />
                 </button>
               </div>
-              <AnswerText answer={e.answer} sources={e.sources} onOpenSource={onOpenSource} />
+              <AnswerText answer={e.answer} sources={e.sources} onOpenSource={onOpenSource} foldSources />
               <CopyAnswer {...e} papers={papers} />
             </article>
           ))}

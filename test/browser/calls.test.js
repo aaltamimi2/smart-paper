@@ -298,4 +298,12 @@ browserTests('A call', () => {
     await waitForWords(screen, /microphone is off for this site.*try again/, 'it says why');
     assert(await screen.isPlaying());
   });
+
+  browserTest('says so when no words could be made out', async (reader) => {
+    const { screen } = await startCall(reader);
+    reader.services.hears = '';
+    await screen.talk();
+    await screen.page.getByText('I didn’t catch that').first().waitFor();
+    await waitToRead(screen);
+  });
 });

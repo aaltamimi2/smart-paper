@@ -9,6 +9,7 @@ import { QueueButton } from '../site/queue';
 import { ChatPanel, type ChatPanelProps } from './ChatPanel';
 import { PauseIcon, PlayIcon, SkipIcon } from './icons';
 import { Timeline } from './Timeline';
+import { nextSpeed } from '../../lib/playback/speeds';
 import { useBarHeight } from './useBarHeight';
 import { useKeyboardInset } from './useKeyboardInset';
 import './playbar.css';
@@ -30,7 +31,6 @@ interface BarExtra {
   live?: ReactNode;
 }
 
-const SPEEDS = [0.85, 1, 1.25, 1.5, 1.75, 2];
 const LOCK_TIP_KEY = 'smart_paper_lock_tip_dismissed';
 
 /** Playback and chat for the open paper, in one low bar along the bottom of the screen. The page ends above it. */
@@ -122,7 +122,7 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
             <button
               type="button"
               className="pb-tool transport-speed"
-              onClick={() => onChangePlaybackRate(SPEEDS[(SPEEDS.indexOf(playbackRate) + 1) % SPEEDS.length])}
+              onClick={() => onChangePlaybackRate(nextSpeed(playbackRate))}
               aria-label={`Speed ${playbackRate} times. Tap to change.`}
               title="Speed"
             >

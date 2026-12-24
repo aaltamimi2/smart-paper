@@ -74,10 +74,12 @@ function listenNext(papers: PaperDocument[], queued: PaperDocument[]): PaperDocu
 }
 
 function ListenRail({ papers }: { papers: PaperDocument[] }) {
+  // The ones under way come first
+  const title = EYEBROWS[shelfOf(papers[0]) === 'reading' ? 'reading' : 'want'];
   return (
-    <section className="shelf rail-shelf" aria-label="Continue listening">
+    <section className="shelf rail-shelf" aria-label={title}>
       <div className="shelf-head">
-        <h2>Continue listening</h2>
+        <h2>{title}</h2>
         <button type="button" className="text-btn" onClick={() => go({ screen: 'library' })}>
           Library
         </button>

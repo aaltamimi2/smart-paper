@@ -37,6 +37,8 @@ interface QueueValue {
   recommended: QueueItem[];
   recommendations: Pick<Recommendations, 'status' | 'retry'>;
   adding: AddingPaper[];
+  /** The paper being downloaded that plays as soon as it is here */
+  awaited: string | null;
   has: (paperId: string) => boolean;
   toggle: (paper: PaperDocument) => void;
   /** Imports a paper by its arXiv or PubMed Central ID without interrupting what is playing, then queues it. */
@@ -61,6 +63,7 @@ export const QueueContext = createContext<QueueValue>({
   recommended: [],
   recommendations: { status: 'loading', retry: nothing },
   adding: [],
+  awaited: null,
   has: () => false,
   toggle: nothing,
   addByRef: nothing,

@@ -1483,6 +1483,46 @@
   text-align: center;
 }
 
+.finish-strip {
+  position: fixed;
+  z-index: 44;
+  left: 50%;
+  bottom: calc(var(--player-height, 164px) + 14px + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(520px, calc(100% - 24px));
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 22px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-float);
+  transform: translateX(-50%);
+}
+
+/* The lower part of a phone's full screen is for the subtitles and controls */
+.has-theater .finish-strip {
+  top: calc(60px + env(safe-area-inset-top));
+  bottom: auto;
+}
+
+.finish-strip-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.finish-strip-text .quiet {
+  font-size: 0.82rem;
+}
+
 .finish-title {
   margin: 0;
   font-size: 1.15rem;
@@ -2088,7 +2128,12 @@
   }
 
   .paper-hero > .cover {
-    height: 250px;
+    height: 170px;
+  }
+
+  /* Listen is in sight when the page opens */
+  .paper-hero-text > :is(.track, .track-key, .your-reading) {
+    order: 1;
   }
 
   .paper-hero > .cover-figure {
@@ -2449,7 +2494,8 @@
   letter-spacing: -0.01em;
 }
 
-.rail-text .cover-link {
+/* Safari does not cut the text of a button itself */
+.rail-text .cover-link > span {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -2706,6 +2752,24 @@
   letter-spacing: -0.02em;
 }
 
+/* On a phone the field is in sight above the small player */
+@media (max-width: 640px) {
+  .follow-first {
+    padding: 16px;
+    gap: 10px;
+  }
+  .follow-first h2 {
+    font-size: 1.1rem;
+  }
+  .follow-first .topic-form {
+    order: 1;
+  }
+  .follow-first > .quiet {
+    order: 2;
+    margin: 0;
+  }
+}
+
 .topic-form .field-problem {
   margin: 10px 0 0;
 }
@@ -2880,8 +2944,15 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-height: calc(100dvh - 88px - 110px);
+  /* It starts below the project's name, and its field stays in the window */
+  max-height: calc(100dvh - 240px);
   padding: 24px;
+}
+
+/* The page keeps its height, so that a reader who comes back to an answer finds it where it was */
+:root:has(.mini-player) .project-ask {
+  max-height: calc(100dvh - 330px);
+  margin-bottom: 90px;
 }
 
 .project-ask h2,
@@ -2982,9 +3053,23 @@
     display: none;
   }
 
-  .project-ask {
+  .project-ask,
+  :root:has(.mini-player) .project-ask {
+    margin-bottom: 0;
     position: static;
     max-height: none;
+  }
+
+  /* The field stays in reach however long the conversation is */
+  .project-ask > .link-field {
+    position: sticky;
+    z-index: 2;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    box-shadow: 0 0 0 6px var(--bg-surface);
+  }
+
+  :root:has(.mini-player) .project-ask > .link-field {
+    bottom: calc(108px + env(safe-area-inset-bottom));
   }
 
   .ask-list {
@@ -3027,6 +3112,15 @@
 
   .project-ask {
     padding: 18px;
+  }
+
+  /* Above the tabs, and above the small player */
+  .project-ask > .link-field {
+    bottom: calc(92px + env(safe-area-inset-bottom));
+  }
+
+  :root:has(.mini-player) .project-ask > .link-field {
+    bottom: calc(174px + env(safe-area-inset-bottom));
   }
 }
 
@@ -3242,6 +3336,19 @@
 .cite:hover {
   background: var(--accent);
   color: var(--on-accent);
+}
+
+.sources-fold > summary {
+  width: max-content;
+  padding: 8px 0;
+  color: var(--accent-bright);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.answer .sources-fold > .sources {
+  margin-top: 0;
 }
 
 .answer .sources {

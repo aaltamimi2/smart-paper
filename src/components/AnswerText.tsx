@@ -8,6 +8,8 @@ interface AnswerTextProps {
   answer: string;
   sources?: ExchangeSource[];
   onOpenSource?: (source: ExchangeSource) => void;
+  /** Shows how many sources there are, and the list once that is tapped. The numbers in the text always work. */
+  foldSources?: boolean;
 }
 
 const KIND = { passage: '', note: 'Your note', question: 'Your question', call: 'Your call', check: 'Background check', outside: '' };
@@ -16,7 +18,7 @@ const KIND = { passage: '', note: 'Your note', question: 'Your question', call: 
 const whereOf = (s: CitedSource) => [KIND[s.kind], s.label.replace(/\.$/, '')].filter(Boolean).join(', ');
 
 /** A model's answer, set as text, with the sources it cites as links. */
-export function AnswerText({ answer, sources, onOpenSource }: AnswerTextProps) {
+export function AnswerText({ answer, sources, onOpenSource, foldSources }: AnswerTextProps) {
   const { blocks, cited } = useMemo(() => readAnswer(answer, sources), [answer, sources]);
   const show = (parts: AnswerPart[]) =>
     parts.map((part, i) => {
@@ -38,6 +40,24 @@ export function AnswerText({ answer, sources, onOpenSource }: AnswerTextProps) {
         </button>
       ));
     });
+
+  const sourceList = cited.length > 0 && (
+    <ol className="sources" aria-label="Sources">
+      {cited.map((s) => (
+        <li key={s.key}>
+          <button type="button" onClick={() => onOpenSource?.(s)}>
+            <span className="cite" aria-hidden="true">
+              {s.number}
+            </span>
+            <span className="source-text">
+              <span className="one-line">{s.title}</span>
+              {whereOf(s) && <span className="quiet one-line">{whereOf(s)}</span>}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
 
   return (
     <div className="answer">
@@ -78,23 +98,13 @@ export function AnswerText({ answer, sources, onOpenSource }: AnswerTextProps) {
           </Tag>
         );
       })}
-      {cited.length > 0 && (
-        <ol className="sources" aria-label="Sources">
-          {cited.map((s) => (
-            <li key={s.key}>
-              <button type="button" onClick={() => onOpenSource?.(s)}>
-                <span className="cite" aria-hidden="true">
-                  {s.number}
-                </span>
-                <span className="source-text">
-                  <span className="one-line">{s.title}</span>
-                  {whereOf(s) && <span className="quiet one-line">{whereOf(s)}</span>}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ol>
+      {cited.length > 0 && foldSources && (
+        <details className="sources-fold">
+          <summary>{cited.length === 1 ? '1 source' : `${cited.length} sources`}</summary>
+          {sourceList}
+        </details>
       )}
+      {!foldSources && sourceList}
     </div>
   );
 }

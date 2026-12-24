@@ -17,11 +17,16 @@ export function useBarHeight(bar: RefObject<HTMLElement | null>) {
       if (el.offsetHeight === last) return;
       last = el.offsetHeight;
       workspace.style.setProperty('--transport-height', `${last}px`);
+      // For what lies over the whole page, such as the strip about the paper that just ended
+      document.documentElement.style.setProperty('--player-height', `${last}px`);
       workspace.dispatchEvent(new CustomEvent(BAR_RESIZED));
     };
     measure();
     const resized = new ResizeObserver(measure);
     resized.observe(el);
-    return () => resized.disconnect();
+    return () => {
+      resized.disconnect();
+      document.documentElement.style.removeProperty('--player-height');
+    };
   }, [bar]);
 }

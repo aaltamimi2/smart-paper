@@ -9,12 +9,15 @@ const IN_USE = [
   '.companion-panel, .vd-notice, .timeline-track.dragging, .is-dragged',
   ':is(.rd-toolbar, .transport-bar, .vd-controls) :focus-visible',
 ].join();
+/** What has a use of its own when it is tapped */
+const CONTROL = 'button, a, input, label, .vd-controls, .rd-toolbar, .vd-notice, .vd-live';
 /** What stays on the screen when the controls go works at the first tap */
 const ALWAYS_THERE = '.vd-live, .vd-back.is-away, .rd-return';
 
 /**
  * Fades the buttons and the playback bar out while the paper plays and nobody touches the screen.
- * Any movement, tap or key brings them back. The first tap only does that.
+ * Any movement, tap or key brings them back. The first tap only does that, and in a phone's full screen a second one
+ * on the picture puts them away again. There, a paused or scrolled page still plays from the sentence that is tapped.
  */
 export function useControls(view: RefObject<HTMLElement | null>, player: PaperPlayer): void {
   useEffect(() => {
@@ -33,8 +36,14 @@ export function useControls(view: RefObject<HTMLElement | null>, player: PaperPl
       timer = window.setTimeout(hide, HIDE_AFTER_MS);
     };
     let swallow = false;
+    let putAway = false;
     const onPointerDown = (e: PointerEvent) => {
-      swallow = e.pointerType !== 'mouse' && screen.classList.contains('is-idle') && !(e.target as Element).closest(ALWAYS_THERE);
+      const target = e.target as Element;
+      const isTouch = e.pointerType !== 'mouse';
+      const wasIdle = screen.classList.contains('is-idle');
+      const isPicture = screen.classList.contains('is-theater') && !target.closest(CONTROL) && Boolean(target.closest('.vd:not(.is-browsing)'));
+      putAway = isTouch && !wasIdle && isPicture && !screen.querySelector(IN_USE);
+      swallow = putAway || (isTouch && wasIdle && !target.closest(ALWAYS_THERE));
       wake();
     };
     const onClick = (e: MouseEvent) => {
@@ -42,6 +51,7 @@ export function useControls(view: RefObject<HTMLElement | null>, player: PaperPl
       swallow = false;
       e.preventDefault();
       e.stopPropagation();
+      if (putAway) hide();
     };
     let wasPlaying = player.getSnapshot().isPlaying;
     const unsubscribe = player.subscribe(() => {

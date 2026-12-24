@@ -4,6 +4,19 @@ import type { PaperDocument } from '../../types/paper';
 import { quoteBetween, shownSentenceAt } from '../../lib/reader/notes';
 import type { NoteDraft } from '../../lib/useNotebook';
 
+/** Lines are looked for so far above and below the pointer, in steps smaller than a line. */
+const REACH_PX = 480;
+const STEP_PX = 9;
+
+/** What stands nearest to a height of the window, for the title and the gaps between lines and paragraphs. */
+function nearestLine(page: HTMLElement, paper: PaperDocument, y: number): NoteDraft | null {
+  for (let off = 0; off <= REACH_PX; off += STEP_PX) {
+    const found = lineAt(page, paper, y - off) ?? (off ? lineAt(page, paper, y + off) : null);
+    if (found) return found;
+  }
+  return null;
+}
+
 /** The sentence, equation, caption or reference on the page's line at a height of the window. */
 function lineAt(page: HTMLElement, paper: PaperDocument, y: number): NoteDraft | null {
   const text = page.querySelector('.rd-p')?.getBoundingClientRect();
@@ -52,7 +65,7 @@ export function MarginPen({ scroller, paper, onWrite }: MarginPenProps) {
     const click = (e: MouseEvent) => {
       const article = page();
       if (!article || heightIn(e) === null || window.getSelection()?.isCollapsed === false) return;
-      const draft = lineAt(article, paper, e.clientY);
+      const draft = nearestLine(article, paper, e.clientY);
       if (draft) onWrite(draft);
       setTop(null);
     };

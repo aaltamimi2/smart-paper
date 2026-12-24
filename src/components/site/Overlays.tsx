@@ -25,10 +25,10 @@ export function AuthNotice({ notice, onDismiss }: AuthNoticeProps) {
 }
 
 /** Accepts a PDF or a Word file dropped anywhere on the page. */
-export function DropAnywhere({ disabled, onUploadFile }: { disabled: boolean; onUploadFile: (file: File) => void }) {
+export function DropAnywhere({ disabled, onUploadFile, onRefuse }: { disabled: boolean; onUploadFile: (file: File) => void; onRefuse: () => void }) {
   const [dragging, setDragging] = useState(false);
-  const handlers = useRef({ disabled, onUploadFile });
-  handlers.current = { disabled, onUploadFile };
+  const handlers = useRef({ disabled, onUploadFile, onRefuse });
+  handlers.current = { disabled, onUploadFile, onRefuse };
 
   useEffect(() => {
     let depth = 0;
@@ -52,7 +52,9 @@ export function DropAnywhere({ disabled, onUploadFile }: { disabled: boolean; on
       const file = Array.from(e.dataTransfer?.files ?? []).find(
         (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf') || isWordFile(f)
       );
-      if (file && !handlers.current.disabled) handlers.current.onUploadFile(file);
+      if (handlers.current.disabled) return;
+      if (file) handlers.current.onUploadFile(file);
+      else handlers.current.onRefuse();
     };
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragleave', leave);
