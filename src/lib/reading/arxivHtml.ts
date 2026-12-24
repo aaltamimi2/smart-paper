@@ -804,6 +804,8 @@ export function* arxivHtmlSteps(html: string, parse?: (html: string) => Document
 function plainWords(text: string): string[] {
   return (
     text
+      // "(Lucy 1968; Jiang et al. 2009)" in the PDF can be "[29, 19]" on the web page
+      .replace(/\([^()]*\b(?:1[89]|20)\d\d[a-z]?\b[^()]*\)/g, ' ')
       .replace(/\$[^$]*\$/g, ' ')
       .replace(/https?:\S+/g, ' ')
       .normalize('NFKC')
@@ -817,7 +819,10 @@ function plainWords(text: string): string[] {
 export function htmlLooksComplete(html: ReadingDocument, pdf: ReadingDocument): { ok: boolean; coverage: number } {
   const have = new Map<string, number>();
   let htmlWords = 0;
+  const runs = new Set<string>();
   for (const b of html.blocks) {
+    const text = plainWords(b.text);
+    for (let i = 2; i < text.length; i++) runs.add(`${text[i - 2]} ${text[i - 1]} ${text[i]}`);
     for (const w of plainWords(b.kind === 'equation' ? b.text.replace(/\\[a-zA-Z]+/g, ' ') : b.text)) {
       have.set(w, (have.get(w) || 0) + 1);
       htmlWords++;
@@ -827,21 +832,30 @@ export function htmlLooksComplete(html: ReadingDocument, pdf: ReadingDocument): 
   // are on the HTML page, only shown as a picture, so they say nothing about completeness.
   const pictured = new Map<string, number>();
   for (const w of plainWords(setAside.get(html) || '')) pictured.set(w, (pictured.get(w) || 0) + 1);
+  // "HenceT" and "thenx": some PDFs have no space between a word and the formula after it
+  const vocabulary = new Set(have.keys());
+  const isGlued = (w: string) => {
+    for (let i = 2; i < w.length; i++) if (vocabulary.has(w.slice(0, i)) && (w.length - i < 4 || vocabulary.has(w.slice(i)))) return true;
+    return false;
+  };
   let total = 0;
   let found = 0;
   let inPictures = 0;
   for (const b of pdf.blocks) {
     if (b.isBackMatter || (b.kind !== 'prose' && b.kind !== 'heading')) continue;
-    for (const w of plainWords(b.text)) {
+    const words = plainWords(b.text);
+    // Text that a PDF prints twice, one over the other, is on the web page once
+    const isKnown = words.length > 12 && words.filter((w, i) => i > 1 && runs.has(`${words[i - 2]} ${words[i - 1]} ${w}`)).length > (words.length - 2) * 0.55;
+    for (const w of words) {
       total++;
       const left = have.get(w) || 0;
-      if (left) {
+      if (left || isKnown) {
         found++;
-        have.set(w, left - 1);
+        if (left) have.set(w, left - 1);
       } else if (pictured.get(w)) {
         inPictures++;
         pictured.set(w, (pictured.get(w) as number) - 1);
-      }
+      } else if (!vocabulary.has(w) && isGlued(w)) found++;
     }
   }
   // A scanned PDF has no words to compare with

@@ -89,7 +89,15 @@ function markUnnumbered(lines: Line[], bodySize: number): void {
   lines[at].role = 'references';
   const next = lines.slice(at + 1, at + 25);
   const size = median(next.map((l) => l.size));
-  if (Math.abs(size - bodySize) < 0.4) return;
+  if (Math.abs(size - bodySize) < 0.4) {
+    // In the type of the text itself, the list ends at the next title or where no more years are named
+    for (const [k, l] of lines.slice(at + 1).entries()) {
+      const isTitle = l.words < 12 && (l.size > size * 1.1 || (l.bold && /^(?:[A-Z]\.?\d*|appendix|supplement\w*)\b/i.test(l.text)));
+      if (isTitle || !lines.slice(at + 1 + k, at + 15 + k).some((o) => YEAR.test(o.text))) return;
+      l.role = 'references';
+    }
+    return;
+  }
   // Where a page is read column by column, other sections can stand between two parts of the list
   const isEntry = (l: Line) => Math.abs(l.size - size) < 0.3 && l.words + (l.text.match(/\p{Lu}\.|\d{4}/gu)?.length ?? 0) > 0;
   let between: Line[] = [];

@@ -147,7 +147,10 @@ export async function readPageItems(page: PdfPageLike, OPS: Record<string, numbe
     const before = items[i - 1];
     if (before && it.str.length === 1 && it.str.trim() && it.str === before.str && it.font === before.font && Math.abs(it.x - before.x) < 0.3 && Math.abs(it.y - before.y) < 0.3) Object.assign(before, { str: '', width: 0 });
   });
-  return { pageNumber: page.pageNumber, width: viewport.width, height: viewport.height, items, graphics: readGraphics(operators, OPS, viewport, ox, oy) };
+  const { graphics, hidden } = readGraphics(operators, OPS, viewport, ox, oy);
+  // A figure cut out of another page brings the rest of that page along, out of sight
+  const isHidden = (it: { x: number; y: number }) => hidden.some(([x, y]) => Math.abs(it.y - y) < 0.5 && Math.abs(it.x - x) < 1);
+  return { pageNumber: page.pageNumber, width: viewport.width, height: viewport.height, items: hidden.length ? items.filter((it) => !isHidden(it)) : items, graphics };
 }
 
 const COMBINING: Record<string, string> = { '˜': '\u0303', '´': '\u0301', '`': '\u0300', 'ˆ': '\u0302', '¨': '\u0308', 'ˇ': '\u030c', '˚': '\u030a', '¸': '\u0327' };
@@ -172,8 +175,10 @@ function decode(raw: string, font: string): string {
   return named.replace(/(\p{L})([˜´`ˆ¨ˇ˚¸])/gu, (pair, letter: string, accent: string) => compose(letter, accent) ?? pair).replace(/(?:ffi){2,}/g, ROOT_BAR);
 }
 
-function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record<string, number>, page: { width: number; height: number }, ox: number, oy: number): PdfGraphic[] {
+function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record<string, number>, page: { width: number; height: number }, ox: number, oy: number): { graphics: PdfGraphic[]; hidden: [number, number][] } {
   const out: PdfGraphic[] = [];
+  /** Where text begins that lies outside of what its clip region shows */
+  const hidden: [number, number][] = [];
   let ctm: Matrix = [1, 0, 0, 1, 0, 0];
   // Drawings are often cut off by a clip region, so what counts is the visible part
   let clip: Bounds = [0, 0, page.width, page.height];
@@ -188,6 +193,41 @@ function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record
     const py = xs.map((x, i) => ctm[1] * x + ctm[3] * ys[i] + ctm[5] - oy);
     return [Math.max(clip[0], Math.min(...px)), Math.max(clip[1], Math.min(...py)), Math.min(clip[2], Math.max(...px)), Math.min(clip[3], Math.max(...py))];
   };
+  // The pen, followed only as far as needed to know where each piece of text starts
+  let text: Matrix = [1, 0, 0, 1, 0, 0];
+  let line = text;
+  let size = 1;
+  let spacing = 0;
+  let wordSpacing = 0;
+  let stretch = 1;
+  let leading = 0;
+  const moveLine = (x: number, y: number) => (text = line = multiply(line, [1, 0, 0, 1, x, y]));
+  const show = (glyphs: any[]) => {
+    const at = multiply(ctm, text);
+    const [x, y] = [at[4] - ox, at[5] - oy];
+    const isOut = x < clip[0] - 3 || x > clip[2] + 3 || y < clip[1] - 3 || y > clip[3] + 3;
+    if (isOut && x > 0 && x < page.width && y > 0 && y < page.height) hidden.push([x, y]);
+    let width = 0;
+    for (const g of glyphs) {
+      if (typeof g === 'number') width -= (g * size) / 1000;
+      else if (g) width += (g.width * size) / 1000 + spacing + (g.isSpace ? wordSpacing : 0);
+    }
+    text = multiply(text, [1, 0, 0, 1, width * stretch, 0]);
+  };
+  const pen: [number, (args: any[]) => void][] = [
+    [OPS.beginText, () => (text = line = [1, 0, 0, 1, 0, 0])],
+    [OPS.setTextMatrix, (args) => (text = line = (Array.isArray(args[0]) || ArrayBuffer.isView(args[0]) ? [...(args[0] as number[])] : [...args]) as Matrix)],
+    [OPS.moveText, (args) => moveLine(args[0], args[1])],
+    [OPS.setLeadingMoveText, (args) => ((leading = args[1]), moveLine(args[0], args[1]))],
+    [OPS.setLeading, (args) => (leading = -args[0])],
+    [OPS.nextLine, () => moveLine(0, leading)],
+    [OPS.setFont, (args) => (size = args[1])],
+    [OPS.setCharSpacing, (args) => (spacing = args[0])],
+    [OPS.setWordSpacing, (args) => (wordSpacing = args[0])],
+    [OPS.setHScale, (args) => (stretch = args[0] / 100)],
+    [OPS.showText, (args) => show(args[0])],
+  ];
+  const writes = new Map(pen);
   const applyClip = () => {
     if (clipNext && pending) {
       const c = place(pending);
@@ -203,7 +243,9 @@ function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record
   };
   list.fnArray.forEach((fn, i) => {
     const args = list.argsArray[i];
-    if (fn === OPS.save) stack.push([ctm, clip]);
+    const write = writes.get(fn);
+    if (write) write(args ?? []);
+    else if (fn === OPS.save) stack.push([ctm, clip]);
     else if (fn === OPS.restore) [ctm, clip] = stack.pop() ?? [ctm, clip];
     else if (fn === OPS.transform) ctm = multiply(ctm, args as Matrix);
     else if (fn === OPS.paintFormXObjectBegin) {
@@ -233,5 +275,5 @@ function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record
     else if (fn === OPS.paintSolidColorImageMask) add([0, 0, 1, 1], false);
     else if (fn === OPS.shadingFill && pending) add(pending, true);
   });
-  return out;
+  return { graphics: out, hidden };
 }
