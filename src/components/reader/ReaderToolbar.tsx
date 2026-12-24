@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AArrowDown, AArrowUp, ChevronLeft, Ellipsis, List, Type } from 'lucide-react';
+import { AArrowDown, AArrowUp, ChevronLeft, Ellipsis, Type } from 'lucide-react';
+import { ContentsIcon } from '../playbar/icons';
 
 export type PaperView = 'read' | 'video';
 export type ReaderTheme = 'white' | 'sepia' | 'dark';
@@ -23,6 +24,8 @@ const THEMES: { id: ReaderTheme; name: string }[] = [
 
 /** Room for the contents beside the paper, and for larger text */
 export const WIDE_SCREEN = '(min-width: 1280px)';
+/** Where the contents lie over the paper's lower half instead of beside it, as in reader.css */
+export const NARROW_SCREEN = '(max-width: 1080px)';
 
 /** A view's text size and page colour, kept on this device. */
 export function useReaderLook(view: PaperView): [ReaderLook, (patch: Partial<ReaderLook>) => void] {
@@ -66,6 +69,9 @@ export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, 
   const menuName = menuRows ? 'Video options' : 'Text size and page colour';
   const { min, max } = LOOKS[view];
   const menu = useRef<HTMLDivElement | null>(null);
+
+  // The menu can lead to the contents or the other view, and has done its work then
+  useEffect(() => setLookOpen(false), [view, panelOpen]);
 
   useEffect(() => {
     if (!lookOpen) return;
@@ -119,7 +125,7 @@ export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, 
         </div>
         {buttons}
         <button type="button" className="rd-round rd-contents" aria-pressed={panelOpen} aria-label="Contents and notes" title="Contents and notes" onClick={onTogglePanel}>
-          <List size={20} />
+          <ContentsIcon />
         </button>
       </div>
     </div>

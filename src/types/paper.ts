@@ -273,6 +273,9 @@ export interface UserSettings {
   openrouterApiKey: string;
   geminiApiKey: string;
   openaiApiKey: string;
+  /** Who reads papers aloud. `device` sends no text anywhere. */
+  readingVoice: 'fish' | 'elevenlabs' | 'device';
+  fishVoiceId: string;
   elevenLabsApiKey: string;
   elevenLabsVoiceId: string;
   elevenLabsModelId: 'eleven_flash_v2_5' | 'eleven_multilingual_v2' | 'eleven_v3';
@@ -305,11 +308,23 @@ export const ELEVENLABS_VOICES = [
   { id: 'TX3LPaxmHKxFdv7VOQHJ', name: 'Liam', style: 'Modern explainer' },
 ] as const;
 
+/** From Fish Audio's public voice library */
+export const FISH_VOICES = [
+  { id: '536d3a5e000945adb7038665781a4aca', name: 'Ethan' },
+  { id: 'bf322df2096a46f18c579d0baa36f41d', name: 'Adrian' },
+  { id: 'c5f56a6cc2ec4fa8920cb4c5889a3fb7', name: 'Atlas' },
+  { id: '933563129e564b19a115bedd57b7406a', name: 'Aria' },
+  { id: 'b545c585f631496c914815291da4e893', name: 'Nova' },
+  { id: 'bebd3797a58b4b3d9934bf86776b7d2b', name: 'Poppy' },
+] as const;
+
 export const DEFAULT_SETTINGS: UserSettings = {
   llmProvider: 'openrouter',
   openrouterApiKey: '',
   geminiApiKey: '',
   openaiApiKey: '',
+  readingVoice: 'fish',
+  fishVoiceId: FISH_VOICES[0].id,
   elevenLabsApiKey: '',
   elevenLabsVoiceId: 'JBFqnCBsd6RMkjVDRZzb',
   elevenLabsModelId: 'eleven_flash_v2_5',

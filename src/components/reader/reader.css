@@ -155,7 +155,7 @@
 .rd-frame {
   position: relative;
   min-height: 0;
-  padding: var(--page-top, 0px) 0 var(--page-bottom, 0px);
+  padding-bottom: var(--transport-height, 0px);
   background: var(--rd-paper);
   color: var(--rd-ink);
 }
@@ -165,12 +165,11 @@
   position: absolute;
   z-index: 1;
   inset: 0 0 auto;
-  height: calc(var(--rd-bar) + var(--page-top, 0px) + 12px);
+  height: calc(var(--rd-bar) + 12px);
   background: linear-gradient(var(--rd-paper) 78%, transparent);
   pointer-events: none;
 }
 .rd-scroll {
-  scroll-padding: var(--float-top, 0px) 0 var(--float-bottom, 0px);
   position: relative;
   height: 100%;
   overflow: hidden auto;
@@ -179,7 +178,7 @@
 .rd-page {
   max-width: 41em;
   margin: 0 auto;
-  padding: calc(var(--rd-bar) + var(--float-top, 0px) + 1.2em) 1.25em 45vh;
+  padding: calc(var(--rd-bar) + 1.2em) 1.25em 45vh;
   font: 500 var(--rd-size) / 1.5 'CMU Serif', 'Latin Modern Roman', Georgia, serif;
   overflow-wrap: break-word;
 }
@@ -450,10 +449,8 @@
   .reader-layout > .companion-panel {
     position: absolute;
     z-index: 26;
-    inset: auto 0 var(--page-bottom, 0px);
+    inset: auto 0 var(--transport-height, 0px);
     height: 58dvh;
-    /* The small bar on phones lies over the sheet */
-    padding-bottom: calc(var(--transport-height, 0px) - var(--page-bottom, 0px));
     margin: 0;
     border-width: 1px 0 0;
     border-radius: 28px 28px 0 0;
@@ -523,6 +520,6 @@
 @media (max-width: 1080px) {
   .has-panel .rd-select {
     left: 50%;
-    bottom: calc(58dvh + var(--page-bottom, 0px) + 12px);
+    bottom: calc(58dvh + var(--transport-height, 0px) + 12px);
   }
 }

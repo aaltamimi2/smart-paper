@@ -123,3 +123,32 @@ test('words that a search would read as commands are left out', () => {
   assert.ok(words.includes('MACE') && words.includes('water'));
   assert.ok(!words.some((w) => /["()]|^(AND|NOT|the)$/.test(w)));
 });
+
+test('Fish speaks in calls, and the next voice takes over at once when it can’t', async () => {
+  const warn = console.warn;
+  console.warn = () => {};
+  const fishVoiceId = '536d3a5e000945adb7038665781a4aca';
+  const keys = { 'x-openrouter-key': 'o' };
+  const models = [];
+  let fish = () => new Response('fish');
+  globalThis.fetch = async (_url, init) => {
+    const { model } = JSON.parse(init.body);
+    models.push(model);
+    return model === 'fish-audio/s3-pro:free' ? fish(init) : new Response('other');
+  };
+  const speak = async (body) => {
+    const response = await ask('speak', { text: 'Hi [there].', ...body }, keys);
+    return [await response.text(), response.headers.get('X-Voice')];
+  };
+  assert.deepEqual(await speak({ fishVoiceId }), ['fish', 'fish']);
+  assert.deepEqual(await speak({}), ['other', null]);
+  fish = () => new Response('', { status: 429 });
+  assert.deepEqual(await speak({ fishVoiceId }), ['other', null]);
+  // It never answers, until it is told to stop
+  fish = ({ signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  const from = Date.now();
+  assert.deepEqual(await speak({ fishVoiceId }), ['other', null]);
+  assert(Date.now() - from < 4000);
+  assert(models.every((m) => /^(fish-audio\/s3-pro:free|hexgrad\/kokoro-82m)$/.test(m)));
+  console.warn = warn;
+});

@@ -27,10 +27,6 @@ export function TheaterControls({ player, paper, away, onReturn, extras = [] }: 
   const live = extras.find((extra) => extra?.live)?.live;
   return (
     <>
-      <p className="vd-swipe" role="status">
-        <ArrowUp size={16} />
-        Swipe up for full screen
-      </p>
       {notice ? (
         <p className="vd-notice" role="status">
           {notice}

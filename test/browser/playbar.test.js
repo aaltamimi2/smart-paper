@@ -1,17 +1,16 @@
-// The play bar: it can be moved anywhere, never hides the line being read, and holds the chat.
+// The play bar: it stays at the bottom, never hides the line being read, and holds the chat.
 
 import assert from 'node:assert/strict';
 import { browserTest, browserTests, until } from './support/app.js';
+import { LAST, longPaper } from './support/paper.js';
 
 const WINDOW = { width: 1440, height: 900 };
-/** Where the bar is dragged to */
-const PLACES = {
-  'at its own place': null,
-  'at the top right': [1400, 90],
-  'at the top': [720, 80],
-  'in the middle': [720, 450],
-  'at the left': [200, 500],
-  'at the bottom right': [1400, 880],
+const SCREENS = {
+  'a phone': {},
+  'a small phone': { context: { viewport: { width: 320, height: 568 } } },
+  'a phone held sideways': { context: { viewport: { width: 750, height: 340 } } },
+  'a tablet': { context: { viewport: { width: 820, height: 1100 } } },
+  'a computer': { desktop: true, context: { viewport: WINDOW } },
 };
 
 const bar = (screen) =>
@@ -20,16 +19,7 @@ const bar = (screen) =>
     return { left, top, right, bottom };
   });
 
-async function drag(screen, [x, y], handle = '.pb-grip') {
-  const { mouse } = screen.page;
-  const box = await screen.page.locator(handle).first().boundingBox();
-  await mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await mouse.down();
-  await mouse.move(x, y, { steps: 10 });
-  await screen.wait(120);
-  await mouse.up();
-  await screen.wait(650);
-}
+const size = (page) => page.viewportSize();
 
 async function closePanel(screen) {
   const close = screen.page.getByRole('button', { name: 'Close panel' });
@@ -70,83 +60,82 @@ async function assertLineInTheClear(screen, when, ms = 5000) {
 }
 
 browserTests('The play bar', () => {
-  browserTest('is dragged into a corner and stays there', async (reader) => {
-    const device = await reader.device({ desktop: true, context: { viewport: WINDOW } });
-    const screen = await device.open(await reader.addPaper());
-    await closePanel(screen);
-    await drag(screen, [1400, 90]);
-    const there = await bar(screen);
-    assert(there.right > WINDOW.width - 30 && there.top < 90, JSON.stringify(there));
-    await screen.reload();
-    await screen.wait(400);
-    await closePanel(screen);
-    const later = await bar(screen);
-    assert(Math.abs(later.right - there.right) < 3 && Math.abs(later.top - there.top) < 3, `after a reload: ${JSON.stringify(later)}`);
-    await screen.page.setViewportSize({ width: 1100, height: 700 });
-    await screen.wait(600);
-    assert((await bar(screen)).right <= 1100, 'off the screen in a smaller window');
+  for (const [name, options] of Object.entries(SCREENS)) {
+    browserTest(`is a low row at the bottom of ${name}, with every button in it`, async (reader) => {
+      const screen = await (await reader.device(options)).open(await reader.addPaper());
+      await closePanel(screen);
+      const { page } = screen;
+      const { width, height } = size(page);
+      const { left, top, right, bottom } = await bar(screen);
+      assert.deepEqual([left, right, bottom], [0, width, height]);
+      assert(bottom - top <= 72, `it is ${bottom - top} pixels high`);
+      for (const label of ['Speed 1 times. Tap to change.', 'Queue', 'Back 15 seconds', 'Play', 'Forward 15 seconds', 'Voice note here', 'Chat about this paper', 'Call the AI']) {
+        const button = await screen.button(label).boundingBox();
+        assert(button, `${label} is missing`);
+        assert(button.x >= 0 && button.x + button.width <= width && button.y + button.height <= height, `${label} is off the screen`);
+        assert(button.width >= 32 && button.height >= 44, `${label} is hard to hit: ${JSON.stringify(button)}`);
+      }
+    });
 
-    // Dragging by a button does not press it
-    await drag(screen, [500, 450], '#play-pause-btn');
-    assert(!(await screen.isPlaying()));
-    await screen.play();
-    assert(await screen.isPlaying());
-  });
-
-  for (const view of ['Read', 'Video']) {
-    for (const [name, place] of Object.entries(PLACES)) {
-      browserTest(`${name} leaves the line being read in the clear, in ${view}`, async (reader) => {
-        const screen = await (await reader.device({ desktop: true, context: { viewport: WINDOW } })).open(await reader.addPaper());
+    for (const view of ['Read', 'Video']) {
+      browserTest(`leaves the line being read in the clear on ${name}, in ${view}`, async (reader) => {
+        const screen = await (await reader.device(options)).open(await reader.addPaper());
+        const { page } = screen;
         await closePanel(screen);
         await screen.tapSentence(12);
         if (view === 'Video') await screen.show('Video');
-        await screen.page.mouse.move(700, 400);
-        if (place) await drag(screen, place);
+        // A phone held sideways shows the video in a full screen of its own
+        if (await page.locator('.is-theater').count()) return assert.equal((await page.locator('.transport-bar').boundingBox())?.height ?? 0, 0);
         await screen.wait(900);
         await assertLineInTheClear(screen, 'reading');
-        await screen.page.mouse.move(720, 430);
-        await screen.page.mouse.move(700, 400);
+        await page.mouse.move(size(page).width / 2, 130);
+        await page.mouse.move(size(page).width / 2, 140);
         await screen.wait(300);
-        await screen.page.click('.pb-chat-button');
+        await page.click('.pb-chat-button');
         await screen.wait(700);
         await assertLineInTheClear(screen, 'with the chat open');
       });
     }
   }
 
-  browserTest('leaves the line in the clear on a phone', async (reader) => {
-    const screen = await (await reader.device()).open(await reader.addPaper());
-    await screen.tapSentence(12);
-    await screen.wait(900);
-    await assertLineInTheClear(screen, 'reading');
-    await screen.page.click('.pb-chat-button');
-    await screen.wait(700);
-    await assertLineInTheClear(screen, 'with the chat open');
-  });
-
-  browserTest('has its own place in full screen, and fades while a video plays', async (reader) => {
+  browserTest('fades while a video plays, and comes back with the mouse', async (reader) => {
     const screen = await (await reader.device({ desktop: true, context: { viewport: WINDOW } })).open(await reader.addPaper());
     const { page } = screen;
     const opacity = () => page.evaluate(() => Number(getComputedStyle(document.querySelector('.transport-bar')).opacity));
     await screen.show('Video');
-    const inWindow = await bar(screen);
     await screen.button('Full screen').click();
     await page.waitForFunction(() => document.fullscreenElement);
-    await screen.wait(600);
-    await drag(screen, [1400, 90]);
-    await screen.button('Leave full screen').click();
-    await page.waitForFunction(() => !document.fullscreenElement);
-    await screen.wait(600);
-    assert(Math.abs((await bar(screen)).top - inWindow.top) < 3, 'the window lost its own place');
-    await screen.button('Full screen').click();
-    await screen.wait(900);
-    assert((await bar(screen)).top < 90, 'full screen lost its own place');
-
     await screen.play();
     await page.mouse.move(400, 500);
     await until(async () => (await opacity()) < 0.1, 'it fades out while playing');
     await page.mouse.move(420, 520);
     await until(async () => (await opacity()) > 0.9, 'it comes back with the mouse');
+  });
+
+  browserTest('moves through the paper by its timeline', async (reader) => {
+    const screen = await (await reader.device()).open(await reader.addPaper());
+    const { page } = screen;
+    await screen.tapSentence(3);
+    await screen.wait(1200);
+    await screen.pause();
+    const track = await page.locator('.timeline-track').boundingBox();
+    await page.touchscreen.tap(track.x + track.width / 2, track.y + track.height / 2);
+    await screen.wait(500);
+    const at = Number(await page.locator('.timeline-track').getAttribute('aria-valuenow'));
+    const all = Number(await page.locator('.timeline-track').getAttribute('aria-valuemax'));
+    assert(Math.abs(at / all - 0.5) < 0.04, `it went to ${at} of ${all}`);
+    assert((await screen.spot()).passage > 5);
+    await screen.button('Back to where I was').click();
+    await screen.wait(300);
+    assert.equal((await screen.spot()).passage, 3);
+  });
+
+  browserTest('marks the sections on the timeline, unless they are too many to tell apart', async (reader) => {
+    const device = await reader.device();
+    const marks = async (screen) => screen.page.locator('.timeline-tick').count();
+    assert.equal(await marks(await device.open(await reader.addPaper())), 7);
+    const chapters = Array.from({ length: LAST + 1 }, (_, i) => ({ id: `ch${i}`, title: `Part ${i + 1}`, startSegmentIndex: i, endSegmentIndex: i }));
+    assert.equal(await marks(await device.open(await reader.addPaper(longPaper, { chapters }))), 0);
   });
 
   browserTest('answers questions while the voice reads on', async (reader) => {

@@ -4,10 +4,11 @@ import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/
 import { auth } from '../../lib/firebase';
 import { pickCover } from '../../lib/covers';
 import { createOrRotatePreviewLink } from '../../lib/previewClient';
-import { countKinds, durationBetween, formatListenTime, hasPages, plural } from '../../lib/paperView';
+import { countKinds, formatListenTime, hasPages, plural } from '../../lib/paperView';
 import { go, goBack } from '../../lib/route';
 import { datesLine, shelfLabel, shelfOf } from '../../lib/shelves';
 import { usePaperPictures, type PaperPictures } from '../../lib/usePaperPictures';
+import { SectionList } from '../contents/SectionList';
 import { Prose } from '../Prose';
 import { CoverImage, FitMath } from './Cover';
 import { usePaperPlayback } from './nowPlaying';
@@ -269,39 +270,13 @@ function PaperOverview({
 
         <section className="contents">
           <h2>Contents</h2>
-          <ol ref={contents}>
-            {paper.chapters.map((chapter) => {
-              const inside = paper.segments.slice(chapter.startSegmentIndex, chapter.endSegmentIndex + 1);
-              const here =
-                playback.state !== 'new' &&
-                playback.index >= chapter.startSegmentIndex &&
-                playback.index <= chapter.endSegmentIndex;
-              return (
-                <li key={chapter.id}>
-                  <button
-                    type="button"
-                    aria-current={here ? 'true' : undefined}
-                    onClick={() => listenFrom(chapter.startSegmentIndex)}
-                  >
-                    <span className="contents-title">{chapter.title.replace(/\.$/, '')}</span>
-                    <span className="contents-marks" aria-hidden="true">
-                      {inside
-                        .filter((s) => s.type === 'equation' || s.type === 'figure' || s.type === 'table')
-                        .slice(0, 8)
-                        .map((s) => (
-                          <i key={s.id} className={s.type === 'equation' ? 'equation' : 'figure'} />
-                        ))}
-                    </span>
-                    <span className="quiet">
-                      {formatListenTime(
-                        durationBetween(paper, chapter.startSegmentIndex, chapter.endSegmentIndex + 1)
-                      )}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
+          <SectionList
+            ref={contents}
+            paper={paper}
+            activeIndex={playback.state === 'new' ? -1 : playback.index}
+            lengthOf={(index) => paper.segments[index].estimatedDurationMs || 0}
+            onOpen={listenFrom}
+          />
         </section>
       </div>
     </main>

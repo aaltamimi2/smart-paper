@@ -10,7 +10,7 @@ import { captionOf, isTable, tableForModel } from '../../../server/tableText.js'
 import { passageLabel, passageText } from './passages';
 import { nowNote, TALK_TOOLS, talkHistory, talkInstructions } from './prompts';
 import { argumentsOf, think, type Message, type ToolCall } from './think';
-import { takeSentences, Voice } from './voice';
+import { takeSentences, Voice, type CallVoice } from './voice';
 
 const MAX_ROUNDS = 4;
 /** Time to say more before the reading carries on */
@@ -111,7 +111,7 @@ export class CallSession {
     };
     this.voice = new Voice({
       headers: () => this.open.record.headers(),
-      voiceId: () => this.voiceId,
+      voice: () => this.speaksWith(),
       onSentence: (text) => this.update({ state: this.isHearing ? 'hearing' : 'speaking', caption: { by: 'assistant', text } }),
     });
     this.mic = new Microphone({
@@ -127,7 +127,8 @@ export class CallSession {
     });
   }
 
-  voiceId = '';
+  /** Asked for every sentence, since the call can move on to another paper */
+  speaksWith: () => CallVoice = () => ({ voiceId: '' });
 
   subscribe = (fn: () => void): (() => void) => {
     this.listeners.add(fn);

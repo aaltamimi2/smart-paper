@@ -38,9 +38,9 @@ function checkClaim(messages) {
 }
 
 /** A paper that is being read, with a call that listens */
-async function startCall(reader, options, { isPaused = false } = {}) {
+async function startCall(reader, options, { isPaused = false, more } = {}) {
   reader.services.answers = pretendModel;
-  const paper = await reader.addPaper();
+  const paper = await reader.addPaper(longPaper, more);
   const screen = await (await reader.device(options)).open(paper);
   await screen.tapSentence(2);
   await screen.wait(1500);
@@ -139,7 +139,6 @@ browserTests('A call', () => {
     const { screen } = await startCall(reader);
     await say(reader, screen, QUESTION);
     await waitToSpeak(screen);
-    await screen.unfoldBar();
     await screen.play();
     await waitToListen(screen);
     assert(await screen.isPlaying());
@@ -242,6 +241,36 @@ browserTests('A call', () => {
     await say(reader, screen, QUESTION);
     await screen.page.waitForFunction(() => window.testSaid.some(({ text }) => text.includes('falls steadily as more')));
     await waitToRead(screen);
+  });
+
+  browserTest('speaks with the voice that reads, and with another one when Fish refuses', async (reader) => {
+    reader.services.studio = true;
+    const { screen } = await startCall(reader);
+    const fish = 'fish-audio/s3-pro:free';
+    await say(reader, screen, QUESTION);
+    await waitToSpeak(screen);
+    await waitToRead(screen);
+    assert.deepEqual([...new Set(reader.services.spoken)], [fish]);
+
+    // Out of requests: another voice says the answer
+    reader.services.fishSpeaks = false;
+    reader.services.spoken.length = 0;
+    await screen.wait(600);
+    await say(reader, screen, QUESTION);
+    await waitToSpeak(screen);
+    await waitToRead(screen);
+    assert(reader.services.spoken.length > 0 && !reader.services.spoken.includes(fish));
+    assert.equal(await screen.wordsSaid(), 0, 'the device had to speak');
+  });
+
+  browserTest('never sends an answer about a Word file to Fish', async (reader) => {
+    reader.services.studio = true;
+    const { screen } = await startCall(reader, {}, { more: { sourceRef: 'my draft.docx' } });
+    await say(reader, screen, QUESTION);
+    await waitToSpeak(screen);
+    await waitToRead(screen);
+    assert(reader.services.spoken.length > 0 && !reader.services.spoken.some((model) => model.startsWith('fish-audio/')));
+    assert.deepEqual(reader.services.recorded, []);
   });
 
   browserTest('without leave to use the microphone', async (reader) => {

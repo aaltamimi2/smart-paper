@@ -10,6 +10,7 @@ import {
 } from '../lib/previewClient';
 import {
   ELEVENLABS_VOICES,
+  FISH_VOICES,
   type ServerKeyStatus,
   type UserSettings,
 } from '../types/paper';
@@ -22,6 +23,12 @@ interface SettingsModalProps {
   onSave: (next: UserSettings) => void;
   onClose: () => void;
 }
+
+const VOICE_HINTS: Record<UserSettings['readingVoice'], string> = {
+  fish: 'Uses your OpenRouter key below, and keeps playing when your phone is locked. Fish may train on the text it reads, so your Word files are read by your device’s own voice.',
+  elevenlabs: 'Uses the credit of your ElevenLabs key. Keeps playing when your phone is locked.',
+  device: 'Needs no key. It stops when your phone locks.',
+};
 
 export function SettingsModal({
   user,
@@ -214,6 +221,39 @@ export function SettingsModal({
 
         <h3>Voice</h3>
         <div className="field-group">
+          <label htmlFor="reading-voice">Voice that reads papers</label>
+          <select
+            id="reading-voice"
+            className="select-input"
+            value={draft.readingVoice}
+            onChange={(e) => setDraft({ ...draft, readingVoice: e.target.value as UserSettings['readingVoice'] })}
+          >
+            <option value="fish">Fish S3 Pro, free for now</option>
+            <option value="elevenlabs">ElevenLabs</option>
+            <option value="device">This device’s own voice</option>
+          </select>
+          <p className="field-hint">{VOICE_HINTS[draft.readingVoice]}</p>
+        </div>
+
+        {draft.readingVoice === 'fish' && (
+          <div className="field-group">
+            <label htmlFor="fish-voice-select">Narrator</label>
+            <select
+              id="fish-voice-select"
+              className="select-input"
+              value={draft.fishVoiceId}
+              onChange={(e) => setDraft({ ...draft, fishVoiceId: e.target.value })}
+            >
+              {FISH_VOICES.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        <div className="field-group">
           <label htmlFor="elevenlabs-key">
             <span>ElevenLabs key</span>
             {serverKeys.elevenlabs && <span className="chip chip-sage">Already set up</span>}
@@ -227,47 +267,48 @@ export function SettingsModal({
             onChange={(e) => setDraft({ ...draft, elevenLabsApiKey: e.target.value.trim() })}
           />
           <p className="field-hint">
-            Gives papers a studio voice that keeps playing when your phone is locked. Without a key,
-            papers are read by your device’s own voice.
+            Only needed for the ElevenLabs voices, and to hear you better in calls.
           </p>
         </div>
 
-        <div className="field-pair">
-          <div className="field-group">
-            <label htmlFor="voice-select">Narrator</label>
-            <select
-              id="voice-select"
-              className="select-input"
-              value={draft.elevenLabsVoiceId}
-              onChange={(e) => setDraft({ ...draft, elevenLabsVoiceId: e.target.value })}
-            >
-              {ELEVENLABS_VOICES.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name}, {v.style}
-                </option>
-              ))}
-            </select>
-          </div>
+        {draft.readingVoice === 'elevenlabs' && (
+          <div className="field-pair">
+            <div className="field-group">
+              <label htmlFor="voice-select">Narrator</label>
+              <select
+                id="voice-select"
+                className="select-input"
+                value={draft.elevenLabsVoiceId}
+                onChange={(e) => setDraft({ ...draft, elevenLabsVoiceId: e.target.value })}
+              >
+                {ELEVENLABS_VOICES.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name}, {v.style}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          <div className="field-group">
-            <label htmlFor="model-select">Quality</label>
-            <select
-              id="model-select"
-              className="select-input"
-              value={draft.elevenLabsModelId}
-              onChange={(e) =>
-                setDraft({
-                  ...draft,
-                  elevenLabsModelId: e.target.value as UserSettings['elevenLabsModelId'],
-                })
-              }
-            >
-              <option value="eleven_flash_v2_5">Flash v2.5, fast and low cost</option>
-              <option value="eleven_multilingual_v2">Multilingual v2, studio quality</option>
-              <option value="eleven_v3">Eleven v3, most expressive</option>
-            </select>
+            <div className="field-group">
+              <label htmlFor="model-select">Quality</label>
+              <select
+                id="model-select"
+                className="select-input"
+                value={draft.elevenLabsModelId}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    elevenLabsModelId: e.target.value as UserSettings['elevenLabsModelId'],
+                  })
+                }
+              >
+                <option value="eleven_flash_v2_5">Flash v2.5, fast and low cost</option>
+                <option value="eleven_multilingual_v2">Multilingual v2, studio quality</option>
+                <option value="eleven_v3">Eleven v3, most expressive</option>
+              </select>
+            </div>
           </div>
-        </div>
+        )}
 
         <h3>Questions</h3>
         <div className="field-group">
@@ -299,6 +340,7 @@ export function SettingsModal({
             value={draft.openrouterApiKey}
             onChange={(e) => setDraft({ ...draft, openrouterApiKey: e.target.value.trim() })}
           />
+          <p className="field-hint">Also reads papers with the Fish voice.</p>
         </div>
 
         <div className="field-group">
@@ -330,8 +372,7 @@ export function SettingsModal({
             onChange={(e) => setDraft({ ...draft, openaiApiKey: e.target.value.trim() })}
           />
           <p className="field-hint">
-            One key is enough. It is only used when you ask about a paper or a project. Adding and listening to
-            papers needs no key here.
+            One key is enough to ask about a paper or a project. Adding papers needs no key.
           </p>
         </div>
 
