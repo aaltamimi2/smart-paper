@@ -271,6 +271,17 @@ export class PaperPlayer {
     this.moveTo(i, ms, word);
   };
 
+  /**
+   * Plays the words from `word` up to `end`, such as a sentence that was tapped, and on from there.
+   * When the voice was paused among those words, it carries on from the word it had reached.
+   */
+  playFrom = (index: number, word: number, end: number): void => {
+    const now = this.snapshot;
+    const isHere = !now.isPlaying && now.segmentIndex === index && word <= now.wordIndex && now.wordIndex < end;
+    if (!isHere) this.seekToWord(index, word);
+    this.play();
+  };
+
   /** Goes to a place kept earlier or on another device, without offering a way back. */
   goTo = (place: Pick<ReadingPosition, 'segmentIndex' | 'word' | 'page'>): void => {
     const i = this.clampIndex(place.segmentIndex);

@@ -27,12 +27,8 @@ export function ReaderView({ paper, pictures, player, look }: ReaderViewProps) {
 
   const playFrom = useCallback(
     (index: number, word: number, end: number) => {
-      const now = player.getSnapshot();
-      // A tap on the sentence where the voice was paused carries on from the same word
-      const isHere = !now.isPlaying && now.segmentIndex === index && word <= now.wordIndex && now.wordIndex < end;
       // Must stay inside the tap: phones only let sound start from one
-      if (!isHere) player.seekToWord(index, word);
-      player.play();
+      player.playFrom(index, word, end);
       resume();
     },
     [player, resume]
@@ -220,6 +216,9 @@ function MissingPicture({ status, retry }: Pick<PaperPictures, 'status' | 'retry
   );
 }
 
+/** The voice always reads this, also where it leaves out so many citations that few printed words are said. */
+const isBodyText = (segment: PaperSegment) => segment.type === 'prose' || segment.type === 'heading';
+
 interface RunProps {
   text: string;
   placed: PlacedSegment;
@@ -240,7 +239,7 @@ function Run({ text, placed, isActive, player, onPlayFrom, onMove }: RunProps) {
     if (window.getSelection()?.isCollapsed === false) return;
     const first = Number((e.target as Element).closest<HTMLElement>('[data-s]')?.dataset.s ?? 0);
     const { tokenOf, isReading } = mapSpokenToDisplay(spokenWords(segment.spokenText), tokens);
-    if (!isReading) return onPlayFrom(index, 0, Infinity);
+    if (!isReading && !isBodyText(segment)) return onPlayFrom(index, 0, Infinity);
     const next = tokens.findIndex((t, i) => i > first && t.startsSentence);
     const end = next < 0 ? -1 : tokenOf.findIndex((t) => t >= next);
     onPlayFrom(index, Math.max(0, tokenOf.findIndex((t) => t >= first)), end < 0 ? Infinity : end);
@@ -273,7 +272,7 @@ function Highlight(props: {
     if (!root) return;
     const figure = root.closest<HTMLElement>('figure');
     // A voice that comments on a figure has no word of the caption to point at
-    const token = map.isReading && word >= 0 ? root.querySelector<HTMLElement>(`[data-w="${map.tokenOf[word] ?? 0}"]`) : null;
+    const token = (map.isReading || isBodyText(segment)) && word >= 0 ? root.querySelector<HTMLElement>(`[data-w="${map.tokenOf[word] ?? 0}"]`) : null;
     const sentence = token?.closest<HTMLElement>('.rd-sentence');
     const lit = sentence ? [sentence] : [...root.querySelectorAll<HTMLElement>('.rd-sentence')];
     lit.forEach((s) => s.classList.add('is-now'));
@@ -284,7 +283,7 @@ function Highlight(props: {
       lit.forEach((s) => s.classList.remove('is-now'));
       token?.classList.remove('is-word');
     };
-  }, [container, index, map, onMove, word]);
+  }, [container, index, map, onMove, segment, word]);
 
   return null;
 }

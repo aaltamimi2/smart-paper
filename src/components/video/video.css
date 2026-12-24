@@ -1,0 +1,556 @@
+/* The paper as a film. It borrows the reader's page and lights only what is being read. */
+.vd {
+  --vd-gap: clamp(20px, 4cqw, 64px);
+  --vd-column: min(33em, 50cqw);
+  --vd-back: var(--rd-paper);
+  --vd-dim: color-mix(in srgb, var(--rd-ink) 56%, var(--rd-paper));
+  container: video / size;
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--vd-back);
+  color: var(--rd-ink);
+  font-size: var(--rd-size);
+  transition: background-color 400ms ease;
+}
+.vd[data-theme='white'] {
+  --rd-now: transparent;
+  --rd-word: #ffe08a;
+  --rd-paper: #fff;
+  --rd-ink: #10201d;
+  --rd-soft: #5c6663;
+}
+.vd[data-theme='sepia'] {
+  --rd-now: transparent;
+}
+.vd[data-theme='dark'] {
+  --rd-paper: #0f1514;
+  --rd-ink: #f4f7f6;
+  --rd-soft: #9fb0ab;
+  --rd-line: #2a3532;
+  --rd-now: transparent;
+  --rd-word: rgba(255, 196, 74, 0.34);
+  --vd-back: radial-gradient(110% 80% at 50% 42%, #17211f, #0b100f 78%);
+}
+/* A reader who has stopped or scrolled off is reading by eye */
+.vd.is-browsing {
+  --vd-dim: color-mix(in srgb, var(--rd-ink) 78%, var(--rd-paper));
+}
+
+.vd-scroll {
+  height: 100%;
+  overflow: hidden auto;
+  outline: none;
+  scrollbar-width: none;
+  scroll-padding: calc(var(--rd-bar) + 8px) 0 var(--transport-height, 0px);
+  mask-image: linear-gradient(transparent calc(var(--rd-bar) - 14px), #000 calc(var(--rd-bar) + 90px), #000 calc(100% - var(--transport-height, 0px) - 70px), transparent calc(100% - 24px));
+}
+.vd-column {
+  position: relative;
+  isolation: isolate;
+  width: var(--vd-column);
+  margin: 0 auto;
+  transition: transform 800ms cubic-bezier(0.3, 0.1, 0.1, 1);
+}
+.has-figure .vd-column {
+  transform: translateX(calc((var(--vd-column) - 100cqw) / 2 + var(--vd-gap)));
+}
+
+/* The page */
+.vd .rd-page {
+  max-width: none;
+  padding: calc(var(--rd-bar) + 14cqh) 0 70cqh;
+  color: var(--vd-dim);
+  font: 400 1em / 1.58 var(--font-serif);
+}
+.vd .rd-front {
+  display: grid;
+  align-content: center;
+  min-height: 44cqh;
+}
+.vd .rd-title {
+  color: var(--rd-ink);
+  font-size: clamp(1.5em, 4.6cqw, 2.1em);
+  font-weight: 500;
+  line-height: 1.16;
+  letter-spacing: -0.012em;
+}
+.vd .rd-authors,
+.vd .rd-venue {
+  font-family: var(--font-sans);
+  font-size: 0.68em;
+}
+.vd .rd-h {
+  margin: 2.4em 0 0.8em;
+  font-family: var(--font-sans);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  text-align: left;
+}
+.vd .rd-p {
+  text-align: left;
+  hyphens: manual;
+}
+.vd .rd-abstract {
+  margin-inline: 0;
+}
+.vd .rd-p + .rd-p:not(.rd-continues, .rd-reference, .rd-footnote) {
+  margin-top: 0.9em;
+  text-indent: 0;
+}
+.vd .rd-sentence,
+.vd .rd-equation,
+.vd .rd-figure {
+  transition: color 450ms ease, opacity 450ms ease, box-shadow 450ms ease;
+}
+
+/* What is being read stands out by its ink, not by its size, so no line ever moves */
+.vd .rd-sentence.is-now {
+  color: var(--rd-ink);
+  background: none;
+  box-shadow: none;
+  -webkit-text-stroke: 0.012em currentColor;
+}
+.vd .rd-run .is-word {
+  background: none;
+  -webkit-text-stroke: 0.028em currentColor;
+}
+.vd-marker {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  border-radius: 0.28em;
+  background: var(--rd-word);
+  box-shadow: 0 0 0 0.12em var(--rd-word);
+  opacity: 0;
+}
+.vd-marker.is-on {
+  opacity: 1;
+}
+.vd-marker.is-sliding {
+  transition: transform 170ms cubic-bezier(0.25, 0.6, 0.3, 1), width 170ms cubic-bezier(0.25, 0.6, 0.3, 1);
+}
+
+.vd .rd-equation {
+  margin: 1.4em 0;
+  padding: 0.7em 0.8em;
+  border-radius: 0.7em;
+}
+.vd .rd-equation.is-active {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  box-shadow: 0 0 0 1px var(--accent-line);
+  color: var(--rd-ink);
+}
+.vd .rd-equation .katex {
+  font-size: 1.12em;
+}
+.vd .rd-math img {
+  border-radius: 0.3em;
+}
+.vd .rd-figure {
+  margin: 2.2em 0;
+  padding: 0;
+  opacity: 0.6;
+}
+.vd .rd-figure.is-active,
+.vd.is-browsing .rd-figure {
+  opacity: 1;
+  box-shadow: none;
+}
+.vd .rd-image {
+  overflow: hidden;
+  padding: 0.5em;
+  border-radius: 0.7em;
+  box-shadow: 0 0 0 1px var(--rd-line);
+}
+.vd .rd-image img {
+  max-height: 50cqh;
+}
+.vd .rd-figure.is-active .rd-image {
+  box-shadow: 0 0 0 1px var(--accent-line), 0 0.6em 2.4em color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.vd .rd-figure figcaption {
+  margin-top: 1em;
+  font-size: 0.82em;
+  line-height: 1.5;
+}
+
+/* The figure the text is talking about */
+.vd-beside {
+  position: absolute;
+  top: calc(var(--rd-bar) + 8px);
+  right: var(--vd-gap);
+  bottom: calc(var(--transport-height, 0px) + 8px);
+  width: calc(100cqw - var(--vd-column) - var(--vd-gap) * 3);
+  display: grid;
+  align-items: center;
+  opacity: 0;
+  transform: translateX(48px);
+  transition: opacity 350ms ease, transform 800ms cubic-bezier(0.3, 0.1, 0.1, 1);
+}
+.has-figure .vd-beside {
+  opacity: 1;
+  transform: none;
+  transition-delay: 180ms, 0ms;
+}
+.vd-beside figure {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  max-height: 100%;
+  margin: 0;
+  animation: vd-arrive 500ms ease;
+}
+@keyframes vd-arrive {
+  from {
+    opacity: 0;
+  }
+}
+.vd-beside button {
+  position: relative;
+  min-height: 0;
+  padding: 12px;
+  border: 0;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--rd-line), 0 18px 60px rgba(0, 0, 0, 0.16);
+  cursor: zoom-in;
+}
+.vd-beside img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* Leaves room for the caption under it */
+  max-height: calc(100cqh - var(--rd-bar) - var(--transport-height, 0px) - 160px);
+  object-fit: contain;
+}
+.vd-beside button svg {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  box-sizing: content-box;
+  padding: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
+  color: #41504c;
+}
+.vd-beside figcaption {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  color: var(--rd-soft);
+  font-family: var(--font-sans);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.vd-subtitles {
+  position: absolute;
+  z-index: 2;
+  bottom: calc(var(--transport-height, 0px) + 14px);
+  left: 50%;
+  width: max-content;
+  max-width: min(720px, 100cqw - 28px);
+  padding: 12px 20px;
+  border-radius: 18px;
+  background: var(--bg-glass);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+  transform: translateX(-50%);
+  font-family: var(--font-sans);
+  font-size: clamp(1rem, 1.5cqw, 1.2rem);
+  line-height: 1.45;
+  text-align: center;
+  text-wrap: balance;
+  transition: transform 400ms ease;
+}
+.is-idle .vd-subtitles {
+  transform: translate(-50%, calc(var(--transport-height, 0px) - 34px));
+}
+.vd-subtitles p {
+  margin: 0;
+  color: var(--text-muted);
+  animation: vd-arrive 220ms ease;
+}
+.vd-subtitles span {
+  transition: color 160ms ease;
+}
+.vd-subtitles .is-said {
+  color: var(--text-primary);
+}
+.vd-subtitles strong {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--accent);
+  font-size: 0.8em;
+  font-weight: 600;
+}
+
+/* With the controls hidden, a thin line and the section still say where this is */
+.vd-where {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 0 var(--vd-gap) calc(max(14px, env(safe-area-inset-bottom)) + 3px);
+  color: var(--rd-soft);
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  opacity: 0;
+  transition: opacity 400ms ease;
+  pointer-events: none;
+}
+.is-idle .vd-where {
+  opacity: 1;
+}
+.vd-where span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vd-where span:nth-child(2) {
+  flex: none;
+}
+.vd-where i {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--accent);
+  transform-origin: left;
+}
+
+/* The buttons and the playback bar, while nobody needs them */
+.watch-workspace .rd-toolbar,
+.watch-workspace .transport-bar {
+  transition: opacity 400ms ease, transform 400ms ease;
+}
+.watch-workspace.is-idle {
+  cursor: none;
+}
+.is-idle .rd-toolbar,
+.is-idle .transport-bar {
+  opacity: 0;
+  pointer-events: none;
+}
+.is-idle .rd-toolbar {
+  transform: translateY(-10px);
+}
+.is-idle .transport-bar {
+  transform: translateY(14px);
+}
+
+.watch-workspace:fullscreen {
+  background: var(--bg-cinema);
+}
+
+/* A phone held upright: the text keeps the full width, and a figure takes the upper part of the screen */
+@container video (max-aspect-ratio: 1) {
+  .vd-column {
+    --vd-column: calc(100cqw - 2 * var(--vd-gap));
+  }
+  .has-figure .vd-column {
+    transform: none;
+  }
+  .has-figure .vd-scroll {
+    scroll-padding-top: calc(var(--rd-bar) + 34cqh);
+    mask-image: linear-gradient(transparent calc(var(--rd-bar) + 35cqh), #000 calc(var(--rd-bar) + 42cqh), #000 calc(100% - var(--transport-height, 0px) - 70px), transparent calc(100% - 24px));
+  }
+  .vd .rd-equation {
+    margin-inline: calc(8px - var(--vd-gap));
+    padding-inline: 10px;
+    font-size: 0.86em;
+  }
+  .vd-beside {
+    inset: 0 0 auto;
+    width: auto;
+    height: calc(var(--rd-bar) + 34cqh);
+    padding: calc(var(--rd-bar) + 6px) 14px 0;
+    transform: translateY(-40px);
+  }
+  .vd-beside figure {
+    gap: 6px;
+    height: 100%;
+  }
+  .vd-beside button {
+    flex: 1;
+    border-radius: 14px;
+  }
+  .vd-beside img {
+    position: absolute;
+    inset: 8px;
+    width: calc(100% - 16px);
+    height: calc(100% - 16px);
+    max-height: none;
+  }
+  .vd-beside figcaption {
+    flex: none;
+    -webkit-line-clamp: 1;
+    padding-inline: 4px;
+    font-size: 0.78rem;
+  }
+}
+/* A phone held sideways: no room for the caption, which is in the text anyway */
+@container video (max-height: 480px) and (min-aspect-ratio: 1) {
+  .vd-beside {
+    top: 24px;
+    bottom: 36px;
+  }
+  .vd-beside img {
+    max-height: calc(100cqh - 84px);
+  }
+  .vd-beside figcaption {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vd *,
+  .vd-marker.is-sliding {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* Little room on a phone, where the browser's own bars go away anyway */
+@media (max-width: 480px) {
+  .vd-fullscreen {
+    display: none;
+  }
+  .rd-look-menu:has(.vd-rows) {
+    right: -52px;
+  }
+}
+/* The contents lie over the lower half here, so the text being read moves above them */
+@media (max-width: 1080px) {
+  .has-panel .vd-scroll,
+  .has-panel .has-figure .vd-scroll {
+    scroll-padding: calc(var(--rd-bar) + 8px) 0 calc(var(--transport-height, 0px) + 58dvh);
+  }
+  .has-panel .vd-beside,
+  .has-panel .vd-subtitles {
+    display: none;
+  }
+}
+
+/* Rows in the options menu */
+.rd-look-menu:has(.vd-rows) {
+  width: min(340px, 100vw - 28px);
+}
+.vd-switch,
+.vd-rows button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-primary);
+  font-size: 0.92rem;
+  text-align: left;
+}
+.vd-rows {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 6px;
+}
+.vd-rows small {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+.vd-rows p {
+  margin: 0 10px 6px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+.vd-rows button:hover {
+  background: var(--bg-surface-2);
+}
+.vd-rows button:disabled {
+  opacity: 0.5;
+}
+.vd-switch {
+  justify-content: space-between;
+  cursor: pointer;
+}
+.vd-switch input {
+  position: relative;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  border-radius: 999px;
+  appearance: none;
+  background: var(--border-strong);
+  cursor: pointer;
+  transition: background 160ms ease;
+}
+.vd-switch input::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 160ms ease;
+}
+.vd-switch input:checked {
+  background: var(--accent);
+}
+.vd-switch input:checked::before {
+  transform: translateX(18px);
+}
+.vd-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  position: absolute;
+  z-index: 24;
+  top: calc(var(--rd-bar) + 6px);
+  left: 50%;
+  max-width: calc(100% - 28px);
+  padding: 10px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-float);
+  font-size: 0.88rem;
+  transform: translateX(-50%);
+}
+
+/* The stage that is filmed for a video file, out of sight */
+.vd-film {
+  --rd-bar: 26px;
+  --transport-height: 40px;
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+.vd-film .vd {
+  width: 1280px;
+  height: 720px;
+}
+.vd-film .vd-where {
+  opacity: 1;
+}
+.vd-film .vd-beside button svg {
+  display: none;
+}
+.vd-film .vd-subtitles {
+  bottom: 36px;
+}
