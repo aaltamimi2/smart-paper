@@ -53,7 +53,6 @@ import {
   type ServerKeyStatus,
   type UserSettings,
 } from './types/paper';
-import { CinemaPlayer } from './components/CinemaPlayer';
 import { PaperScreen } from './components/reader/PaperScreen';
 import { SettingsModal } from './components/SettingsModal';
 import { AddSheet } from './components/site/AddSheet';
@@ -162,7 +161,6 @@ export function App() {
   const [activePaper, setActivePaper] = useState<PaperDocument | null>(null);
   const [activeAudioMap, setActiveAudioMap] = useState<Record<string, PaperAudioRecord>>({});
   const [activeIndex, setActiveIndex] = useState(0);
-  const [highlightedSymbol, setHighlightedSymbol] = useState<string | null>(null);
 
   const [settings, setSettings] = useState<UserSettings>(loadStoredSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -349,7 +347,6 @@ export function App() {
       setErrorMessage(null);
       setActivePaper(paper);
       setActiveIndex(Math.min(Math.max(0, startIndex), Math.max(0, paper.segments.length - 1)));
-      setHighlightedSymbol(null);
       setActiveAudioMap({});
       if (paper.isSample || !auth.currentUser) return;
       try {
@@ -1129,18 +1126,9 @@ export function App() {
                 pictures={pictures}
                 player={player}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
-                renderVideo={() => (
-                  <CinemaPlayer
-                    paper={activePaper}
-                    player={player}
-                    assets={pictures.pictures}
-                    audioMap={activeAudioMap}
-                    onSelectSymbol={(sym) => setHighlightedSymbol(sym)}
-                  />
-                )}
+                audioMap={activeAudioMap}
                 panel={{
                   activeIndex,
-                  highlightedSymbol,
                   onJumpSegment: (idx) => {
                     player.seekTo(idx);
                     player.play();

@@ -10,12 +10,12 @@ Watch any academic paper (PDF upload or arXiv link) like a YouTube-style lecture
 - **Synchronized figures & tables** — pulls figures into focus when referenced in prose, with animated callout spotlights.
 - **ElevenLabs narration with millisecond word sync** — progressive streaming synthesis (`with-timestamps`), custom pronunciation glossary, and built-in browser voice fallback when no key is set.
 - **Read view** — the whole paper as one scrolling page, set like an arXiv paper. The sentence being read is highlighted and its current word is bold, in the text, the captions and the equations. Tap any sentence to play from there.
-- **Video view** — the same narration on a **Lecture Stage** (16:9 presentation view) or **Annotated Paper** (source page alongside notes & equations).
+- **Video view** — the whole paper glides past as it is read. The current sentence is in full ink with its word marked, the text around it stays on the page, and the figure being discussed sits beside it. In white, sepia or dark, and full screen.
 - **Interactive Raise Hand Q&A** — pause at any timestamp to ask questions grounded in the active equation, figure, and surrounding paper context.
 - **Shelves and reading challenge** — papers move from Want to read to Reading to Read as you listen, or by hand. Rate them in half stars, keep the dates and tags, and set a yearly goal that shows whether you are on pace.
 - **Queue** — line papers up, drag them into order, and the next one starts when one ends, also with the phone locked. Your own picks are the same on every device.
 - **Recommendations** — the queue never runs out: after your own picks it carries on with recent open-access papers like the ones on your shelves, from arXiv, open-access journals and Hugging Face's popular papers. Drag one among your picks to play it sooner, or remove it and it isn't offered again. A recommended paper is downloaded only when it is next and the current one has under 15 minutes left, and only its first minute of audio is made ahead of time. Their order is kept on the device. No API key is needed. A few search phrases from your papers are sent to arXiv and Europe PMC; nothing from Word files is.
-- **Cross-device sync & export** — resume papers across desktop and phone, download 16:9 `.webm` videos, `.srt` captions, and YouTube chapters.
+- **Cross-device sync & export** — resume papers across desktop and phone, save a section or the whole paper as a 16:9 video that looks like the Video view, `.srt` captions, and YouTube chapters.
 
 ## Listening on a phone
 

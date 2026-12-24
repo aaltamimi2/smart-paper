@@ -1,5 +1,4 @@
 export type MathMode = 'professor' | 'guided' | 'strict';
-export type VisualMode = 'lecture' | 'paper';
 export type SegmentType = 'heading' | 'prose' | 'equation' | 'figure' | 'table';
 
 export interface EquationTerm {
