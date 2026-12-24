@@ -5,7 +5,7 @@ import { FASTEST, SLOWEST, SPEEDS, stepSpeed } from './speeds.ts';
 test('small steps reach every speed in between, without rounding errors', () => {
   const speeds = [SLOWEST];
   while (speeds.at(-1)! < FASTEST) speeds.push(stepSpeed(speeds.at(-1)!, 1));
-  assert.equal(speeds.length, 31);
+  assert.equal(speeds.length, 51);
   assert(speeds.every((speed) => String(speed).length <= 4), speeds.join());
   assert(speeds.includes(1.35));
   assert(SPEEDS.every((speed) => speeds.includes(speed)));

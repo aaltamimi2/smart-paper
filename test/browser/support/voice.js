@@ -96,7 +96,7 @@ export function pretendVoice({ reportsWords, slower, onSilent, clashes }) {
       }
       if (next === 0 && !isUnreported) utterance.onstart?.({});
       const { 0: word, index } = words[next];
-      if (!isMuted()) window.testSaid.push({ text: utterance.text, word: next });
+      if (!isMuted()) window.testSaid.push({ text: utterance.text, word: next, rate: utterance.rate });
       if (reportsWords && !isUnreported) {
         utterance.onboundary?.({ name: 'word', charIndex: index });
         // Real voices report the second half of "state-of-the-art" as a word too

@@ -4,13 +4,14 @@
   gap: 8px;
   color: var(--text-primary);
 }
-.speed-steps,
-.speed-usual {
+.speed-steps {
   display: flex;
   align-items: center;
-}
-.speed-steps {
   justify-content: space-between;
+}
+.speed-usual {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
 }
 .speed button {
   display: grid;
@@ -41,7 +42,6 @@
   text-align: center;
 }
 .speed-usual button {
-  flex: 1;
   font-size: 0.9rem;
   font-weight: 600;
 }
@@ -68,7 +68,7 @@
   /* Clear of the timeline, which lies above the buttons */
   bottom: calc(100% + 28px);
   left: 0;
-  width: 276px;
+  width: 264px;
   padding: 10px;
   border: 1px solid var(--border-strong);
   border-radius: 20px;

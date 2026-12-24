@@ -11,6 +11,7 @@ import {
 import { isAppleMobile } from './appleMobile';
 import { cancelVoice, msSinceCancel } from './deviceVoice';
 import { chunkForSpeech, fitTimings, splitWords, wordAt, type SpeechChunk } from './speechChunks';
+import { withinSpeeds } from './speeds';
 
 /** `temporary` means trying again soon may work, as with a lost signal or a busy server. */
 export class AudioUnavailableError extends Error {
@@ -913,7 +914,7 @@ export class PaperPlayer {
     const saying = { utterance: utt, since: performance.now(), startedAt: 0, reportsWords: false };
     const isOver = () => turn !== this.turn || this.saying !== saying;
     utt.lang = 'en-US';
-    utt.rate = Math.min(2, Math.max(0.7, this.opts.rate));
+    utt.rate = withinSpeeds(this.opts.rate);
     const voices = window.speechSynthesis.getVoices();
     const voice =
       voices.find(
