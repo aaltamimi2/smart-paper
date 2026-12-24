@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { ArrowRight, FileUp } from 'lucide-react';
 import type { Project, UserSettings } from '../../types/paper';
-import { readArxivId, readChemrxivLink } from '../../lib/paperView';
+import { plural, readArxivIds, readChemrxivLink } from '../../lib/paperView';
 import { ChemrxivHint } from './ChemrxivHint';
 import { WORD_ACCEPT } from '../../lib/wordFile';
 import { Sheet } from './Sheet';
@@ -26,11 +26,12 @@ export function AddSheet({ settings, project, onUpdateSettings, onUploadFile, on
   const [isInto, setInto] = useState(true);
   const into = project && isInto ? project.id : null;
   const chemrxiv = readChemrxivLink(link);
+  const arxivIds = readArxivIds(link);
 
   const submitLink = (e: React.FormEvent) => {
     e.preventDefault();
     if (chemrxiv) return;
-    if (!readArxivId(link)) {
+    if (arxivIds.length === 0) {
       setProblem(
         isLink(link)
           ? 'Only arXiv papers can be added by their link. Open the page, save the paper’s PDF, then add that file below.'
@@ -51,8 +52,8 @@ export function AddSheet({ settings, project, onUpdateSettings, onUploadFile, on
           inputMode="url"
           autoCapitalize="off"
           autoCorrect="off"
-          placeholder="Paste an arXiv link or ID"
-          aria-label="arXiv link or ID"
+          placeholder="Paste arXiv links or IDs"
+          aria-label="arXiv links or IDs"
           aria-describedby={problem ? 'arxiv-problem' : undefined}
           value={link}
           onChange={(e) => {
@@ -70,6 +71,11 @@ export function AddSheet({ settings, project, onUpdateSettings, onUploadFile, on
         </p>
       )}
 
+      {arxivIds.length > 1 && !chemrxiv && (
+        <p className="quiet" role="status">
+          {plural(arxivIds.length, 'paper')} from arXiv, added one after the other.
+        </p>
+      )}
       {chemrxiv && <ChemrxivHint page={chemrxiv} />}
 
       <input

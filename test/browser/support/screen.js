@@ -110,8 +110,10 @@ export class Screen {
     );
   }
 
+  /** One small step faster. The choice stays open. */
   async changeSpeed() {
-    await this.page.click('.transport-speed');
+    if (!(await this.page.locator('.speed').count())) await this.page.click('.transport-speed');
+    await this.button('Faster').click();
   }
 
   /** Talks into the microphone, once it is open */

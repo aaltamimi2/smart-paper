@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { browserTest, browserTests, until } from './support/app.js';
+import { Screen } from './support/screen.js';
 
 const SIDEWAYS = { width: 750, height: 340 };
 
@@ -20,6 +21,32 @@ async function swipeUp(screen, distance) {
 }
 
 browserTests('The video on a phone', () => {
+  browserTest('is what a paper left in it opens in, and no other paper', async (reader) => {
+    const [paper, other] = [await reader.addPaper(), await reader.addPaper()];
+    const device = await reader.device();
+    const screen = await device.open(paper);
+    await screen.tapSentence(6, 'last');
+    await screen.wait(1200);
+    await screen.pause();
+    const spot = await screen.spot();
+    await screen.show('Video');
+    await screen.page.close();
+
+    const again = await device.visit(`paper/${paper}`);
+    await again.getByRole('button', { name: 'Read', exact: true }).tap();
+    await again.locator('.is-theater .vd.on-stage').waitFor();
+    await again.close();
+    const reopened = new Screen(await device.visit(`paper/${paper}/read`), device);
+    await reopened.page.locator('.is-theater .vd.on-stage').waitFor();
+    await reopened.assertSpot(spot, 'the place was lost');
+
+    await reopened.show('Read');
+    await reopened.reload();
+    assert.equal(await reopened.page.locator('.vd').count(), 0, 'it was left in Read');
+    const next = await device.open(other);
+    assert.equal(await next.page.locator('.vd').count(), 0, 'the other paper opened in Video');
+  });
+
   browserTest('opens in the whole window at the word being read, and stays there when the phone is turned', async (reader) => {
     const paper = await reader.addPaper();
     const screen = await (await reader.device()).open(paper);
@@ -140,8 +167,9 @@ browserTests('The video on a phone', () => {
     await screen.show('Video');
     await page.waitForSelector('.is-theater .vd-scroll');
     await screen.button('Video options').tap();
-    await page.getByRole('button', { name: 'Speed 1x' }).tap();
-    await page.getByRole('button', { name: 'Speed 1.25x' }).waitFor();
+    await screen.button('1.25 times').tap();
+    await screen.button('Faster').tap();
+    await page.locator('.speed output', { hasText: '1.3x' }).waitFor();
     await page.getByRole('button', { name: 'Queue 1 waiting' }).tap();
     await page.locator('dialog[open]').getByRole('heading', { name: 'Queue' }).waitFor();
   });
