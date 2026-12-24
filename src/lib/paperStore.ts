@@ -7,9 +7,11 @@ import type {
   PaperAudioRecord,
   PaperDocument,
   ReadingPatch,
+  ReadingPosition,
 } from '../types/paper';
 import { forgetPaperTexts, keepPaperTexts, keptPaperTexts, textOf, type PaperSummary, type PaperText } from './paperTexts';
 import { figuresFirst } from './pictureKeys';
+import { devicePosition, forgetOnDevice, readPosition, withLatestPosition } from './position';
 import { forgetHeldPictures, heldPictures, holdPictures, releasePicture } from './unsavedPictures';
 
 export type Unsubscribe = () => void;
@@ -144,7 +146,7 @@ const topicListeners = new Set<(topics: string[] | null) => void>();
 
 function emitPapers(ownerId: string, next: PaperDocument[]): void {
   cachedPapersOwner = ownerId;
-  cachedPapers = sortPapers(next);
+  cachedPapers = sortPapers(next.map(withLatestPosition));
   for (const fn of paperListeners) fn(cachedPapers);
 }
 
@@ -201,7 +203,9 @@ async function loadLibrary(ownerId: string): Promise<PaperDocument[]> {
 export function subscribeUserPapers(
   ownerId: string,
   onChange: (papers: PaperDocument[]) => void,
-  onError?: (message: string) => void
+  onError?: (message: string) => void,
+  /** Called with the papers as the library has them, before this device's own copies are mixed in */
+  onArrived?: (papers: PaperDocument[]) => void
 ): Unsubscribe {
   paperListeners.add(onChange);
   let active = true;
@@ -211,7 +215,10 @@ export function subscribeUserPapers(
     lastFetch = Date.now();
     loadLibrary(ownerId).then(
       (papers) => {
-        if (active) emitPapers(ownerId, papers);
+        if (!active) return;
+        onArrived?.(papers);
+        emitPapers(ownerId, papers);
+        void sendUnsavedPositions(papers);
       },
       (err) => {
         if (!active) return;
@@ -232,6 +239,7 @@ export function subscribeUserPapers(
   };
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', refresh);
   }
 
   return () => {
@@ -239,6 +247,7 @@ export function subscribeUserPapers(
     paperListeners.delete(onChange);
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', refresh);
     }
   };
 }
@@ -259,6 +268,8 @@ export async function saveCompiledPaper(
     ? cachedPapers.filter((p) => p.id !== savedDoc.id)
     : [];
   emitPapers(paper.ownerId, [savedDoc, ...remaining]);
+  // Reading can start before the paper is saved
+  void sendUnsavedPositions([savedDoc]);
 
   await savePictures(assets);
 }
@@ -364,22 +375,34 @@ export async function savePaperAudioChunk(record: PaperAudioRecord): Promise<voi
 
 export async function updatePaperProgress(
   paperId: string,
-  progressSegmentIndex: number,
-  previousUpdatedAt = 0
+  position: ReadingPosition
 ): Promise<void> {
-  const updatedAt = Math.max(Date.now(), previousUpdatedAt);
   if (cachedPapersOwner) {
     emitPapers(
       cachedPapersOwner,
       cachedPapers.map((p) =>
-        p.id === paperId ? { ...p, progressSegmentIndex, updatedAt } : p
+        p.id === paperId
+          ? { ...p, position, progressSegmentIndex: position.segmentIndex, updatedAt: Math.max(Date.now(), p.updatedAt) }
+          : p
       )
     );
   }
   await apiJson(`/api/papers/${encodeURIComponent(paperId)}/progress`, {
     method: 'PATCH',
-    body: JSON.stringify({ progressSegmentIndex, previousUpdatedAt }),
+    body: JSON.stringify({ progressSegmentIndex: position.segmentIndex, position }),
+    // Lets the request finish when the page is closed or the phone switches to another app
+    keepalive: true,
   });
+}
+
+/** Sends places that only this device has, for example because there was no signal at the time. */
+async function sendUnsavedPositions(fromLibrary: PaperDocument[]): Promise<void> {
+  for (const paper of fromLibrary) {
+    const here = devicePosition(paper.id);
+    if (!here || here.at <= (readPosition(paper.position)?.at ?? 0)) continue;
+    // Tried again the next time the library is loaded
+    await updatePaperProgress(paper.id, here).catch(() => {});
+  }
 }
 
 /** Changes a paper's shelf, rating, dates or tags. */
@@ -524,6 +547,7 @@ export async function deletePaperCascade(ownerId: string, paperId: string): Prom
     method: 'DELETE',
   });
   void forgetHeldPictures(paperId);
+  forgetOnDevice(paperId);
   void forgetPaperTexts(paperId);
   if (cachedPapersOwner === ownerId) {
     emitPapers(

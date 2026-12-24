@@ -20,7 +20,6 @@ import {
   saveReadingGoal,
   subscribeReadingGoals,
   subscribeUserPapers,
-  updatePaperProgress,
   updatePaperReading,
 } from './lib/paperStore';
 import { arrived, dequeue, enqueue, rearrange, refEntry, refOf, resumeIndex } from './lib/queue';
@@ -35,6 +34,7 @@ import {
   fetchPreviewPapers,
   getActivePreviewToken,
 } from './lib/previewClient';
+import { paperProgress } from './lib/paperView';
 import { go, goBack, useRoute } from './lib/route';
 import { compilePdfIntoPaper } from './lib/pdfProcessor';
 import { compileWordIntoPaper, isWordFile } from './lib/wordProcessor';
@@ -50,6 +50,7 @@ import {
   type PaperAudioRecord,
   type PaperDocument,
   type ReadingPatch,
+  type ReadingPosition,
   type ServerKeyStatus,
   type UserSettings,
 } from './types/paper';
@@ -73,6 +74,8 @@ import { TransportBar } from './components/TransportBar';
 import { AudioUnavailableError } from './lib/playback/PaperPlayer';
 import { loadSampleAudio } from './lib/playback/sampleAudio';
 import { usePaperPlayer } from './lib/playback/usePaperPlayer';
+import { latestPosition } from './lib/position';
+import { useKeptSpot } from './lib/useKeptSpot';
 
 const SETTINGS_STORAGE_KEY = 'smart_paper_user_settings_v1';
 
@@ -148,19 +151,23 @@ const DOWNLOAD_NEXT_MS = 15 * 60_000;
 /** After this many failed downloads something else is wrong, so no more are tried. */
 const MAX_FAILED_DOWNLOADS = 3;
 
+const START_OF_PAPER: ReadingPosition = { segmentIndex: 0, word: 0, at: 0 };
+
 export function App() {
   const [user, setUser] = useState<User | null>(null);
   const [previewToken, setPreviewToken] = useState<string | null>(() => getActivePreviewToken());
   const route = useRoute();
   const [libraryReady, setLibraryReady] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
-  const [playWhenReady, setPlayWhenReady] = useState(false);
+  /** What a tap on another paper asked for: to carry on there, or to play it from a passage */
+  const [playWhenReady, setPlayWhenReady] = useState<{ from?: number } | null>(null);
   const [papers, setPapers] = useState<PaperDocument[]>([]);
   const [goals, setGoals] = useState<Record<number, number>>({});
   const [finishedId, setFinishedId] = useState<string | null>(null);
   const [activePaper, setActivePaper] = useState<PaperDocument | null>(null);
   const [activeAudioMap, setActiveAudioMap] = useState<Record<string, PaperAudioRecord>>({});
   const [activeIndex, setActiveIndex] = useState(0);
+  const [activeStart, setActiveStart] = useState<ReadingPosition>(START_OF_PAPER);
 
   const [settings, setSettings] = useState<UserSettings>(loadStoredSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -218,6 +225,7 @@ export function App() {
   }, []);
 
   const [authResolved, setAuthResolved] = useState(false);
+  const onLibraryArrived = useRef<(saved: PaperDocument[]) => void>(() => {});
 
   // Auth listener + owner-scoped library subscription (strictly gated on verified owner account)
   useEffect(() => {
@@ -259,7 +267,8 @@ export function App() {
           (msg) => {
             setErrorMessage(`Could not sync library: ${msg}`);
             setLibraryReady(true);
-          }
+          },
+          (saved) => onLibraryArrived.current(saved)
         );
       })();
     });
@@ -342,11 +351,13 @@ export function App() {
   // The paper whose audio is loading, so a slower earlier one can't replace it.
   const openRequest = useRef('');
   const handleOpenPaper = useCallback(
-    async (paper: PaperDocument, startIndex = paper.progressSegmentIndex || 0) => {
+    async (paper: PaperDocument) => {
       openRequest.current = paper.id;
       setErrorMessage(null);
       setActivePaper(paper);
-      setActiveIndex(Math.min(Math.max(0, startIndex), Math.max(0, paper.segments.length - 1)));
+      const start = latestPosition(paper);
+      setActiveStart(start);
+      setActiveIndex(Math.min(start.segmentIndex, Math.max(0, paper.segments.length - 1)));
       setActiveAudioMap({});
       if (paper.isSample || !auth.currentUser) return;
       try {
@@ -412,10 +423,10 @@ export function App() {
   /** The paper to play as soon as it is downloaded */
   const wantedRef = useRef<string | null>(null);
   const startPaper = useCallback(
-    (paper: PaperDocument, segmentIndex = resumeIndex(paper)) => {
+    (paper: PaperDocument, segmentIndex?: number) => {
       wantedRef.current = null;
-      setPlayWhenReady(true);
-      void handleOpenPaper(paper, segmentIndex);
+      setPlayWhenReady({ from: segmentIndex });
+      void handleOpenPaper(paper);
     },
     [handleOpenPaper]
   );
@@ -480,17 +491,6 @@ export function App() {
     return true;
   }, [activePaper?.id, handleChangeReading, isLooking, nextItem, switchTo]);
 
-  // Save watch progress across desktop & phone
-  const handleChangeIndex = useCallback(
-    (nextIndex: number) => {
-      setActiveIndex(nextIndex);
-      if (activePaper && !activePaper.isSample && auth.currentUser) {
-        void updatePaperProgress(activePaper.id, nextIndex, activePaper.updatedAt).catch(() => {});
-      }
-    },
-    [activePaper]
-  );
-
   const compilePaper = useCallback(
     async (
       signedUser: User,
@@ -538,6 +538,7 @@ export function App() {
         setFreshPictures(paper.id, assets);
         setActivePaper(paper);
         setActiveAudioMap({});
+        setActiveStart(START_OF_PAPER);
         setActiveIndex(0);
         go({ screen: 'paper', paperId: paper.id });
         setTimeout(
@@ -767,7 +768,7 @@ export function App() {
   const hasStudioVoice = !isPreview && Boolean(settings.elevenLabsApiKey || serverKeys.elevenlabs);
   const player = usePaperPlayer({
     paper: activePaper,
-    startIndex: activeIndex,
+    start: activeStart,
     audioMap: activeAudioMap,
     rate: settings.playbackRate,
     recorded: Boolean(activePaper?.isSample || hasStudioVoice),
@@ -777,9 +778,11 @@ export function App() {
         ? 'preview-speech'
         : `${settings.elevenLabsVoiceId}|${settings.elevenLabsModelId}|${settings.elevenLabsApiKey}`,
     loadAudio: handleLoadAudio,
-    onSegmentChange: handleChangeIndex,
+    onSegmentChange: setActiveIndex,
     onFinish: handleFinished,
   });
+  const libraryArrived = useKeptSpot(player, activePaper, Boolean(user));
+  onLibraryArrived.current = libraryArrived;
 
   // Pressing play moves a paper to the Reading shelf.
   const activeId = activePaper?.id;
@@ -938,9 +941,14 @@ export function App() {
   // A new paper has no player until the next render, so the tap that asked for sound waits here.
   useEffect(() => {
     if (!player || !playWhenReady) return;
-    setPlayWhenReady(false);
+    setPlayWhenReady(null);
+    if (playWhenReady.from !== undefined) player.seekTo(playWhenReady.from);
+    // A paper that was heard to the end starts over
+    else if (activePaper && paperProgress({ ...activePaper, position: activeStart }, activeStart.segmentIndex).state === 'finished') {
+      player.goTo(START_OF_PAPER);
+    }
     player.play();
-  }, [player, playWhenReady]);
+  }, [activePaper, activeStart, player, playWhenReady]);
 
   const handleListen = useCallback(
     (paper: PaperDocument, segmentIndex?: number) => {

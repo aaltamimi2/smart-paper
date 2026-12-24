@@ -679,3 +679,54 @@ test('dedicated agent preview host grants full live account view + read/write wi
     404
   );
 });
+
+test('the exact reading place is kept, never goes back in time, and is added to databases that lack it', async () => {
+  const worker = makeWorker();
+  const env = makeEnv();
+  const jwt = signAccessJwt({ email: OWNER_A });
+  const call = async (path, method = 'GET', body) => {
+    const resp = await worker(
+      new Request(`https://smart-paper.pages.dev${path}`, {
+        method,
+        headers: { 'Cf-Access-Jwt-Assertion': jwt, 'Content-Type': 'application/json' },
+        body: body && JSON.stringify(body),
+      }),
+      env
+    );
+    assert.ok(resp.ok, `${method} ${path} answered ${resp.status}`);
+    return resp.json();
+  };
+  const place = async () => (await call('/api/papers?fields=summary')).papers[0];
+  const paper = { id: 'p1', title: 'A paper', sourceType: 'pdf', createdAt: 1, segments: [] };
+
+  // A database made before the exact place was kept
+  await env.DB.prepare('ALTER TABLE papers DROP COLUMN position_json').run();
+  assert.deepEqual((await call('/api/papers?fields=summary')).papers, []);
+  await env.DB.prepare('ALTER TABLE papers DROP COLUMN position_json').run();
+  await call('/api/papers', 'POST', { paper });
+  assert.equal((await place()).position, undefined);
+
+  const now = Date.now();
+  const first = { segmentIndex: 4, word: 17, at: now - 5000, page: { block: 'seg_9', offset: 0.4 } };
+  await Promise.all([
+    call('/api/papers/p1/progress', 'PATCH', { position: first }),
+    call('/api/papers/p1/progress', 'PATCH', { position: first }),
+  ]);
+  assert.deepEqual((await place()).position, first);
+  assert.equal((await place()).progressSegmentIndex, 4);
+
+  // A device that was offline sends its older place late
+  await call('/api/papers/p1/progress', 'PATCH', { position: { segmentIndex: 1, word: 2, at: now - 9000 } });
+  assert.deepEqual((await place()).position, first);
+
+  // A page opened before the update sends only the passage
+  await call('/api/papers/p1/progress', 'PATCH', { progressSegmentIndex: 6 });
+  assert.equal((await place()).position.segmentIndex, 6);
+
+  // Saving the paper again leaves the place alone, and a clock set years ahead doesn't block later places
+  await call('/api/papers', 'POST', { paper: { ...paper, progressSegmentIndex: 0 } });
+  assert.equal((await place()).progressSegmentIndex, 6);
+  await call('/api/papers/p1/progress', 'PATCH', { position: { segmentIndex: 7, word: 1, at: now * 2 } });
+  const { position } = await place();
+  assert.ok(position.segmentIndex === 7 && position.at <= Date.now() + 86_400_000);
+});

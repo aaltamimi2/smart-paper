@@ -1,4 +1,5 @@
 import type { PaperDocument, PaperSegment } from '../types/paper';
+import { splitWords } from './playback/speechChunks.ts';
 
 /** What a stretch of a paper's audio contains. */
 export type TrackKind = 'words' | 'equation' | 'figure';
@@ -63,9 +64,14 @@ export function paperProgress(paper: PaperDocument, index = paper.progressSegmen
     fraction: totalMs > 0 ? (totalMs - leftMs) / totalMs : 0,
     leftMs,
     totalMs,
-    state: at === 0 ? 'new' : at >= last ? 'finished' : 'started',
+    state: at === 0 ? 'new' : at >= last && !stopsBeforeEnd(paper, last) ? 'finished' : 'started',
     chapterTitle: paper.segments[at]?.chapterTitle || '',
   };
+}
+
+/** Whether the reader stopped inside the last passage. Older papers only kept the passage. */
+function stopsBeforeEnd({ position, segments }: PaperDocument, last: number): boolean {
+  return position?.segmentIndex === last && position.word < splitWords(segments[last].spokenText).length - 1;
 }
 
 export function countKinds(paper: PaperDocument): { equations: number; figures: number; tables: number } {

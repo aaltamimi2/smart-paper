@@ -895,8 +895,7 @@ Answer clearly in 2-5 crisp sentences. Refer to the exact equations, symbols, or
             const updated = await store.updatePaperProgress(
               user.uid,
               paperId,
-              body?.progressSegmentIndex,
-              body?.previousUpdatedAt
+              body
             );
             return json(updated);
           }

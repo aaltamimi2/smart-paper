@@ -80,6 +80,24 @@ export interface UnreadText {
   text: string;
 }
 
+/** The part of the page a reader scrolled to, away from the voice */
+export interface PagePlace {
+  /** The key of a block in the read view */
+  block: string;
+  /** How far down that block the top of the view is, where 1 is the block's end */
+  offset: number;
+}
+
+/** Where a reader is in a paper */
+export interface ReadingPosition {
+  segmentIndex: number;
+  /** Index into the segment's spokenText split on whitespace */
+  word: number;
+  /** When the reader was there, as a time stamp of their device */
+  at: number;
+  page?: PagePlace;
+}
+
 export type Shelf = 'want' | 'reading' | 'read' | 'dropped';
 
 /** What the reader keeps about a paper. Days are local calendar days, as YYYY-MM-DD. */
@@ -119,6 +137,8 @@ export interface PaperDocument extends PaperReading {
   textRev?: number;
   estimatedDurationMs: number;
   progressSegmentIndex: number;
+  /** The exact place, for papers read since it is kept. Its segment is progressSegmentIndex. */
+  position?: ReadingPosition;
   createdAt: number;
   updatedAt: number;
   isSample?: boolean;

@@ -1,4 +1,4 @@
-import type { PaperAudioRecord, PaperSegment, WordTiming } from '../../types/paper';
+import type { PagePlace, PaperAudioRecord, PaperSegment, ReadingPosition, WordTiming } from '../../types/paper';
 import { resolveActiveWordIndex } from '../mathSpeech';
 import {
   base64ToBytes,
@@ -7,7 +7,7 @@ import {
   silenceLike,
   type Mp3Clip,
 } from './mp3';
-import { chunkForSpeech, sentenceStart, splitWords, type SpeechChunk } from './speechChunks';
+import { chunkForSpeech, fitTimings, splitWords, wordAt, type SpeechChunk } from './speechChunks';
 
 /** `temporary` means trying again soon may work, as with a lost signal or a busy server. */
 export class AudioUnavailableError extends Error {
@@ -33,11 +33,16 @@ export interface PlayerSnapshot {
   /** Where the sound for the current passage comes from */
   source: VoiceSource;
   notice: string | null;
+  /** The part of the page the reader scrolled to, away from the voice */
+  page: PagePlace | null;
+  /** Where the reader was before a jump to a distant part of the paper */
+  leftAt: { segmentIndex: number; word: number } | null;
 }
 
 export interface PlayerOptions {
   segments: PaperSegment[];
-  startIndex: number;
+  /** Where the reader left the paper */
+  start: ReadingPosition;
   rate: number;
   /** True when passages have, or can be given, recorded audio */
   recorded: boolean;
@@ -73,6 +78,15 @@ const PREFETCH_CONCURRENCY = 2;
 const RETRY_AFTER_FAILURE_MS = 60_000;
 const RETRY_EVERY_MS = 4000;
 const MAX_TRIES = 30;
+/** How far a browser's audio time can be off from the time it was set to */
+const ROUNDING_MS = 2;
+/** Moving further than this in one step is a jump, and the reader is offered the way back. */
+const JUMP_MS = 30_000;
+/** Listening on for this many passages means the reader meant to stay. */
+const STAYS_AFTER_PASSAGES = 8;
+
+/** How long the device voice takes for a word, compared to the estimate. Learned as it speaks. */
+let devicePace = 1;
 
 let silenceUrl: string | null = null;
 
@@ -120,8 +134,17 @@ export class PaperPlayer {
   private chunkPos = 0;
   private chunkStartedAt = 0;
   private chunkWord = 0;
+  /** This voice says when each word starts, so there is no need to guess */
+  private hearsWords = false;
+  /** The last word the device voice is known to have reached */
+  private heardWord = 0;
+  private speechRetries = 0;
   private speechTimer = 0;
   private hiddenAt = 0;
+  /** Where a file that is still loading must start, in seconds */
+  private landing: number | null = null;
+  private passagesSinceJump = 0;
+  readonly openedAt: ReadingPosition;
 
   constructor(
     private audio: HTMLAudioElement,
@@ -129,17 +152,22 @@ export class PaperPlayer {
   ) {
     this.opts = opts;
     this.segments = opts.segments;
-    const segmentIndex = this.clampIndex(opts.startIndex);
+    this.openedAt = opts.start;
+    const segmentIndex = this.clampIndex(opts.start.segmentIndex);
+    const word = segmentIndex === opts.start.segmentIndex ? this.clampWord(segmentIndex, opts.start.word) : 0;
     this.snapshot = {
       segmentIndex,
       segmentId: this.segments[segmentIndex]?.id ?? '',
-      wordIndex: -1,
-      elapsedMs: 0,
+      // Before the first word nothing is marked
+      wordIndex: segmentIndex === 0 && word === 0 ? -1 : word,
+      elapsedMs: this.placeToMs(segmentIndex, word),
       durationMs: this.durationOf(segmentIndex),
       isPlaying: false,
       isBuffering: false,
       source: opts.recorded ? 'recorded' : 'browser',
       notice: null,
+      page: opts.start.page ?? null,
+      leftAt: null,
     };
     audio.defaultPlaybackRate = opts.rate;
     audio.playbackRate = opts.rate;
@@ -147,7 +175,9 @@ export class PaperPlayer {
     this.on(audio, 'ended', () => this.handleEnded());
     this.on(audio, 'pause', () => this.handleOutsidePause());
     this.on(audio, 'error', () => this.handleAudioError());
+    this.on(audio, 'loadedmetadata', () => this.handleLoaded());
     this.on(document, 'visibilitychange', () => this.handleVisibility());
+    this.on(window, 'pagehide', () => this.readSpeechPosition());
   }
 
   // ---- reading -------------------------------------------------------------------------------
@@ -186,24 +216,22 @@ export class PaperPlayer {
 
   play = (): void => {
     if (this.snapshot.isPlaying) return;
-    const { segmentIndex, elapsedMs, durationMs } = this.snapshot;
+    const { segmentIndex, elapsedMs, durationMs, wordIndex } = this.snapshot;
     this.blockedUntil = 0;
+    this.speechRetries = 0;
     const finished = segmentIndex === this.segments.length - 1 && elapsedMs >= durationMs - 50;
     this.update({ isPlaying: true, notice: null });
     if (finished) this.start(0, 0);
-    else if (this.mode === 'part' && this.part) this.startElement();
-    else this.start(segmentIndex, elapsedMs);
+    else if (this.mode === 'part' && this.part && !this.audio.error) this.startElement();
+    else this.start(segmentIndex, elapsedMs, wordIndex);
   };
 
   pause = (): void => {
     if (!this.snapshot.isPlaying) return;
     this.turn += 1;
-    if (this.mode === 'speech') {
-      const seg = this.segments[this.snapshot.segmentIndex];
-      const word = sentenceStart(seg.spokenText, this.snapshot.wordIndex);
-      this.stopSpeech();
-      this.setPosition(this.snapshot.segmentIndex, this.wordToMs(this.snapshot.segmentIndex, word));
-    }
+    // The device voice can't stop inside a sentence and carry on, but it can start again at any word.
+    this.readSpeechPosition();
+    this.stopSpeech();
     if (this.mode !== 'part') this.mode = 'idle';
     this.update({ isPlaying: false, isBuffering: false });
     this.audio.pause();
@@ -213,26 +241,85 @@ export class PaperPlayer {
 
   seekTo = (index: number, elapsedMs = 0): void => {
     const i = this.clampIndex(index);
+    this.rememberJump(i, elapsedMs);
+    this.moveTo(i, elapsedMs);
+  };
+
+  private moveTo(i: number, elapsedMs: number, word?: number): void {
     const ms = Math.max(0, Math.min(elapsedMs, this.durationOf(i)));
     const entry = this.mode === 'part' ? this.part?.entries.find((e) => e.index === i) : undefined;
     if (entry) {
       this.audio.currentTime = (entry.startMs + ms) / 1000;
-      this.setPosition(i, ms);
+      if (this.landing !== null) this.landing = this.audio.currentTime;
+      this.setPosition(i, ms, word);
       this.prefetch();
       return;
     }
     this.turn += 1;
     this.stopSpeech();
     this.mode = 'idle';
-    this.setPosition(i, ms);
-    if (this.snapshot.isPlaying) this.start(i, ms);
+    this.setPosition(i, ms, word);
+    if (this.snapshot.isPlaying) this.start(i, ms, word);
     else this.audio.pause();
-  };
+  }
 
   seekToWord = (index: number, wordIndex: number): void => {
     const i = this.clampIndex(index);
-    this.seekTo(i, this.wordToMs(i, wordIndex));
+    const word = this.clampWord(i, wordIndex);
+    const ms = this.wordToMs(i, word);
+    this.rememberJump(i, ms);
+    this.moveTo(i, ms, word);
   };
+
+  /**
+   * Plays the words from `word` up to `end`, such as a sentence that was tapped, and on from there.
+   * When the voice was paused among those words, it carries on from the word it had reached.
+   */
+  playFrom = (index: number, word: number, end: number): void => {
+    const now = this.snapshot;
+    const isHere = !now.isPlaying && now.segmentIndex === index && word <= now.wordIndex && now.wordIndex < end;
+    if (!isHere) this.seekToWord(index, word);
+    this.play();
+  };
+
+  /** Goes to a place kept earlier or on another device, without offering a way back. */
+  goTo = (place: Pick<ReadingPosition, 'segmentIndex' | 'word' | 'page'>): void => {
+    const i = this.clampIndex(place.segmentIndex);
+    const word = i === place.segmentIndex ? this.clampWord(i, place.word) : 0;
+    this.moveTo(i, this.placeToMs(i, word), word);
+    this.update({ page: place.page ?? null, leftAt: null });
+  };
+
+  /** Returns to where the reader was before a jump. */
+  goBack = (): void => {
+    if (this.snapshot.leftAt) this.goTo(this.snapshot.leftAt);
+  };
+
+  forgetJump = (): void => this.update({ leftAt: null });
+
+  /** The reader scrolled to another part of the page, or is back with the voice (null). */
+  lookAt = (page: PagePlace | null): void => this.update({ page });
+
+  private rememberJump(index: number, ms: number): void {
+    const { segmentIndex, wordIndex, leftAt } = this.snapshot;
+    const isFar = (from: number, word: number) =>
+      Math.abs(from - index) > 1 && Math.abs(this.timeAt(from, this.wordToMs(from, word)) - this.timeAt(index, ms)) > JUMP_MS;
+    if (leftAt) {
+      this.passagesSinceJump = 0;
+      if (!isFar(leftAt.segmentIndex, leftAt.word)) this.forgetJump();
+      return;
+    }
+    const word = Math.max(0, wordIndex);
+    if ((segmentIndex === 0 && word === 0) || !isFar(segmentIndex, word)) return;
+    this.passagesSinceJump = 0;
+    this.update({ leftAt: { segmentIndex, word } });
+  }
+
+  private timeAt(index: number, ms: number): number {
+    let at = ms;
+    for (let i = 0; i < index; i++) at += this.durationOf(i);
+    return at;
+  }
 
   /** Moves through the paper by time, crossing passages when needed. */
   skipBy = (deltaMs: number): void => {
@@ -265,10 +352,10 @@ export class PaperPlayer {
     this.audio.defaultPlaybackRate = rate;
     if (this.mode === 'part') this.audio.playbackRate = rate;
     if (this.mode === 'speech' && this.snapshot.isPlaying) {
-      // Browser voices cannot change speed mid-sentence.
-      const { segmentIndex, wordIndex } = this.snapshot;
-      const word = sentenceStart(this.segments[segmentIndex].spokenText, wordIndex);
-      this.start(segmentIndex, this.wordToMs(segmentIndex, word));
+      // The device voice only takes a new speed when it starts, so it starts again at this word.
+      this.readSpeechPosition();
+      const { segmentIndex, elapsedMs, wordIndex } = this.snapshot;
+      this.start(segmentIndex, elapsedMs, wordIndex);
     }
     this.refresh();
   };
@@ -285,6 +372,7 @@ export class PaperPlayer {
   /** Drops all audio, for example after the voice is changed, and carries on from the same place. */
   resetAudio(recorded: boolean): void {
     this.opts.recorded = recorded;
+    this.readSpeechPosition();
     this.records = new Map();
     this.clips = new Map();
     this.durations = new Map();
@@ -295,9 +383,9 @@ export class PaperPlayer {
     this.stopSpeech();
     this.mode = 'idle';
     this.update({ source: recorded ? 'recorded' : 'browser', notice: null });
-    const ms = this.wordToMs(segmentIndex, Math.max(0, wordIndex));
-    this.setPosition(segmentIndex, ms);
-    if (isPlaying) this.start(segmentIndex, ms);
+    const ms = this.wordToMs(segmentIndex, wordIndex);
+    this.setPosition(segmentIndex, ms, wordIndex);
+    if (isPlaying) this.start(segmentIndex, ms, wordIndex);
     else this.audio.pause();
   }
 
@@ -321,10 +409,10 @@ export class PaperPlayer {
 
   // ---- recorded audio ------------------------------------------------------------------------
 
-  private start(index: number, ms: number): void {
+  private start(index: number, ms: number, word?: number): void {
     const turn = ++this.turn;
     this.stopSpeech();
-    this.setPosition(index, ms);
+    this.setPosition(index, ms, word);
     const seg = this.segments[index];
     if (!seg) return;
     if (this.records.has(seg.id)) {
@@ -332,28 +420,29 @@ export class PaperPlayer {
       return;
     }
     if (!this.opts.recorded || Date.now() < this.blockedUntil) {
-      this.startSpeech(index, ms);
+      this.startSpeech(index);
       return;
     }
     this.playSilence();
     this.update({ isBuffering: true });
-    void this.waitForAudio(index, ms, turn);
+    void this.waitForAudio(index, turn);
     this.prefetch();
   }
 
-  private async waitForAudio(index: number, ms: number, turn: number): Promise<void> {
+  private async waitForAudio(index: number, turn: number): Promise<void> {
     for (let tries = 1; ; tries++) {
       const failure = await this.fetchAudio(index);
       if (turn !== this.turn) return;
       if (!failure) {
         this.update({ notice: null });
-        this.playPart(index, Math.min(ms, this.durationOf(index)));
+        // The real length is known now, and addRecord has moved the place to the same word in it.
+        this.playPart(index, this.snapshot.elapsedMs);
         return;
       }
       if (!failure.temporary || tries >= MAX_TRIES) {
         this.blockedUntil = Date.now() + RETRY_AFTER_FAILURE_MS;
         this.update({ notice: `${failure.message} The device voice is reading instead.` });
-        this.startSpeech(index, ms);
+        this.startSpeech(index);
         return;
       }
       this.update({ notice: `${failure.message} Trying again…` });
@@ -365,7 +454,7 @@ export class PaperPlayer {
   private playPart(index: number, ms: number): void {
     const next = this.buildPart(index);
     if (!next) {
-      this.startSpeech(index, ms);
+      this.startSpeech(index);
       return;
     }
     const old = this.part;
@@ -374,9 +463,12 @@ export class PaperPlayer {
     this.audio.loop = false;
     this.audio.src = next.url;
     this.audio.playbackRate = this.opts.rate;
-    if (ms > 0) this.audio.currentTime = ms / 1000;
+    this.landing = null;
+    if (ms > 0) {
+      this.audio.currentTime = ms / 1000;
+      this.landing = ms / 1000;
+    }
     if (old) URL.revokeObjectURL(old.url);
-    this.setPosition(index, ms);
     this.update({ source: 'recorded', isBuffering: false });
     this.startElement();
     this.prefetch();
@@ -387,6 +479,8 @@ export class PaperPlayer {
     this.audio.play().catch((err: unknown) => {
       if (turn !== this.turn || (err as DOMException)?.name === 'AbortError') return;
       this.pause();
+      // A file the browser let go of, perhaps days ago, is made again on the next try.
+      if ((err as DOMException)?.name !== 'NotAllowedError') this.mode = 'idle';
       this.update({ notice: 'Your phone stopped the audio from starting. Tap play to continue.' });
     });
     this.track();
@@ -442,15 +536,24 @@ export class PaperPlayer {
     };
   }
 
+  /** Some browsers forget a start time that was set before the file was loaded. */
+  private handleLoaded(): void {
+    const { landing } = this;
+    this.landing = null;
+    if (this.mode !== 'part' || landing === null) return;
+    if (Math.abs(this.audio.currentTime - landing) > 0.2) this.audio.currentTime = landing;
+  }
+
   private handleTime(): void {
-    if (this.mode !== 'part' || !this.part) return;
+    if (this.mode !== 'part' || !this.part || this.landing !== null) return;
     const t = this.audio.currentTime * 1000;
     if (t >= this.part.speechEndMs) {
       if (this.snapshot.isPlaying) this.advanceFromPart();
       return;
     }
     const entries = this.part.entries;
-    const entry = entries.find((e) => t < e.endMs) ?? entries[entries.length - 1];
+    // Browsers round the time they are given, so the start of a passage can read as just before it.
+    const entry = entries.find((e) => t + ROUNDING_MS < e.endMs) ?? entries[entries.length - 1];
     const changed = entry.index !== this.snapshot.segmentIndex;
     this.setPosition(entry.index, Math.max(0, t - entry.startMs));
     if (changed) this.prefetch();
@@ -469,7 +572,7 @@ export class PaperPlayer {
     this.turn += 1;
     this.stopSpeech();
     this.mode = 'idle';
-    this.setPosition(fromIndex, this.durationOf(fromIndex));
+    this.setPosition(fromIndex, this.durationOf(fromIndex), splitWords(this.segments[fromIndex].spokenText).length - 1);
     if (this.opts.onFinish?.()) {
       // The device voice needs no audio element to be kept awake.
       if (this.opts.recorded) this.playSilence();
@@ -493,10 +596,10 @@ export class PaperPlayer {
 
   private handleAudioError(): void {
     if (this.mode !== 'part' || !this.snapshot.isPlaying) return;
-    const { segmentIndex, elapsedMs } = this.snapshot;
+    const { segmentIndex } = this.snapshot;
     this.turn += 1;
     this.update({ notice: 'This passage’s audio could not be played, so the device voice is reading it.' });
-    this.startSpeech(segmentIndex, elapsedMs);
+    this.startSpeech(segmentIndex);
   }
 
   // ---- preparing audio -----------------------------------------------------------------------
@@ -508,14 +611,19 @@ export class PaperPlayer {
     const clip = /mpeg|mp3/i.test(record.mimeType || 'audio/mpeg')
       ? parseMp3(base64ToBytes(record.audioBase64))
       : null;
-    this.records.set(record.segmentId, record);
+    const { segmentIndex, wordIndex, elapsedMs, durationMs } = this.snapshot;
+    const wordTimings = fitTimings(seg.spokenText, record.wordTimings);
+    this.records.set(record.segmentId, { ...record, wordTimings });
     this.clips.set(record.segmentId, clip);
     this.durations.set(
       record.segmentId,
       clip ? clip.durationMs + silenceLike(clip, GAP_MS).durationMs : record.durationMs
     );
-    if (seg === this.segments[this.snapshot.segmentIndex]) {
-      this.update({ durationMs: this.durationOf(this.snapshot.segmentIndex) });
+    if (seg === this.segments[segmentIndex]) {
+      // The estimate gives way to the real length. The word stays, so the time has to change.
+      const atEnd = elapsedMs >= durationMs - 50;
+      const ms = atEnd ? this.durationOf(segmentIndex) : this.wordToMs(segmentIndex, wordIndex);
+      this.setPosition(segmentIndex, ms, wordIndex);
     } else {
       this.refresh();
     }
@@ -562,7 +670,7 @@ export class PaperPlayer {
 
   // ---- device voice --------------------------------------------------------------------------
 
-  private startSpeech(index: number, ms: number): void {
+  private startSpeech(index: number): void {
     this.mode = 'speech';
     this.audio.loop = false;
     this.audio.pause();
@@ -573,7 +681,8 @@ export class PaperPlayer {
       return;
     }
     const seg = this.segments[index];
-    this.chunks = chunkForSpeech(seg.spokenText, this.msToWord(index, ms));
+    this.heardWord = Math.max(0, this.snapshot.wordIndex);
+    this.chunks = chunkForSpeech(seg.spokenText, this.heardWord);
     this.chunkPos = 0;
     this.speakChunk();
     this.track();
@@ -593,6 +702,8 @@ export class PaperPlayer {
       this.chunkPos += 1;
       this.speakChunk();
     };
+    let startedAt = 0;
+    let reportsWords = false;
 
     const utt = new SpeechSynthesisUtterance(chunk.text);
     utt.lang = 'en-US';
@@ -604,20 +715,42 @@ export class PaperPlayer {
       ) || voices.find((v) => v.lang.startsWith('en'));
     if (voice) utt.voice = voice;
     utt.onstart = () => {
-      if (turn === this.turn) this.chunkStartedAt = performance.now();
+      if (turn !== this.turn) return;
+      this.chunkStartedAt = startedAt = performance.now();
+      this.heardWord = chunk.firstWord;
+      this.readSpeechPosition();
     };
     utt.onboundary = (e) => {
       if (turn !== this.turn || (e.name && e.name !== 'word')) return;
-      this.chunkWord = splitWords(chunk.text.slice(0, e.charIndex)).length;
+      this.hearsWords = reportsWords = true;
+      this.chunkWord = Math.min(chunk.wordCount - 1, wordAt(chunk.text, e.charIndex));
       this.chunkStartedAt = performance.now();
+      this.heardWord = chunk.firstWord + this.chunkWord;
+      this.readSpeechPosition();
     };
-    utt.onend = next;
+    utt.onend = () => {
+      if (turn === this.turn && startedAt) {
+        this.hearsWords = reportsWords;
+        this.speechRetries = 0;
+        if (!document.hidden) this.learnPace(chunk, performance.now() - startedAt);
+      }
+      next();
+    };
     utt.onerror = (e) => {
-      if (turn !== this.turn) return;
+      if (turn !== this.turn || this.chunks[this.chunkPos] !== chunk) return;
       if (e.error === 'not-allowed') {
         this.pause();
         this.update({ notice: 'Tap play to start the voice.' });
+        return;
       }
+      // Going on to the next sentence would skip words that were never heard.
+      const { segmentIndex, elapsedMs, wordIndex } = this.snapshot;
+      if (this.speechRetries++ < 1) {
+        this.start(segmentIndex, elapsedMs, wordIndex);
+        return;
+      }
+      this.pause();
+      this.update({ notice: 'The device voice stopped. Tap play to continue from here.' });
     };
     this.chunkWord = 0;
     this.chunkStartedAt = performance.now();
@@ -634,7 +767,18 @@ export class PaperPlayer {
   }
 
   private chunkMs(chunk: SpeechChunk): number {
-    return (chunk.wordCount * this.msPerWord(this.snapshot.segmentIndex)) / this.opts.rate;
+    return chunk.wordCount * this.spokenMsPerWord();
+  }
+
+  /** How long the device voice needs for a word at the chosen speed */
+  private spokenMsPerWord(): number {
+    return (this.msPerWord(this.snapshot.segmentIndex) * devicePace) / this.opts.rate;
+  }
+
+  private learnPace(chunk: SpeechChunk, tookMs: number): void {
+    if (chunk.wordCount < 5) return;
+    const pace = (devicePace * tookMs) / this.chunkMs(chunk);
+    devicePace = Math.min(3, Math.max(0.4, (devicePace + pace) / 2));
   }
 
   private stopSpeech(): void {
@@ -644,29 +788,35 @@ export class PaperPlayer {
 
   private readSpeechPosition(): void {
     const chunk = this.chunks[this.chunkPos];
-    if (!chunk) return;
+    if (this.mode !== 'speech' || !chunk) return;
     const index = this.snapshot.segmentIndex;
-    const perWord = this.msPerWord(index) / this.opts.rate;
-    const guessed = this.chunkWord + (performance.now() - this.chunkStartedAt) / perWord;
-    const word = chunk.firstWord + Math.min(chunk.wordCount - 0.01, guessed);
-    this.setPosition(index, word * this.msPerWord(index));
+    // A locked phone may have silenced the voice, so without news of it the place stays put.
+    const now = document.hidden ? this.hiddenAt : performance.now();
+    const within = Math.max(0, now - this.chunkStartedAt) / this.spokenMsPerWord();
+    // Where the voice reports its words, the place never runs ahead of it.
+    const guessed = this.chunkWord + (this.hearsWords ? Math.min(0.98, within) : within);
+    const word = chunk.firstWord + Math.min(chunk.wordCount - 0.02, guessed);
+    const whole = Math.floor(word);
+    this.setPosition(index, this.wordToMs(index, whole, word - whole), whole);
   }
 
   private handleVisibility(): void {
     if (document.hidden) {
       this.hiddenAt = performance.now();
+      this.readSpeechPosition();
+      if (this.mode === 'speech') this.heardWord = Math.max(0, this.snapshot.wordIndex);
       return;
     }
     if (!this.snapshot.isPlaying) return;
     if (this.mode === 'part') this.handleTime();
     if (this.mode === 'speech' && this.hiddenAt) {
-      // Phones silence the device voice while locked. Read the interrupted sentence again.
+      // Phones silence the device voice while locked. Carry on from the last word it is known to have said.
       const chunk = this.chunks[this.chunkPos];
       const stalled =
         chunk && performance.now() - this.chunkStartedAt > this.chunkMs(chunk) + 1500;
       if (stalled || !window.speechSynthesis.speaking) {
         const index = this.snapshot.segmentIndex;
-        this.start(index, this.wordToMs(index, chunk?.firstWord ?? 0));
+        this.start(index, this.wordToMs(index, this.heardWord), this.heardWord);
       }
     }
     this.track();
@@ -688,15 +838,23 @@ export class PaperPlayer {
 
   private msPerWord(index: number): number {
     const words = splitWords(this.segments[index]?.spokenText ?? '').length;
-    return this.durationOf(index) / Math.max(1, words);
+    return Math.max(1000, this.durationOf(index)) / Math.max(1, words);
   }
 
-  private wordToMs(index: number, word: number): number {
+  /** A paper left at its very last word was heard to the end. */
+  private placeToMs(index: number, word: number): number {
+    const isEnd = index === this.segments.length - 1 && word > 0 && word === this.clampWord(index, Infinity);
+    return isEnd ? this.durationOf(index) : this.wordToMs(index, word);
+  }
+
+  /** The time at which a word is said, or the given part of the way through it. */
+  private wordToMs(index: number, word: number, part = 0): number {
+    if (word <= 0 && !part) return 0;
     const seg = this.segments[index];
     const timing = seg && this.records.get(seg.id)?.wordTimings?.[word];
-    if (timing) return timing.startMs;
+    if (timing) return timing.startMs + part * Math.max(0, timing.endMs - timing.startMs);
     // Land just inside the word, so converting back gives the same word.
-    return word <= 0 ? 0 : (word + 0.01) * this.msPerWord(index);
+    return (word + Math.max(0.01, part)) * this.msPerWord(index);
   }
 
   private msToWord(index: number, ms: number): number {
@@ -709,14 +867,23 @@ export class PaperPlayer {
     );
   }
 
-  private setPosition(index: number, ms: number): void {
+  private clampWord(index: number, word: number): number {
+    return Math.max(0, Math.min(word, splitWords(this.segments[index]?.spokenText ?? '').length - 1));
+  }
+
+  /** `word` is given where it is known, because a time can only stand for it approximately. */
+  private setPosition(index: number, ms: number, word?: number): void {
     const changed = index !== this.snapshot.segmentIndex;
+    if (changed && this.snapshot.leftAt && index === this.snapshot.segmentIndex + 1) {
+      this.passagesSinceJump += 1;
+      if (this.passagesSinceJump >= STAYS_AFTER_PASSAGES) this.forgetJump();
+    }
     this.update({
       segmentIndex: index,
       segmentId: this.segments[index]?.id ?? '',
       elapsedMs: ms,
       durationMs: this.durationOf(index),
-      wordIndex: this.msToWord(index, ms),
+      wordIndex: word ?? this.msToWord(index, ms),
     });
     if (changed) this.opts.onSegmentChange?.(index);
   }

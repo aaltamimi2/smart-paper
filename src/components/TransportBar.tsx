@@ -27,12 +27,12 @@ export function TransportBar({
   onOpenSettings,
 }: TransportBarProps) {
   const barRef = useRef<HTMLDivElement | null>(null);
-  const { segmentIndex, isPlaying, isBuffering, source, notice } = usePlaybackPosition(player);
+  const { segmentIndex, isPlaying, isBuffering, source, notice, leftAt } = usePlaybackPosition(player);
   const [tipDismissed, setTipDismissed] = useState(
     () => localStorage.getItem(LOCK_TIP_KEY) === '1'
   );
   const isTouch = useMemo(() => window.matchMedia('(pointer: coarse)').matches, []);
-  const showLockTip = !notice && !tipDismissed && isTouch && source === 'browser' && isPlaying;
+  const showLockTip = !notice && !leftAt && !tipDismissed && isTouch && source === 'browser' && isPlaying;
 
   // Views read this to keep their last lines clear of the bar.
   useLayoutEffect(() => {
@@ -94,6 +94,23 @@ export function TransportBar({
             className="btn btn-ghost btn-icon"
             onClick={notice ? player.dismissNotice : dismissTip}
             aria-label="Dismiss message"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
+      {leftAt && !notice && (
+        <div className="transport-notice" role="status">
+          <span>You jumped away.</span>
+          <button type="button" className="btn btn-sm" onClick={player.goBack}>
+            Back to where I was
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            onClick={player.forgetJump}
+            aria-label="Stay here"
           >
             <X size={16} />
           </button>

@@ -23,13 +23,12 @@ export function ReaderView({ paper, pictures, player, look }: ReaderViewProps) {
   const { segmentIndex } = useCurrentWord(player);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
-  const { away, returnToVoice, resume, follow } = useFollowScroll(scrollRef, paper.id);
+  const { away, returnToVoice, voiceJumped, resume, follow } = useFollowScroll(scrollRef, player);
 
   const playFrom = useCallback(
-    (index: number, word: number) => {
+    (index: number, word: number, end: number) => {
       // Must stay inside the tap: phones only let sound start from one
-      player.seekToWord(index, word);
-      player.play();
+      player.playFrom(index, word, end);
       resume();
     },
     [player, resume]
@@ -40,8 +39,8 @@ export function ReaderView({ paper, pictures, player, look }: ReaderViewProps) {
   useLayoutEffect(() => {
     const jumped = segmentIndex !== lastIndex.current && segmentIndex !== lastIndex.current + 1;
     lastIndex.current = segmentIndex;
-    if (jumped) returnToVoice();
-  }, [returnToVoice, segmentIndex]);
+    if (jumped) voiceJumped();
+  }, [segmentIndex, voiceJumped]);
 
   return (
     <div className="rd-frame" data-theme={look.theme} style={{ '--rd-size': `${look.size}px` } as React.CSSProperties}>
@@ -121,7 +120,8 @@ interface BlockProps {
   /** Stands where the picture belongs while there is none */
   missing?: ReactNode;
   player: PaperPlayer;
-  onPlayFrom: (index: number, word: number) => void;
+  /** Plays the words from `word` up to `end`, and on from there */
+  onPlayFrom: (index: number, word: number, end: number) => void;
   onZoom: (image: { src: string; alt: string }) => void;
   onMove: (spoken: HTMLElement, block?: HTMLElement | null) => void;
 }
@@ -142,14 +142,14 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
 
   if (block.kind === 'paragraph') {
     const cls = `rd-p${block.isAbstract ? ' rd-abstract' : ''}${block.isFootnote ? ' rd-footnote' : ''}${block.continues ? ' rd-continues' : ''}`;
-    return <p className={cls}>{block.segments.map((s) => run(s, s.segment.displayText))}</p>;
+    return <p className={cls} data-block={block.key}>{block.segments.map((s) => run(s, s.segment.displayText))}</p>;
   }
   if (block.kind === 'heading') {
-    if (block.isTitle) return <h1 className="rd-title">{run(block.placed, block.placed.segment.displayText)}</h1>;
+    if (block.isTitle) return <h1 className="rd-title" data-block={block.key}>{run(block.placed, block.placed.segment.displayText)}</h1>;
     const Tag = (['h2', 'h3', 'h4'] as const)[block.level - 1];
     const isAbstract = /^abstract$/i.test(block.placed.segment.displayText.trim());
     return (
-      <Tag className={`rd-h rd-h${block.level}${isAbstract ? ' rd-abstract-title' : ''}`} data-segment={block.placed.index}>
+      <Tag className={`rd-h rd-h${block.level}${isAbstract ? ' rd-abstract-title' : ''}`} data-segment={block.placed.index} data-block={block.key}>
         {run(block.placed, block.placed.segment.displayText)}
       </Tag>
     );
@@ -159,18 +159,18 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
     const html = { __html: textHtml(text) };
     if (kind === 'heading') {
       const isAbstract = /^abstract$/i.test(text.trim());
-      return <h2 className={`rd-h rd-h1${isAbstract ? ' rd-abstract-title' : ''}`} dangerouslySetInnerHTML={html} />;
+      return <h2 className={`rd-h rd-h1${isAbstract ? ' rd-abstract-title' : ''}`} data-block={block.key} dangerouslySetInnerHTML={html} />;
     }
-    return <p className={`rd-p rd-${kind}`} dangerouslySetInnerHTML={html} />;
+    return <p className={`rd-p rd-${kind}`} data-block={block.key} dangerouslySetInnerHTML={html} />;
   }
   if (block.kind === 'equation') {
-    return <Equation placed={block.placed} {...{ active, image, missing, player, onPlayFrom, onMove }} />;
+    return <Equation blockKey={block.key} placed={block.placed} {...{ active, image, missing, player, onPlayFrom, onMove }} />;
   }
 
   const { segment, index } = block.placed;
   const label = segment.figureLabel || (block.kind === 'table' ? 'Table' : 'Figure');
   return (
-    <figure className={`rd-figure rd-${block.kind}${active === index ? ' is-active' : ''}`} data-segment={index}>
+    <figure className={`rd-figure rd-${block.kind}${active === index ? ' is-active' : ''}`} data-segment={index} data-block={block.key}>
       {image && (
         <Picture image={image} alt={label}>
           {(img) => (
@@ -239,7 +239,10 @@ function Run({ text, placed, isActive, player, onPlayFrom, onMove }: RunProps) {
     if (window.getSelection()?.isCollapsed === false) return;
     const first = Number((e.target as Element).closest<HTMLElement>('[data-s]')?.dataset.s ?? 0);
     const { tokenOf, isReading } = mapSpokenToDisplay(spokenWords(segment.spokenText), tokens);
-    onPlayFrom(index, isReading || isBodyText(segment) ? Math.max(0, tokenOf.findIndex((t) => t >= first)) : 0);
+    if (!isReading && !isBodyText(segment)) return onPlayFrom(index, 0, Infinity);
+    const next = tokens.findIndex((t, i) => i > first && t.startsSentence);
+    const end = next < 0 ? -1 : tokenOf.findIndex((t) => t >= next);
+    onPlayFrom(index, Math.max(0, tokenOf.findIndex((t) => t >= first)), end < 0 ? Infinity : end);
   };
 
   return (
@@ -285,9 +288,9 @@ function Highlight(props: {
   return null;
 }
 
-type EquationProps = Omit<BlockProps, 'block' | 'onZoom'> & { placed: PlacedSegment };
+type EquationProps = Omit<BlockProps, 'block' | 'onZoom'> & { placed: PlacedSegment; blockKey: string };
 
-function Equation({ placed, active, image, missing, player, onPlayFrom, onMove }: EquationProps) {
+function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom, onMove }: EquationProps) {
   const { segment, index } = placed;
   const ref = useRef<HTMLDivElement | null>(null);
   const isActive = active === index;
@@ -298,7 +301,7 @@ function Equation({ placed, active, image, missing, player, onPlayFrom, onMove }
   }, [isActive, onMove]);
 
   return (
-    <div ref={ref} className={`rd-equation${isActive ? ' is-active' : ''}`} data-segment={index} onClick={() => onPlayFrom(index, 0)}>
+    <div ref={ref} className={`rd-equation${isActive ? ' is-active' : ''}`} data-segment={index} data-block={blockKey} onClick={() => onPlayFrom(index, 0, Infinity)}>
       <div className="rd-math">
         {segment.latex ? (
           <EquationTex segment={segment} index={index} isActive={isActive} player={player} />

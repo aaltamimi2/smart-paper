@@ -45,7 +45,7 @@ class FilmClock {
     private audio: Map<string, PaperAudioRecord>,
     first: number
   ) {
-    this.snapshot = { segmentIndex: first, segmentId: '', wordIndex: 0, elapsedMs: 0, durationMs: 0, isPlaying: true, isBuffering: false, source: 'recorded', notice: null };
+    this.snapshot = { segmentIndex: first, segmentId: '', wordIndex: 0, elapsedMs: 0, durationMs: 0, isPlaying: true, isBuffering: false, source: 'recorded', notice: null, page: null, leftAt: null };
   }
 
   show(segmentIndex: number, elapsedMs: number, durationMs: number): void {

@@ -38,7 +38,7 @@ export function VideoView({ paper, pictures, player, look, subtitles, panelOpen 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [camera] = useState(createGlide);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
-  const { away, returnToVoice, resume, follow } = useFollowScroll(scrollRef, paper.id, camera);
+  const { away, returnToVoice, voiceJumped, resume, follow } = useFollowScroll(scrollRef, player, camera);
   const { markerRef, mark } = useMarker(scrollRef);
   useControls(rootRef, player);
 
@@ -50,10 +50,9 @@ export function VideoView({ paper, pictures, player, look, subtitles, panelOpen 
     [follow, mark]
   );
   const playFrom = useCallback(
-    (index: number, word: number) => {
+    (index: number, word: number, end: number) => {
       // Must stay inside the tap: phones only let sound start from one
-      player.seekToWord(index, word);
-      player.play();
+      player.playFrom(index, word, end);
       resume();
     },
     [player, resume]
@@ -64,8 +63,8 @@ export function VideoView({ paper, pictures, player, look, subtitles, panelOpen 
   useLayoutEffect(() => {
     const jumped = segmentIndex !== lastIndex.current && segmentIndex !== lastIndex.current + 1;
     lastIndex.current = segmentIndex;
-    if (jumped) returnToVoice();
-  }, [returnToVoice, segmentIndex]);
+    if (jumped) voiceJumped();
+  }, [segmentIndex, voiceJumped]);
 
   // The figure beside the text, unless it can be seen in the text itself
   const beside = useMemo(() => figuresBeside(paper), [paper]);
@@ -77,7 +76,7 @@ export function VideoView({ paper, pictures, player, look, subtitles, panelOpen 
 
   // On a phone the figure takes the upper part of the screen, and the contents the lower half
   useEffect(() => {
-    if (!away) returnToVoice();
+    if (!away && !player.getSnapshot().page) returnToVoice();
     // Only when one of them comes or goes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(figure), panelOpen]);

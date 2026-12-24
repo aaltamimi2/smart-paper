@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS papers (
   figure_interludes INTEGER NOT NULL DEFAULT 0,
   estimated_duration_ms INTEGER NOT NULL DEFAULT 0,
   progress_segment_index INTEGER NOT NULL DEFAULT 0,
+  -- The exact place: {segmentIndex, word, at, page?}. store.js adds this column to older databases.
+  position_json TEXT,
   shelf TEXT,
   rating REAL,
   started_on TEXT,

@@ -16,6 +16,7 @@ const VALID_MATH_MODES = new Set(['professor', 'guided', 'strict']);
 const VALID_ASSET_KINDS = new Set(['page', 'figure', 'table']);
 const VALID_IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 const VALID_AUDIO_MIMES = new Set(['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/ogg']);
+const DAY_MS = 86_400_000;
 const DAY_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const SAFE_ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 
@@ -104,6 +105,39 @@ function createBlobBackend(env) {
   };
 }
 
+/** The reader's place as sent by the app, or null when there is none. */
+function cleanPosition(input) {
+  const { segmentIndex, word, at, page } = input && typeof input === 'object' ? input : {};
+  if (![segmentIndex, word, at].every((n) => Number.isInteger(n) && n >= 0)) return null;
+  const position = {
+    segmentIndex: Math.min(10_000, segmentIndex),
+    word: Math.min(100_000, word),
+    // A device whose clock is far ahead must not block the places that come after
+    at: Math.min(at, Date.now() + DAY_MS),
+  };
+  if (page && typeof page.block === 'string' && page.block.length <= 128 && Number.isFinite(page.offset)) {
+    position.page = { block: page.block, offset: page.offset };
+  }
+  return position;
+}
+
+/** Runs a query that uses papers.position_json, adding the column first where a database lacks it. */
+export async function withPositionColumn(db, query) {
+  try {
+    return await query();
+  } catch (err) {
+    if (!/no such column: *(?:papers\.)?position_json/i.test(String(err?.message))) throw err;
+  }
+  await db
+    .prepare('ALTER TABLE papers ADD COLUMN position_json TEXT')
+    .run()
+    .catch((err) => {
+      // Another request may have added it in the meantime
+      if (!/duplicate column/i.test(String(err?.message))) throw err;
+    });
+  return query();
+}
+
 function sanitizeId(value, label) {
   const s = String(value || '').trim();
   if (!SAFE_ID_RE.test(s)) {
@@ -115,8 +149,8 @@ function sanitizeId(value, label) {
 // Everything about a paper except its text, which can be megabytes. `rev` says when the text was saved,
 // so that a device can tell whether the copy it keeps is current.
 const SUMMARY_COLUMNS = `id, owner_id, title, authors, venue, abstract, source_type, source_ref, page_count, status,
-  math_mode, figure_interludes, estimated_duration_ms, progress_segment_index, shelf, rating, started_on,
-  finished_on, tags_json, created_at, updated_at, json_extract(body_json, '$.rev') AS rev`;
+  math_mode, figure_interludes, estimated_duration_ms, progress_segment_index, position_json, shelf, rating,
+  started_on, finished_on, tags_json, created_at, updated_at, json_extract(body_json, '$.rev') AS rev`;
 
 function paperSummary(row) {
   const paper = {
@@ -138,6 +172,8 @@ function paperSummary(row) {
     updatedAt: Number(row.updated_at) || 0,
     textRev: Number(row.rev) || 0,
   };
+  const position = cleanPosition(safeJsonParse(row.position_json, null));
+  if (position) paper.position = position;
   if (row.shelf) paper.shelf = row.shelf;
   if (row.rating !== null && row.rating !== undefined) paper.rating = Number(row.rating);
   if (row.started_on) paper.startedOn = row.started_on;
@@ -203,10 +239,12 @@ export function createCloudflareStore(env) {
 
     /** The library without the papers' texts: one D1 query and no KV reads. */
     async listPaperSummaries(ownerId) {
-      const { results } = await db
-        .prepare(`SELECT ${SUMMARY_COLUMNS} FROM papers WHERE owner_id = ? ORDER BY updated_at DESC, created_at DESC`)
-        .bind(ownerId)
-        .all();
+      const { results } = await withPositionColumn(db, () =>
+        db
+          .prepare(`SELECT ${SUMMARY_COLUMNS} FROM papers WHERE owner_id = ? ORDER BY updated_at DESC, created_at DESC`)
+          .bind(ownerId)
+          .all()
+      );
       return (results || []).map(paperSummary);
     },
 
@@ -320,7 +358,6 @@ export function createCloudflareStore(env) {
             math_mode = excluded.math_mode,
             figure_interludes = excluded.figure_interludes,
             estimated_duration_ms = excluded.estimated_duration_ms,
-            progress_segment_index = excluded.progress_segment_index,
             shelf = excluded.shelf,
             rating = excluded.rating,
             started_on = excluded.started_on,
@@ -357,23 +394,36 @@ export function createCloudflareStore(env) {
         )
         .run();
 
-      const row = await db.prepare(`SELECT ${SUMMARY_COLUMNS} FROM papers WHERE id = ?`).bind(id).first();
+      const row = await withPositionColumn(db, () =>
+        db.prepare(`SELECT ${SUMMARY_COLUMNS} FROM papers WHERE id = ?`).bind(id).first()
+      );
       const { rev: _rev, ...text } = bodyPayload;
       return { ...paperSummary(row), ...text };
     },
 
-    async updatePaperProgress(ownerId, paperId, progressSegmentIndex, previousUpdatedAt = 0) {
+    /**
+     * Keeps the reader's place. One that is older than the saved one is ignored, so a device that was
+     * offline can't undo what was read elsewhere since.
+     */
+    async updatePaperProgress(ownerId, paperId, input) {
       sanitizeId(paperId, 'paper ID');
       await requirePaperOwner(ownerId, paperId);
-      const nextIdx = Math.min(10_000, Math.max(0, Math.round(Number(progressSegmentIndex) || 0)));
-      const nextUpdated = Math.max(Date.now(), Math.round(Number(previousUpdatedAt) || 0));
-      await db
-        .prepare(
-          'UPDATE papers SET progress_segment_index = ?, updated_at = MAX(updated_at, ?) WHERE id = ? AND owner_id = ?'
-        )
-        .bind(nextIdx, nextUpdated, paperId, ownerId)
-        .run();
-      return { progressSegmentIndex: nextIdx, updatedAt: nextUpdated };
+      // Pages opened before the exact place was kept send only the segment
+      const position = cleanPosition(input?.position) ?? {
+        segmentIndex: Math.min(10_000, Math.max(0, Math.round(Number(input?.progressSegmentIndex) || 0))),
+        word: 0,
+        at: Date.now(),
+      };
+      await withPositionColumn(db, () =>
+        db
+          .prepare(
+            `UPDATE papers SET progress_segment_index = ?, position_json = ?, updated_at = MAX(updated_at, ?)
+             WHERE id = ? AND owner_id = ? AND COALESCE(json_extract(position_json, '$.at'), 0) <= ?`
+          )
+          .bind(position.segmentIndex, JSON.stringify(position), Date.now(), paperId, ownerId, position.at)
+          .run()
+      );
+      return { saved: true };
     },
 
     async updatePaperReading(ownerId, paperId, patch) {
