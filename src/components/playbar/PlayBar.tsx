@@ -51,13 +51,19 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
   const chatButton = useRef<HTMLButtonElement | null>(null);
   const openChat = (open: boolean) => {
     if (!open) door.close();
-    else if (door.margin) door.openAt(news ?? { segmentIndex: passageInView(player) });
+    else if (door.isOnPage) door.openAt(news ?? { segmentIndex: passageInView(player) });
     else door.open();
     if (!open) chatButton.current?.focus({ preventScroll: true });
   };
   useEffect(() => {
     if (chatOpen) setNews(null);
   }, [chatOpen]);
+  // Opened in the Video view, it goes on at the passage that the page shows
+  const needsTopic = chatOpen && door.isOnPage && !door.topic;
+  const { openAt } = door;
+  useEffect(() => {
+    if (needsTopic) openAt({ segmentIndex: passageInView(player) });
+  }, [needsTopic, openAt, player]);
 
   const section = paper.segments[segmentIndex]?.chapterTitle || paper.title;
   const voice = source === 'browser' ? 'Device voice' : paper.isSample ? 'Sample voice' : 'Studio voice';
@@ -65,7 +71,7 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
 
   return (
     <div ref={areaRef} className="pb-area">
-      <div ref={barRef} className="transport-bar" role="group" aria-label="Playback" data-chat={(chatOpen && !door.margin) || undefined}>
+      <div ref={barRef} className="transport-bar" role="group" aria-label="Playback" data-chat={(chatOpen && !door.isOnPage) || undefined}>
         <ChatPanel
           key={paper.id}
           {...chat}

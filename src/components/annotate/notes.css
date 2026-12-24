@@ -41,7 +41,8 @@
   margin: 0.7em 0 1em;
 }
 /* A note between two paragraphs doesn't make the second one a first one */
-.rd-p + .rd-notes + .rd-p:not(.rd-continues, .rd-reference, .rd-footnote) {
+.rd-p + .rd-notes + .rd-p:not(.rd-continues, .rd-reference, .rd-footnote),
+.rd-p + .rd-notes + .rd-notes + .rd-p:not(.rd-continues, .rd-reference, .rd-footnote) {
   text-indent: 1.5em;
 }
 .rd-note {

@@ -11,11 +11,13 @@ export interface ChatDoor {
   isOpen: boolean;
   /** Words the next question is about */
   quote: AskedQuote | null;
-  /** What the open chat is about, where it stands in the margin beside that place */
+  /** What the open chat is about, where it stands on the page beside that place */
   topic: AskedTopic | null;
-  /** Where the chat goes in the page's margin. Null where there is none, and then the play bar holds it. */
-  margin: HTMLElement | null;
-  setMargin: (place: HTMLElement | null) => void;
+  /** Whether the page holds the chat, in its margin or under the paragraph. Otherwise the play bar does. */
+  isOnPage: boolean;
+  /** Where on the page the chat goes, once that is there */
+  place: HTMLElement | null;
+  setPlace: (isOnPage: boolean, place: HTMLElement | null) => void;
   /** With a quote, the next question is about it */
   open: (quote?: AskedQuote) => void;
   /** Opens what was asked about a place, to read it or to ask more */
@@ -29,7 +31,8 @@ export function useChatDoor(paperId: string | undefined): ChatDoor {
   const [isOpen, setOpen] = useState(false);
   const [quote, setQuote] = useState<AskedQuote | null>(null);
   const [topic, setTopic] = useState<AskedTopic | null>(null);
-  const [margin, setMargin] = useState<HTMLElement | null>(null);
+  const [{ isOnPage, place }, putPlace] = useState<Pick<ChatDoor, 'isOnPage' | 'place'>>({ isOnPage: false, place: null });
+  const setPlace = useCallback((isOnPage: boolean, place: HTMLElement | null) => putPlace({ isOnPage, place }), []);
   useEffect(() => {
     setQuote(null);
     setTopic(null);
@@ -48,7 +51,7 @@ export function useChatDoor(paperId: string | undefined): ChatDoor {
   const close = useCallback(() => setOpen(false), []);
   const dropQuote = useCallback(() => setQuote(null), []);
   return useMemo(
-    () => ({ isOpen, quote, topic, margin, setMargin, open, openAt, close, dropQuote }),
-    [close, dropQuote, isOpen, margin, open, openAt, quote, topic]
+    () => ({ isOpen, quote, topic, isOnPage, place, setPlace, open, openAt, close, dropQuote }),
+    [close, dropQuote, isOnPage, isOpen, open, openAt, place, quote, setPlace, topic]
   );
 }
