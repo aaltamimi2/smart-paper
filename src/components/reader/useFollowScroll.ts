@@ -8,6 +8,8 @@ import { BAR_RESIZED } from '../playbar/useBarHeight';
 // Both are shares of the room that the play bar leaves free.
 const BOTTOM = 0.72;
 const REST = 0.2;
+// Readers look here, rather than at the very top of the page
+const EYES = 0.3;
 // The floating buttons cover the top of the page (--rd-bar)
 const BAR = 64;
 
@@ -56,11 +58,11 @@ const pageTurner: Camera = {
   },
 };
 
-/** What is at the top of the view: the last block that starts above it, and how far down that block. */
-function readPlace(box: HTMLElement): PagePlace | null {
+/** What is at the top of the view, or lower down: the last block that starts above it, and how far down that block. */
+function readPlace(box: HTMLElement, down = 0): PagePlace | null {
   const blocks = box.querySelectorAll<HTMLElement>('[data-block]');
   if (!blocks.length) return null;
-  const top = box.getBoundingClientRect().top + BAR;
+  const top = box.getBoundingClientRect().top + BAR + down;
   let low = 0;
   let high = blocks.length - 1;
   while (low < high) {
@@ -115,12 +117,21 @@ export function useFollowScroll(
 
   const updateAway = useCallback(() => {
     const box = scroller.current;
+    if (following.current || !box) {
+      setAway(null);
+      player.sees(null);
+      return;
+    }
     const line = spoken.current?.line;
-    if (following.current || !box || !line?.isConnected) return setAway(null);
+    // In a paper that hasn't been played there is no word yet, but still a passage where the voice would start
+    const voice = line?.isConnected ? line : box.querySelector(`[data-segment="${player.getSnapshot().segmentIndex}"]`);
     const view = box.getBoundingClientRect();
-    const at = line.getBoundingClientRect();
-    setAway(at.bottom < view.top + BAR ? 'above' : at.top > view.bottom ? 'below' : null);
-  }, [scroller]);
+    const at = voice?.getBoundingClientRect();
+    const now = !at ? null : at.bottom < view.top + BAR ? 'above' : at.top > view.bottom ? 'below' : null;
+    setAway(voice === line ? now : null);
+    player.sees(now && readPlace(box, freeView(box).height * EYES));
+  }, [player, scroller]);
+  useEffect(() => () => player.sees(null), [player]);
 
   const follow = useCallback(
     (line: HTMLElement, block?: HTMLElement | null) => {
@@ -135,8 +146,8 @@ export function useFollowScroll(
     following.current = true;
     held.current = null;
     player.lookAt(null);
-    setAway(null);
-  }, [player]);
+    updateAway();
+  }, [player, updateAway]);
 
   const returnToVoice = useCallback(() => {
     resume();
@@ -177,10 +188,10 @@ export function useFollowScroll(
       // Someone who scrolled in the meantime stays where they are
       if (following.current || !isRestored.current) return;
       following.current = true;
-      setAway(null);
+      updateAway();
       place(false);
     };
-  }, [camera, place]);
+  }, [camera, place, updateAway]);
 
   useEffect(() => {
     const box = scroller.current;

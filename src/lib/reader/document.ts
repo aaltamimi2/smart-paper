@@ -63,9 +63,13 @@ export function buildReaderBlocks(paper: PaperDocument): ReaderBlock[] {
   return blocks;
 }
 
+const blocksOf = new WeakMap<PaperDocument, ReaderBlock[]>();
+
 /** The passage at a place on the page: what is read aloud there, or else what comes after it. */
 export function passageAt(paper: PaperDocument, page: PagePlace): number | null {
-  const blocks = buildReaderBlocks(paper);
+  // Asked for again and again while the page scrolls
+  const blocks = blocksOf.get(paper) ?? buildReaderBlocks(paper);
+  blocksOf.set(paper, blocks);
   let at = blocks.findIndex((b) => b.key === page.block);
   if (at === -1) return null;
   // Between two blocks, the lower one is at the top of the view

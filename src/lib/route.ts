@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Shelf } from '../types/paper';
 
 /** Screens live in the URL hash, so the phone's back gesture moves between them. */
@@ -71,11 +71,35 @@ function depth(): number {
   return Number(history.state?.depth) || 0;
 }
 
+/** Says how the screen looks. Asked for when the reader goes on to another one. */
+let lookNow: (() => unknown) | null = null;
+
+/**
+ * How the screen looked when the reader went on from it, or null. It is kept with this page of the browser's
+ * history, so that going back finds it, also after a reload.
+ */
+export function useLeftView<T>(look: () => T): T | null {
+  const [left] = useState<T | null>(() => history.state?.view ?? null);
+  const latest = useRef(look);
+  latest.current = look;
+  useEffect(() => {
+    const give = () => latest.current();
+    lookNow = give;
+    return () => {
+      if (lookNow === give) lookNow = null;
+    };
+  }, []);
+  return left;
+}
+
 export function go(route: Route, options: { replace?: boolean } = {}): void {
   const hash = routeHash(route);
   if (hash === (location.hash || '#/')) return;
   if (options.replace) history.replaceState({ depth: depth() }, '', hash);
-  else history.pushState({ depth: depth() + 1 }, '', hash);
+  else {
+    if (lookNow) history.replaceState({ ...history.state, view: lookNow() }, '');
+    history.pushState({ depth: depth() + 1 }, '', hash);
+  }
   window.dispatchEvent(new Event(CHANGE));
   window.scrollTo(0, 0);
 }
