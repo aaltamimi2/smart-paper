@@ -1236,6 +1236,9 @@ export function App() {
               isAdding ||
               adding.some((p) => !p.failed) ||
               Boolean(annotations.recording) ||
+              call.active ||
+              // The AI is still checking something from a call
+              notebook.calls.some((c) => c.findings.some((f) => f.status === 'working')) ||
               Boolean(player?.getSnapshot().isPlaying) ||
               // Still on its way to the library
               Boolean(user && activePaper && !activePaper.isSample && !papers.some((p) => p.id === activePaper.id))
