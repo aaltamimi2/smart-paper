@@ -37,10 +37,12 @@ export function ProjectPage(props: ComponentProps<typeof LazyProjectPage>) {
 /** What turns a PDF or a Word file into a paper, with PDF.js */
 export const importTools = later(() => import('./lib/importTools'));
 
-// A page opened at a paper or a project needs its part right away, not once the library has arrived.
-const { screen } = parseRoute(location.hash);
-if (screen === 'read') reading().catch(() => {});
-if (screen === 'project') project().catch(() => {});
+/** Call before the first render. A page opened at a paper or a project needs its part before the library has arrived. */
+export function fetchFirstPart(): void {
+  const { screen } = parseRoute(location.hash);
+  if (screen === 'read') reading().catch(() => {});
+  if (screen === 'project') project().catch(() => {});
+}
 
 let fetching = false;
 

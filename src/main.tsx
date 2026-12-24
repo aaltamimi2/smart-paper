@@ -5,8 +5,10 @@ import './styles/site.css';
 import './styles/homeScreen.css';
 import App from './App';
 import { openLastScreen } from './lib/homeScreen';
+import { fetchFirstPart } from './parts';
 
 openLastScreen();
+fetchFirstPart();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
