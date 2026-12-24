@@ -174,6 +174,24 @@ test('in a public repository, the reader’s own Word documents and what was sai
   assert.ok(JSON.stringify(folderOf({ ...notebook, paperIds: ['p1'] }, papers, true)).includes('across'));
 });
 
+test('what the AI labs wrote about a paper stays out of a public repository, and the reader’s answers to it too', () => {
+  const note = (id, extra) => ({ id, paperId: 'p1', quote: `${id} quote`, note: `${id} text`, place: { from: [0, 0], to: [0, 1] }, createdAt: AT, updatedAt: AT, ...extra });
+  const notebook = saved({
+    notes: [
+      note('mine'),
+      note('lab-answer', { by: 'ai', lab: 'dft', replyTo: 'mine' }),
+      note('lab-note', { by: 'ai', lab: 'vanlehn' }),
+      note('my-answer', { replyTo: 'lab-note' }),
+    ],
+  });
+  const text = JSON.stringify(folderOf(notebook, PAPERS, true));
+  assert.ok(text.includes('mine text'));
+  for (const held of ['lab-answer', 'lab-note', 'my-answer', 'Van Lehn', 'DFT lab']) assert.ok(!text.includes(held), held);
+
+  const all = JSON.stringify(folderOf(notebook));
+  for (const kept of ['lab-answer', 'lab-note', 'my-answer', 'Van Lehn lab', 'DFT lab']) assert.ok(all.includes(kept), kept);
+});
+
 test('PDFs stay out of git, and the script beside the notes downloads them', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fetch-pdfs-'));
   const seen = [];

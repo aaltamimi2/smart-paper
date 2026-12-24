@@ -2,6 +2,8 @@
 // Keeps lightweight structured metadata in D1 and binary images/audio + large paper bodies in KV,
 // eliminating Firestore's 1 MiB document cap and 4 KiB read-unit metering.
 
+import { isLab } from '../src/lib/readers/roster.ts';
+
 const D1_BODY_THRESHOLD_BYTES = 450_000;
 const MAX_PAPER_BODY_BYTES = 20 * 1024 * 1024;
 const MAX_ASSET_BYTES = 20 * 1024 * 1024;
@@ -190,10 +192,12 @@ function cleanProjectName(value) {
 
 /** How a note came to be, for one that wasn't typed. Null for one that was. */
 function cleanNoteOrigin(input) {
-  const { via, by, said, callId, sources } = input ?? {};
+  const { via, by, lab, replyTo, said, callId, sources } = input ?? {};
   const origin = {
     ...(via === 'voice' || via === 'call' ? { via } : {}),
     ...(by === 'ai' ? { by } : {}),
+    ...(by === 'ai' && isLab(lab) ? { lab } : {}),
+    ...(typeof replyTo === 'string' && SAFE_ID_RE.test(replyTo) ? { replyTo } : {}),
     ...(typeof said === 'string' && said.trim() ? { said: said.trim().slice(0, MAX_NOTE) } : {}),
     ...(typeof callId === 'string' && SAFE_ID_RE.test(callId) ? { callId } : {}),
     ...(Array.isArray(sources) && sources.length ? { sources: sources.slice(0, MAX_NOTE_SOURCES) } : {}),
@@ -216,6 +220,8 @@ function readNote(row) {
     updatedAt: Number(row.updated_at) || 0,
   };
 }
+
+const readLab = (row) => ({ lab: row.lab, readAt: Number(row.read_at) || 0, heardAt: Number(row.heard_at) || 0 });
 
 function readExchange(row) {
   return {
@@ -705,6 +711,7 @@ export function createCloudflareStore(env) {
         db.prepare('DELETE FROM preview_tokens WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM project_papers WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM paper_notes WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
+        db.prepare('DELETE FROM paper_labs WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM exchanges WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM calls WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM paper_files WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
@@ -1244,7 +1251,7 @@ export function createCloudflareStore(env) {
 
     async getPaperNotebook(ownerId, paperId) {
       await requirePaperOwner(ownerId, sanitizeId(paperId, 'paper ID'));
-      const [notes, exchanges, calls] = await Promise.all([
+      const [notes, exchanges, calls, labs] = await Promise.all([
         db
           .prepare('SELECT * FROM paper_notes WHERE owner_id = ? AND paper_id = ? ORDER BY created_at')
           .bind(ownerId, paperId)
@@ -1254,8 +1261,67 @@ export function createCloudflareStore(env) {
           .prepare('SELECT * FROM calls WHERE owner_id = ? AND paper_id = ? ORDER BY started_at')
           .bind(ownerId, paperId)
           .all(),
+        this.listLabs(ownerId, paperId),
       ]);
-      return { notes: (notes.results || []).map(readNote), exchanges, calls: (calls.results || []).map(readCall) };
+      return { notes: (notes.results || []).map(readNote), exchanges, calls: (calls.results || []).map(readCall), labs };
+    },
+
+    /** How far the AI labs are with a paper. */
+    async listLabs(ownerId, paperId) {
+      const { results } = await db
+        .prepare('SELECT * FROM paper_labs WHERE owner_id = ? AND paper_id = ?')
+        .bind(ownerId, paperId)
+        .all();
+      return (results || []).map(readLab);
+    },
+
+    /** Gives a lab its turn on a paper of the owner's. Null while another request, as from a second device, has it. */
+    async beginLabTurn(ownerId, paperId, lab, longest) {
+      const now = Date.now();
+      const row = await db
+        .prepare(
+          `INSERT INTO paper_labs (paper_id, lab, owner_id, busy_until) VALUES (?, ?, ?, ?)
+           ON CONFLICT(paper_id, lab) DO UPDATE SET busy_until = excluded.busy_until
+           WHERE owner_id = excluded.owner_id AND busy_until < ?
+           RETURNING *`
+        )
+        .bind(paperId, lab, ownerId, now + longest, now)
+        .first();
+      return row ? readLab(row) : null;
+    },
+
+    /** Ends a lab's turn, with what it wrote. Without a `state` it comes to nothing, and can be tried again. */
+    async endLabTurn(ownerId, paperId, lab, state = null, written = []) {
+      const now = Date.now();
+      const rows = written.map(({ quote, note, place, replyTo }, i) => ({
+        id: crypto.randomUUID(),
+        paper_id: paperId,
+        quote: quote.slice(0, MAX_QUOTE),
+        note: note.slice(0, MAX_NOTE),
+        place_json: place ? JSON.stringify(place) : null,
+        meta_json: cleanNoteOrigin({ by: 'ai', lab, replyTo }),
+        // One after another, so that they keep their order
+        created_at: now + i,
+        updated_at: now + i,
+      }));
+      await db.batch([
+        ...rows.map((r) =>
+          db
+            .prepare(
+              `INSERT INTO paper_notes (id, owner_id, paper_id, quote, note, place_json, meta_json, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            )
+            .bind(r.id, ownerId, r.paper_id, r.quote, r.note, r.place_json, r.meta_json, r.created_at, r.updated_at)
+        ),
+        db
+          .prepare(
+            `UPDATE paper_labs SET busy_until = 0, read_at = COALESCE(?, read_at), heard_at = COALESCE(?, heard_at)
+             WHERE paper_id = ? AND lab = ? AND owner_id = ?`
+          )
+          .bind(state?.readAt ?? null, state?.heardAt ?? null, paperId, lab, ownerId),
+        ...(rows.length ? [touchProjectsOf(paperId)] : []),
+      ]);
+      return rows.map(readNote);
     },
 
     /** Saves a call as it stands. The app sends it again whenever something was said or found. */
@@ -1335,10 +1401,13 @@ export function createCloudflareStore(env) {
       return readNote(row);
     },
 
+    /** Deletes a note and the answers to it. */
     async deleteNote(ownerId, paperId, noteId) {
       await db
-        .prepare('DELETE FROM paper_notes WHERE id = ? AND owner_id = ? AND paper_id = ?')
-        .bind(noteId, ownerId, paperId)
+        .prepare(
+          `DELETE FROM paper_notes WHERE owner_id = ? AND paper_id = ? AND (id = ? OR json_extract(meta_json, '$.replyTo') = ?)`
+        )
+        .bind(ownerId, paperId, noteId, noteId)
         .run();
       await touchProjectsOf(paperId).run();
       return { deleted: true };

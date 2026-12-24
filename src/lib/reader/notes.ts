@@ -1,5 +1,6 @@
 import type { Exchange, NotePlace, NoteSpot, PaperDocument, PaperNote, PaperSegment } from '../../types/paper';
 import { readQuestion } from '../question.ts';
+import type { LabId } from '../readers/roster.ts';
 import { captionText, type ReaderBlock } from './document.ts';
 import { mapSpokenToDisplay, spokenWords, tokenizeDisplay, type DisplayToken } from './wordMap.ts';
 
@@ -8,6 +9,8 @@ export interface Mark {
   id: string;
   /** Whether words were written about it, which stand beside or below it */
   hasWords: boolean;
+  /** The AI lab that marked it, in its own colour */
+  lab?: LabId;
   from: number;
   to: number;
 }
@@ -18,16 +21,18 @@ export type Marks = Map<number | string, Mark[]>;
 export function marksOf(notes: PaperNote[]): Marks {
   const marks: Marks = new Map();
   const add = (key: number | string, mark: Mark) => marks.set(key, [...(marks.get(key) ?? []), mark]);
-  for (const { id, place, note } of notes) {
-    if (!place) continue;
+  // Where marks overlap the last one shows, and that should be the reader's own
+  for (const { id, place, note, lab, replyTo } of [...notes.filter((n) => n.lab), ...notes.filter((n) => !n.lab)]) {
+    if (!place || replyTo) continue;
     const hasWords = Boolean(note);
+    const mark = { id, hasWords, ...(lab && { lab }) };
     if ('block' in place) {
-      add(place.block, { id, hasWords, from: 0, to: Infinity });
+      add(place.block, { ...mark, from: 0, to: Infinity });
       continue;
     }
     const [first, last] = [place.from[0], place.to[0]];
     for (let i = first; i <= last; i++) {
-      add(i, { id, hasWords, from: i === first ? place.from[1] : 0, to: i === last ? place.to[1] : Infinity });
+      add(i, { ...mark, from: i === first ? place.from[1] : 0, to: i === last ? place.to[1] : Infinity });
     }
   }
   return marks;

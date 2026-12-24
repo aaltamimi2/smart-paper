@@ -1,0 +1,200 @@
+// AI labs that read along: they write in the margin, argue, answer the reader, and stop.
+
+import assert from 'node:assert/strict';
+import { longPaper } from './support/paper.js';
+import { browserTest, browserTests, until } from './support/app.js';
+
+const PAPER = longPaper('').segments;
+const NAMES = ['Van Lehn lab', 'DFT lab', 'AI lab'];
+const ON = { settings: { labsOn: true } };
+
+const quoteOf = (passage) => PAPER[passage].displayText.split(' ').slice(2, 8).join(' ');
+const labOf = (messages) => NAMES.find((name) => messages[0].content.startsWith(`You are the "${name}"`));
+const isReading = (messages) => messages[1].content.startsWith('THE PAPER');
+
+/** Labs that leave two notes each, and answer whatever they are shown. `read` and `answered` count their turns. */
+function lively() {
+  const labs = { read: [], answered: [], seen: [] };
+  labs.answers = (messages) => {
+    const lab = labOf(messages);
+    if (isReading(messages)) {
+      labs.read.push(lab);
+      const first = 2 + NAMES.indexOf(lab) * 10;
+      const notes = [first, first + 20].map((passage) => ({ passage, quote: quoteOf(passage), note: `${lab} doubts passage ${passage}.` }));
+      return JSON.stringify({ notes });
+    }
+    labs.answered.push(lab);
+    labs.seen.push(messages[1].content);
+    const threads = messages[1].content.match(/=== THREAD \d+/g).map((t) => Number(t.slice(11)));
+    return JSON.stringify({ answers: threads.map((thread) => ({ thread, text: `${lab} answers, turn ${labs.answered.length}.` })) });
+  };
+  return labs;
+}
+
+const notebookOf = (reader, paper) => reader.api(`papers/${paper}/notebook`);
+
+/** Waits until the labs have had nothing to do for a while */
+async function untilQuiet(labs) {
+  let last = -1;
+  await until(async () => {
+    const now = labs.read.length + labs.answered.length;
+    const isQuiet = now > 0 && now === last;
+    last = now;
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    return isQuiet;
+  }, 'the labs come to an end', 60_000);
+}
+
+browserTests('AI labs', () => {
+  for (const desktop of [true, false]) {
+    browserTest(`read, argue and answer the reader on a ${desktop ? 'computer' : 'phone'}`, async (reader) => {
+      const labs = lively();
+      reader.services.answers = labs.answers;
+      const paper = await reader.addPaper();
+      const screen = await (await reader.device({ desktop })).open(paper);
+      const { page } = screen;
+      await screen.wait(800);
+      assert.equal(reader.services.asked.length, 0, 'nothing is asked before they are switched on');
+
+      await screen.button('AI readers').click();
+      await page.getByRole('switch', { name: 'AI readers' }).check();
+      await page.locator('.rd-thread').first().waitFor();
+      await page.keyboard.press('Escape');
+      await untilQuiet(labs);
+      assert.deepEqual(labs.read.toSorted(), NAMES.toSorted(), 'each reads the paper once');
+      assert(labs.answered.length <= 9, `${labs.answered.length} turns to answer`);
+      assert.equal(await page.locator('.rd-thread').count(), 6);
+      const { notes } = await notebookOf(reader, paper);
+      const own = notes.find((n) => n.lab === 'dft' && !n.replyTo);
+      assert.deepEqual(own.place, { from: [12, 2], to: [12, 7] });
+      assert.equal(await page.locator('mark[data-lab="dft"]').first().innerText(), quoteOf(12));
+
+      // The reader answers one of them, and the others join in
+      const before = labs.answered.length;
+      const thread = page.locator(`.rd-thread[data-note-id="${own.id}"]`);
+      await thread.scrollIntoViewIfNeeded();
+      await thread.locator('.rd-thread-foot button').first().click();
+      await thread.getByRole('button', { name: 'Answer', exact: true }).click();
+      await page.keyboard.type('Is the functional really the problem?');
+      await thread.getByRole('button', { name: 'Done' }).click();
+      await until(() => labs.answered.length > before, 'a lab answers the reader');
+      await untilQuiet(labs);
+      const answers = (await notebookOf(reader, paper)).notes.filter((n) => n.replyTo === own.id);
+      const mine = answers.findIndex((n) => !n.by);
+      assert.equal(answers[mine].note, 'Is the functional really the problem?');
+      const after = answers.length - mine - 1;
+      assert(after >= 2 && after <= 4, `${after} answers to the reader`);
+      assert(labs.seen.at(-1).includes('The researcher: Is the functional'));
+
+      // A visit later costs nothing, and shows the same
+      const asked = reader.services.asked.length;
+      await screen.reload();
+      await page.locator('.rd-thread').first().waitFor();
+      await screen.wait(1500);
+      assert.equal(reader.services.asked.length, asked);
+      assert((await page.locator(`.rd-thread[data-note-id="${own.id}"]`).innerText()).includes('Is the functional really the problem?'));
+    });
+  }
+
+  browserTest('answer a note of the reader, and leave when they are switched off', async (reader) => {
+    const labs = lively();
+    reader.services.answers = labs.answers;
+    const paper = await reader.addPaper();
+    const screen = await (await reader.device({ desktop: true, settings: { labsOn: true, labs: ['ai'] } })).open(paper);
+    const { page } = screen;
+    await untilQuiet(labs);
+    assert.deepEqual([labs.read, labs.answered], [['AI lab'], []], 'a lab alone does not answer itself');
+    await screen.select(3, 10, 60);
+    await screen.button('Comment').click();
+    await page.keyboard.type('Would more data help?');
+    await page.keyboard.press('Enter');
+    const thread = page.locator('.rd-thread', { hasText: 'Would more data help?' });
+    await thread.getByText('AI lab answers').waitFor();
+    assert(labs.seen[0].includes('you have to'), 'a note that nobody else can answer has to be answered');
+    await untilQuiet(labs);
+    assert.equal(labs.answered.length, 1);
+
+    await screen.button('AI readers').click();
+    await page.getByRole('switch', { name: 'AI readers' }).uncheck();
+    await page.locator('.rd-note', { hasText: 'Would more data help?' }).waitFor();
+    assert.equal(await page.locator('.rd-page [data-lab]').count(), 0);
+  });
+
+  browserTest('try again when the AI fails, and do not lose the page', async (reader) => {
+    const labs = lively();
+    reader.services.answers = labs.answers;
+    reader.services.aiRefuses = 429;
+    const paper = await reader.addPaper();
+    const screen = await (await reader.device({ desktop: true, ...ON })).open(paper);
+    await screen.button('AI readers').click();
+    const alert = screen.page.locator('.labs-problem');
+    await alert.waitFor();
+    const asked = reader.services.asked.length;
+    await screen.wait(1500);
+    assert.equal(reader.services.asked.length, asked, 'it does not try on and on');
+    reader.services.aiRefuses = 0;
+    await alert.getByRole('button').click();
+    await untilQuiet(labs);
+    assert.equal(labs.read.length, 3);
+  });
+
+  browserTest('do not move the page of someone who reads while they write', async (reader) => {
+    const labs = lively();
+    let letGo;
+    const held = new Promise((resolve) => (letGo = resolve));
+    reader.services.answers = labs.answers;
+    const paper = await reader.addPaper();
+    const device = await reader.device();
+    // As in Safari, which doesn't keep the text in place by itself
+    await device.context.addInitScript(() => {
+      document.addEventListener('DOMContentLoaded', () => {
+        document.head.append(Object.assign(document.createElement('style'), { textContent: '.rd-scroll { overflow-anchor: none }' }));
+      });
+    });
+    await device.context.route('**/labs/**', async (route) => (await held, route.continue()));
+    const screen = await device.open(paper);
+    await screen.button('AI readers').click();
+    await screen.page.getByRole('switch', { name: 'AI readers' }).check();
+    await screen.page.keyboard.press('Escape');
+    await screen.scrollTo(0.7);
+    await screen.wait(600);
+    const before = await screen.pageTop();
+    letGo();
+    await untilQuiet(labs);
+    const after = await screen.pageTop();
+    assert.equal(after.block, before.block);
+    assert(Math.abs(after.part - before.part) < 0.05, JSON.stringify({ before, after }));
+    assert.equal(await screen.page.locator('.rd-thread').count(), 6);
+  });
+
+  browserTest('keep the sentence that is read aloud in sight on a phone while they write', async (reader) => {
+    const labs = lively();
+    reader.services.answers = labs.answers;
+    const paper = await reader.addPaper();
+    const screen = await (await reader.device(ON)).open(paper);
+    await screen.tapSentence(24);
+    for (let i = 0; i < 6; i++) {
+      await screen.wait(900);
+      await screen.assertVisible(`off the screen after ${labs.read.length + labs.answered.length} turns`);
+    }
+    await untilQuiet(labs);
+    assert(await screen.isPlaying());
+    await screen.pause();
+    const spot = await screen.spot();
+    assert(spot.passage >= 24, `the voice went on from passage ${spot.passage}`);
+    await screen.assertVisible('off the screen at the end');
+  });
+
+  browserTest('wait with the reader’s own Word file until they may read it', async (reader) => {
+    const labs = lively();
+    reader.services.answers = labs.answers;
+    const paper = await reader.addPaper(undefined, { sourceRef: 'draft.docx' });
+    const screen = await (await reader.device({ desktop: true, ...ON })).open(paper);
+    await screen.wait(1000);
+    assert.equal(reader.services.asked.length, 0);
+    await screen.button('AI readers').click();
+    await screen.button('Let them read it').click();
+    await untilQuiet(labs);
+    assert.equal(labs.read.length, 3);
+  });
+});

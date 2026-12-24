@@ -101,6 +101,7 @@ import { readingVoiceFor } from './lib/readingVoice';
 import { latestPosition } from './lib/position';
 import { useKeptSpot } from './lib/useKeptSpot';
 import { forgetUnsent } from './lib/unsent';
+import { useLabs } from './lib/readers/useLabs';
 import { useNotebook } from './lib/useNotebook';
 
 const KEPT_HERE = 'Your library isn’t answering. The change is kept on this device and saved as soon as it does.';
@@ -1042,6 +1043,15 @@ export function App() {
     }),
     [call, stopSpeaking]
   );
+  // From a paper's own page on, so that the first notes are there when the reading starts
+  const labs = useLabs({
+    paper: 'paperId' in route && route.paperId === activePaper?.id ? activePaper : null,
+    notebook,
+    settings,
+    onChange: updateSettings,
+    keys: askKeys,
+    hasKey: canAsk,
+  });
   // Drawn in the play bar, and in the video view's own controls when it fills a phone's screen
   const callControls = {
     button: <CallButton className="pb-tool" />,
@@ -1365,6 +1375,8 @@ export function App() {
                 player={player}
                 annotations={annotations}
                 notebook={notebook}
+                labs={labs}
+                onOpenSettings={() => setSettingsOpen(true)}
                 extras={[callControls, voiceNote]}
                 showAt={route.at}
                 chat={chatDoor}

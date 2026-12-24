@@ -244,12 +244,15 @@ export function useFollowScroll(
     };
     let settled = 0;
     let reading = 0;
+    // Where the page was last put back. That is told a moment later as a scroll, and by then another note may
+    // have come in above, so the place that is read then would be a wrong one.
+    let putAt = -1;
     const onScroll = () => {
       if (following.current) return;
       updateAway();
       // Read at every step: where the page was a moment ago is far from here in a fast scroll, and a
       // block that changes its height just then would take the page back there
-      if (!isRestored.current) held.current = readPlace(box);
+      if (!isRestored.current && box.scrollTop !== putAt) held.current = readPlace(box);
       reading ||= window.setTimeout(() => {
         reading = 0;
         if (following.current || isRestored.current) return;
@@ -267,7 +270,10 @@ export function useFollowScroll(
     // Turning the phone, changing the text size and pictures that arrive late move every line
     const resized = new ResizeObserver(() => {
       if (following.current) place(false, true);
-      else if (held.current) showPlace(box, held.current);
+      else if (held.current) {
+        showPlace(box, held.current);
+        putAt = box.scrollTop;
+      }
     });
     // The video goes on behind the play bar, which grows with the chat
     const covered = () => following.current && place(false, true);
