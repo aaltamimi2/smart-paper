@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Minus, Plus, Target } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
-import { challengeStatus, challengeYear, readInYear } from '../../lib/challenge';
+import { challengeOf, challengeStart, challengeStatus, challengeYear, readForYear } from '../../lib/challenge';
 import { plural } from '../../lib/paperView';
 import { go, goBack } from '../../lib/route';
-import { datesLine } from '../../lib/shelves';
+import { datesLine, formatDay, toDay } from '../../lib/shelves';
 import { Cover } from './Cover';
 import { ErrorNote } from './PageHead';
 import { useReading } from './reading';
@@ -18,7 +18,8 @@ const MAX_TARGET = 1000;
 /** The goal as a track: one bar for each paper, filled as they are read. A tick marks today's pace. */
 export function GoalTrack({ read, target, pace }: { read: number; target: number; pace?: number }) {
   const bars = Math.min(target, MAX_BARS);
-  const filled = read >= target ? bars : Math.floor((read / target) * bars);
+  // The first paper always shows, also when a bar stands for more than one
+  const filled = read >= target ? bars : Math.max(Math.min(read, 1), Math.floor((read / target) * bars));
   return (
     <div className="goal-track" role="img" aria-label={`${read} of ${plural(target, 'paper')} read`}>
       {Array.from({ length: bars }, (_, i) => (
@@ -36,8 +37,8 @@ export function ChallengeBar() {
   const today = new Date();
   const year = challengeYear(goals, today);
   const target = goals[year];
-  const read = readInYear(papers, year).length;
-  const upcoming = year > today.getFullYear();
+  const read = readForYear(papers, year).length;
+  const upcoming = toDay(today) < challengeStart(year);
   return (
     <>
       <button
@@ -72,8 +73,9 @@ function ChallengeCard() {
   const today = new Date();
   const year = challengeYear(goals, today);
   const target = goals[year];
-  const read = readInYear(papers, year).length;
-  const upcoming = year > today.getFullYear();
+  const read = readForYear(papers, year).length;
+  const upcoming = toDay(today) < challengeStart(year);
+  const startedEarly = challengeStart(year) < `${year}-01-01`;
   const sheet = editing && <GoalSheet year={year} onClose={() => setEditing(false)} />;
 
   if (!target || upcoming) {
@@ -87,7 +89,7 @@ function ChallengeCard() {
           <p className="quiet">
             {target
               ? `Your goal is ${plural(target, 'paper')}. Counting starts on January 1.`
-              : `Choose how many papers to read ${upcoming ? 'next' : 'this'} year.`}
+              : `Choose how many papers to read in ${year}.`}
             {!upcoming && read > 0 && ` You have read ${read} so far.`}
           </p>
         </div>
@@ -99,7 +101,7 @@ function ChallengeCard() {
     );
   }
 
-  const status = challengeStatus(target, read, today);
+  const status = challengeStatus(year, target, read, today);
   return (
     <section className="card challenge">
       <div className="challenge-head">
@@ -113,6 +115,7 @@ function ChallengeCard() {
         <span>of {plural(target, 'paper')} read</span>
       </div>
       <GoalTrack read={read} target={target} pace={status.yearFraction} />
+      {startedEarly && <p className="quiet">Counts papers you finish from {formatDay(challengeStart(year))}.</p>}
       <div className="challenge-foot">
         <span className="challenge-status">
           <strong>{status.headline}</strong>
@@ -187,13 +190,13 @@ export function ChallengePage({ ready, errorMessage, onDismissError }: Challenge
   const [planning, setPlanning] = useState(false);
   const today = new Date();
   const year = challengeYear(goals, today);
-  const upcoming = year > today.getFullYear();
-  const read = readInYear(papers, year);
-  const offerNext = today.getMonth() === 11 && !upcoming;
+  const upcoming = toDay(today) < challengeStart(year);
+  const read = readForYear(papers, year);
+  const offerNext = today.getMonth() === 11 && year === today.getFullYear();
   const earlierYears = [
     ...new Set([
       ...Object.keys(goals).map(Number),
-      ...papers.filter((p) => p.shelf === 'read' && p.finishedOn).map((p) => Number(p.finishedOn?.slice(0, 4))),
+      ...papers.filter((p) => p.shelf === 'read' && p.finishedOn).map((p) => challengeOf(p.finishedOn as string)),
     ]),
   ]
     .filter((y) => y < year)
@@ -224,7 +227,7 @@ export function ChallengePage({ ready, errorMessage, onDismissError }: Challenge
           {planning && <GoalSheet year={year + 1} onClose={() => setPlanning(false)} />}
 
           <section className="shelf">
-            <h2>Read in {year}</h2>
+            <h2>Read for {year}</h2>
             {read.length > 0 ? (
               <div className="read-grid">
                 {read.map((p) => (
@@ -232,7 +235,7 @@ export function ChallengePage({ ready, errorMessage, onDismissError }: Challenge
                 ))}
               </div>
             ) : (
-              <p className="quiet">Papers you finish {upcoming ? 'from January 1' : 'this year'} show up here.</p>
+              <p className="quiet">Papers you finish{upcoming && ' from January 1'} show up here.</p>
             )}
           </section>
 
@@ -241,7 +244,7 @@ export function ChallengePage({ ready, errorMessage, onDismissError }: Challenge
               <h2>Earlier years</h2>
               <ul className="past-years">
                 {earlierYears.map((y) => {
-                  const count = readInYear(papers, y).length;
+                  const count = readForYear(papers, y).length;
                   return (
                     <li key={y}>
                       <strong>{y}</strong>
