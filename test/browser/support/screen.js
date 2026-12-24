@@ -230,6 +230,9 @@ export class Screen {
 
   /** The recorded voice */
   sound() {
-    return this.page.evaluate(() => ({ time: window.testAudio?.currentTime, voice: document.querySelector('.transport-voice')?.textContent }));
+    return this.page.evaluate(() => {
+      const { currentTime: time, src: file } = window.testAudio ?? {};
+      return { time, file, voice: document.querySelector('.transport-voice')?.textContent };
+    });
   }
 }
