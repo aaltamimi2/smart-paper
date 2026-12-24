@@ -8,6 +8,7 @@ import {
   silenceLike,
   type Mp3Clip,
 } from './mp3';
+import { isAppleMobile } from './appleMobile';
 import { chunkForSpeech, fitTimings, splitWords, wordAt, type SpeechChunk } from './speechChunks';
 
 /** `temporary` means trying again soon may work, as with a lost signal or a busy server. */
@@ -79,6 +80,8 @@ const PREFETCH_CONCURRENCY = 2;
 const RETRY_AFTER_FAILURE_MS = 60_000;
 const RETRY_EVERY_MS = 4000;
 const MAX_TRIES = 30;
+/** Long enough for a browser to take on a sentence, and too short for it to be done with one */
+const VOICE_TAKEN_MS = 250;
 /** Audio that is on the device starts well within this time. */
 const STALL_MS = 3000;
 /** How far a browser's audio time can be off from the time it was set to */
@@ -90,6 +93,20 @@ const STAYS_AFTER_PASSAGES = 8;
 
 /** How long the device voice takes for a word, compared to the estimate. Learned as it speaks. */
 let devicePace = 1;
+
+/** The device voice has been used in a tap, so an iPhone lets it speak outside one as well. */
+let voiceIsUnlocked = false;
+
+/**
+ * Until the device voice was used in a tap, iPhones ignore it without an error. It can be needed long after
+ * the tap, when recorded audio turns out to be unavailable, so every tap on play uses it for a moment.
+ */
+function unlockVoice(): void {
+  if (voiceIsUnlocked || !isAppleMobile() || !('speechSynthesis' in window)) return;
+  if (navigator.userActivation && !navigator.userActivation.isActive) return;
+  voiceIsUnlocked = true;
+  window.speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+}
 
 let silenceUrl: string | null = null;
 
@@ -233,6 +250,7 @@ export class PaperPlayer {
     this.triedAgain = false;
     const finished = segmentIndex === this.segments.length - 1 && elapsedMs >= durationMs - 50;
     this.update({ isPlaying: true, notice: null });
+    unlockVoice();
     if (finished) this.start(0, 0);
     else if (this.mode === 'part' && this.part && !this.audio.error && !this.mustReload()) this.startElement();
     else this.start(segmentIndex, elapsedMs, wordIndex);
@@ -540,11 +558,15 @@ export class PaperPlayer {
 
   /** Keeps the audio session open while the next passage is prepared. */
   private playSilence(): void {
-    const url = getSilenceUrl();
     this.mode = 'waiting';
+    this.loopSilence();
+    this.startElement();
+  }
+
+  private loopSilence(): void {
+    const url = getSilenceUrl();
     this.audio.loop = true;
     if (this.audio.src !== url) this.audio.src = url;
-    this.startElement();
   }
 
   /** Joins every passage that already has audio, from `index` onward, into one file. */
@@ -727,8 +749,10 @@ export class PaperPlayer {
 
   private startSpeech(index: number): void {
     this.mode = 'speech';
-    this.audio.loop = false;
-    this.audio.pause();
+    if (!isAppleMobile()) {
+      this.audio.loop = false;
+      this.audio.pause();
+    }
     this.update({ source: 'browser', isBuffering: false });
     if (!('speechSynthesis' in window)) {
       this.pause();
@@ -741,6 +765,16 @@ export class PaperPlayer {
     this.chunkPos = 0;
     this.speakChunk();
     this.track();
+  }
+
+  /**
+   * An iPhone on silent mutes the device voice, but not a page that is playing an audio file, even a silent one.
+   * Starting to speak can stop the file, so this runs again for every sentence.
+   */
+  private soundOnSilent(): void {
+    if (!isAppleMobile()) return;
+    this.loopSilence();
+    if (this.audio.paused) this.audio.play().catch(() => {});
   }
 
   private speakChunk(): void {
@@ -809,7 +843,16 @@ export class PaperPlayer {
     };
     this.chunkWord = 0;
     this.chunkStartedAt = performance.now();
+    this.soundOnSilent();
     window.speechSynthesis.speak(utt);
+    window.setTimeout(() => {
+      const { speaking, pending } = window.speechSynthesis;
+      if (turn !== this.turn || this.chunks[this.chunkPos] !== chunk || startedAt || speaking || pending || document.hidden) return;
+      // The browser ignored the sentence. The place must not move on through words that nobody hears.
+      this.pause();
+      this.setPosition(index, this.wordToMs(index, chunk.firstWord), chunk.firstWord);
+      this.update({ notice: 'Tap play to start the voice.' });
+    }, VOICE_TAKEN_MS);
     // Some mobile browsers never report the end of a sentence.
     window.clearTimeout(this.speechTimer);
     this.speechTimer = window.setTimeout(

@@ -1,4 +1,5 @@
 import type { Box, ReadingBlock, ReadingDocument } from './blocks.ts';
+import { readPdfTable } from './pdfTable.ts';
 import { ACCENT_CHAR, BIG_FONT, MATH_FONT, ROMAN_MATH_FONT, decodeBig, layoutTex, type Bar } from './mathLayout.ts';
 
 /**
@@ -304,7 +305,13 @@ export function readPdfLayout(pages: PdfPageText[]): ReadingDocument {
   const { pageLines, ordered, floats, pageColumns, bodySize, title, authors } = analyse(pages);
   const vocabulary = buildVocabulary(pageLines.flat());
   const blocks = toBlocks(ordered, floats, pages, pageColumns, bodySize, vocabulary);
+  for (const b of blocks) if (b.kind === 'table') b.cells = cellsOf(b, pages);
   return { title, authors, blocks, references: readReferences(ordered, vocabulary), audit: audit(pages, pageLines, ordered) };
+}
+
+function cellsOf(table: ReadingBlock, pages: PdfPageText[]): ReadingBlock['cells'] {
+  const page = pages.find((p) => p.pageNumber === table.page);
+  return (page && table.box && readPdfTable(page, table.box, (items) => lineText(makeLine(items, page)).display)) || null;
 }
 
 function analyse(pages: PdfPageText[]) {
@@ -472,7 +479,10 @@ function findFloats(lines: Line[], page: PdfPageText, columns: Column[], bodySiz
     const isAlgorithm = /^Algorithm/.test(m[1]);
     const punct = /[:.|–—)]/.test(m[3]);
     const rest = start.text.slice(m[0].length).trim();
-    const labelBold = BOLD_FONT.test(start.items[0].font);
+    // Some journals set the label apart by its typeface alone
+    const follows = start.items.slice(1).find((it) => it.str.trim());
+    const labelApart = new RegExp(`^${m[0].trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`).test(start.items[0].str.trim()) && follows !== undefined && follows.font !== start.items[0].font && /^[\p{Lu}(]/u.test(rest);
+    const labelBold = BOLD_FONT.test(start.items[0].font) || labelApart;
     if (!punct && !labelBold && !(isAlgorithm && rest) && rest) continue;
     if (!punct && !rest && !labelBold && start.words > 1) continue;
     // A line of a paragraph that happens to begin with "Table 1."

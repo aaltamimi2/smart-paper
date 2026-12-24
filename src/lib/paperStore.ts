@@ -8,6 +8,7 @@ import type {
   PaperDocument,
   ReadingPatch,
   ReadingPosition,
+  TableText,
 } from '../types/paper';
 import { forgetPaperTexts, keepPaperTexts, keptPaperTexts, textOf, type PaperSummary, type PaperText } from './paperTexts';
 import { figuresFirst } from './pictureKeys';
@@ -275,6 +276,22 @@ export async function saveCompiledPaper(
   void sendUnsavedPositions([savedDoc]);
 
   await savePictures(assets);
+}
+
+/** Adds the text of tables to a paper that was saved without it */
+export async function saveTables(paper: PaperDocument, tables: { id: string; table: TableText | null }[]): Promise<void> {
+  const { textRev } = await apiJson<{ textRev: number }>(`/api/papers/${encodeURIComponent(paper.id)}/tables`, {
+    method: 'PATCH',
+    body: JSON.stringify({ tables }),
+  });
+  const read = new Map(tables.map((t) => [t.id, t.table]));
+  const withTables = (p: PaperDocument): PaperDocument => ({
+    ...p,
+    textRev,
+    segments: p.segments.map((s) => (read.has(s.id) ? { ...s, table: read.get(s.id) } : s)),
+  });
+  void keepPaperTexts([withTables(paper)]);
+  if (cachedPapersOwner) emitPapers(cachedPapersOwner, cachedPapers.map((p) => (p.id === paper.id ? withTables(p) : p)));
 }
 
 /** What the server keeps in one piece */

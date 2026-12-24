@@ -1,7 +1,21 @@
+import type { HtmlTable } from './htmlTable.ts';
+
 /** Page position as fractions of the page: [x, y, w, h], with y measured from the top. */
 export type Box = [number, number, number, number];
 
 export type BlockKind = 'heading' | 'prose' | 'equation' | 'figure' | 'table' | 'footnote';
+
+/** The text of a table, cell by cell */
+export interface TableCells {
+  /** All rows from the top. Every row has the same number of cells; what spans several is in each of them. */
+  rows: string[][];
+  /** Which rows name the columns below them, by number. Mostly the first. */
+  headers: number[];
+  /** What is printed under the table */
+  notes?: string;
+  /** Top and bottom of each row as fractions of the page's height, measured from the top */
+  pageBands?: [number, number][];
+}
 
 /**
  * One piece of a paper in reading order. Both sources, the PDF itself and arXiv's HTML,
@@ -21,6 +35,10 @@ export interface ReadingBlock {
   tex?: string;
   /** Where to crop the picture of an equation, figure or table */
   box?: Box;
+  /** The cells of a table, or null when they can't be read with certainty */
+  cells?: TableCells | null;
+  /** The table as arXiv's HTML gives it, until `checkTables` has compared it with the page */
+  htmlTable?: HtmlTable | null;
   /** References, acknowledgements and checklists */
   isBackMatter?: boolean;
 }

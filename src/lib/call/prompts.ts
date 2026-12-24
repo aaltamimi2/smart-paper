@@ -18,6 +18,7 @@ HOW TO TALK
 
 QUESTIONS
 - Answer from the paper's text below when it covers the question, and say so when it doesn't. Never make up a result, a number or a citation. What you know from elsewhere is welcome, but call it that, and start a background check when it matters.
+- Tables stand in the text with every value after the heading of its column. Take a table's value only from there, with its row and column. Where a table or a sign in it is said to be unread, say so and send them to the table on the page: a missing number is better than a wrong one.
 
 THOUGHTS
 - When they state a thought, an idea, a doubt or a reaction about what is being read, save it with save_note. Do this without being asked. A plain question is not a note. An instruction to you is not a note.
@@ -94,7 +95,7 @@ export const TALK_TOOLS: Tool[] = [
       ['action']
     )
   ),
-  tool('look_at_figure', 'Shows you a figure or table of the paper as a picture.', object({ passage: { type: 'integer', description: 'The number of its caption in the paper.' } }, ['passage'])),
+  tool('look_at_figure', 'Shows you a figure of the paper as a picture, or gives you the values of a table.', object({ passage: { type: 'integer', description: 'The number of its caption in the paper.' } }, ['passage'])),
 ];
 
 const whereIn = (turn: CallTurn) =>

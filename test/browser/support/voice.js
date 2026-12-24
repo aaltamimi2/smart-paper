@@ -1,8 +1,12 @@
 // Runs in the page before the app does. Replaces the device's voice with one that says a word at a time, about as
 // fast as a real one, and keeps a list of the words it really said. Chrome on Linux has no voice of its own.
 
-/** @param {{ reportsWords: boolean, slower: number }} options */
-export function pretendVoice({ reportsWords, slower }) {
+/**
+ * With `onSilent` it is an iPhone's voice while the phone is on silent: its words are only heard while the page plays
+ * an audio file, and it ignores the page until it was used in a tap.
+ * @param {{ reportsWords: boolean, slower: number, onSilent: boolean }} options
+ */
+export function pretendVoice({ reportsWords, slower, onSilent }) {
   /** The words said so far: the text they were in, and which word of it */
   window.testSaid = [];
   /** While true, the voice says nothing, like a phone that has put the page to sleep */
@@ -12,6 +16,15 @@ export function pretendVoice({ reportsWords, slower }) {
 
   let current = null;
   let timer = 0;
+  let isTap = false;
+  let isUnlocked = !onSilent;
+  if (onSilent) {
+    window.addEventListener('click', () => {
+      isTap = true;
+      setTimeout(() => (isTap = false));
+    }, true);
+  }
+  const isMuted = () => onSilent && (!window.testAudio || window.testAudio.paused);
   const voice = {
     speaking: false,
     getVoices: () => [],
@@ -25,6 +38,12 @@ export function pretendVoice({ reportsWords, slower }) {
       if (cut) setTimeout(() => cut.onerror?.({ error: 'interrupted' }), 5);
     },
     speak(utterance) {
+      isUnlocked ||= isTap;
+      if (!isUnlocked) return;
+      if (!utterance.text) {
+        utterance.onend?.({});
+        return;
+      }
       if (window.testVoiceFailures > 0) {
         window.testVoiceFailures--;
         setTimeout(() => utterance.onerror?.({ error: 'synthesis-failed' }), 30);
@@ -44,7 +63,7 @@ export function pretendVoice({ reportsWords, slower }) {
         }
         if (next === 0) utterance.onstart?.({});
         const { 0: word, index } = words[next];
-        window.testSaid.push({ text: utterance.text, word: next });
+        if (!isMuted()) window.testSaid.push({ text: utterance.text, word: next });
         if (reportsWords) {
           utterance.onboundary?.({ name: 'word', charIndex: index });
           // Real voices report the second half of "state-of-the-art" as a word too
@@ -73,28 +92,37 @@ export function pretendVoice({ reportsWords, slower }) {
   };
 }
 
-/** A microphone in a quiet room, where someone talks for a moment and then says nothing more. */
+/** A microphone in a quiet room. `window.testTalk(ms)` talks into it. */
 export function pretendMicrophone() {
-  const TALK_FROM_S = 0.3;
-  const TALK_UNTIL_S = 1.6;
   if (!navigator.mediaDevices) return;
-  navigator.mediaDevices.getUserMedia = async () => {
-    const context = new AudioContext();
-    await context.resume();
-    const sound = context.createBuffer(1, context.sampleRate * 60, context.sampleRate);
+  /** Every time the app asked for the microphone, what it got */
+  window.testMicrophones = [];
+  let context = null;
+  let out = null;
+
+  /** Sound that is as loud as `loudness` says at each second */
+  const play = (seconds, loudness, loop) => {
+    const sound = context.createBuffer(1, context.sampleRate * seconds, context.sampleRate);
     const samples = sound.getChannelData(0);
     for (let i = 0; i < samples.length; i++) {
       const at = i / context.sampleRate;
-      const isTalking = at > TALK_FROM_S && at < TALK_UNTIL_S;
-      // Four syllables a second
-      const loudness = isTalking ? 0.25 * (0.6 + 0.4 * Math.sin(at * 8 * Math.PI)) : 0.0008;
-      samples[i] = Math.sin(at * 2 * Math.PI * 180) * (isTalking ? loudness : 0) + (Math.random() - 0.5) * loudness;
+      samples[i] = loudness(at) * (0.8 * Math.sin(at * 2 * Math.PI * 180) + 0.4 * (Math.random() - 0.5));
     }
     const source = context.createBufferSource();
     source.buffer = sound;
-    const out = context.createMediaStreamDestination();
+    source.loop = loop;
     source.connect(out);
     source.start();
+  };
+
+  navigator.mediaDevices.getUserMedia = async () => {
+    context = new AudioContext();
+    await context.resume();
+    out = context.createMediaStreamDestination();
+    play(2, () => 0.002, true);
+    window.testMicrophones.push(out.stream);
     return out.stream;
   };
+  // Four syllables a second
+  window.testTalk = (ms) => play(ms / 1000, (at) => 0.25 * (0.6 + 0.4 * Math.sin(at * 8 * Math.PI)), false);
 }

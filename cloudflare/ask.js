@@ -2,6 +2,7 @@
 // A project can be longer than a model reads in one go, so the passages that fit the question best are
 // picked here. The reader's own notes and what they asked while reading go along with them.
 
+import { captionOf, isTable, tableForModel, tablePassages } from '../server/tableText.js';
 import { StoreError } from './store.js';
 
 /** In the order they are used when the reader's choice has no key */
@@ -126,6 +127,9 @@ export function notesForModel(notes, openSegment) {
     .join('\n');
 }
 
+const TABLES =
+  'Tables stand here as text, with every value after the heading of its column. Take a value from a table only as it stands there, and say which row and column it is from. Where a table is said to be unread or a sign in it unread, say so and send the reader to that table: a missing number is better than a wrong one.';
+
 const FORMAT =
   'Write plain sentences. Where a list helps, start its lines with "- ". Use **bold** sparingly and no headings or tables. Put mathematics between single dollar signs, as in $E = mc^2$.';
 
@@ -142,10 +146,13 @@ export async function askAboutPaper({ store, ownerId, headers, env, body }) {
     : { notes: [], calls: [], exchanges: [] };
   const [paper] = paperId ? await store.getPapersById(ownerId, [paperId]) : [];
 
+  const segments = paper?.segments ?? [];
+  const tables = tablesMeant(segments, currentSegment, question);
+
   const instructions = `You are a sharp, concise research professor answering a reader who paused in the middle of the paper "${paperTitle}".
 The passage they are at:
-${JSON.stringify(currentSegment, null, 2)}
-
+${JSON.stringify(currentSegment, (key, value) => (key === 'table' ? undefined : value), 2)}
+${tables.length ? `\nThe tables that this passage or the question is about:\n${tables.map(tableForModel).join('\n\n')}\n` : ''}
 Symbols of the paper:
 ${JSON.stringify(Array.isArray(symbolRegistry) ? symbolRegistry.slice(0, 35) : [])}
 
@@ -153,7 +160,7 @@ The text around it, word for word:
 ${String(surroundingContext).slice(0, 3500)}
 
 From the rest of the paper, what fits the question best:
-${paper ? textFor(paper, question, earlier.at(-1)?.question) : '(not available)'}
+${paper ? textFor(paper, question, earlier.at(-1)?.question, tables) : '(not available)'}
 
 The reader's own highlights and notes on this paper, for when the question is about them:
 ${notesForModel(notes, body.segmentIndex) || '(none yet)'}
@@ -161,7 +168,7 @@ ${notesForModel(notes, body.segmentIndex) || '(none yet)'}
 From their voice calls about this paper, where an earlier answer can be wrong:
 ${callsFor(calls, question, earlier.at(-1)?.question) || '(none yet)'}
 
-Answer in 2 to 5 crisp sentences. Refer to the exact equations, symbols or figures on screen, without filler. Where the answer comes from another part of the paper, name its section. If the paper's text here doesn't give the answer, say so, and never fill in numbers or results from memory. ${FORMAT}`;
+Answer in 2 to 5 crisp sentences. Refer to the exact equations, symbols or figures on screen, without filler. Where the answer comes from another part of the paper, name its section. If the paper's text here doesn't give the answer, say so, and never fill in numbers or results from memory. ${TABLES} ${FORMAT}`;
   const answer = await askModel(model, instructions, [...earlierTurns(earlier), { role: 'reader', text: question }]);
   if (!paperId) return { answer };
   const exchange = await store.saveExchange(ownerId, {
@@ -176,9 +183,19 @@ Answer in 2 to 5 crisp sentences. Refer to the exact equations, symbols or figur
   return { answer, exchange };
 }
 
-/** The abstract and the passages of one paper that fit a question, in the paper's order. */
-function textFor(paper, question, previousQuestion = '') {
-  const passages = passagesOf(paper);
+/** The open table, the one the open passage mentions, and those named in the question. */
+export function tablesMeant(segments, open, question) {
+  const labels = new Set([open?.referencedFigureLabel]);
+  for (const [, number] of String(question).matchAll(/\btab(?:le|\.)?\s*((?:[a-z]\.?)?\d+(?:\.\d+)*|[ivxl]+)\b/gi)) labels.add(`Table ${number}`);
+  const wanted = new Set([...labels].filter(Boolean).map((l) => l.toLowerCase()));
+  const found = segments.filter((s) => isTable(s) && (s.id === open?.id || wanted.has(String(s.figureLabel).toLowerCase())));
+  // A paper that isn't in the library comes with the open passage only
+  return found.length || !open || !isTable(open) ? found.slice(0, 4) : [open];
+}
+
+/** The abstract and the passages of one paper that fit a question, in the paper's order, without the tables given already. */
+function textFor(paper, question, previousQuestion = '', given = []) {
+  const passages = passagesOf(paper).filter((p) => !given.includes(paper.segments[p.at]));
   const picked = pickPassages([{ title: '', passages }], wordsAsked(question, previousQuestion), PAPER_BUDGET);
   return [
     paper.abstract && `(Abstract) ${paper.abstract}`,
@@ -209,6 +226,8 @@ const NOTES_BUDGET = 24_000;
 const EXCHANGES_BUDGET = 30_000;
 const ABSTRACTS_BUDGET = 40_000;
 const PASSAGE_LENGTH = 900;
+/** Long tables are cut, so that one of them can't take the room of everything else */
+const TABLE_LENGTH = 5000;
 const PAPERS_AT_ONCE = 5;
 /** How much of a cited source is kept with an answer */
 const SOURCE_QUOTE = 600;
@@ -244,9 +263,11 @@ export function passagesOf(paper) {
     if (segment.isBoilerplate) return;
     const section = segment.chapterTitle || '';
     if (paper.abstract && /^abstract$/i.test(section.trim())) return;
-    if (segment.type === 'figure' || segment.type === 'table') {
+    if (segment.type === 'figure' || isTable(segment)) {
       const label = segment.figureLabel || (segment.type === 'table' ? 'Table' : 'Figure');
-      passages.push({ at: index, label, text: `${label}: ${segment.figureCaption || segment.displayText || ''}` });
+      const caption = captionOf(segment);
+      if (!isTable(segment)) passages.push({ at: index, label, text: caption });
+      else for (const text of tablePassages(segment, TABLE_LENGTH)) passages.push({ at: index, label, text, quote: caption });
       return;
     }
     if (open && open.label !== section) close();
@@ -356,7 +377,7 @@ export function layOutSources(papers, question, previousQuestion = '') {
           paperId: paper.id,
           title: paper.title,
           label: item.label || '',
-          quote: clip(item.text.trim(), SOURCE_QUOTE),
+          quote: clip((item.quote ?? item.text).trim(), SOURCE_QUOTE),
           ...(item.at !== undefined ? { at: String(item.at) } : {}),
         });
         return `[${key}] ${before}${item.label ? ` (${item.label})` : ''}: ${item.text.trim()}`;
@@ -460,6 +481,7 @@ Answer from the sources below: passages of the papers, the reader's own highligh
 - Name the paper you are talking about in a few words, so the reader can tell them apart.
 - Bring in the reader's notes and earlier questions where they bear on this one, and say that they are theirs.
 - An earlier answer or check can be wrong. Where it disagrees with the paper, the paper counts.
+- ${TABLES}
 - If the sources don't answer the question, say so, and say what they do cover. Only passages that seemed to fit may be here, so don't claim that a paper never mentions something.
 Be as short as the question allows. ${FORMAT}
 

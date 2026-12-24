@@ -1,14 +1,8 @@
 import type { PaperDocument } from '../../types/paper';
+import { isAppleMobile } from './appleMobile';
 import type { PaperPlayer } from './PaperPlayer';
 
 export const SKIP_MS = 15_000;
-
-function isAppleMobile(): boolean {
-  return (
-    /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-  );
-}
 
 /** Connects the player to the lock screen, headphone buttons and car controls. */
 export function bindMediaSession(

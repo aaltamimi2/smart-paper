@@ -22,6 +22,7 @@ browserTests('Notes', () => {
       await screen.wait(2500);
       await screen.select(3, 10, 60);
       await screen.button('Say it').click();
+      await screen.talk();
       await until(async () => !(await screen.isPlaying()), 'the paper waits');
       const spot = await screen.spot();
       assert.equal(await screen.page.locator('.rd-note.is-listening').count(), 1);
@@ -42,24 +43,30 @@ browserTests('Notes', () => {
       await screen.tapSentence(6);
       await until(async () => (await screen.spot()).word >= 5, 'it reads');
       await screen.unfoldBar();
+      const pressed = await screen.spot();
       await screen.button('Voice note here').click();
+      await screen.talk();
       await until(async () => !(await screen.isPlaying()), 'the paper waits');
       const spot = await screen.spot();
       const [note] = await waitForNotes(reader, paper, 1);
       const { from, to } = note.place;
-      assert(from[0] === spot.passage && from[1] <= spot.word && (to[0] > spot.passage || to[1] >= spot.word), JSON.stringify({ note, spot }));
+      // The voice reads on until someone talks, which can be in the next sentence by then
+      const isBefore = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] <= b[1]);
+      const isThere = isBefore(from, [spot.passage, spot.word]) && isBefore([pressed.passage, pressed.word], to);
+      assert(isThere, JSON.stringify({ note, pressed, spot }));
       await until(() => screen.isPlaying(), 'the paper goes on by itself');
     });
   }
 
   browserTest('spoken ones wait on the device until they can be written down', async (reader) => {
-    reader.services.hears = new Error('no speech recognition');
+    reader.services.hears = null;
     const paper = await reader.addPaper();
     const screen = await (await reader.device({ desktop: true })).open(paper);
     const { page } = screen;
     await screen.select(3, 10, 60);
     await screen.button('Say it').click();
-    await screen.wait(2500);
+    await screen.talk();
+    await screen.wait(1800);
     await page.locator('.rd-note-stop').click();
     await page.waitForSelector('.rd-note.is-unsaved');
     assert.equal((await notesOn(reader, paper)).length, 0);
