@@ -12,7 +12,9 @@ import type {
 } from '../types/paper';
 import { forgetPaperTexts, keepPaperTexts, keptPaperTexts, textOf, type PaperSummary, type PaperText } from './paperTexts';
 import { figuresFirst } from './pictureKeys';
+import { MAX_QUEUE } from './queue';
 import { devicePosition, forgetOnDevice, markSent, readPosition, withLatestPosition } from './position';
+import { mergeQueues, keepUnsent, undoOf, unsentOf, withPatch } from './unsent';
 import { forgetHeldPictures, heldPictures, holdPictures, releasePicture } from './unsavedPictures';
 
 export type Unsubscribe = () => void;
@@ -150,7 +152,8 @@ const topicListeners = new Set<(topics: string[] | null) => void>();
 
 function emitPapers(ownerId: string, next: PaperDocument[]): void {
   cachedPapersOwner = ownerId;
-  cachedPapers = sortPapers(next.map(withLatestPosition));
+  const { reading } = unsentOf(ownerId);
+  cachedPapers = sortPapers(next.map((p) => withPatch(withLatestPosition(p), reading[p.id])));
   for (const fn of paperListeners) fn(cachedPapers);
 }
 
@@ -233,6 +236,7 @@ export function subscribeUserPapers(
         onArrived?.(papers);
         emitPapers(ownerId, papers);
         void sendUnsavedPositions(papers);
+        void sendUnsentChanges(ownerId);
       },
       (err) => {
         if (!active) return;
@@ -478,6 +482,13 @@ function sendAgain(): void {
   const spots = [...unsentSpots];
   unsentSpots.clear();
   for (const [paperId, position] of spots) void updatePaperProgress(paperId, position);
+  if (cachedPapersOwner) void sendUnsentChanges(cachedPapersOwner);
+}
+
+function sendAgainLater(): void {
+  if (retryTimer) return;
+  retryTimer = setTimeout(sendAgain, retryAfterMs);
+  retryAfterMs = Math.min(MAX_RETRY_MS, retryAfterMs * 2);
 }
 
 if (typeof document !== 'undefined') {
@@ -523,8 +534,7 @@ export async function updatePaperProgress(
     const isRefused = status === 400 || status === 404;
     if (isRefused || lastSpotAt.get(paperId) !== position.at) return;
     unsentSpots.set(paperId, position);
-    retryTimer ??= setTimeout(sendAgain, retryAfterMs);
-    retryAfterMs = Math.min(MAX_RETRY_MS, retryAfterMs * 2);
+    sendAgainLater();
   }
 }
 
@@ -537,34 +547,83 @@ async function sendUnsavedPositions(fromLibrary: PaperDocument[]): Promise<void>
   }
 }
 
-/** Changes a paper's shelf, rating, dates or tags. */
-export async function updatePaperReading(paperId: string, patch: ReadingPatch): Promise<void> {
-  const previous = cachedPapers;
-  if (cachedPapersOwner) {
-    emitPapers(
-      cachedPapersOwner,
-      cachedPapers.map((p) => {
-        if (p.id !== paperId) return p;
-        const next: PaperDocument = { ...p };
-        for (const [key, value] of Object.entries(patch) as [keyof ReadingPatch, unknown][]) {
-          if (value === null) {
-            delete next[key];
-          } else if (value !== undefined) {
-            (next as unknown as Record<string, unknown>)[key] = value;
-          }
-        }
-        return next;
-      })
-    );
+/** The library will never take it, so there is no use in sending it again. */
+const isRefusal = (err: unknown) => [400, 403, 404, 413].includes((err as { status?: number }).status ?? 0);
+
+/** One request at a time for each paper, so that an earlier change can't arrive after a later one */
+const sendingReading = new Map<string, Promise<void>>();
+
+/** Whether a change to the paper's shelf, rating, dates or tags could not be sent yet */
+export function isReadingUnsent(paperId: string): boolean {
+  return Boolean(cachedPapersOwner && unsentOf(cachedPapersOwner).reading[paperId]) && !sendingReading.has(paperId);
+}
+
+function sendReading(ownerId: string, paperId: string): Promise<void> {
+  const running = sendingReading.get(paperId);
+  if (running) return running;
+  const letGo = () => {
+    const { [paperId]: _, ...reading } = unsentOf(ownerId).reading;
+    keepUnsent(ownerId, { reading });
+  };
+  const send = async () => {
+    for (;;) {
+      const patch = unsentOf(ownerId).reading[paperId];
+      if (!patch) return;
+      try {
+        await apiJson(`/api/papers/${encodeURIComponent(paperId)}/reading`, {
+          method: 'PATCH',
+          body: JSON.stringify({ patch }),
+          keepalive: true,
+        });
+      } catch (err) {
+        if (isRefusal(err)) letGo();
+        throw err;
+      }
+      // More may have been changed in the meantime
+      if (unsentOf(ownerId).reading[paperId] === patch) letGo();
+    }
+  };
+  const sending = send().finally(() => sendingReading.delete(paperId));
+  sendingReading.set(paperId, sending);
+  return sending;
+}
+
+/** Sends the shelves and the queue that only this device has. */
+async function sendUnsentChanges(ownerId: string): Promise<void> {
+  const { reading, queue } = unsentOf(ownerId);
+  const waiting = Object.keys(reading).map((paperId) => sendReading(ownerId, paperId));
+  if (queue || (libraryQueue === null && queueListeners.size > 0)) {
+    // An earlier turn may have seen to it already
+    waiting.push(inQueueTurn(async () => (libraryQueue === null || unsentOf(ownerId).queue ? syncQueue(ownerId) : undefined)));
   }
+  if (waiting.length === 0) return;
+  const sent = await Promise.allSettled(waiting);
+  if (cachedPapersOwner === ownerId) emitPapers(ownerId, cachedPapers);
+  if (sent.some((s) => s.status === 'rejected' && !isRefusal(s.reason))) sendAgainLater();
+  else retryAfterMs = FIRST_RETRY_MS;
+}
+
+/**
+ * Changes a paper's shelf, rating, dates or tags. Without a signal the change stays on this device and is sent
+ * later, which is answered with false. Rejects only when the library refuses it, and then takes it back.
+ */
+export async function updatePaperReading(paperId: string, patch: ReadingPatch): Promise<boolean> {
+  const ownerId = cachedPapersOwner;
+  const before = cachedPapers.find((p) => p.id === paperId);
+  if (!ownerId || !before) return false;
+  const { reading } = unsentOf(ownerId);
+  keepUnsent(ownerId, { reading: { ...reading, [paperId]: { ...reading[paperId], ...patch } } });
+  emitPapers(ownerId, cachedPapers);
   try {
-    await apiJson(`/api/papers/${encodeURIComponent(paperId)}/reading`, {
-      method: 'PATCH',
-      body: JSON.stringify({ patch }),
-    });
+    await sendReading(ownerId, paperId);
+    return true;
   } catch (err) {
-    if (cachedPapersOwner) emitPapers(cachedPapersOwner, previous);
-    throw err;
+    if (cachedPapersOwner !== ownerId) return false;
+    const undo = undoOf(before, patch);
+    emitPapers(ownerId, isRefusal(err) ? cachedPapers.map((p) => (p.id === paperId ? withPatch(p, undo) : p)) : cachedPapers);
+    if (isRefusal(err)) throw err;
+    sendAgainLater();
+    return false;
   }
 }
 
@@ -615,27 +674,77 @@ export function subscribeQueue(
   queueListeners.add(onChange);
   let active = true;
   if (cachedQueueOwner === ownerId) onChange(cachedQueue);
-  apiJson<{ paperIds: string[] }>('/api/queue').then(
-    ({ paperIds }) => {
-      if (active) emitQueue(ownerId, Array.isArray(paperIds) ? paperIds : []);
-    },
-    (err) => {
-      console.error('The queue could not be loaded', err);
-      if (active) onError();
-    }
-  );
+  libraryQueue = null;
+  inQueueTurn(() => syncQueue(ownerId)).catch((err) => {
+    console.error('The queue could not be loaded', err);
+    if (!active) return;
+    const { queue } = unsentOf(ownerId);
+    if (queue) emitQueue(ownerId, queue.mine);
+    else onError();
+    sendAgainLater();
+  });
   return () => {
     active = false;
     queueListeners.delete(onChange);
   };
 }
 
-export async function saveQueue(ownerId: string, paperIds: string[]): Promise<void> {
+/** The queue as the library has it. Null until it has said so, and again after a change didn't get through. */
+let libraryQueue: string[] | null = null;
+
+let lastInTurn: Promise<unknown> = Promise.resolve();
+/** Requests about the queue go one after another, so that an earlier one can't arrive after a later one. */
+function inQueueTurn<T>(request: () => Promise<T>): Promise<T> {
+  const turn = lastInTurn.then(request);
+  lastInTurn = turn.catch(() => {});
+  return turn;
+}
+
+/** Asks for the library's queue, adds what only this device has, and saves the result if that changes anything. */
+async function syncQueue(ownerId: string): Promise<void> {
+  const { paperIds } = await apiJson<{ paperIds: string[] }>('/api/queue');
+  libraryQueue = Array.isArray(paperIds) ? paperIds : [];
+  const { queue } = unsentOf(ownerId);
+  if (queue) {
+    const mine = mergeQueues(queue, libraryQueue).slice(0, MAX_QUEUE);
+    keepUnsent(ownerId, { queue: { base: libraryQueue, mine } });
+  }
+  if (queueListeners.size > 0) emitQueue(ownerId, unsentOf(ownerId).queue?.mine ?? libraryQueue);
+  await sendQueue(ownerId);
+}
+
+async function sendQueue(ownerId: string): Promise<void> {
+  const { queue } = unsentOf(ownerId);
+  if (!queue) return;
+  try {
+    await apiJson('/api/queue', { method: 'PUT', body: JSON.stringify({ paperIds: queue.mine }), keepalive: true });
+  } catch (err) {
+    libraryQueue = null;
+    if (isRefusal(err)) keepUnsent(ownerId, { queue: undefined });
+    throw err;
+  }
+  libraryQueue = queue.mine;
+  // More may have been changed in the meantime. That has a turn of its own.
+  const now = unsentOf(ownerId).queue;
+  keepUnsent(ownerId, { queue: now && now !== queue ? { base: queue.mine, mine: now.mine } : undefined });
+}
+
+/**
+ * Saves the queue. Without a signal it stays on this device and is sent later, which is answered with false.
+ * Rejects only when the library refuses it.
+ */
+export async function saveQueue(ownerId: string, paperIds: string[]): Promise<boolean> {
+  const base = unsentOf(ownerId).queue?.base ?? libraryQueue ?? [];
+  keepUnsent(ownerId, { queue: { base, mine: paperIds } });
   emitQueue(ownerId, paperIds);
-  await apiJson('/api/queue', {
-    method: 'PUT',
-    body: JSON.stringify({ paperIds }),
-  });
+  try {
+    await inQueueTurn(() => (libraryQueue ? sendQueue(ownerId) : syncQueue(ownerId)));
+    return true;
+  } catch (err) {
+    if (isRefusal(err)) throw err;
+    sendAgainLater();
+    return false;
+  }
 }
 
 /* ----------------------------------------------------- Followed Topics */

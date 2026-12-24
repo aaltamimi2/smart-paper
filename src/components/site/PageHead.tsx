@@ -10,6 +10,8 @@ interface PageHeadProps {
   user: User | null;
   query: string;
   onQuery: (query: string) => void;
+  /** The reader pressed enter on words that are no link */
+  onSearch?: () => void;
   onImportArxiv: (input: string) => void;
   onOpenSettings: () => void;
   onSignIn: () => void;
@@ -21,6 +23,7 @@ export function PageHead({
   user,
   query,
   onQuery,
+  onSearch,
   onImportArxiv,
   onOpenSettings,
   onSignIn,
@@ -41,7 +44,7 @@ export function PageHead({
         role="search"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!arxivId) return;
+          if (!arxivId) return onSearch?.();
           onQuery('');
           onImportArxiv(query.trim());
         }}

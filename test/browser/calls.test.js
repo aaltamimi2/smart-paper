@@ -295,7 +295,7 @@ browserTests('A call', () => {
     });
     await screen.play();
     await screen.page.locator('.call-button:visible').first().click();
-    await waitForWords(screen, /may not use your microphone/, 'it says why');
+    await waitForWords(screen, /microphone is off for this site.*try again/, 'it says why');
     assert(await screen.isPlaying());
   });
 });

@@ -79,6 +79,19 @@ browserTests('The reading voice', () => {
     await until(async () => (await screen.wordsSaid()) > 5, 'the device voice is heard');
     assert.match(await noticeOf(screen), /OpenRouter did not accept your key\. The device voice is reading instead/);
   });
+
+  browserTest('the studio voice comes back with the signal', async (reader) => {
+    reader.services.studio = true;
+    const device = await reader.device();
+    const screen = await device.open(await reader.addPaper());
+    await device.context.setOffline(true);
+    await screen.play();
+    await until(async () => (await screen.wordsSaid()) > 3, 'the device voice steps in', 20_000);
+    assert.match(await noticeOf(screen), /device voice is reading instead/);
+    await device.context.setOffline(false);
+    await isRecordingOn(screen);
+    assert.equal(await screen.page.locator('.transport-notice').count(), 0);
+  });
 });
 
 const savedWith = (reader, paper) => reader.api(`papers/${paper}/audio?voiceId=536d3a5e000945adb7038665781a4aca`);

@@ -2724,6 +2724,23 @@
   gap: 16px;
 }
 
+.topic-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+/* A long search doesn't push the button off a phone */
+.topic-offer .btn {
+  height: auto;
+  min-height: 44px;
+  max-width: 100%;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .feed-status {
   display: flex;
   align-items: center;

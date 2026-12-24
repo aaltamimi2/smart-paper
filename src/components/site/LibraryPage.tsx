@@ -3,12 +3,15 @@ import type { User } from '../../lib/firebase';
 import { Library } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
 import { searchPapers } from '../../lib/paperView';
+import { go } from '../../lib/route';
 import { ErrorNote, PageHead } from './PageHead';
 import { PaperGrid } from './PaperCard';
 import { Shelves, TagLinks } from './Shelves';
 
 interface LibraryPageProps {
   papers: PaperDocument[];
+  /** Papers with notes that only this device has */
+  notesWaitingIn: string[];
   ready: boolean;
   user: User | null;
   errorMessage: string | null;
@@ -20,14 +23,23 @@ interface LibraryPageProps {
 }
 
 export function LibraryPage(props: LibraryPageProps) {
-  const { papers, ready, user, errorMessage, onDismissError, onAdd, onSignIn } = props;
+  const { papers, notesWaitingIn, ready, user, errorMessage, onDismissError, onAdd, onSignIn } = props;
   const [query, setQuery] = useState('');
   const found = searchPapers(papers, query);
+  const noted = papers.find((p) => notesWaitingIn.includes(p.id));
 
   return (
     <main className="page">
       <PageHead title="Library" query={query} onQuery={setQuery} {...props} />
       {errorMessage && <ErrorNote message={errorMessage} onDismiss={onDismissError} />}
+      {noted && (
+        <div className="notice" role="status">
+          <span>Your notes on “{noted.title}” are not all saved yet. They are kept on this device.</span>
+          <button type="button" className="btn btn-sm" onClick={() => go({ screen: 'read', paperId: noted.id })}>
+            Open
+          </button>
+        </div>
+      )}
       {!ready && <div className="card featured skeleton" aria-label="Loading your papers" />}
 
       {ready && found && papers.length > 0 && (

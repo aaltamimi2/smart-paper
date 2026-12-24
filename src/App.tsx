@@ -94,15 +94,17 @@ import { QueueSheet } from './components/site/QueueSheet';
 import { ReadingContext } from './components/site/reading';
 import { ShelfPage } from './components/site/ShelfPage';
 import { SiteNav } from './components/site/SiteNav';
-import { AudioUnavailableError } from './lib/playback/PaperPlayer';
+import { AudioUnavailableError, unlockVoice } from './lib/playback/PaperPlayer';
 import { loadSampleAudio } from './lib/playback/sampleAudio';
 import { usePaperPlayer } from './lib/playback/usePaperPlayer';
 import { readingVoiceFor } from './lib/readingVoice';
 import { latestPosition } from './lib/position';
 import { useKeptSpot } from './lib/useKeptSpot';
+import { forgetUnsent } from './lib/unsent';
 import { useLabs } from './lib/readers/useLabs';
 import { useNotebook } from './lib/useNotebook';
 
+const KEPT_HERE = 'Your library isn’t answering. The change is kept on this device and saved as soon as it does.';
 const SETTINGS_STORAGE_KEY = 'smart_paper_user_settings_v1';
 
 function loadStoredSettings(): UserSettings {
@@ -414,7 +416,7 @@ export function App() {
   papersRef.current = papers;
 
   const [queue, changeQueue] = useQueueIds(user?.uid ?? null, () =>
-    setErrorMessage('Your queue could not be saved. It will last until you close this page.')
+    setErrorMessage('Your queue could not be saved yet. It is kept on this device.')
   );
   const queueRef = useRef(queue);
   queueRef.current = queue;
@@ -463,6 +465,7 @@ export function App() {
   const wantedRef = useRef<string | null>(null);
   const startPaper = useCallback(
     (paper: PaperDocument, segmentIndex?: number) => {
+      unlockVoice();
       wantedRef.current = null;
       setPlayWhenReady({ from: segmentIndex });
       handleOpenPaper(paper);
@@ -481,8 +484,10 @@ export function App() {
 
   const handleChangeReading = useCallback((paper: PaperDocument, patch: ReadingPatch) => {
     setErrorMessage(null);
-    updatePaperReading(paper.id, patch).catch(() =>
-      setErrorMessage('That change could not be saved. Check your connection and try again.')
+    updatePaperReading(paper.id, patch).then(
+      // Without a signal it needs no message: it goes out by itself, like the reading spot
+      (saved) => !saved && navigator.onLine && setErrorMessage(KEPT_HERE),
+      () => setErrorMessage('That change could not be saved.')
     );
   }, []);
 
@@ -1019,7 +1024,25 @@ export function App() {
   });
 
   const chatDoor = useChatDoor(route.screen === 'read' ? activePaper?.id : undefined);
-  const annotations = useAnnotations({ paper: route.screen === 'read' ? activePaper : null, notebook, player, voiceKeys });
+  const annotations = useAnnotations({
+    paper: route.screen === 'read' ? activePaper : null,
+    library: user && libraryReady ? papers : null,
+    notebook,
+    player,
+    voiceKeys,
+  });
+  // One microphone at a time: a call ends the voice note that is being spoken, and that is saved
+  const { stopSpeaking } = annotations;
+  const callAfterNote = useMemo(
+    () => ({
+      ...call,
+      toggle: () => {
+        stopSpeaking();
+        call.toggle();
+      },
+    }),
+    [call, stopSpeaking]
+  );
   // From a paper's own page on, so that the first notes are there when the reading starts
   const labs = useLabs({
     paper: 'paperId' in route && route.paperId === activePaper?.id ? activePaper : null,
@@ -1176,6 +1199,7 @@ export function App() {
       const wanted = item.pick ?? item.adding;
       if (!wanted) return;
       wantedRef.current = wanted.ref;
+      unlockVoice();
       void importRequested(wanted).then((paper) => {
         if (paper && wantedRef.current === wanted.ref) latestSwitch.current(paper);
       });
@@ -1263,6 +1287,7 @@ export function App() {
     forgetFeed();
     forgetTopics();
     forgetHeldCalls();
+    forgetUnsent();
     go({ screen: 'home' });
     void Promise.all([forgetHeldPictures(), forgetKeptNotes(), forgetPaperTexts()]).then(signOutUser);
   }, []);
@@ -1308,7 +1333,7 @@ export function App() {
       <ProjectsContext.Provider value={projects}>
       <NowPlayingContext.Provider value={nowPlaying}>
         <QueueContext.Provider value={queueValue}>
-        <CallProvider value={call}>
+        <CallProvider value={callAfterNote}>
         <div className="app-shell">
           {isPreview && (
             <div className="preview-banner" role="status">
@@ -1406,6 +1431,7 @@ export function App() {
           {!noLibrary && (route.screen === 'library' || (isShelf && !canTrack)) && (
             <LibraryPage
               papers={papers}
+              notesWaitingIn={annotations.waitingIn}
               ready={libraryReady}
               user={user}
               errorMessage={errorMessage}
