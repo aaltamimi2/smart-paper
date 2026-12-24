@@ -1,4 +1,5 @@
 import { type Column, looksLikeHeading } from './pdfColumns.ts';
+import { STATEMENT } from './pdfRunIn.ts';
 import { countWords, type Line, NAMED_HEADING, REFERENCES } from './pdfLines.ts';
 
 export function markHeadings(pages: Line[][], bodySize: number, pageColumns: Column[][]): void {
@@ -14,6 +15,11 @@ export function markHeadings(pages: Line[][], bodySize: number, pageColumns: Col
     if (l.role === 'body' && l.bold && l.size >= bodySize * 0.9 && isStyledHeading(l, lines, pageColumns[p], bodySize, null)) repeated.set(headingStyle(l), (repeated.get(headingStyle(l)) || 0) + 1);
   }));
   repeated.forEach((n, style) => n > 2 && styles.add(style));
+  // Others set them in a sans serif or in italics of their own, never used for a whole line of text
+  const faces = new Map<string, number>();
+  pages.forEach((lines, p) => lines.forEach((l, i) => {
+    if (l.role === 'body' && isApart(l, lines, i, pageColumns[p], bodySize)) faces.set(l.font, (faces.get(l.font) || 0) + 1);
+  }));
   // Section titles without any bold, told by their capitals, their italics or their name
   const alone = new Set(pages.flatMap((lines, p) => lines.filter((l, i) => l.role === 'body' && isPlainHeading(l, lines, i, pageColumns[p], bodySize))));
   if (alone.size < 3) alone.clear();
@@ -29,7 +35,7 @@ export function markHeadings(pages: Line[][], bodySize: number, pageColumns: Col
         l.role = 'toc';
         return;
       }
-      const isHead = l.role === 'body' && (looksLikeHeading(l, pageColumns[p], bodySize) || (dotted && standsAloneNumbered(l, lines, pageColumns[p], bodySize)) || isStyledHeading(l, lines, pageColumns[p], bodySize, styles) || alone.has(l));
+      const isHead = l.role === 'body' && !l.opensAbstract && !/^S\d+ (?:Fig|Table|Appendix|File|Text|Data|Movie|Video)/.test(l.text) && (l.runIn || looksLikeHeading(l, pageColumns[p], bodySize) || (dotted && standsAloneNumbered(l, lines, pageColumns[p], bodySize)) || isStyledHeading(l, lines, pageColumns[p], bodySize, styles) || ((faces.get(l.font) || 0) > 3 && isApart(l, lines, i, pageColumns[p], bodySize)) || alone.has(l));
       if (toc && !isHead && /\s\d{1,3}$/.test(l.text) && (l.bold || /^\d/.test(l.text) || /^[A-Z]\s/.test(l.text))) {
         l.role = 'toc';
         return;
@@ -52,7 +58,8 @@ export function markHeadings(pages: Line[][], bodySize: number, pageColumns: Col
       if (inReferences && (l.role === 'body' || l.role === 'equation')) l.role = 'references';
       // Second line of a long heading
       const prev = lines[i - 1];
-      if (prev?.role === 'heading' && l.bold && prev.bold && Math.abs(l.size - prev.size) < 0.4 && prev.y - l.y < l.size * 1.5 && l.words > 0 && l.text.length < 90 && prev.text.length > 40 && !NAMED_HEADING.test(prev.text)) l.role = 'heading';
+      if (prev?.runIn) return;
+      if (prev?.role === 'heading' && l.bold && prev.bold && Math.abs(l.size - prev.size) < 0.4 && prev.y - l.y < l.size * 1.5 && l.text.length < 90 && isOneFace(l) && (l.words > 0 || l.font === prev.font) && (prev.text.length > 40 || l.font === prev.font) && !/^\d/.test(l.text) && !NAMED_HEADING.test(prev.text)) l.role = 'heading';
       else if (prev?.role === 'heading' && !prev.bold && prev.styled && l.role === 'body' && l.font === prev.font && l.styled && l.size === prev.size && prev.y - l.y > 0 && prev.y - l.y < l.size * 1.5 && Math.abs(prev.x0 - l.x0) < l.size * 3 && l.text.length < 90) l.role = 'heading';
     });
   });
@@ -72,17 +79,36 @@ function isPlainHeading(l: Line, lines: Line[], at: number, columns: Column[], b
   const above = lines.slice(0, at).reverse().find((o) => o.col === l.col && o.role !== 'header' && o.y > l.y);
   // "Ligand Library Preparation" straight under "METHODS"
   const opensSection = !!above && NAMED_HEADING.test(above.text) && /^\p{Lu}[\p{L}-]+(?: (?:of|and|the|for|in|\p{Lu}[\p{L}-]+)){1,6}$/u.test(l.text);
-  if (!NAMED_HEADING.test(l.text) && !opensSection && !(l.styled && /\p{Ll}{4}/u.test(l.text) && countWords(l.text) < 12) && !(/\p{Lu}{4}/u.test(l.text) && !/\p{Ll}|\d/u.test(l.text))) return false;
+  // MDPI sets "2.1.1. Optimized Structures" like the text
+  const isNumbered = /^\d{1,2}(?:\.\d{1,2}){1,3}\.?\s+\p{Lu}\p{Ll}/u.test(l.text) && countWords(l.text) < 14;
+  if (!NAMED_HEADING.test(l.text) && !opensSection && !isNumbered && !(l.styled && /\p{Ll}{4}/u.test(l.text) && countWords(l.text) < 12) && !(/\p{Lu}{4}/u.test(l.text) && !/\p{Ll}|\d/u.test(l.text))) return false;
   if (!below || below.y > l.y || below.words + (below.text.match(/^\[?1[\].]/) ? 3 : 0) < 2 || below.y < l.y - l.size * 3.6) return false;
   return !above || above.y - l.y > Math.max(l.size * 1.7, (l.y - below.y) * 1.3) || above.role !== 'body';
+}
+
+const isOneFace = (l: Line) => l.items.every((it) => !/\p{L}{2}/u.test(it.str) || it.font === l.font || it.size < l.size * 0.88);
+
+/** A short line in a typeface of its own, right above running text and with space over it. */
+function isApart(l: Line, lines: Line[], at: number, columns: Column[], bodySize: number): boolean {
+  const c = columns[l.col];
+  if (!l.styled || l.term || l.math > 0.2 || !isOneFace(l) || STATEMENT.test(l.text) || /(?<!\bet al)(?<=\p{Ll}{2})\. /u.test(l.text) || l.size < bodySize * 0.95 || l.x0 > c.x0 + bodySize * 1.6 || l.text.length > 90 || !/^[\p{Lu}\d]/u.test(l.text) || /[.,;:]$/.test(l.text) || !/\p{L}{4}/u.test(l.text)) return false;
+  // A whole line in italics is a quotation or a statement
+  if (/ital|obli|slant|-it\b|CMTI/i.test(l.font) && !/^(?:[A-Z]|\d{1,2}(?:\.\d{1,2})+)\.?\s/.test(l.text) && l.x1 > c.x0 + (c.x1 - c.x0) * 0.85) return false;
+  const same = lines.filter((o) => o !== l && o.col === l.col && o.role !== 'header' && o.role !== 'float');
+  const above = same.filter((o) => o.y > l.y).sort((a, b) => a.y - b.y)[0];
+  if (above && above.font === l.font && above.y - l.y < l.size * 1.6 && above.role === 'heading') return true;
+  // The next line is text, or the second line of the title
+  const below = lines.slice(at + 1, at + 4).find((o) => o.col === l.col && o.y < l.y && (!o.styled || o.font !== l.font));
+  if (!below || below.styled || below.words < 2 || l.y - below.y > l.size * 4.5) return false;
+  return !above || above.y - l.y > l.size * 1.45 || above.role === 'heading' || (above.font === l.font && above.y - l.y < l.size * 1.6 && lines.indexOf(above) === at - 1 && isApart(above, lines, at - 1, columns, bodySize));
 }
 
 export const headingStyle = (l: Line) => `${l.size}/${l.bold}`;
 
 function isStyledHeading(l: Line, lines: Line[], columns: Column[], bodySize: number, styles: Set<string> | null): boolean {
   const distinct = l.size > bodySize * 1.12 || (l.bold && l.size >= bodySize * 0.9);
-  if (!distinct || (styles && !styles.has(headingStyle(l))) || l.text.length > 90 || l.math > 0.3 || !/^[\p{Lu}\d]/u.test(l.text) || /[.,;:]$/.test(l.text) || !/\p{L}{3}/u.test(l.text)) return false;
-  if (l.x0 > columns[l.col].x0 + 4) return false;
+  if (!distinct || (styles && !styles.has(headingStyle(l)) && !(l.bold && l.size > bodySize * 1.15)) || l.text.length > 90 || l.math > 0.3 || !/^[\p{Lu}\d]/u.test(l.text) || /[.,;:]$/.test(l.text) || !/\p{L}{3}/u.test(l.text)) return false;
+  if (l.x0 > columns[l.col].x0 + (styles && l.bold ? bodySize * 1.3 : 4)) return false;
   // Stands alone: nothing beside it, and space above
   return !lines.some((o) => o !== l && o.col === l.col && o.role !== 'header' && ((Math.abs(o.y - l.y) < l.size * 0.6) || (o.y > l.y && o.y - l.y < l.size * 1.35)));
 }

@@ -5,7 +5,9 @@ import { findFloats } from './pdfFloats.ts';
 import { markAffiliations, markFrontMatter } from './pdfFront.ts';
 import { headingStyle, markContentsRuns, markHeadings } from './pdfHeadings.ts';
 import { markJournalFurniture, openingPage } from './pdfJournal.ts';
-import { BACK_MATTER, buildLines, countWords, EQ_NUMBER, extent, type Float, type Line, makeLine, NAMED_HEADING, NUMBERED_HEADING, type PdfGraphic, type PdfPageText, type PdfTextItem, type Rect, REFERENCES, type Role, startsWithMark, toBox, union } from './pdfLines.ts';
+import { BACK_MATTER, buildLines, countWords, EQ_NUMBER, extent, type Float, type Line, makeLine, NAMED_HEADING, NUMBERED_HEADING, type PdfGraphic, type PdfPageText, type PdfTextItem, type Rect, type Role, startsWithMark, toBox, union } from './pdfLines.ts';
+import { markReferences, readReferences } from './pdfReferences.ts';
+import { splitRunIns } from './pdfRunIn.ts';
 import { readPdfTable } from './pdfTable.ts';
 import { displayTex, lineText, tidy } from './pdfText.ts';
 import { allAtOnce, type Steps } from './steps.ts';
@@ -37,7 +39,7 @@ export function* pdfLayoutSteps(pages: PdfPageText[]): Steps<ReadingDocument> {
     b.cells = cellsOf(b, pages);
     yield;
   }
-  return { title, authors, blocks, references: readReferences(ordered, vocabulary), audit: audit(pages, pageLines, ordered) };
+  return { title, authors, blocks, references: readReferences(ordered, (a, b) => joinHyphen(a, b, vocabulary)), audit: audit(pages, pageLines, ordered) };
 }
 
 function cellsOf(table: ReadingBlock, pages: PdfPageText[]): ReadingBlock['cells'] {
@@ -101,7 +103,9 @@ function* analyse(pages: PdfPageText[]) {
   const isAbstract = (l: Line) => /^(?:abstract|summary)\s*:?$/i.test(l.text);
   const overleaf = title && !ordered[opening].some(isAbstract) ? (ordered[opening + 1] ?? []).findIndex((l, i, all) => l.role === 'body' && (isAbstract(l) || (/^(?:abstract|summary)\b/i.test(l.text) && all.slice(0, i).every((o) => o.role !== 'body')))) : -1;
   if (overleaf >= 0) for (const l of [...ordered[opening], ...ordered[opening + 1].slice(0, overleaf)]) if (l.role === 'body' || l.role === 'footnote') l.role = 'front';
+  markReferences(ordered, bodySize);
   markAffiliations(ordered);
+  splitRunIns(ordered, bodyFont, bodySize, (l) => l.opensAbstract === true);
   markHeadings(ordered, bodySize, pageColumns);
 
   return { pageLines, ordered, floats, pageColumns, bodySize, title, authors, opening };
@@ -246,14 +250,14 @@ function* toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageC
     for (const l of lines) {
       if (l.role === 'heading') {
         const prev = blocks[blocks.length - 1];
-        if (!para && prev?.kind === 'heading' && prev.page === l.page && !NUMBERED_HEADING.test(l.text) && !NAMED_HEADING.test(l.text) && !NAMED_HEADING.test(prev.text) && (l.bold || (l.styled && l.font === headingLine?.font && headingLine.y - l.y < l.size * 1.5)) && headingLine && headingStyle(l) === headingStyle(headingLine) && /\p{Ll}/u.test(l.text) === /\p{Ll}/u.test(headingLine.text)) {
+        if (!para && !l.runIn && !headingLine?.runIn && prev?.kind === 'heading' && prev.page === l.page && !NUMBERED_HEADING.test(l.text) && !NAMED_HEADING.test(l.text) && !NAMED_HEADING.test(prev.text) && (l.bold || (l.styled && l.font === headingLine?.font && headingLine.y - l.y < l.size * 1.5)) && headingLine && headingStyle(l) === headingStyle(headingLine) && /\p{Ll}/u.test(l.text) === /\p{Ll}/u.test(headingLine.text)) {
           prev.text = `${prev.text} ${l.text}`;
           continue;
         }
         flush();
         headingLine = l;
         const number = l.text.match(/^([A-Z]|\d+)((?:\.\d+)*)(?=[.\s])/);
-        const level = number ? (number[2].match(/\./g)?.length ?? 0) + 1 : capitals && /\p{Ll}/u.test(l.text) && l.size <= capitals && !NAMED_HEADING.test(l.text) ? 2 : 1;
+        const level = number ? (number[2].match(/\./g)?.length ?? 0) + 1 : l.runIn ? 3 : capitals && /\p{Ll}/u.test(l.text) && l.size <= capitals && !NAMED_HEADING.test(l.text) ? 2 : 1;
         // Subsections of the back matter belong to it
         backMatter = BACK_MATTER.test(l.text) || (backMatter && level > 1 && !number);
         blocks.push({ kind: 'heading', page: l.page, text: l.text, level, isBackMatter: backMatter });
@@ -367,24 +371,6 @@ function equationBlock(l: Line, page: PdfPageText, isBackMatter: boolean): Readi
   };
 }
 
-/** The reference list, one string per entry. */
-function readReferences(pages: Line[][], vocabulary: Vocabulary): string[] {
-  const entries: string[] = [];
-  const lines = pages.flat().filter((l) => l.role === 'references' && !REFERENCES.test(l.text));
-  const numbered = lines.filter((l) => /^(?:\[[^\]]{1,12}\]|\(\d{1,3}\)|\d{1,3}\.)\s/.test(l.text)).length > 2;
-  let left = Infinity;
-  for (const l of lines) {
-    const starts = numbered ? /^(?:\[[^\]]{1,12}\]|\(\d{1,3}\)|\d{1,3}\.)\s/.test(l.text) : l.x0 < left + 2 && /[.\d]$/.test(entries[entries.length - 1] ?? '.');
-    if (starts || !entries.length) entries.push(l.text);
-    else {
-      const last = entries[entries.length - 1];
-      entries[entries.length - 1] = /[\p{L}\d]-$/u.test(last) ? joinHyphen(last, l.text, vocabulary) : `${last} ${l.text}`;
-    }
-    left = l.x0;
-  }
-  return entries;
-}
-
 /** Puts each float after the paragraph that first mentions it, else at the end of its own page. */
 function placeFloats(blocks: ReadingBlock[], floats: Float[], append: (a: string, b: string) => string): void {
   const seen = new Map<string, number>();
@@ -431,7 +417,7 @@ function audit(pages: PdfPageText[], raw: Line[][], ordered: Line[][]): ReadingD
     else readWords += n;
   };
   ordered.flat().forEach(count);
-  raw.flat().filter((l) => (l.role === 'header' || l.role === 'toc') && !used.has(l.items[0])).forEach(count);
+  raw.flat().filter((l) => ['header', 'toc', 'margin', 'front'].includes(l.role) && !used.has(l.items[0])).forEach(count);
   let margin = 0;
   let lost = 0;
   for (const p of pages)

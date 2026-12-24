@@ -53,6 +53,8 @@ export interface Line {
   styled?: boolean;
   /** An abstract without a title starts here */
   opensAbstract?: boolean;
+  /** A section title cut off the paragraph that follows it on the same line */
+  runIn?: boolean;
   /** The word on the left of a list of symbols and what they mean */
   term?: boolean;
   /** Share of characters set in mathematics */
@@ -196,6 +198,9 @@ function marginNumbers(page: PdfPageText): Set<PdfTextItem> {
   if (numbers.length < 8) return new Set();
   const left = Math.min(...page.items.filter((it) => /\p{L}{2}/u.test(it.str) && !it.rotated).map((it) => it.x));
   const out = numbers.filter((it) => it.x + it.width < left + 1).sort((a, b) => b.y - a.y);
+  // Physical Review raises the numbers of its references, a little above their first line
+  const isRaised = (n: PdfTextItem) => page.items.some((it) => it.size > n.size * 1.1 && it.x > n.x && it.x < n.x + n.width + it.size && n.y - it.y > 1 && n.y - it.y < it.size);
+  if (out.filter(isRaised).length > out.length / 2) return new Set();
   const rising = out.filter((it, i) => i > 0 && Number(it.str) > Number(out[i - 1].str)).length;
   return new Set(out.length >= 8 && rising >= out.length - 2 ? out : []);
 }

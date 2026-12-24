@@ -83,7 +83,7 @@ function titleOfManuscript(first: Line[], start: number, page: PdfPageText): Lin
   const upper = first.filter((l, i) => l.role === 'body' && l.y > page.height * 0.45 && (start < 0 || i < start)).sort((a, b) => b.y - a.y);
   const top = upper[0];
   // Only a page that names its authors' institutions, or an abstract below, opens a paper
-  if (!top || top.words < 1 || top.y < page.height * 0.7 || !(start > 0 || upper.some((l) => l !== top && AFFILIATION.test(l.text)))) return [];
+  if (!top || (top.words < 1 && !/\p{Lu}{4}/u.test(top.text)) || top.y < page.height * 0.7 || !(start > 0 || upper.some((l) => l !== top && AFFILIATION.test(l.text)))) return [];
   const out = [top];
   for (const l of upper.slice(1)) {
     const last = out[out.length - 1];
