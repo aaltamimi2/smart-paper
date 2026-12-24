@@ -6,6 +6,7 @@ import { commandIn, sourcesIn, spokenPart } from './answers';
 import { CallRecord, MODEL, newCall, type RecordContext } from './CallRecord';
 import { isEcho, keytermsOf, transcribe } from './hear';
 import { describeMicFailure, Microphone } from './mic';
+import { captionOf, isTable, tableForModel } from '../../../server/tableText.js';
 import { passageLabel, passageText } from './passages';
 import { nowNote, TALK_TOOLS, talkHistory, talkInstructions } from './prompts';
 import { argumentsOf, think, type Message, type ToolCall } from './think';
@@ -391,7 +392,7 @@ export class CallSession {
       segmentIndex,
       word: Math.max(0, wordIndex),
       label: passageLabel(segment),
-      quote: passageText(segment),
+      quote: isTable(segment) ? captionOf(segment) : passageText(segment),
     };
   }
 
@@ -529,8 +530,15 @@ export class CallSession {
         }
         return { content: 'Done.', isSilent: true };
       case 'look_at_figure': {
+        // Numbers read off a picture can be wrong, so a table that has its text comes as text
+        if (passage?.table) return { content: tableForModel(passage) };
         const url = passage?.assetKey ? await picture(passage.assetKey).catch(() => null) : null;
-        return url ? { content: 'The picture follows.', picture: url } : { content: 'There is no picture of this. Go by its caption.' };
+        return url
+          ? {
+              content: `The picture follows.${passage && isTable(passage) ? ' The app could not read the cells of this table. Say what it shows, but give no numbers from it: tell them to check those on the page.' : ''}`,
+              picture: url,
+            }
+          : { content: 'There is no picture of this. Go by its caption.' };
       }
       default:
         return { content: 'There is no such tool.' };

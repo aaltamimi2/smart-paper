@@ -393,6 +393,12 @@ function applyPronunciationGlossary(text, glossary) {
   return out;
 }
 
+/** An uploaded file, to be saved and never shown as a page of this site */
+const fileResponse = ({ bytes, mimeType }) =>
+  new Response(bytes, {
+    headers: { 'Content-Type': mimeType, 'Content-Disposition': 'attachment', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' },
+  });
+
 async function readJsonBody(request) {
   const text = await request.text();
   if (!text.trim()) return {};
@@ -516,10 +522,7 @@ async function handlePreviewRoute(request, url, store, env) {
     if (sub.length === 3 && sub[2] === 'original' && request.method === 'GET') {
       const original = await store.getOriginal(tok.ownerId, paperId);
       if (!original) return json({ error: 'The original file of this paper was not kept.' }, 404);
-      return new Response(original.bytes, {
-        status: 200,
-        headers: { 'Content-Type': original.mimeType, 'Content-Disposition': 'attachment', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' },
-      });
+      return fileResponse(original);
     }
 
     if (sub.length === 3 && sub[2] === 'assets') {
@@ -896,6 +899,16 @@ export function createWorkerHandler(options = {}) {
             const body = await readJsonBody(request);
             const updated = await store.updatePaperReading(user.uid, paperId, body?.patch || body);
             return json(updated);
+          }
+
+          if (segs.length === 4 && segs[3] === 'tables' && request.method === 'PATCH') {
+            return json(await store.saveTables(user.uid, paperId, await readJsonBody(request)));
+          }
+
+          if (segs.length === 4 && segs[3] === 'original' && request.method === 'GET') {
+            const original = await store.getOriginal(user.uid, paperId);
+            if (!original) return json({ error: 'The original file of this paper was not kept.' }, 404);
+            return fileResponse(original);
           }
 
           if (segs.length === 4 && segs[3] === 'original' && request.method === 'PUT') {
