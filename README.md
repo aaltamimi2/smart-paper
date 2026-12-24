@@ -37,10 +37,11 @@ npm test
 npm run typecheck
 npm run build        # builds Vite SPA into dist/ and bundles dist/_worker.js
 npx --yes wrangler@4 d1 execute smart-paper-db --remote --file=cloudflare/schema.sql --yes   # when schema changes
-npx --yes wrangler@4 pages deploy dist --project-name smart-paper --branch main
+npm run deploy          # deploys primary private site (smart-paper.pages.dev)
+npm run deploy:preview  # deploys token-gated agent mirror (smart-paper-preview.pages.dev)
 ```
 
-- **Access & security:** Cloudflare Access gates `smart-paper.pages.dev` and `*.smart-paper.pages.dev` to the allow-listed owner emails (`ALLOWED_EMAILS`), and `_worker.js` also cryptographically verifies `Cf-Access-Jwt-Assertion` / `CF_Authorization` against the Access JWKS + `CF_ACCESS_AUD`. Only `/preview-api/*` bypasses Access, where `_worker.js` enforces 192-bit revocable read-only preview tokens. No LLM or ElevenLabs keys are stored on the server; enter optional keys in **Settings** (kept only in the browser).
+- **Access & security:** Cloudflare Access gates `smart-paper.pages.dev` and `*.smart-paper.pages.dev` to the allow-listed owner emails (`ALLOWED_EMAILS`), and `_worker.js` also cryptographically verifies `Cf-Access-Jwt-Assertion` / `CF_Authorization` against the Access JWKS + `CF_ACCESS_AUD`. Only `/preview-api/*` bypasses Access (enforcing 192-bit revocable read-only tokens). The companion `smart-paper-preview.pages.dev` host (`AGENT_PREVIEW_HOST=true`, `wrangler.preview.toml`) shares D1 + KV, returns a `401` lock page without an active 192-bit library token, and lets browser agents click around and test the owner's full live account view until the token is rotated or revoked from `smart-paper.pages.dev` Settings. No LLM or ElevenLabs keys are stored on either server; enter optional keys in **Settings** (kept only in the browser).
 
 ## Local Development
 

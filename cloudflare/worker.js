@@ -7,7 +7,7 @@ import { registerArxivSourceRoute } from '../server/arxivSource.js';
 import { registerFeedRoutes } from '../server/feed.js';
 import { registerOpenPaperRoute } from '../server/openPaper.js';
 import { registerSuggestionRoute } from '../server/suggestions.js';
-import { verifyAccessRequest } from './auth.js';
+import { parseCsvSet, verifyAccessRequest } from './auth.js';
 import { createCloudflareStore, StoreError } from './store.js';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{24,96}$/;
@@ -37,18 +37,49 @@ function getBaseOrigin(request) {
   return url.origin;
 }
 
-function formatLinkResponse(request, record) {
-  const origin = getBaseOrigin(request);
+function getPreviewOrigin(request, env) {
+  const configured = String(env?.PREVIEW_ORIGIN || '').trim().replace(/\/+$/, '');
+  return configured || getBaseOrigin(request);
+}
+
+function getCookie(request, name) {
+  const header = request.headers.get('cookie') || '';
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx < 0) continue;
+    if (part.slice(0, idx).trim() === name) {
+      const value = part.slice(idx + 1).trim();
+      try {
+        return decodeURIComponent(value);
+      } catch {
+        return value;
+      }
+    }
+  }
+  return '';
+}
+
+function buildCookie(name, value, maxAgeSeconds) {
+  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
+}
+
+function lockPageHtml(title, message) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f7f5f0;color:#1d1b18;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:24px}main{max-width:420px;background:#fff;border:1px solid #e5dfd3;border-radius:16px;padding:28px;box-shadow:0 6px 24px rgba(0,0,0,.05)}h1{margin:0 0 8px;font-size:18px}p{margin:0;color:#5c564c}</style></head><body><main><h1>${title}</h1><p>${message}</p></main></body></html>`;
+}
+
+function formatLinkResponse(request, record, env) {
+  const previewOrigin = getPreviewOrigin(request, env);
+  const apiOrigin = getBaseOrigin(request);
   const enc = encodeURIComponent(record.token);
   const url =
     record.scope === 'paper' && record.paperId
-      ? `${origin}/?preview=${enc}#/paper/${encodeURIComponent(record.paperId)}`
-      : `${origin}/?preview=${enc}#/`;
+      ? `${previewOrigin}/?preview=${enc}#/paper/${encodeURIComponent(record.paperId)}`
+      : `${previewOrigin}/?preview=${enc}#/`;
   const readUrl =
     record.scope === 'paper' && record.paperId
-      ? `${origin}/?preview=${enc}#/paper/${encodeURIComponent(record.paperId)}/read`
+      ? `${previewOrigin}/?preview=${enc}#/paper/${encodeURIComponent(record.paperId)}/read`
       : url;
-  const apiBase = `${origin}/preview-api/${enc}`;
+  const apiBase = `${apiOrigin}/preview-api/${enc}`;
   return {
     token: record.token,
     scope: record.scope,
@@ -355,7 +386,7 @@ async function readJsonBody(request) {
 
 /* ------------------------------------------- Preview API (strictly read-only) */
 
-async function handlePreviewRoute(request, url, store) {
+async function handlePreviewRoute(request, url, store, env) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return json({ error: 'Preview links are strictly read-only.' }, 405);
   }
@@ -413,10 +444,11 @@ async function handlePreviewRoute(request, url, store) {
     );
     const assetUrls = {};
     for (const [k, rec] of Object.entries(assets)) assetUrls[k] = rec.dataUrl;
+    const previewOrigin = getPreviewOrigin(request, env);
     return json({
       scope: tok.scope,
-      liveUrl: `${origin}/?preview=${enc}#/paper/${encodeURIComponent(paper.id)}`,
-      liveReadUrl: `${origin}/?preview=${enc}#/paper/${encodeURIComponent(paper.id)}/read`,
+      liveUrl: `${previewOrigin}/?preview=${enc}#/paper/${encodeURIComponent(paper.id)}`,
+      liveReadUrl: `${previewOrigin}/?preview=${enc}#/paper/${encodeURIComponent(paper.id)}/read`,
       paper: sanitizePaperForPreview(paper),
       assetKeys: Object.keys(assets),
       assetUrls,
@@ -483,12 +515,66 @@ async function handlePreviewRoute(request, url, store) {
 
 /* ------------------------------------------- Main Worker Handler */
 
+async function verifyAgentPreviewToken(request, env, store) {
+  const allowedEmails = parseCsvSet(env?.ALLOWED_EMAILS);
+  if (allowedEmails.size === 0) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'OWNER_NOT_CONFIGURED',
+      error: 'This Smart Paper server has no owner account configured. Set ALLOWED_EMAILS on the server.',
+    };
+  }
+  const url = new URL(request.url);
+  const rawToken = (
+    request.headers.get('x-preview-token') ||
+    getCookie(request, 'sp_agent_token') ||
+    url.searchParams.get('preview') ||
+    ''
+  ).trim();
+  if (!TOKEN_PATTERN.test(rawToken)) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'A valid library preview link is required.',
+    };
+  }
+  const tok = await store.getToken(rawToken);
+  if (!tok || tok.scope !== 'library') {
+    return {
+      ok: false,
+      status: 401,
+      error: 'Preview link is invalid, scoped to a single paper, or has been revoked.',
+    };
+  }
+  const email = String(tok.ownerId || '').trim().toLowerCase();
+  if (!email || !allowedEmails.has(email)) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'OWNER_ONLY',
+      error: 'This preview link does not belong to an allowed owner account.',
+    };
+  }
+  return {
+    ok: true,
+    authMode: 'agent-preview',
+    user: {
+      uid: email,
+      email,
+      displayName: email.split('@')[0],
+      photoURL: null,
+    },
+  };
+}
+
 export function createWorkerHandler(options = {}) {
   const verifyAuth = options.verifyAuth || verifyAccessRequest;
 
   return async function handleRequest(request, env) {
     const url = new URL(request.url);
     const { pathname } = url;
+    const isAgentPreviewHost = String(env?.AGENT_PREVIEW_HOST || '').toLowerCase() === 'true';
 
     try {
       // Public health endpoint (never returns secrets)
@@ -496,6 +582,7 @@ export function createWorkerHandler(options = {}) {
         return json({
           ok: true,
           backend: 'cloudflare',
+          previewHost: isAgentPreviewHost,
           ownerRestricted: true,
           serverKeys: {
             gemini: Boolean(env.GEMINI_API_KEY),
@@ -505,15 +592,39 @@ export function createWorkerHandler(options = {}) {
         });
       }
 
+      // Allow clearing agent preview cookies cleanly on the preview host
+      if (isAgentPreviewHost && pathname === '/cdn-cgi/access/logout') {
+        const headers = new Headers({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        headers.append('Set-Cookie', buildCookie('sp_agent_token', '', 0));
+        headers.append('Set-Cookie', buildCookie('sp_preview_gate', '', 0));
+        return new Response(
+          lockPageHtml('Preview session ended', 'Your preview session has been cleared. Open an active preview link to continue.'),
+          { status: 200, headers }
+        );
+      }
+
       // Strictly read-only preview routes
       if (pathname.startsWith('/preview-api/')) {
         const store = options.store || createCloudflareStore(env);
-        return await handlePreviewRoute(request, url, store);
+        return await handlePreviewRoute(request, url, store, env);
       }
 
       // Authenticated API routes
       if (pathname.startsWith('/api/')) {
-        const authResult = await verifyAuth(request, env);
+        if (
+          isAgentPreviewHost &&
+          (pathname === '/api/preview-links' || pathname.startsWith('/api/preview-links/'))
+        ) {
+          return json(
+            { error: 'Preview links can only be managed on the primary Smart Paper site.' },
+            403
+          );
+        }
+
+        const store = options.store || createCloudflareStore(env);
+        const authResult = isAgentPreviewHost
+          ? await verifyAgentPreviewToken(request, env, store)
+          : await verifyAuth(request, env);
         if (!authResult.ok) {
           return json(
             {
@@ -524,6 +635,7 @@ export function createWorkerHandler(options = {}) {
           );
         }
         const { user } = authResult;
+        const authMode = authResult.authMode || 'cloudflare';
 
         if (pathname === '/api/auth/check' && request.method === 'GET') {
           return json({
@@ -532,7 +644,7 @@ export function createWorkerHandler(options = {}) {
             email: user.email,
             displayName: user.displayName,
             photoURL: user.photoURL,
-            authMode: 'cloudflare',
+            authMode,
           });
         }
 
@@ -750,7 +862,6 @@ Answer clearly in 2-5 crisp sentences. Refer to the exact equations, symbols, or
         }
 
         // Everything below uses D1 + KV storage
-        const store = options.store || createCloudflareStore(env);
         const segs = pathname.split('/').filter(Boolean).map((s) => decodeURIComponent(s)); // ['api', ...]
 
         // /api/papers
@@ -894,7 +1005,7 @@ Answer clearly in 2-5 crisp sentences. Refer to the exact equations, symbols, or
         if (segs.length === 2 && segs[1] === 'preview-links') {
           if (request.method === 'GET') {
             const tokens = await store.listTokensForOwner(user.uid);
-            return json({ links: tokens.map((rec) => formatLinkResponse(request, rec)) });
+            return json({ links: tokens.map((rec) => formatLinkResponse(request, rec, env)) });
           }
           if (request.method === 'POST') {
             const body = await readJsonBody(request);
@@ -915,7 +1026,7 @@ Answer clearly in 2-5 crisp sentences. Refer to the exact equations, symbols, or
               (t) => t.scope === scope && (scope === 'library' || t.paperId === paperId)
             );
             if (matching.length > 0 && !rotate) {
-              return json({ link: formatLinkResponse(request, matching[0]) });
+              return json({ link: formatLinkResponse(request, matching[0], env) });
             }
             if (rotate && matching.length > 0) {
               await Promise.all(matching.map((m) => store.deleteToken(m.token)));
@@ -931,7 +1042,7 @@ Answer clearly in 2-5 crisp sentences. Refer to the exact equations, symbols, or
               active: true,
             };
             await store.saveToken(record);
-            return json({ link: formatLinkResponse(request, record) }, 201);
+            return json({ link: formatLinkResponse(request, record, env) }, 201);
           }
         }
 
@@ -949,13 +1060,70 @@ Answer clearly in 2-5 crisp sentences. Refer to the exact equations, symbols, or
         return json({ error: 'Not found.' }, 404);
       }
 
+      // On the dedicated agent preview host, gate ALL static pages & assets behind a valid 192-bit token
+      let cookiesToSet = [];
+      if (isAgentPreviewHost) {
+        const store = options.store || createCloudflareStore(env);
+        const queryToken = url.searchParams.get('preview')?.trim() || '';
+        const cookieToken = getCookie(request, 'sp_preview_gate') || getCookie(request, 'sp_agent_token');
+        const candidate = queryToken || cookieToken;
+
+        const deny = (status, title, message) => {
+          const headers = new Headers({
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store',
+          });
+          headers.append('Set-Cookie', buildCookie('sp_agent_token', '', 0));
+          headers.append('Set-Cookie', buildCookie('sp_preview_gate', '', 0));
+          return new Response(lockPageHtml(title, message), { status, headers });
+        };
+
+        if (!candidate) {
+          return deny(
+            401,
+            'Preview link required',
+            'Open this site using an active preview link from Settings -> Agent & live preview on smart-paper.pages.dev.'
+          );
+        }
+        if (!TOKEN_PATTERN.test(candidate)) {
+          return deny(
+            404,
+            'Preview link invalid or revoked',
+            'This preview link is not valid. Generate a fresh link in Settings -> Agent & live preview on smart-paper.pages.dev.'
+          );
+        }
+        const tok = await store.getToken(candidate);
+        const allowedEmails = parseCsvSet(env?.ALLOWED_EMAILS);
+        if (!tok || (allowedEmails.size > 0 && !allowedEmails.has(String(tok.ownerId || '').toLowerCase()))) {
+          return deny(
+            404,
+            'Preview link invalid or revoked',
+            'This preview link is no longer active. Generate a fresh link in Settings -> Agent & live preview on smart-paper.pages.dev.'
+          );
+        }
+
+        if (queryToken) {
+          cookiesToSet.push(buildCookie('sp_preview_gate', tok.token, 86400));
+          if (tok.scope === 'library') {
+            cookiesToSet.push(buildCookie('sp_agent_token', tok.token, 86400));
+          } else {
+            // Single-paper share links stay strictly read-only
+            cookiesToSet.push(buildCookie('sp_agent_token', '', 0));
+          }
+        }
+      }
+
       // Static frontend assets & SPA fallback via Cloudflare Pages ASSETS binding
       if (env.ASSETS) {
-        const assetResp = await env.ASSETS.fetch(request);
-        if (assetResp.status !== 404) return assetResp;
-        // SPA navigation fallback for paths without a file extension
-        if (request.method === 'GET' && !/\.[a-z0-9]{1,8}$/i.test(pathname)) {
-          return env.ASSETS.fetch(new Request(new URL('/index.html', url.origin), request));
+        let assetResp = await env.ASSETS.fetch(request);
+        if (assetResp.status === 404 && request.method === 'GET' && !/\.[a-z0-9]{1,8}$/i.test(pathname)) {
+          assetResp = await env.ASSETS.fetch(new Request(new URL('/index.html', url.origin), request));
+        }
+        if (cookiesToSet.length > 0) {
+          const headers = new Headers(assetResp.headers);
+          headers.set('Cache-Control', 'no-store');
+          for (const c of cookiesToSet) headers.append('Set-Cookie', c);
+          return new Response(assetResp.body, { status: assetResp.status, headers });
         }
         return assetResp;
       }

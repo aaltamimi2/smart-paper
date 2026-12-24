@@ -205,7 +205,9 @@ export function App() {
     }
   }, []);
 
-  // Auth listener + owner-scoped Firestore subscription (strictly gated on verified owner account)
+  const [authResolved, setAuthResolved] = useState(false);
+
+  // Auth listener + owner-scoped library subscription (strictly gated on verified owner account)
   useEffect(() => {
     let unsubPapers: (() => void) | null = null;
     let unsubGoals: (() => void) | null = null;
@@ -218,6 +220,7 @@ export function App() {
       if (!nextUser) {
         setUser(null);
         setGoals({});
+        setAuthResolved(true);
         if (!previewToken) {
           setPapers([]);
           setLibraryReady(true);
@@ -227,6 +230,7 @@ export function App() {
       void (async () => {
         const ok = await verifyOwnerAccess(nextUser);
         if (cancelled) return;
+        setAuthResolved(true);
         if (!ok) {
           setLibraryReady(true);
           return;
@@ -255,9 +259,9 @@ export function App() {
     };
   }, [previewToken, verifyOwnerAccess]);
 
-  // Read-only preview mode loader when visiting `?preview=<token>` without signing in
+  // Read-only preview mode loader when visiting `?preview=<token>` (e.g. single-paper share link) without a full session
   useEffect(() => {
-    if (!previewToken || user) return;
+    if (!authResolved || !previewToken || user) return;
     let cancelled = false;
     setLibraryReady(false);
     void (async () => {
@@ -282,7 +286,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [previewToken, user]);
+  }, [authResolved, previewToken, user]);
 
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     setSettings((prev) => {

@@ -448,3 +448,218 @@ test('full D1 + KV paper lifecycle, large body spill, binary assets, shelves/que
   assert.equal(env.BLOBS.stats.size, 0);
   assert.deepEqual((await (await call('/api/papers')).json()).papers, []);
 });
+
+test('dedicated agent preview host grants full live account view + read/write with library token, stays locked without it, and revokes instantly', async () => {
+  const worker = makeWorker();
+  const sharedDb = createTestD1();
+  const sharedKv = createTestKv();
+  const primaryEnv = makeEnv({
+    DB: sharedDb,
+    BLOBS: sharedKv,
+    PREVIEW_ORIGIN: 'https://smart-paper-preview.pages.dev',
+  });
+  const previewEnv = makeEnv({
+    DB: sharedDb,
+    BLOBS: sharedKv,
+    AGENT_PREVIEW_HOST: 'true',
+    PREVIEW_ORIGIN: 'https://smart-paper-preview.pages.dev',
+  });
+
+  const jwtA = signAccessJwt({ email: OWNER_A });
+
+  // Owner creates a paper and a library preview link on the primary site
+  const createdPaper = await worker(
+    new Request('https://smart-paper.pages.dev/api/papers', {
+      method: 'POST',
+      headers: { 'Cf-Access-Jwt-Assertion': jwtA, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        paper: {
+          id: 'paper_live_1',
+          ownerId: OWNER_A,
+          title: 'Live Account Paper',
+          authors: 'Ali',
+          venue: 'Nature',
+          abstract: 'Abstract',
+          sourceType: 'pdf',
+          sourceRef: 'live.pdf',
+          pageCount: 5,
+          status: 'ready',
+          mathMode: 'professor',
+          figureInterludes: false,
+          chapters: [],
+          symbolRegistry: [],
+          pronunciationGlossary: [],
+          segments: [],
+          estimatedDurationMs: 60_000,
+          progressSegmentIndex: 0,
+          shelf: 'reading',
+          rating: 5,
+          tags: ['favorite'],
+          createdAt: 2000,
+          updatedAt: 2000,
+        },
+      }),
+    }),
+    primaryEnv
+  );
+  assert.equal(createdPaper.status, 201);
+
+  const linkResp = await worker(
+    new Request('https://smart-paper.pages.dev/api/preview-links', {
+      method: 'POST',
+      headers: { 'Cf-Access-Jwt-Assertion': jwtA, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scope: 'library' }),
+    }),
+    primaryEnv
+  );
+  const { link } = await linkResp.json();
+  assert.ok(link.url.startsWith('https://smart-paper-preview.pages.dev/?preview='));
+
+  // 1. Visiting preview host without a token returns 401 lock page (zero SPA assets exposed)
+  const noTok = await worker(new Request('https://smart-paper-preview.pages.dev/'), previewEnv);
+  assert.equal(noTok.status, 401);
+  assert.match(await noTok.text(), /Preview link required/);
+
+  // 2. Visiting preview host with invalid token returns 404 lock page
+  const badTok = await worker(
+    new Request('https://smart-paper-preview.pages.dev/?preview=bad-token-12345678901234567890'),
+    previewEnv
+  );
+  assert.equal(badTok.status, 404);
+
+  // 3. Visiting preview host with valid library token sets HttpOnly cookies and serves SPA
+  const openResp = await worker(
+    new Request(`https://smart-paper-preview.pages.dev/?preview=${encodeURIComponent(link.token)}`),
+    previewEnv
+  );
+  assert.equal(openResp.status, 200);
+  const setCookies = openResp.headers.getSetCookie();
+  const cookieHeader = setCookies.map((c) => c.split(';')[0]).join('; ');
+  assert.ok(cookieHeader.includes('sp_agent_token='));
+  assert.ok(cookieHeader.includes('sp_preview_gate='));
+
+  // 4. Subsequent API requests on preview host authenticate as full owner account (including shelves/tags + writes!)
+  const authCheck = await worker(
+    new Request('https://smart-paper-preview.pages.dev/api/auth/check', {
+      headers: { Cookie: cookieHeader },
+    }),
+    previewEnv
+  );
+  assert.equal(authCheck.status, 200);
+  const authJson = await authCheck.json();
+  assert.equal(authJson.uid, OWNER_A);
+  assert.equal(authJson.authMode, 'agent-preview');
+
+  const papersResp = await worker(
+    new Request('https://smart-paper-preview.pages.dev/api/papers', {
+      headers: { Cookie: cookieHeader },
+    }),
+    previewEnv
+  );
+  const { papers } = await papersResp.json();
+  assert.equal(papers.length, 1);
+  assert.equal(papers[0].shelf, 'reading');
+  assert.equal(papers[0].rating, 5);
+  assert.deepEqual(papers[0].tags, ['favorite']);
+
+  // Agent can write (update topics, queue, shelves)
+  assert.equal(
+    (
+      await worker(
+        new Request('https://smart-paper-preview.pages.dev/api/topics', {
+          method: 'PUT',
+          headers: { Cookie: cookieHeader, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ topics: ['lipid bilayers'] }),
+        }),
+        previewEnv
+      )
+    ).status,
+    200
+  );
+
+  // 5. Agents CANNOT manage preview tokens from preview host (403)
+  assert.equal(
+    (
+      await worker(
+        new Request('https://smart-paper-preview.pages.dev/api/preview-links', {
+          method: 'POST',
+          headers: { Cookie: cookieHeader, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ scope: 'library' }),
+        }),
+        previewEnv
+      )
+    ).status,
+    403
+  );
+
+  // 6. Primary host NEVER accepts agent preview cookies on /api/*
+  assert.equal(
+    (
+      await worker(
+        new Request('https://smart-paper.pages.dev/api/papers', {
+          headers: { Cookie: cookieHeader },
+        }),
+        primaryEnv
+      )
+    ).status,
+    401
+  );
+
+  // 7. Single-paper share token stays strictly read-only on preview host
+  const paperLinkResp = await worker(
+    new Request('https://smart-paper.pages.dev/api/preview-links', {
+      method: 'POST',
+      headers: { 'Cf-Access-Jwt-Assertion': jwtA, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scope: 'paper', paperId: 'paper_live_1' }),
+    }),
+    primaryEnv
+  );
+  const { link: paperLink } = await paperLinkResp.json();
+  assert.equal(
+    (
+      await worker(
+        new Request('https://smart-paper-preview.pages.dev/api/papers', {
+          headers: { 'X-Preview-Token': paperLink.token },
+        }),
+        previewEnv
+      )
+    ).status,
+    401
+  );
+
+  // 8. Revoking the library token on primary host immediately kills the agent preview session
+  assert.equal(
+    (
+      await worker(
+        new Request(`https://smart-paper.pages.dev/api/preview-links/${encodeURIComponent(link.token)}`, {
+          method: 'DELETE',
+          headers: { 'Cf-Access-Jwt-Assertion': jwtA },
+        }),
+        primaryEnv
+      )
+    ).status,
+    200
+  );
+  assert.equal(
+    (
+      await worker(
+        new Request('https://smart-paper-preview.pages.dev/api/papers', {
+          headers: { Cookie: cookieHeader },
+        }),
+        previewEnv
+      )
+    ).status,
+    401
+  );
+  assert.equal(
+    (
+      await worker(
+        new Request('https://smart-paper-preview.pages.dev/', {
+          headers: { Cookie: cookieHeader },
+        }),
+        previewEnv
+      )
+    ).status,
+    404
+  );
+});
