@@ -313,6 +313,16 @@ browserTests('Notes', () => {
     await page.locator('.rd-note', { hasText: 'Is this per bead?' }).waitFor();
   });
 
+  browserTest('a deleted one with a formula is named with the formula drawn', async (reader) => {
+    const paper = await reader.addPaper();
+    await reader.addNote(paper, 'check $d_k$ here', { passage: 3, from: 0, to: 3 });
+    const screen = await (await reader.device({ desktop: true })).open(paper);
+    screen.page.on('dialog', (dialog) => dialog.accept());
+    await screen.page.locator('.rd-note', { hasText: 'check' }).click();
+    await screen.button('Delete this note').click();
+    await screen.page.locator('.rd-notice.is-news .katex').waitFor();
+  });
+
   browserTest('written beside a gap between two paragraphs, at the nearest line', async (reader) => {
     const paper = await reader.addPaper();
     const screen = await (await reader.device({ desktop: true, context: { viewport: { width: 1440, height: 900 } } })).open(paper);

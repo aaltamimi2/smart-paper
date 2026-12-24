@@ -103,6 +103,7 @@ test('leftover TeX becomes the characters it stands for, and formulas stay', () 
   assert.equal(plainTex('A 360^circ view, 90$^\\circ$ apart'), 'A 360° view, 90° apart');
   assert.equal(plainTex('objective---predicting Accuracy--Cost'), 'objective—predicting Accuracy–Cost');
   assert.equal(plainTex("``quoted'' \\emph{words}, 5\\%, run --flag"), '“quoted” words, 5%, run --flag');
+  assert.equal(plainTex('It {\\em really} works, {\\bf twice}'), 'It really works, twice');
   assert.equal(plainTex('where $x--y^\\circ$ holds'), 'where $x--y^\\circ$ holds');
 });
 

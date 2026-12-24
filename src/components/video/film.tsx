@@ -64,6 +64,7 @@ class FilmClock {
   };
   /** Nobody scrolls a film */
   lookAt = () => {};
+  sees = () => {};
   getTimeline(): { currentMs: number; totalMs: number } {
     const length = (i: number) => this.audio.get(this.paper.segments[i].id)?.durationMs ?? this.paper.segments[i].estimatedDurationMs;
     let currentMs = this.snapshot.elapsedMs;
@@ -122,6 +123,11 @@ export async function recordFilm({ paper, pictures, audioMap, theme, range, sign
     draw();
 
     const speaker = sound.createMediaStreamDestination();
+    // Until something plays into it, Chrome's recorder waits for sound and leaves the film empty
+    const silence = sound.createConstantSource();
+    silence.offset.value = 0;
+    silence.connect(speaker);
+    silence.start();
     await sound.resume();
     const stream = new MediaStream([...canvas.captureStream(30).getVideoTracks(), ...speaker.stream.getAudioTracks()]);
     const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: scale > 1 ? 6_000_000 : 3_500_000 });

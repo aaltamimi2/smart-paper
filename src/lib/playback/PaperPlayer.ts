@@ -113,6 +113,8 @@ const MAX_CUTS_WITH_SILENCE = 3;
 const ROUNDING_MS = 2;
 /** Moving further than this in one step is a jump, and the reader is offered the way back. */
 const JUMP_MS = 30_000;
+/** After this much listening, the place of a jump is where the reader is, and no longer a stop on the way */
+const LISTENED_MS = 10_000;
 /** Listening on for this many passages means the reader meant to stay. */
 const STAYS_AFTER_PASSAGES = 8;
 
@@ -218,6 +220,8 @@ export class PaperPlayer {
   /** Where a file that is still loading must start, in seconds */
   private landing: number | null = null;
   private passagesSinceJump = 0;
+  /** Where on the timeline the last jump ended. A place that was open before is one the reader already knows. */
+  private landedMs = -Infinity;
   readonly openedAt: ReadingPosition;
 
   constructor(
@@ -390,6 +394,7 @@ export class PaperPlayer {
     const word = i === place.segmentIndex ? this.clampWord(i, place.word) : 0;
     this.moveTo(i, this.placeToMs(i, word), word);
     this.passagesSinceJump = 0;
+    this.landedMs = -Infinity;
     this.update({ page: place.page ?? null, leftAt: this.ifFar(place.leftAt) });
   };
 
@@ -418,17 +423,25 @@ export class PaperPlayer {
     if (inView !== this.snapshot.inView) this.update({ inView });
   };
 
+  /**
+   * Keeps the place that a jump leaves. Of several jumps in a row it is the first one's, since the others only
+   * passed through, unless the reader has listened for a while in between.
+   */
   private rememberJump(index: number, ms: number): void {
-    const { segmentIndex, wordIndex, leftAt } = this.snapshot;
-    if (leftAt) {
-      this.passagesSinceJump = 0;
+    const { segmentIndex, elapsedMs, wordIndex, leftAt } = this.snapshot;
+    const here = { segmentIndex, word: Math.max(0, wordIndex) };
+    const isStart = (place: LeftPlace) => place.segmentIndex === 0 && place.word === 0;
+    const isJump = !isStart(here) && this.isFar(here, index, ms);
+    const hasListened = this.timeAt(segmentIndex, elapsedMs) - this.landedMs >= LISTENED_MS;
+    if (isJump) this.landedMs = this.timeAt(index, ms);
+    if (leftAt) this.passagesSinceJump = 0;
+    if (leftAt && !(isJump && (hasListened || isStart(leftAt)))) {
       if (!this.isFar(leftAt, index, ms)) this.forgetJump();
       return;
     }
-    const word = Math.max(0, wordIndex);
-    if ((segmentIndex === 0 && word === 0) || !this.isFar({ segmentIndex, word }, index, ms)) return;
+    if (!isJump) return;
     this.passagesSinceJump = 0;
-    this.update({ leftAt: { segmentIndex, word } });
+    this.update({ leftAt: here });
   }
 
   private isFar(from: LeftPlace, index: number, ms: number): boolean {

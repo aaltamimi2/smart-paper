@@ -81,6 +81,15 @@ browserTests('The video on a phone', () => {
     await page.waitForSelector('.companion-panel');
     assert.equal(await page.locator('.is-theater').count(), 0);
     assert.equal(await menu.count(), 0, 'the menu lies over the contents');
+
+    // Closed or used, they lead back to the video
+    await page.locator('.companion-panel [aria-label="Close panel"]').tap();
+    await page.waitForSelector('.is-theater .vd-scroll');
+    await screen.button('Video options').tap();
+    await menu.getByRole('button', { name: 'Contents and notes' }).tap();
+    await page.locator('.companion-panel li button').nth(3).tap();
+    await page.waitForSelector('.is-theater .vd-scroll');
+    assert(await screen.isPlaying(), 'the section that was picked does not play');
   });
 
   browserTest('a second tap on the picture hides the buttons again, and the voice stays where it is', async (reader) => {

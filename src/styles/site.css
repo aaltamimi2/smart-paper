@@ -2494,6 +2494,11 @@
   letter-spacing: -0.01em;
 }
 
+/* In Safari a button within a line leaves room for the lines that are cut off */
+.rail-text .cover-link {
+  display: block;
+}
+
 /* Safari does not cut the text of a button itself */
 .rail-text .cover-link > span {
   display: -webkit-box;
@@ -3058,6 +3063,7 @@
     margin-bottom: 0;
     position: static;
     max-height: none;
+    overflow: clip;
   }
 
   /* The field stays in reach however long the conversation is */
@@ -3066,6 +3072,15 @@
     z-index: 2;
     bottom: calc(16px + env(safe-area-inset-bottom));
     box-shadow: 0 0 0 6px var(--bg-surface);
+  }
+
+  /* Nothing of the answers shows below it */
+  .project-ask > .link-field::after {
+    content: '';
+    position: absolute;
+    inset: 100% -24px auto;
+    height: 200px;
+    background: var(--bg-surface);
   }
 
   :root:has(.mini-player) .project-ask > .link-field {

@@ -1,8 +1,9 @@
 // Moving around in a paper, and changing how it is shown, keeps the reading spot.
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { browserTest, browserTests, until } from './support/app.js';
-import { LAST } from './support/paper.js';
+import { LAST, longPaper } from './support/paper.js';
 import { wordNumber } from './support/screen.js';
 
 const PORTRAIT = { width: 390, height: 664 };
@@ -80,6 +81,21 @@ browserTests('Moving around', () => {
     await screen.assertVisible('playing did not bring the page to the voice');
   });
 
+  browserTest('a section of the Video view is saved as a film', async (reader) => {
+    const brief = (id) => {
+      const paper = longPaper(id);
+      return { ...paper, segments: paper.segments.map((s) => ({ ...s, estimatedDurationMs: 500 })) };
+    };
+    const screen = await (await reader.device({ desktop: true })).open(await reader.addPaper(brief));
+    await screen.show('Video');
+    await screen.button('Video options').click();
+    const saved = screen.page.waitForEvent('download', { timeout: 60_000 });
+    await screen.page.getByRole('button', { name: 'Save this section as a video' }).click();
+    const file = await (await saved).path();
+    const { size } = fs.statSync(file);
+    assert(size > 10_000, `the film has ${size} bytes`);
+  });
+
   browserTest('jumping along the timeline and back', async (reader) => {
     const screen = await (await reader.device({ desktop: true })).open(await reader.addPaper());
     const { page } = screen;
@@ -106,6 +122,43 @@ browserTests('Moving around', () => {
     await screen.assertSpot(spot, 'the way back');
     await screen.assertVisible('off the screen after going back');
     assert.equal(await back.count(), 0);
+  });
+
+  browserTest('a jump after listening for a while leads back to where the voice was then', async (reader) => {
+    const screen = await (await reader.device({ desktop: true, settings: { playbackRate: 3 } })).open(await reader.addPaper());
+    const { page } = screen;
+    const jump = async (part) => {
+      const line = await page.locator('.timeline-track').boundingBox();
+      await page.mouse.click(line.x + line.width * part, line.y + line.height / 2);
+      await screen.wait(300);
+    };
+    const back = page.getByRole('button', { name: 'Back to where I was' });
+    const goBack = async (spot, message) => {
+      await back.click();
+      await screen.wait(900);
+      await screen.assertSpot(spot, message);
+    };
+
+    // Read by eye so far, so the voice starts at the page, and a jump right away must not lead to the title
+    await screen.scrollTo(0.5);
+    await screen.play();
+    await page.getByRole('button', { name: 'Start from the beginning' }).waitFor();
+    await screen.wait(1000);
+    await screen.pause();
+    const start = await screen.spot();
+    assert(start.passage > 3, `it started at passage ${start.passage}`);
+    await jump(0.95);
+    await goBack(start, 'the way back from where the page was');
+
+    await jump(0.1);
+    const landed = (await screen.spot()).passage;
+    await screen.play();
+    await until(async () => (await screen.spot()).passage >= landed + 3, 'it reads on after the jump', 60_000);
+    await screen.pause();
+    const heard = await screen.spot();
+    await jump(0.95);
+    await jump(0.7);
+    await goBack(heard, 'the way back to what was heard last');
   });
 
   browserTest('passage by passage with the arrow keys, with a recorded voice', async (reader) => {
