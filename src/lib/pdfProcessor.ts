@@ -145,13 +145,31 @@ async function renderPage(pdf: pdfjsLib.PDFDocumentProxy, n: number, targetWidth
   const page = await pdf.getPage(n);
   const viewport = page.getViewport({ scale: targetWidth / page.getViewport({ scale: 1 }).width });
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(viewport.width);
-  canvas.height = Math.round(viewport.height);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('This browser could not draw the page.');
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  await page.render({ canvasContext: ctx, viewport }).promise;
+  // Drawing for the screen waits for animation frames, which stop while a phone is locked or the
+  // page is in the background. Drawing for print doesn't, so a page left half drawn starts over that way.
+  for (let done = false; !done; ) {
+    // Setting the size also clears what was drawn
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const task = page.render({ canvasContext: ctx, viewport, intent: document.hidden ? 'print' : 'display' });
+    const onHide = () => {
+      if (document.hidden) task.cancel();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    done = await task.promise
+      .then(
+        () => true,
+        (err: unknown) => {
+          if (err instanceof pdfjsLib.RenderingCancelledException) return false;
+          throw err;
+        }
+      )
+      .finally(() => document.removeEventListener('visibilitychange', onHide));
+  }
   page.cleanup();
   return canvas;
 }
