@@ -3,9 +3,10 @@
 // to catch up on what failed or was cut off.
 
 import { GitError, syncFolder } from '../src/lib/git/github.ts';
-import { notesFolder, slug } from '../src/lib/git/notesFolder.ts';
+import { notesFolder } from '../src/lib/git/notesFolder.ts';
 import { filesWithSecrets, withoutSecrets } from '../src/lib/git/private.ts';
 import { projectNotes } from '../src/lib/git/projectNotes.ts';
+import { slug } from '../src/lib/paperName.ts';
 
 /** Notes made close together go in one commit. A request may work on for 30 seconds after its answer. */
 const QUIET_MS = 10_000;
@@ -31,8 +32,10 @@ export function notesTarget(env) {
   return { repo, token, branch, base, allowPublic: String(env.NOTES_PUBLIC) === 'true', site: env.PREVIEW_ORIGIN };
 }
 
+/** One more whenever the folders are written differently, so that those already sent are too */
+const FORMAT = 2;
 /** Everything is sent again after one of these changed */
-const keyOf = ({ repo, branch, base, allowPublic }) => `${repo}#${branch}#${base}#${allowPublic ? 'public' : 'private'}`;
+const keyOf = ({ repo, branch, base, allowPublic }) => `${repo}#${branch}#${base}#${allowPublic ? 'public' : 'private'}#${FORMAT}`;
 const pathIn = ({ base }, folder) => (base ? `${base}/${folder}` : folder);
 const webAddress = (target, kind, path) => `https://github.com/${target.repo}/${kind}/${encodeURI(target.branch || 'HEAD')}/${encodeURI(path)}`;
 

@@ -1,6 +1,7 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { CompileProgress, MathMode, PaperAssetRecord, PaperDocument, PaperSegment, TableText } from '../types/paper';
+import { titleWithoutHeading } from './paperName';
 import { MAX_STORED_PAGES } from './pictureKeys';
 import { arxivHtmlSteps, assignPages, findArxivId, htmlLooksComplete } from './reading/arxivHtml';
 import { StandardFonts } from './pdfFonts';
@@ -23,7 +24,6 @@ const PICTURE_PAGE_WIDTH = 1800;
 
 export interface CompileParams {
   pdfBytes: ArrayBuffer;
-  filename: string;
   sourceType: 'pdf' | 'arxiv';
   sourceRef: string;
   ownerId: string;
@@ -94,7 +94,7 @@ export async function compilePdfIntoPaper(params: CompileParams): Promise<{ pape
   const paper: PaperDocument = {
     id: paperId,
     ownerId: params.ownerId,
-    title: (doc.title || params.filename.replace(/\.pdf$/i, '') || 'Untitled paper').slice(0, 380),
+    title: (doc.title || titleWithoutHeading(await writtenTitle(pdf), script.segments.map((s) => s.displayText)) || 'Untitled paper').slice(0, 380),
     authors: doc.authors.length > 580 ? `${doc.authors.slice(0, 560).replace(/,[^,]*$/, '')} and others` : doc.authors,
     venue: arxivId ? `arXiv:${arxivId}` : `${pdf.numPages} pages`,
     abstract: script.abstract.slice(0, 3800),
@@ -120,6 +120,10 @@ export async function compilePdfIntoPaper(params: CompileParams): Promise<{ pape
   await pdf.destroy();
   return { paper, assets };
 }
+
+/** The title that the file itself carries */
+const writtenTitle = (pdf: pdfjsLib.PDFDocumentProxy): Promise<unknown> =>
+  pdf.getMetadata().then(({ info }) => (info as { Title?: unknown }).Title, () => undefined);
 
 async function openPdf(bytes: ArrayBuffer, onPage?: (n: number, of: number) => void | Promise<void>): Promise<{ pdf: pdfjsLib.PDFDocumentProxy; pages: PdfPageText[] }> {
   // Letters are drawn as shapes. Otherwise PDF.js adds every font of the PDF to our own page, and each

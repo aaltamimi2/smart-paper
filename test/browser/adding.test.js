@@ -36,6 +36,12 @@ browserTests('Adding a paper', () => {
       await page.setInputFiles('#paper-file-input', { name: 'tiny.pdf', mimeType: 'application/pdf', buffer: await makePdf() });
       const paper = await assertListens(reader, page, 'first paragraph of this paper', 'A red box', 'last paragraph');
       assert.equal(paper.title, 'A tiny made-up paper');
+      assert.equal(paper.sourceRef, 'a-tiny-made-up-paper.pdf', 'the library calls the file what the paper is called');
+      await page.goto(`${new URL(page.url()).origin}/#/paper/${paper.id}`);
+      const about = page.locator('.paper-hero-text');
+      await about.getByRole('heading', { name: paper.title }).waitFor();
+      assert.equal(await about.locator('p').first().textContent(), 'PDF');
+      assert.ok(!(await page.locator('body').innerText()).includes('tiny.pdf'), 'the name of the dropped file is shown nowhere');
     });
   }
 
