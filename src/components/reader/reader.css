@@ -159,11 +159,11 @@
   background: var(--rd-paper);
   color: var(--rd-ink);
 }
-/* The text fades out before it reaches the floating controls */
+/* The text, and the notes beside it, fade out before they reach the floating controls */
 .rd-frame::before {
   content: '';
   position: absolute;
-  z-index: 1;
+  z-index: 2;
   inset: 0 0 auto;
   height: calc(var(--rd-bar) + 12px);
   background: linear-gradient(var(--rd-paper) 78%, transparent);
@@ -499,6 +499,22 @@
 }
 .rd-select button:hover {
   background: var(--accent-soft);
+}
+@media (max-width: 480px) {
+  .rd-select {
+    gap: 0;
+    border-radius: 22px;
+  }
+  .rd-select button {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    min-width: 72px;
+    min-height: 50px;
+    padding: 0 8px;
+    border-radius: 17px;
+    font-size: 0.78rem;
+  }
 }
 .rd-notice {
   position: absolute;

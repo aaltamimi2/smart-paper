@@ -128,6 +128,14 @@ export function useCurrentWord(player: PaperPlayer): { segmentIndex: number; wor
   return useSyncExternalStore(player.subscribe, read);
 }
 
+/** The passage the reader is at: the one before their eyes when they scrolled away from the voice, or else the voice's. */
+export function usePassageInView(player: PaperPlayer): number {
+  return useSyncExternalStore(player.subscribe, () => {
+    const { inView, segmentIndex } = player.getSnapshot();
+    return inView ?? segmentIndex;
+  });
+}
+
 /** Pressing play here stops the voice in every other tab. */
 function useOneVoice(player: PaperPlayer | null): void {
   useEffect(() => {

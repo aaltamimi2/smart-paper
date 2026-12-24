@@ -71,7 +71,9 @@ import { CallPanel } from './components/call/CallPanel';
 import { CallSheet } from './components/call/CallSheet';
 import { forgetHeldCalls } from './lib/call/callStore';
 import type { NoteToSave } from './lib/call/CallSession';
-import { noteHere } from './lib/reader/notes';
+import { answerNote, noteHere } from './lib/reader/notes';
+import { NO_SIGNAL } from './lib/noSignal';
+import { useChatDoor } from './lib/useChatDoor';
 import { VoiceNoteButton, VoiceNoteStrip } from './components/annotate/VoiceNote';
 import { SettingsModal } from './components/SettingsModal';
 import { AddSheet } from './components/site/AddSheet';
@@ -253,6 +255,8 @@ export function App() {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (resp.ok) return true;
+      // The server is in trouble, which says nothing about whose account this is
+      if (resp.status >= 500) return false;
       const errBody = await resp.json().catch(() => ({}));
       auth.currentUser = null;
       setUser(null);
@@ -1014,6 +1018,7 @@ export function App() {
     saveNote: saveSpokenNote,
   });
 
+  const chatDoor = useChatDoor(route.screen === 'read' ? activePaper?.id : undefined);
   const annotations = useAnnotations({ paper: route.screen === 'read' ? activePaper : null, notebook, player, voiceKeys });
   // From a paper's own page on, so that the first notes are there when the reading starts
   const labs = useLabs({
@@ -1040,8 +1045,9 @@ export function App() {
   const handleAskQuestion = useCallback(
     async (questionText: string, askedAt: number): Promise<Exchange> => {
       if (!activePaper) throw new Error('No paper is open.');
+      if (!navigator.onLine) throw new Error(NO_SIGNAL);
       const signedUser = await ensureSignedInUser();
-      if (!signedUser) throw new Error('Sign in to ask questions about this paper.');
+      if (!signedUser) throw new Error(auth.currentUser ? NO_SIGNAL : 'Sign in to ask questions about this paper.');
       const idToken = await signedUser.getIdToken();
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
@@ -1348,6 +1354,7 @@ export function App() {
                 onOpenSettings={() => setSettingsOpen(true)}
                 extras={[callControls, voiceNote]}
                 showAt={route.at}
+                chat={chatDoor}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
                 audioMap={audioMap}
                 activeIndex={activeIndex}
@@ -1363,7 +1370,9 @@ export function App() {
                 onChangePlaybackRate={(rate) => updateSettings({ playbackRate: rate })}
                 onOpenSettings={() => setSettingsOpen(true)}
                 chat={{
+                  door: chatDoor,
                   notebook: conversation,
+                  onKeep: notebook.enabled ? (e) => annotations.highlight(answerNote(activePaper, e)) : undefined,
                   onAsk: async (question, askedAt) => {
                     if (!call.session) return handleAskQuestion(question, askedAt);
                     call.session.type(question, askedAt);

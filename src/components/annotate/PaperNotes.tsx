@@ -34,6 +34,8 @@ export function PaperNotes({ notes, page }: { notes?: PageNote[]; page?: NotesOn
   );
 }
 
+const listed = new Intl.ListFormat('en-GB');
+
 const nameOf = (note: PageNote) => (note.lab ? labName(note.lab) : note.by === 'ai' ? 'AI note' : 'You');
 
 function PaperNote({ note, page }: { note: PageNote; page: NotesOnPage }) {
@@ -79,7 +81,7 @@ function Discussion({ root, replies, page }: NoteThread<PageNote> & { page: Note
         <span className="rd-thread-foot">
           {replies.length > 0 && (
             <button type="button" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
-              {isOpen ? 'Fold' : `${plural(replies.length, 'answer')} from ${others.join(' and ')}`}
+              {isOpen ? 'Fold' : `${plural(replies.length, 'answer')} from ${listed.format(others)}`}
             </button>
           )}
           {(isOpen || !replies.length) && (

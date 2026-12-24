@@ -10,6 +10,7 @@ const VERDICTS: Record<NonNullable<CallFinding['verdict']>, string> = {
   supported: 'Other work agrees',
   contradicted: 'Other work disagrees',
   mixed: 'Findings are mixed',
+  nothing: 'Nothing found either way',
   unclear: 'Not settled',
 };
 

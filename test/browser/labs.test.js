@@ -147,8 +147,6 @@ browserTests('AI labs', () => {
     const device = await reader.device();
     // As in Safari, which doesn't keep the text in place by itself
     await device.context.addInitScript(() => {
-      const { supports } = CSS;
-      CSS.supports = (...args) => !String(args[0]).includes('overflow-anchor') && supports.apply(CSS, args);
       document.addEventListener('DOMContentLoaded', () => {
         document.head.append(Object.assign(document.createElement('style'), { textContent: '.rd-scroll { overflow-anchor: none }' }));
       });
@@ -167,6 +165,24 @@ browserTests('AI labs', () => {
     assert.equal(after.block, before.block);
     assert(Math.abs(after.part - before.part) < 0.05, JSON.stringify({ before, after }));
     assert.equal(await screen.page.locator('.rd-thread').count(), 6);
+  });
+
+  browserTest('keep the sentence that is read aloud in sight on a phone while they write', async (reader) => {
+    const labs = lively();
+    reader.services.answers = labs.answers;
+    const paper = await reader.addPaper();
+    const screen = await (await reader.device(ON)).open(paper);
+    await screen.tapSentence(24);
+    for (let i = 0; i < 6; i++) {
+      await screen.wait(900);
+      await screen.assertVisible(`off the screen after ${labs.read.length + labs.answered.length} turns`);
+    }
+    await untilQuiet(labs);
+    assert(await screen.isPlaying());
+    await screen.pause();
+    const spot = await screen.spot();
+    assert(spot.passage >= 24, `the voice went on from passage ${spot.passage}`);
+    await screen.assertVisible('off the screen at the end');
   });
 
   browserTest('wait with the reader’s own Word file until they may read it', async (reader) => {

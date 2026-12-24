@@ -59,6 +59,9 @@ export function NotesPanel({ paper, notebook, spot, onNote, onShow }: NotesPanel
   );
 }
 
+/** An answer in one flow of text, without the marks for bold words and sources */
+const withoutMarks = (answer: string) => answer.replace(/\s*\[S\d+(?:\s*[,;]\s*S\d+)*\]/g, '').replace(/\*\*(.+?)\*\*/g, '$1');
+
 /** The section, figure or equation a note is in */
 export function labelOf(paper: PaperDocument | undefined, { place }: PaperNote): string {
   if (!paper || !place || !('from' in place)) return '';
@@ -83,7 +86,7 @@ export function NoteRow({ note, label, answers = 0, onShow, onEdit }: NoteRowPro
         {label && <span className="quiet one-line">{label}</span>}
         {note.quote && <span className="note-quote clamped" dangerouslySetInnerHTML={{ __html: textHtml(note.quote) }} />}
         {note.lab && <span className="note-lab">{labName(note.lab)}</span>}
-        {note.note && <span className="note-words">{note.note}</span>}
+        {note.note && <span className="note-words" dangerouslySetInnerHTML={{ __html: textHtml(note.by === 'ai' ? withoutMarks(note.note) : note.note) }} />}
         {answers > 0 && <span className="quiet">{plural(answers, 'answer')}</span>}
       </button>
       {onEdit && (

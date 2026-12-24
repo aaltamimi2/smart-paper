@@ -44,7 +44,7 @@ export interface CallFinding {
   status: 'working' | 'done' | 'failed';
   /** What it is doing now, while working */
   step?: string;
-  verdict?: 'supported' | 'contradicted' | 'mixed' | 'unclear';
+  verdict?: 'supported' | 'contradicted' | 'mixed' | 'nothing' | 'unclear';
   /** One sentence, as said aloud */
   headline: string;
   /** The write-up as Markdown, citing sources as [S1] */

@@ -1,5 +1,6 @@
 import type { ExchangeSource, PaperDocument } from '../../types/paper';
 import type { CallFinding, CallPlace, CallTurn, PaperCall } from '../../types/call';
+import { isNoSignal } from '../noSignal';
 import type { PaperPlayer } from '../playback/PaperPlayer';
 import { splitWords } from '../playback/speechChunks';
 import { commandIn, sourcesIn, spokenPart } from './answers';
@@ -17,6 +18,8 @@ const MAX_ROUNDS = 4;
 const GO_ON_AFTER_MS = 700;
 /** Words of the reading that the microphone can still pick up */
 const ECHO_WORDS = 45;
+const FIRST_RETRY_MS = 5000;
+const LAST_RETRY_MS = 30_000;
 
 export interface Spot {
   segmentIndex: number;
@@ -87,7 +90,8 @@ export class CallSession {
   private saidBefore = '';
   private isHearing = false;
   /** Pieces of what is being said, on their way to becoming text */
-  private pieces: Promise<string>[] = [];
+  private pieces: Blob[] = [];
+  private texts: Promise<string>[] = [];
   private understanding = 0;
   private echoes = 0;
 
@@ -96,6 +100,12 @@ export class CallSession {
   private keepWritten: () => void = () => {};
   private news: CallFinding[] = [];
   private isOver = false;
+
+  /** What was said or asked without a signal. It goes out when there is one again. */
+  private unheard: { pieces: Blob[]; spot: Spot | null; saidBefore: string } | null = null;
+  private unanswered: { turn: CallTurn; spot: Spot } | null = null;
+  private retryTimer = 0;
+  private retryWait = FIRST_RETRY_MS;
 
   constructor(private open: CallPaper) {
     this.record = this.newRecord();
@@ -161,12 +171,15 @@ export class CallSession {
     if (wasPlaying) this.ours(() => this.open.player.play());
     this.update({ state: 'listening' });
     document.addEventListener('visibilitychange', this.cameBack);
+    window.addEventListener('online', this.sendHeld);
   }
 
   end(): void {
     if (this.isOver) return;
     this.isOver = true;
     document.removeEventListener('visibilitychange', this.cameBack);
+    window.removeEventListener('online', this.sendHeld);
+    window.clearTimeout(this.retryTimer);
     window.clearTimeout(this.goOnTimer);
     this.unwatch();
     this.stopAnswer();
@@ -180,6 +193,8 @@ export class CallSession {
     if (this.isOver) return;
     this.stopAnswer();
     void this.record.end();
+    this.unheard = null;
+    this.unanswered = null;
     this.open = open;
     this.goesOn = false;
     this.goTo = null;
@@ -326,27 +341,68 @@ export class CallSession {
   }
 
   private heardSpeech(wav: Blob, isLast: boolean): void {
-    this.pieces.push(transcribe(wav, this.keyterms, this.open.record.headers()));
+    this.pieces.push(wav);
+    const text = this.write(wav);
+    // Its failure is looked at when all has been said
+    text.catch(() => {});
+    this.texts.push(text);
     if (!isLast) return;
     this.isHearing = false;
-    this.update({ state: 'thinking' });
-    const { pieces, spot, saidBefore } = this;
+    const { pieces, texts, spot, saidBefore } = this;
     this.pieces = [];
-    this.understanding += 1;
-    void Promise.all(pieces)
-      .then(
-        (texts) => {
-          this.understanding -= 1;
-          if (!this.isOver) this.understood(texts.join(' ').trim(), spot, saidBefore);
-        },
-        (err) => {
-          this.understanding -= 1;
-          if (this.isOver) return;
-          this.update({ notice: err instanceof Error ? err.message : 'What you said could not be understood.' });
-          this.wasNothing();
-        }
-      );
+    this.texts = [];
+    this.understand(texts, { pieces, spot, saidBefore });
   }
+
+  private write = (wav: Blob): Promise<string> => transcribe(wav, this.keyterms, this.open.record.headers());
+
+  private understand(texts: Promise<string>[], said: { pieces: Blob[]; spot: Spot | null; saidBefore: string }): void {
+    this.update({ state: 'thinking' });
+    this.understanding += 1;
+    void Promise.all(texts).then(
+      (all) => {
+        this.understanding -= 1;
+        if (!this.isOver) this.understood(all.join(' ').trim(), said.spot, said.saidBefore);
+      },
+      (err) => {
+        this.understanding -= 1;
+        if (this.isOver) return;
+        if (isNoSignal(err)) {
+          // Said in several goes, it is still one thing to answer
+          const before = this.unheard;
+          this.unheard = before ? { ...before, pieces: [...before.pieces, ...said.pieces] } : said;
+          this.waitForSignal();
+        } else this.update({ notice: err instanceof Error ? err.message : 'What you said could not be understood.' });
+        this.wasNothing();
+      }
+    );
+  }
+
+  private waitForSignal(): void {
+    this.update({ notice: 'No signal. Your question is kept, and gets its answer when the signal is back.' });
+    window.clearTimeout(this.retryTimer);
+    // A phone with one bar says it is online all the time
+    this.retryTimer = window.setTimeout(this.sendHeld, this.retryWait);
+    this.retryWait = Math.min(this.retryWait * 2, LAST_RETRY_MS);
+  }
+
+  private sendHeld = (): void => {
+    const { unheard, unanswered } = this;
+    if (this.isOver || !(unheard || unanswered)) return;
+    window.clearTimeout(this.retryTimer);
+    if (this.isBusy || !navigator.onLine) {
+      this.retryTimer = window.setTimeout(this.sendHeld, this.retryWait);
+      return;
+    }
+    this.update({ notice: null });
+    if (unheard) {
+      this.unheard = null;
+      this.understand(unheard.pieces.map(this.write), unheard);
+    } else if (unanswered) {
+      this.unanswered = null;
+      this.respond(unanswered.turn, unanswered.spot);
+    }
+  };
 
   private wasNothing(): void {
     if (this.isHearing || this.understanding > 0 || this.isOver) return;
@@ -356,6 +412,7 @@ export class CallSession {
   }
 
   private understood(text: string, spot: Spot | null, saidBefore: string): void {
+    this.retryWait = FIRST_RETRY_MS;
     if (!text) {
       this.mic.turns.distrust();
       return this.wasNothing();
@@ -407,14 +464,21 @@ export class CallSession {
   private takeTurn(text: string, via: CallTurn['via'], spot: Spot): void {
     if (!text) return;
     this.stopAnswer();
-    const turn = this.record.addTurn({ role: 'user', via, text, place: this.placeOf(spot) });
-    this.update({ state: this.isHearing ? 'hearing' : 'thinking', caption: { by: 'user', text }, notice: null });
+    this.unanswered = null;
+    this.respond(this.record.addTurn({ role: 'user', via, text, place: this.placeOf(spot) }), spot);
+  }
+
+  private respond(turn: CallTurn, spot: Spot): void {
+    this.update({ state: this.isHearing ? 'hearing' : 'thinking', caption: { by: 'user', text: turn.text }, notice: null });
     const reply = new AbortController();
     this.reply = reply;
     void this.answer(turn, spot, reply.signal)
       .catch((err) => {
         if (reply.signal.aborted) return;
-        this.update({ notice: err instanceof Error ? err.message : 'The AI could not answer.' });
+        if (isNoSignal(err)) {
+          this.unanswered = { turn, spot };
+          this.waitForSignal();
+        } else this.update({ notice: err instanceof Error ? err.message : 'The AI could not answer.' });
       })
       .finally(() => {
         if (this.reply !== reply) return;
@@ -429,7 +493,7 @@ export class CallSession {
     const heard = splitWords(paper.segments[spot.segmentIndex]?.spokenText ?? '').slice(0, spot.wordIndex + 1).slice(-25).join(' ');
     const messages: Message[] = [
       { role: 'system', content: talkInstructions(paper, notes(), earlier) },
-      ...talkHistory(own.call.turns.slice(0, -1)),
+      ...talkHistory(own.call.turns.slice(0, own.call.turns.findIndex((t) => t.id === turn.id))),
       { role: 'user', content: `${nowNote(paper, own.call, spot.segmentIndex, heard)}\n\n${turn.text}` },
     ];
 

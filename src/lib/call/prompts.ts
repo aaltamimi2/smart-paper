@@ -144,6 +144,8 @@ HOW TO FINISH
 - Write "text" in plain sentences, with lines starting with "- " where a list helps, and no headings or tables. Put formulas between single dollar signs. Write "headline" to be spoken aloud: one or two sentences, no symbols, no source keys, the finding first.`;
 }
 
+export const VERDICTS = ['supported', 'contradicted', 'mixed', 'nothing', 'unclear'] as const;
+
 export const WORK_TOOLS: Tool[] = [
   tool('search_literature', 'Searches Europe PMC, arXiv and Crossref. Gives titles and abstracts.', object({ query: { type: 'string', description: 'Three to eight telling words. All of them must occur, so leave out what is not essential.' } }, ['query'])),
   tool(
@@ -163,7 +165,7 @@ export const WORK_TOOLS: Tool[] = [
     'Ends the work with its result.',
     object(
       {
-        verdict: { type: 'string', enum: ['supported', 'contradicted', 'mixed', 'unclear'], description: 'For a claim that was checked: how it holds up.' },
+        verdict: { type: 'string', enum: VERDICTS, description: "For a claim that was checked: how it holds up. 'supported' and 'contradicted' need a source that says so. 'nothing' when no source bears on it, such as when nobody seems to have repeated a result. 'unclear' when there are sources but they don't settle it." },
         headline: { type: 'string' },
         text: { type: 'string', description: 'The write-up: the answer, what it rests on, and what would change it. Under 300 words.' },
         quotes: {

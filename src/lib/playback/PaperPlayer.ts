@@ -38,6 +38,8 @@ export interface PlayerSnapshot {
   notice: string | null;
   /** The part of the page the reader scrolled to, away from the voice */
   page: PagePlace | null;
+  /** The passage the reader has before them, while the voice's is out of view */
+  inView: number | null;
   /** Where the reader was before a jump to a distant part of the paper, or how far they were on another device */
   leftAt: LeftPlace | null;
 }
@@ -235,6 +237,7 @@ export class PaperPlayer {
       source: opts.recorded ? 'recorded' : 'browser',
       notice: null,
       page: opts.start.page ?? null,
+      inView: null,
       leftAt: null,
     };
     this.snapshot.leftAt = this.ifFar(opts.start.leftAt);
@@ -403,6 +406,12 @@ export class PaperPlayer {
 
   /** The reader scrolled to another part of the page, or is back with the voice (null). */
   lookAt = (page: PagePlace | null): void => this.update({ page });
+
+  /** What the page shows while the voice's passage is out of view, or null when that is in view. */
+  sees = (page: PagePlace | null): void => {
+    const inView = page && (this.opts.passageAt?.(page) ?? null);
+    if (inView !== this.snapshot.inView) this.update({ inView });
+  };
 
   private rememberJump(index: number, ms: number): void {
     const { segmentIndex, wordIndex, leftAt } = this.snapshot;
