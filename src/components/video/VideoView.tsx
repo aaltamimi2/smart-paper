@@ -14,7 +14,7 @@ import { useCurrentWord, usePlaybackPosition } from '../../lib/playback/usePaper
 import type { NotesOnPage } from '../annotate/PaperNotes';
 import { PaperArticle, useCue, Zoom } from '../reader/ReaderView';
 import type { ReaderLook } from '../reader/ReaderToolbar';
-import { useFollowScroll, type OnAway } from '../reader/useFollowScroll';
+import { useFollowScroll } from '../reader/useFollowScroll';
 import { FigureScene } from './FigureScene';
 import { createGlide } from './glide';
 import { TheaterControls, type TheaterExtra } from './TheaterControls';
@@ -37,21 +37,20 @@ interface VideoViewProps {
   /** A phone in full screen, with controls of its own instead of the play bar */
   isTheater?: boolean;
   extras?: (TheaterExtra | undefined)[];
-  onAway?: OnAway;
 }
 
 /**
  * The paper as a film: the whole text glides past with the sentence being read lit, and a figure the
  * text talks about comes up beside it.
  */
-export function VideoView({ paper, pictures, player, look, subtitles, notes, page, panelOpen = false, onStage = false, isTheater = false, extras, onAway }: VideoViewProps) {
+export function VideoView({ paper, pictures, player, look, subtitles, notes, page, panelOpen = false, onStage = false, isTheater = false, extras }: VideoViewProps) {
   const { segmentIndex, wordIndex } = useCurrentWord(player);
   const isPlaying = usePlaying(player);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [camera] = useState(createGlide);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
-  const { away, returnToVoice, voiceJumped, resume, follow } = useFollowScroll(scrollRef, player, { camera, onAway });
+  const { away, returnToVoice, voiceJumped, resume, follow } = useFollowScroll(scrollRef, player, { camera });
   const { markerRef, mark } = useMarker(scrollRef);
   useControls(rootRef, player);
 
@@ -125,6 +124,8 @@ export function VideoView({ paper, pictures, player, look, subtitles, notes, pag
         </div>
       </div>
 
+      {isTheater && <div className="vd-catch" onClick={passOn} />}
+
       <FigureBeside figure={figure} pictures={pictures} onZoom={setZoomed} />
       {onStage && <FigureScene figure={staged} pictures={pictures} onZoom={setZoomed} onLeave={() => setLeftScene(sceneId)} />}
       {(subtitles || staged) && segment && <Subtitles key={segment.id} segment={segment} index={segmentIndex} player={player} range={staged && scene} />}
@@ -140,6 +141,12 @@ export function VideoView({ paper, pictures, player, look, subtitles, notes, pag
       {zoomed && <Zoom {...zoomed} onClose={() => setZoomed(null)} />}
     </div>
   );
+}
+
+/** A tap on the layer that catches swipes is meant for what lies under it. */
+function passOn({ currentTarget: layer, clientX, clientY }: React.MouseEvent<HTMLElement>) {
+  const under = document.elementsFromPoint(clientX, clientY).find((el) => el !== layer);
+  under?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX, clientY }));
 }
 
 function usePlaying(player: PaperPlayer): boolean {
