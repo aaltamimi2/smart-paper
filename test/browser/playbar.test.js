@@ -156,12 +156,13 @@ browserTests('The play bar', () => {
     await page.click('.pb-chat-button');
     await page.focus('.pb-compose textarea');
     const said = await screen.wordsSaid();
-    reader.services.answers = null;
+    reader.services.aiRefuses = 401;
     await page.keyboard.type('Why is this scaled?');
     assert(await screen.isPlaying(), 'a space typed in the chat paused the voice');
     await page.keyboard.press('Enter');
     await page.waitForSelector('.pb-problem');
 
+    reader.services.aiRefuses = 0;
     reader.services.answers = 'The **scale** keeps it small.\n\n- one\n- two <img src=x onerror=alert(1)>';
     await page.locator('.pb-problem').getByText('Try again').click();
     await page.waitForSelector('.pb-answer strong');
