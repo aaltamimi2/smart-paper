@@ -727,8 +727,7 @@
 }
 
 .track-key .equation::before,
-.track-key .figure::before,
-.contents-marks i {
+.track-key .figure::before {
   content: '';
   display: inline-block;
   width: 5px;
@@ -738,13 +737,11 @@
   vertical-align: -2px;
 }
 
-.track-key .equation::before,
-.contents-marks .equation {
+.track-key .equation::before {
   background: var(--mark-equation);
 }
 
-.track-key .figure::before,
-.contents-marks .figure {
+.track-key .figure::before {
   background: var(--mark-figure);
 }
 
@@ -953,10 +950,9 @@
   -webkit-line-clamp: 5;
 }
 
-.contents ol {
-  margin: 12px 0 0;
-  padding: 0;
-  list-style: none;
+.contents .sections {
+  /* The titles line up with the heading above them */
+  margin: 12px -14px 0;
 }
 
 /* Beside the paper, a long contents list scrolls by itself instead of stretching the page */
@@ -969,60 +965,13 @@
     max-height: calc(100dvh - 190px);
   }
 
-  .contents ol {
+  .contents .sections {
     position: relative;
     min-height: 0;
-    margin-inline: -14px;
-    padding-inline: 14px;
     overflow: hidden auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
   }
-}
-
-.contents button {
-  width: 100%;
-  min-height: 52px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 14px;
-  margin: 0 -14px;
-  width: calc(100% + 28px);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
-  text-align: left;
-  font-size: 1rem;
-}
-
-.contents button:hover {
-  background: var(--bg-surface-2);
-}
-
-.contents button[aria-current] {
-  background: var(--accent-soft);
-  color: var(--accent-bright);
-  font-weight: 600;
-}
-
-.contents-title {
-  flex: 1;
-  min-width: 0;
-  line-height: 1.35;
-}
-
-.contents-marks {
-  flex: none;
-}
-
-.contents-marks i {
-  margin: 0 0 0 3px;
-}
-
-.contents .quiet {
-  flex: none;
-  font-variant-numeric: tabular-nums;
 }
 
 /* Shelves, ratings and tags */
