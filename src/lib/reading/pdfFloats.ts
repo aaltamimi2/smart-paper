@@ -41,6 +41,8 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
         if (isBoundary(l)) break;
         if (isParagraphTail(l)) break;
         if (!up && gap > leading * 4 && got.length > 0) break;
+        // The next section's title, further down than the rows of the table are apart
+        if (!up && f.kind === 'table' && got.length > 5 && l.bold && gap > leading * 1.5 && !lines.some((o) => o !== l && Math.abs(o.y - l.y) < 3)) break;
         // Displayed equations next to a float are not part of it
         if (EQ_NUMBER.test(l.text) && l.math > 0.2) break;
       }
@@ -92,7 +94,7 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
       });
       // Panel titles and legends can sit just outside the drawing, on the far side of the caption
       const loose: Line[] = [];
-      if (f.kind === 'figure' && !algorithm) {
+      if (f.kind === 'figure' && !algorithm && !f.beside) {
         let reach = inside.length ? union(art, extent(inside)) : art;
         const near = (l: Line) => Math.max(l.bottom - reach.y1, reach.y0 - l.top) < 24 && l.x0 > art.x0 - 45 && l.x1 < art.x1 + 45;
         for (const l of neighbours(f, f.up)) {
@@ -112,12 +114,12 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
       // The rules of a table are its edges; a figure's labels may stick out of the drawing
       const all = ruled ? { ...art, x0: Math.max(art.x0 - over, Math.min(art.x0, text.x0)), x1: Math.min(art.x1 + over, Math.max(art.x1, text.x1)) } : union(art, text);
       const textAbove = lines.filter((l) => f.kind === 'figure' && l.role === 'body' && !f.lines.includes(l) && l.bottom < all.y1 + 4 && l.bottom > all.y1 - leading * 2 && l.x1 > all.x0 && l.x0 < all.x1);
-      const yTop = f.up ? Math.min(all.y1, ...textAbove.map((l) => l.bottom - 5)) : Math.min(all.y1, cap.y0 - (ruled ? 4 : 3));
-      const yBottom = f.up ? Math.max(all.y0, cap.y1 + 2.5) : all.y0;
+      const yTop = f.beside ? all.y1 : f.up ? Math.min(all.y1, ...textAbove.map((l) => l.bottom - 5)) : Math.min(all.y1, cap.y0 - (ruled ? 4 : 3));
+      const yBottom = f.beside ? all.y0 : f.up ? Math.max(all.y0, cap.y1 + 2.5) : all.y0;
       // Drawings often carry empty margins that reach a little into the next column
       const spill = (over: number) => f.col !== 0 && over > 0 && over < 60;
-      const x0 = spill(c.x0 - all.x0) ? c.x0 : all.x0;
-      const x1 = spill(all.x1 - c.x1) ? c.x1 : all.x1;
+      const x0 = f.beside && cap.x0 < art.x0 ? Math.max(cap.x1 + 6, all.x0) : spill(c.x0 - all.x0) ? c.x0 : all.x0;
+      const x1 = f.beside && cap.x0 > art.x0 ? Math.min(cap.x0 - 6, all.x1) : spill(all.x1 - c.x1) ? c.x1 : all.x1;
       f.box = toBox(page, x0 - side, yTop + (ruled ? 1.5 : 4), x1 + side, yBottom - (ruled ? 1.5 : f.up ? 1 : 4));
     } else {
       const above = neighbours(f, true);
@@ -182,11 +184,12 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
       // Who wrote what and who owns it stands in a box on the first page; "Significance" is worth reading
       const isNotice = page.pageNumber < 3 && inside.some((l) => /^(?:Author (?:affiliations|contributions)|Copyright|©|\W?To whom correspondence)/.test(l.text));
       const isNarrow = d.x1 - d.x0 < page.width * 0.6;
-      const isAside = isNarrow && !inside.some((l) => /^abstract\b/i.test(l.text));
+      const isAside = (isNarrow && !inside.some((l) => /^abstract\b/i.test(l.text))) || inside.some((l) => /^significance\b/i.test(l.text));
       if (isNotice && isNarrow) inside.forEach((l) => (l.role = 'margin'));
       else if (isAside) inside.forEach((l) => (l.inBox = true));
       continue;
     }
+    if (d.rules === 2 && d.x1 - d.x0 < 130) continue; // the bars of two fractions
     if (d.rules && (!inside.length || inside.some((l) => l.size > bodySize * 1.25))) continue; // rules around the title
     const columnsOfText = new Set(inside.map((l) => Math.round(l.x0 / 12))).size;
     if (inside.some(isBoundary) && !(d.rules && d.rules > 2 && columnsOfText > 1 && inside.filter(isBoundary).length < inside.length * 0.5)) continue;
@@ -249,7 +252,7 @@ function findDrawings(page: PdfPageText, lines: Line[], isBoundary: (l: Line) =>
     while (t.ys.length > 2 && empty(t.ys[t.ys.length - 2], t.ys[t.ys.length - 1])) t.ys.pop();
     Object.assign(t, { n: t.ys.length, y1: Math.max(...t.ys), y0: Math.min(...t.ys) });
   }
-  const framed = tables.filter((t) => t.n > 1 && t.y1 - t.y0 > 10 && hasText(t)).map(({ x0, y0, x1, y1, n }) => ({ x0, y0, x1, y1, rules: n }));
+  const framed = tables.filter((t) => t.n > 1 && t.y1 - t.y0 > 10 && hasText(t) && !(t.y1 > page.height * 0.9 && t.y0 < page.height * 0.1)).map(({ x0, y0, x1, y1, n }) => ({ x0, y0, x1, y1, rules: n }));
   // Figures: everything else that has some size, joined when close together
   const clusters: Rect[] = [];
   const inTable = (g: Rect) => framed.some((t) => g.x0 > t.x0 - 3 && g.x1 < t.x1 + 3 && g.y0 > t.y0 - 3 && g.y1 < t.y1 + 3);
@@ -326,7 +329,17 @@ function assignDrawings(floats: Float[], drawings: Rect[], lines: Line[], isBoun
   const used = new Set<Rect>();
   type Option = { f: Float; d: Rect; up: boolean; gap: number };
   const options: Option[] = [];
-  for (const f of floats) {
+  // Some journals set a narrow caption beside its figure
+  for (const f of floats.filter((q) => q.kind === 'figure')) {
+    const cap = extent(f.caption);
+    const beside = drawings.filter((d) => Math.min(cap.y1, d.y1) - Math.max(cap.y0, d.y0) > Math.min(cap.y1 - cap.y0, d.y1 - d.y0) * 0.8 && Math.abs(cap.x0 < d.x0 ? d.x0 - cap.x1 : cap.x0 - d.x1) < 36 && cap.y1 - cap.y0 > (cap.x1 - cap.x0) * 0.4
+      && !lines.some((l) => !f.caption.includes(l) && isBoundary(l) && l.y > cap.y0 && l.y < cap.y1 && l.x0 < Math.max(cap.x0, d.x0) && l.x1 > Math.min(cap.x1, d.x1)));
+    if (beside.length !== 1 || used.has(beside[0])) continue;
+    used.add(beside[0]);
+    f.beside = true;
+    result.set(f, beside);
+  }
+  for (const f of floats.filter((q) => !q.beside)) {
     const cap = extent(f.caption);
     for (const d of drawings) {
       const overlap = Math.min(cap.x1, d.x1) - Math.max(cap.x0, d.x0);
@@ -336,7 +349,9 @@ function assignDrawings(floats: Float[], drawings: Rect[], lines: Line[], isBoun
       const gap = holds ? 0 : Math.max(0, up ? d.y0 - cap.y1 : cap.y0 - d.y1);
       const lo = up ? cap.y1 : d.y1;
       const hi = up ? d.y0 : cap.y0;
-      if (gap > 170 || (!holds && lines.some((l) => !f.caption.includes(l) && isBoundary(l) && l.y > lo - 1 && l.y < hi + 1 && l.x1 > Math.max(cap.x0, d.x0) && l.x0 < Math.min(cap.x1, d.x1)))) continue;
+      // "A. Restraint information", over the first rule of a table
+      const isHead = (l: Line) => f.kind === 'table' && !up && d.rules !== undefined && gap < l.size * 4 && l.words < 4 && l.role === 'body';
+      if (gap > 170 || (!holds && lines.some((l) => !f.caption.includes(l) && !isHead(l) && isBoundary(l) && l.y > lo - 1 && l.y < hi + 1 && l.x1 > Math.max(cap.x0, d.x0) && l.x0 < Math.min(cap.x1, d.x1)))) continue;
       options.push({ f, d, up, gap });
     }
   }
@@ -381,7 +396,7 @@ function assignDrawings(floats: Float[], drawings: Rect[], lines: Line[], isBoun
   for (let grown = true; grown; ) {
     grown = false;
     for (const f of floats) {
-      const own = f.kind === 'figure' && !/^Algorithm/.test(f.label) ? result.get(f) : undefined;
+      const own = f.kind === 'figure' && !f.beside && !/^Algorithm/.test(f.label) ? result.get(f) : undefined;
       if (!own) continue;
       const art = own.reduce(union);
       const next = drawings.find((d) => {

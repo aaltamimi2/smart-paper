@@ -2,7 +2,7 @@ import { type Column, looksLikeHeading } from './pdfColumns.ts';
 import { BOLD_FONT, type Float, isSentenceEnd, type Line, makeLine, type PdfPageText } from './pdfLines.ts';
 
 /** "Figure 2.", "Fig 2", "TABLE II", "Appendix 3—figure 1.", "Figure 2—figure supplement 1." */
-const CAPTION = /^(Figure|Fig\.?|FIGURE|FIG\.?|Table|TABLE|Tab\.|Algorithm|Scheme|SCHEME|Chart|CHART|Listing|Extended Data (?:Fig\.?|Table)|(?:Supplementary|Supporting|SI|ESI) (?:Figure|Fig\.?|Table)|Appendix \d+\s?[—–-]\s?(?:figure|table)|Author response (?:image|table))\s*((?:S|[A-Z]\.?)?\d+(?:\.\d+)*[a-zA-Z]?|[IVXL]+)((?:\s?[—–-]\s?figure supplement \d+)?)\s*([:.|)]|[–—](?=\s|\p{Lu}\p{Ll}|$)|\s|$)/u;
+const CAPTION = /^(?!Appendix \d+\s?[—–-]\s?(?:figure|table)\s*\d+[a-zA-Z](?:\s|$))(Figure|Fig\.?|FIGURE|FIG\.?|Table|TABLE|Tab\.|Algorithm|Scheme|SCHEME|Chart|CHART|Listing|Extended Data (?:Fig\.?|Table)|(?:Supplementary|Supporting|SI|ESI) (?:Figure|Fig\.?|Table)|Appendix \d+\s?[—–-]\s?(?:figure|table)|Author response (?:image|table))\s*((?:S|[A-Z]\.?)?\d+(?:\.\d+)*[a-zA-Z]?|[IVXL]+)((?:\s?[—–-]\s?figure supplement \d+)?)\s*([:.|)]|[–—](?=\s|\p{Lu}\p{Ll}|$)|\s|$)/u;
 
 export const isCaptionLike = (text: string): boolean => CAPTION.test(text);
 

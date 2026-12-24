@@ -79,6 +79,8 @@ export interface Float {
   box?: Box;
   /** The drawing sits above its caption */
   up?: boolean;
+  /** The caption stands beside the figure */
+  beside?: boolean;
 }
 
 export const BOLD_FONT = /bold|medi\b|-medi|black|heavy|demi|CMBX|-B$|semibold|smbd|\.B$|SFBX|\bBd\b/i;

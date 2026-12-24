@@ -6,7 +6,7 @@ import { type Line, NAMED_HEADING, type PdfPageText, plainWords } from './pdfLin
  */
 
 /** Names and labels that journals and archives print larger than, or right above, the title */
-const BANNER = /^(?:HHS Public Access|Author manuscript|Draft version\b.*|Typeset using\b.*|View (?:Article|Journal)(?: Online)?(?:\s*\|.*)?|(?:PLOS|PLoS)\b[\p{L} ]{0,40}|PCCP|(?:RSC|ACS|AIP|IOP|BMC|NAR) [\p{Lu}][\p{L}& ]{2,40}|Chemical Science|Nucleic Acids Research|(?:EDGE|RESEARCH|REVIEW|ORIGINAL|FEATURE|PERSPECTIVE)(?: RESEARCH)? ARTICLE|PAPER|COMMUNICATION|REVIEW|OPEN ACCESS|Open Access|Article|ARTICLE|Letter|LETTER)$/u;
+const BANNER = /^(?:HHS Public Access|Author manuscript|Draft version\b.*|Typeset using\b.*|View (?:Article|Journal)(?: Online)?(?:\s*\|.*)?|(?:PLOS|PLoS)\b[\p{L} ]{0,40}|(?:COMPUTATIONAL )?BIOLOGY|GENETICS|PATHOGENS|NEGLECTED TROPICAL DISEASES|PCCP|(?:RSC|ACS|AIP|IOP|BMC|NAR) [\p{Lu}][\p{L}& ]{2,40}|Chemical Science|Nucleic Acids Research|(?:EDGE|RESEARCH|REVIEW|ORIGINAL|FEATURE|PERSPECTIVE)(?: RESEARCH)? ARTICLE|PAPER|COMMUNICATION|REVIEW|OPEN ACCESS|Open Access|Article|ARTICLE|Letter|LETTER)$/u;
 
 /** The page that opens the paper itself; the pages before it are a cover or a publisher's notice. */
 export function openingPage(pages: PdfPageText[], pageLines: Line[][]): number {
