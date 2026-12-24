@@ -1,4 +1,4 @@
-import { type Line, NAMED_HEADING, type PdfPageText, plainWords } from './pdfLines.ts';
+import { type Line, NAMED_HEADING, type PdfPageText } from './pdfLines.ts';
 
 /**
  * What a journal prints around a paper: a cover, its own name above the title, and a narrow column
@@ -36,7 +36,7 @@ function markName(page: PdfPageText, lines: Line[], bodySize: number): void {
   if (!name.length || name.some((l) => l.y < page.height * 0.8) || name.reduce((n, l) => n + l.text.split(/\s+/).length, 0) > 4) return;
   const foot = Math.min(...name.map((l) => l.y));
   const title = upper.filter((l) => l.y < foot && l.size > bodySize * 1.35 && l.size < largest * 0.93);
-  if (plainWords(title.map((l) => l.text).join(' ')) >= 3) name.forEach((l) => (l.role = 'header'));
+  if ((title.map((l) => l.text).join(' ').match(/\p{L}{3,}/gu) ?? []).length >= 4) name.forEach((l) => (l.role = 'header'));
 }
 
 /** Small print in a narrow column to the left of the title and abstract. */

@@ -154,6 +154,7 @@ test('TeX is cleaned of what only LaTeX needs', () => {
   assert.equal(cleanTex('\\textcolor{red}{x}+y'), 'x+y');
   assert.equal(cleanTex('0\\text{ if $x<1$ holds}'), '0\\text{ if }{x<1}\\text{ holds}');
   assert.equal(cleanTex('\\mathds{1}'), '\\mathbb{1}');
+  assert.equal(cleanTex('z=$0.3$'), 'z=0.3');
 });
 
 const doc = (blocks: ReadingBlock[]): ReadingDocument => ({ title: '', authors: '', blocks, audit: { source: 'pdf', totalWords: 0, readWords: 0, leftOut: {}, unaccounted: 0 } });
@@ -167,6 +168,20 @@ test('the HTML is trusted only when it holds the words of the PDF', () => {
   const half = htmlLooksComplete(read(para(words(0, 100))), pdf);
   assert.equal(half.ok, false);
   assert.equal(half.coverage, 0.5);
+});
+
+test('words that only the PDF has twice, or runs together, do not count against the HTML', () => {
+  const html = read(para(words(0, 200)));
+  const twice = doc([{ kind: 'prose', page: 1, text: words(0, 200) }, { kind: 'prose', page: 1, text: words(40, 60) }]);
+  assert.equal(htmlLooksComplete(html, twice).ok, true);
+  const cited = doc([{ kind: 'prose', page: 1, text: `${words(0, 200)} ${'(Example 1968; Sample et al. 2009) '.repeat(10)}` }]);
+  assert.equal(htmlLooksComplete(html, cited).ok, true);
+});
+
+test('a page without a title is not named after a section, and starts at its abstract', () => {
+  const d = parseArxivHtml(`<head><title>1 Introduction</title></head><body><article class="ltx_document">${para('Ada Example, Institute of Water')}<div class="ltx_abstract"><h6 class="ltx_title ltx_title_abstract">Abstract</h6><p class="ltx_p">We hold a drop.</p></div><section class="ltx_section"><h2 class="ltx_title ltx_title_section">1 Introduction</h2>${para('Drops are slow.')}</section></article></body>`, fakeParse);
+  assert.equal(d.title, '');
+  assert.deepEqual(show(d), ['heading: Abstract', 'prose: We hold a drop.', 'heading: 1 Introduction', 'prose: Drops are slow.']);
 });
 
 test('pages and boxes come from the PDF', () => {
