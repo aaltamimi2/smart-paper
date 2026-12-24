@@ -17,6 +17,7 @@ const segments = [
   { type: 'table', figureLabel: 'Table 1', figureCaption: 'Table 1 Times', displayText: 'Table 1 Times', assetKey: 't', table: { rows: [['Gel', 'Time (h)'], ['Salted', '∼ 31.5']], headers: [0] } } as unknown as PaperSegment,
   { type: 'equation', displayText: 'a', latex: 'B=\\frac{k}{\\theta}+c', spokenText: 'B equals k over theta plus c' } as PaperSegment,
   { ...prose('Page 3 of 9, the gel holds ions'), isBoilerplate: true } as PaperSegment,
+  prose('Gels that were kept in the dark for some weeks lost none of their water and stayed firm.'),
 ];
 const paper = { id: 'p', title: 'Gels', segments } as PaperDocument;
 const sourceOf = (segment: number, quote: string) => findSource(segments, { segment, quote });
@@ -43,6 +44,14 @@ test('figures and equations need no exact words, since their numbers stand for a
   assert.equal(sourceOf(2, 'Figure 1')?.segment, 2);
   assert.equal(sourceOf(4, 'B = k over theta')?.quote, 'B=\\frac{k}{\\theta}+c');
   assert.equal(sourceOf(3, 'Salted ∼31.5')?.quote, 'Salted ∼ 31.5');
+});
+
+test('a table is quoted the way a model reads it, also with cells left out', () => {
+  assert.equal(sourceOf(3, 'Gel: Salted; Time (h): ~31.5')?.quote, 'Gel: Salted; Time (h): ∼ 31.5');
+  const wide = { ...segments[3], table: { rows: [['Gel', 'Runs', 'Time (h)'], ['Salted', '3', '31.5'], ['Plain', '3', '12.5']], headers: [0] } } as unknown as PaperSegment;
+  const cells = (quote: string) => findSource([wide], { segment: 0, quote })?.quote;
+  assert.equal(cells('Gel: Salted; Time (h): 31.5'), 'Gel: Salted; Time (h): 31.5');
+  assert.equal(cells('Gel: Salted; Time (h): 12.5'), undefined, 'cells of two rows prove nothing');
 });
 
 test('numbers are read from digits, words and TeX, with their units', () => {
@@ -104,6 +113,28 @@ test('invented quotes, wrong numbers and signs that nobody can say are found whe
     ])
   );
   assert.deepEqual(problems.map((p) => [p.where, p.kind]), [['x.beat1', 'quote'], ['x.beat2', 'number'], ['x.beat3', 'shape'], ['x.beat3', 'number'], ['x.beat4', 'reference']]);
+});
+
+test('a number from a table has the unit of its column', () => {
+  const say = (words: string) => check(film([scene({ beats: [{ say: words, sources: [{ segment: 3, quote: 'Gel: Salted; Time (h): 31.5' }] }] })])).problems.map((p) => p.kind);
+  assert.deepEqual(say('The salted gel lasts for 31.5 hours.'), []);
+  assert.deepEqual(say('The salted gel lasts for 31.5 days.'), ['number']);
+});
+
+test('the narrator is none of the authors, doesn’t read the paper out and doesn’t speak of the film', () => {
+  const kinds = (say: string, more = sources) => check(film([scene({ beats: [{ say, sources: more }] })])).problems.map((p) => p.kind);
+  assert.deepEqual(kinds('We test the gel without salt.'), ['shape']);
+  assert.deepEqual(kinds('The second item now gets its verdict.'), ['style']);
+  const long = 'Gels that were kept in the dark for some weeks lost none of their water.';
+  assert.deepEqual(kinds(long, [{ segment: 6, quote: long }]), ['style']);
+  assert.deepEqual(kinds('Take out the salt, and the effect gets slightly weaker.'), []);
+});
+
+test('a scene that can’t be shown is told over the words that it quotes', () => {
+  for (const broken of [{ kind: 'statement', text: '' }, { kind: 'numbers', heading: 'x' }, { kind: 'equation', segment: 0 }, { kind: 'board', board: 'new' }]) {
+    const { film: checked, problems } = check(film([scene(broken)]));
+    assert.deepEqual([problems, checked.scenes[2].kind], [[], 'quote'], broken.kind);
+  }
 });
 
 test('cues are put right or left out', () => {

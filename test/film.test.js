@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, test } from 'node:test';
-import { cleanLook, cleanPlan, closerLook, lettersIn, namedIn, readJson, takeFilmStep } from '../cloudflare/film.js';
+import { cleanLook, cleanPlan, closerLook, lettersIn, namedIn, placeOf, readJson, takeFilmStep } from '../cloudflare/film.js';
 import { createWorkerHandler } from '../cloudflare/worker.js';
 import { filmAi, gelAnswers, gelPaper } from './support/gel.js';
 
@@ -79,13 +79,13 @@ test('a film is made step by step, and stays with its paper until one of them is
   await addPaper();
   assert.deepEqual(await film('GET', undefined, {}), { status: 200, film: null, progress: null });
   const made = await make();
-  assert.deepEqual(made.film.scenes.map((s) => s.kind), ['title', 'board', 'figure', 'board', 'figure', 'numbers', 'statement']);
+  assert.deepEqual(made.film.scenes.map((s) => s.kind), ['title', 'board', 'figure', 'board', 'figure', 'numbers', 'board', 'statement']);
   assert.deepEqual([made.film.paperId, made.film.model, made.film.title], ['gel', 'meta/muse-ember-1.1', 'Why does a gel hold its shape longer in salt water?']);
   assert.ok(made.progress.every((p, i) => p.done < 1 && p.doing && (!i || p.done >= made.progress[i - 1].done)), 'it only goes forward');
   assert.equal(stepsOf('look')[0].pictures, 1);
   assert.deepEqual(stepsOf('review').map((s) => s.pictures).sort(), [0, 1, 1]);
   assert.match(stepsOf('look')[0].text, /\[10\].*indistinguishable/, 'with the passages about the figure');
-  assert.equal(stepsOf('mend').length, 0);
+  assert.deepEqual(stepsOf('mend').flatMap((s) => s.faults), []);
 
   // The board that comes back is the same one, and the circle is where it was seen
   const [, board, plot, back] = made.film.scenes;
@@ -175,7 +175,7 @@ test('a film that is made again takes the place of the old one only when it is d
   assert.deepEqual((await film('GET')).film, old, 'the first step failed, so nothing has changed');
   ai = filmAi();
   assert.equal((await step({ again: true })).film, null);
-  assert.equal((await step({ again: true })).progress.done > 0.3, true, 'sent twice, it goes on and doesn’t start anew');
+  assert.equal((await step({ again: true })).progress.done > 0.25, true, 'sent twice, it goes on and doesn’t start anew');
   const { film: next } = await make();
   assert.ok(next.madeAt > old.madeAt);
 });
@@ -252,7 +252,7 @@ test('a figure that lost all its beats is shown with its caption, and one that t
   answers.plan.leftOut = [{ passage: 14, why: '' }];
   ai = filmAi({ answers, verdicts: (id) => (id.startsWith('c2s1.beat') ? 'unsupported: no' : null) });
   const { film: made } = await make();
-  assert.match(stepsOf('write')[1].text, /Its scenes, in this order:\n1\. figure, passage 11.*\n2\. figure, passage 14/);
+  assert.match(stepsOf('write')[1].text, /scenes and beats:\n1\. figure, passage 11.*\n(?: .*\n)*2\. figure, passage 14/);
   const plot = made.scenes.find((s) => s.segment === 11);
   assert.deepEqual([plot.beats.length, plot.panels.length], [1, 2]);
   assert.match(plot.beats[0].say, /^Figure 1/);
@@ -262,11 +262,11 @@ test('a chapter without one of its figures is sent back for it', async () => {
   await addPaper();
   const answers = gelAnswers();
   const [missing] = answers.chapters[2].splice(0, 1);
-  ai = filmAi({ answers, changes: { c3s3: { scene: missing } } });
+  ai = filmAi({ answers, changes: { c3s4: { scene: missing } } });
   const { film: made } = await make();
-  assert.deepEqual(stepsOf('mend')[0].faults.map(([id]) => id), ['c3s3']);
-  assert.deepEqual(made.scenes.slice(-3).map((s) => s.kind), ['figure', 'numbers', 'statement']);
-  assert.ok(stepsOf('review').at(-1).ids.includes('c3s3.beat1'), 'and is judged like the others');
+  assert.deepEqual(stepsOf('mend')[0].faults.map(([id]) => id), ['c3s4']);
+  assert.deepEqual(made.scenes.slice(-4).map((s) => s.kind), ['figure', 'numbers', 'board', 'statement']);
+  assert.ok(stepsOf('review').at(-1).ids.includes('c3s4.beat1'), 'and is judged like the others');
 });
 
 test('when hardly anything holds, there is no film, and it is written anew', async () => {
@@ -308,6 +308,10 @@ test('the sceptic is told of hedges that went missing and causes that came in', 
   const look = (say, quote) => closerLook({ say, sources: [{ segment: 1, quote }] });
   assert.match(look('Salt binds the strands.', 'salt may bind the strands'), /the source says "may"/);
   assert.match(look('Salt binds, so the gel holds.', 'salt binds and the gel holds'), /the narrator says "so"/);
+  assert.match(look('Salt binds the strands.', 'we conclude that salt binds the strands'), /tells it as a fact/);
+  assert.equal(look('The authors conclude that salt binds.', 'we conclude that salt binds the strands'), '');
+  assert.match(look('There is no attraction.', 'we see no specific attraction'), /only with the word "specific"/);
+  assert.equal(look('There is no specific attraction.', 'we see no specific attraction'), '');
   assert.equal(look('Salt may bind the strands.', 'this suggests that salt binds the strands'), '');
 });
 
@@ -320,7 +324,7 @@ test('boxes are read as thousandths, fractions or pixels', () => {
   assert.deepEqual(look(0, 0, 1400, 900, { width: 1400, height: 900 }), [0, 0, 1, 1]);
 });
 
-test('a spot that isn’t found again is not pointed at, and a panel is as large as both looks had it', () => {
+test('a spot that isn’t found again is not pointed at, and the second look says where things are', () => {
   const at = (left, top, right, bottom) => ({ left, top, right, bottom });
   const raw = {
     panels: [{ id: '(A)', ...at(0, 0, 500, 1000) }, { id: 'B', ...at(500, 0, 1000, 1000) }, { id: 'x', ...at(100, 100, 200, 200) }],
@@ -328,9 +332,66 @@ test('a spot that isn’t found again is not pointed at, and a panel is as large
   };
   const again = { boxes: [{ id: 'panel A', ...at(0, 0, 400, 900) }, { id: 'panel B', ...at(0, 0, 100, 100) }, { id: 'spot 1', ...at(120, 90, 210, 190) }, { id: 'spot 2', ...at(800, 100, 900, 200) }, { id: 'spot 3', seen: false }] };
   const { panels, marks } = cleanLook(raw, again, { width: 1000, height: 800 }, '(A) One. (B) Two.');
-  assert.deepEqual(panels.map((p) => [p.id, p.box]), [['A', [0, 0, 0.5, 1]], ['B', [0, 0, 1, 1]]]);
-  assert.deepEqual(marks.map((m) => m.label), ['peak']);
+  assert.deepEqual(panels.map((p) => [p.id, p.box]), [['A', [0, 0, 0.4, 0.9]], ['B', [0, 0, 1, 1]]]);
+  assert.deepEqual(marks.map((m) => [m.label, m.box]), [['peak', [0.3, 0.1, 0.225, 0.1111]]]);
   assert.deepEqual([...lettersIn('(A and B) Maps. (D)–(F) Cells (blue).')].sort(), ['a', 'b', 'd', 'e', 'f']);
+});
+
+test('the narration is written as a whole, and every chapter gets its own part of it', async () => {
+  await addPaper();
+  await make();
+  assert.deepEqual(ai.steps.map((s) => s.step).slice(0, 9), ['plan', 'look', 'look', 'find', 'find', 'tell', 'write', 'write', 'write']);
+  const [{ text }] = stepsOf('tell');
+  assert.match(text, /Colours: blue with salt, grey without/, 'with what the pictures show');
+  assert.match(text, /board "why": The two explanations\. Its items come in: 1\. It slows the water; 2\. It binds the strands/);
+  assert.match(text, /board "why": The first is settled: no\. The board comes back\. Settles item 1: "no"/);
+  const [first, second] = stepsOf('write').map((s) => s.text.split('WRITE CHAPTER')[1]);
+  assert.match(first, /beat: The authors cast 24 gels/);
+  assert.match(second, /beat: For the first 20 hours/);
+  assert.doesNotMatch(second, /24 gels/);
+});
+
+test('an explanation that the plan never settles gets a scene for its verdict', () => {
+  const { plan } = gelAnswers();
+  plan.chapters[2].scenes.splice(2, 1);
+  const { chapters } = cleanPlan(plan, gelPaper());
+  assert.deepEqual([chapters[2].scenes[0].board, chapters[2].scenes[0].settles], ['why', [{ item: 2 }]]);
+  assert.match(chapters[2].scenes[0].tells, /It binds the strands/);
+});
+
+test('statements in a row are one scene, and an equation that wasn’t read is none', () => {
+  const { plan } = gelAnswers();
+  plan.chapters[2].scenes.push({ kind: 'statement', tells: 'One limit.' }, { kind: 'equation', passage: 5, tells: 'The strength.' });
+  const scenes = cleanPlan(plan, gelPaper()).chapters.flatMap((c) => c.scenes);
+  assert.deepEqual([scenes.at(-1).kind, scenes.at(-2).kind], ['quote', 'statement']);
+  assert.equal(scenes.at(-2).tells, 'The answer. One limit.');
+});
+
+test('a board without its verdict is sent back, and a verdict is judged and can be weakened', async () => {
+  await addPaper();
+  const answers = gelAnswers();
+  const beat = answers.chapters[2][2].beats[0];
+  beat.cues = [];
+  const back = { ...answers.chapters[2][2], beats: [{ ...beat, cues: [{ do: 'verdict', item: 2, is: 'yes' }] }] };
+  ai = filmAi({ answers, changes: { c3s3: { scene: back } }, verdicts: (id, what) => (id === 'c3s3.verdict2' && /with "yes"/.test(what) ? 'too strong: one part was not measured' : null) });
+  const { film: made } = await make();
+  assert.match(stepsOf('mend')[0].faults[0].join(), /c3s3,item 2 of the board gets no verdict/);
+  assert.equal(made.scenes.at(-2).beats[0].cues, undefined, 'a verdict that still fails goes');
+
+  await film('DELETE');
+  const strong = gelAnswers();
+  strong.chapters[2][2].beats[0].cues[0].is = 'yes';
+  ai = filmAi({ answers: strong, verdicts: (id, what) => (id === 'c3s3.verdict2' && /with "yes"/.test(what) ? 'too strong: one part was not measured' : null) });
+  const { film: next } = await make();
+  assert.equal(next.scenes.at(-2).beats[0].cues[0].is, 'partly');
+  assert.equal(stepsOf('mend').length, 0);
+  assert.deepEqual(stepsOf('review').at(-1).ids, ['c3s3.verdict2']);
+});
+
+test('panels are found by where they are', () => {
+  const panels = [['A', 0, 0], ['B', 0.34, 0.02], ['C', 0.67, 0], ['D', 0, 0.5], ['E', 0.5, 0.5]].map(([id, x, y]) => ({ id, box: [x, y, 0.33, 0.45] }));
+  assert.deepEqual(panels.map((p) => placeOf(panels, p.id)), ['top, on the left', 'top, in the middle', 'top, on the right', 'bottom, on the left', 'bottom, on the right']);
+  assert.equal(placeOf(panels.slice(0, 1), 'A'), '');
 });
 
 test('a plan without proof for its claims is no plan', () => {

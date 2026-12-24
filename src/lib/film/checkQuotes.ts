@@ -1,5 +1,6 @@
 import type { PaperSegment } from '../../types/paper';
 import type { FilmSource } from '../../types/film.ts';
+import { tableLines } from '../../../server/tableText.js';
 import { shownText } from '../reader/notes.ts';
 import { tokenizeDisplay } from '../reader/wordMap.ts';
 
@@ -31,6 +32,8 @@ interface Words {
   joined: string;
 }
 
+const linesOf = (segment: PaperSegment): string[] => (segment.table ? tableLines(segment.table) : []);
+
 const known = new WeakMap<PaperSegment, Words[]>();
 
 function wordsIn(text: string): Words {
@@ -39,12 +42,12 @@ function wordsIn(text: string): Words {
   return { shown, bare: own, joined: own.join('') };
 }
 
-/** A passage's own words. Of a table its caption, its rows and what stands under it. */
+/** A passage's own words. Of a table its caption, its rows as they are printed and as a model reads them, and what stands under it. */
 function wordsOf(segment: PaperSegment): Words[] {
   const before = known.get(segment);
   if (before) return before;
   const { rows = [], notes = '' } = segment.table ?? {};
-  const words = [shownText(segment), ...rows.map((row) => row.filter(Boolean).join(' ')), notes].filter(Boolean).map(wordsIn);
+  const words = [shownText(segment), ...rows.map((row) => row.filter(Boolean).join(' ')), ...linesOf(segment), notes].filter(Boolean).map(wordsIn);
   known.set(segment, words);
   return words;
 }
@@ -89,6 +92,18 @@ function likeWords({ shown, bare: own }: Words, wanted: string[]): string | null
   return best.alike >= wanted.length * LEAST_ALIKE ? shown.slice(best.from, best.to + 1).join(' ') : null;
 }
 
+/** Cells of one row of a table, for a quote that leaves out those between them */
+function cellsOf(segment: PaperSegment, quote: string): string | null {
+  const wanted = quote.replace(/^\s*-\s+/, '').split(';').map(bare).filter(Boolean);
+  if (wanted.length < 2) return null;
+  for (const line of linesOf(segment)) {
+    const cells = line.split('; ');
+    const found = wanted.map((w) => cells.find((cell) => bare(cell) === w));
+    if (found.every(Boolean)) return found.join('; ');
+  }
+  return null;
+}
+
 /** The parts of a quote that was shortened with dots */
 const partsOf = (quote: string) => quote.split(/\s*(?:\[\s*)?(?:\.{3,}|…)(?:\s*\])?\s*/).filter((part) => bare(part));
 
@@ -119,6 +134,8 @@ export function findSource(segments: PaperSegment[], { segment: at, quote }: Fil
     const exact = everyPart(named);
     if (exact) return { segment: at, quote: exact };
   }
+  const cells = named && cellsOf(named, quote);
+  if (cells) return { segment: at, quote: cells };
   if (wanted[0].length >= FEWEST_ELSEWHERE) {
     const near = segments.map((_, i) => i).sort((a, b) => Math.abs(a - at) - Math.abs(b - at));
     for (const i of Number.isInteger(at) ? near : []) {
@@ -130,7 +147,8 @@ export function findSource(segments: PaperSegment[], { segment: at, quote }: Fil
   }
   if (!named || parts.length > 1) return null;
   const words = quote.split(/\s+/).map(bare).filter(Boolean);
-  for (const text of wordsOf(named)) {
+  // The rows of a table are too much alike for that
+  for (const text of named.table ? wordsOf(named).slice(0, 1) : wordsOf(named)) {
     const alike = likeWords(text, words);
     if (alike) return { segment: at, quote: alike };
   }

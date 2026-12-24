@@ -32,7 +32,8 @@ function namesOf(row) {
   });
 }
 
-function linesOf({ rows, headers }) {
+/** The rows of a table as a model reads them: "Gel: Salt; Time (h): 31.5" */
+export function tableLines({ rows, headers }) {
   const lines = [];
   let names = null;
   rows.forEach((row, r) => {
@@ -52,14 +53,14 @@ function linesOf({ rows, headers }) {
     }
     lines.push(filled.flatMap((cell, c) => (cell ? [names[c] ? `${names[c]}: ${cell}` : cell] : [])).join('; '));
   });
-  return lines.map((line) => `- ${line}`);
+  return lines;
 }
 
 /** A table as texts of about `length` characters, each with the caption so that it can stand alone */
 export function tablePassages(segment, length = Infinity) {
   const caption = captionOf(segment);
   if (!segment.table) return [`${caption}\n${segment.table === null ? UNREADABLE : NOT_READ_YET}`];
-  const lines = linesOf(segment.table);
+  const lines = tableLines(segment.table).map((line) => `- ${line}`);
   const parts = [[]];
   let size = 0;
   for (const line of lines) {

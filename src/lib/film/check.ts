@@ -14,7 +14,7 @@ type SceneOf<K extends FilmScene['kind']> = Extract<FilmScene, { kind: K }>;
 
 export interface FilmProblem {
   /**
-   * What is wrong: a scene by its id, and in it `.beat2`, `.item1`, `.part1`, `.panelA`, `.heading`, `.text` or
+   * What is wrong: a scene by its id, and in it `.beat2`, `.item1`, `.verdict1`, `.part1`, `.panelA`, `.heading`, `.text` or
    * `.parts`. Otherwise `title`, `claim1` or `film`. Numbers start at 1.
    */
   where: string;
@@ -50,15 +50,28 @@ const asList = (value: unknown): Record<string, unknown>[] =>
 export const isPicture = (segment?: PaperSegment) =>
   Boolean(segment && (segment.type === 'figure' || segment.type === 'table') && segment.assetKey && !segment.isBoilerplate);
 
+/** An equation whose LaTeX was read */
+export const isEquation = (segment?: PaperSegment): segment is PaperSegment & { latex: string } =>
+  Boolean(segment?.type === 'equation' && segment.latex && segment.latex !== 'undefined');
+
 /** The numbers of the figures that a film has to show. Tables may be left out. */
 export const figuresToShow = (paper: Pick<Paper, 'segments'>): number[] =>
   paper.segments.flatMap((s, i) => (isPicture(s) && s.type === 'figure' && !s.table ? [i] : []));
 
+/** "h" of a column "Time (h)", whose cells have only the numbers. Powers of ten are left to the reader. */
+const unitOf = (heading: string): string => heading?.match(/[([]([^()[\]\d]+)[)\]]\s*$/)?.[1] ?? '';
+
 /** What a passage says, for looking up numbers */
 function textOf(segment?: PaperSegment): string {
   if (!segment) return '';
-  const { rows = [], notes = '' } = segment.table ?? {};
-  const cells = rows.map((row) => row.join(' ; ')).join('\n');
+  const { rows = [], headers = [], notes = '' } = segment.table ?? {};
+  let units: string[] = [];
+  const cells = rows
+    .map((row, r) => {
+      if (headers.includes(r)) units = row.map(unitOf);
+      return row.map((cell, c) => (units[c] && !headers.includes(r) && /\d\s*$/.test(cell) ? `${cell} ${units[c]}` : cell)).join(' ; ');
+    })
+    .join('\n');
   return [shownText(segment), segment.type === 'equation' && segment.spokenText, cells, notes].filter(Boolean).join('\n');
 }
 
@@ -106,8 +119,26 @@ const spoken = (say: string) =>
     .replace(/(\d)\s*%/g, '$1 percent')
     .replace(/(\d)\s*(?:Å|A\u030a)/g, '$1 angstroms');
 
+/** The longest run of words that a beat shares with what it quotes, if it is a long one */
+function copiedWords(say: string, sources: FilmSource[]): string {
+  const said = wordsOf(say);
+  const own = said.map(bare);
+  const quotes = sources.map((s) => ` ${wordsOf(s.quote).map(bare).join(' ')} `);
+  for (let from = 0; from + MOST_COPIED < own.length + 1; from++) {
+    if (quotes.some((q) => q.includes(` ${own.slice(from, from + MOST_COPIED).join(' ')} `))) return said.slice(from, from + MOST_COPIED).join(' ');
+  }
+  return '';
+}
+
 /** What a colleague wouldn't say */
 const CHATTER = /\b(?:let[’']s|dive in|deep dive|fascinating|crucially|game[- ]chang\w+|groundbreaking|revolutionary|remarkabl[ey]|stay tuned|buckle up|imagine|not just)\b/i;
+/** What the narrator would only say to somebody who makes the film */
+const BACKSTAGE = /\b(?:verdicts?|(?:the|this) board|(?:\w+) item (?:now |is |gets|receives|finds)|this (?:film|scene|chapter)|awkward(?:ly)?)\b/i;
+/** The narrator is none of the authors */
+const WE = /\b(?:we|our|ours)\b/i;
+/** So many words in a row that are the paper's own aren't told, but read out */
+const MOST_COPIED = 12;
+const LONGEST_STATEMENT = 18;
 const UNSPEAKABLE = /[$\\{}^_=<>|#*~≈≤≥±×√∑∫]/;
 const MENTION = /\b(figure|fig\.?|table)\s+((?:[A-Z]\.?)?\d+)/gi;
 
@@ -212,6 +243,11 @@ class Checker implements Findings {
     }
     if (UNSPEAKABLE.test(say)) this.fail(where, 'shape', `"${say.match(UNSPEAKABLE)![0]}" can't be said: write every sign and formula in words`);
     if (CHATTER.test(say)) this.fail(where, 'style', `"${say.match(CHATTER)![0]}" is chatter: say what was found, in plain words`);
+    if (WE.test(say)) this.fail(where, 'shape', `"${say.match(WE)![0]}" sounds as if the narrator had done the work: say "the authors"`);
+    if (BACKSTAGE.test(say)) this.fail(where, 'style', `"${say.match(BACKSTAGE)![0]}" speaks of the film and not of the paper: say what became of the idea itself`);
+    if (scene.kind === 'title' && bare(say).includes(bare(this.paper.title))) this.fail(where, 'style', 'the title is on the stage and is not read out: say what is puzzling');
+    const copied = scene.kind === 'quote' ? '' : copiedWords(say, sources);
+    if (copied) this.fail(where, 'style', `"${copied}" is the paper's own wording: tell it in plain spoken words`);
     const length = wordsOf(say).length;
     if (length > LONGEST_BEAT) this.fail(where, 'length', `${length} words are too many for one beat: keep to ${LONGEST_BEAT - 15}`);
     this.numbers(where, say, sources);
@@ -225,6 +261,12 @@ class Checker implements Findings {
   stage(where: string, raw: Record<string, unknown>, boards: Map<string, SceneOf<'board'>>): FilmScene | null {
     const base = { id: where, chapter: cleanText(raw.chapter), ...(Number.isInteger(raw.claim) ? { claim: raw.claim as number } : {}), beats: [] as FilmBeat[] };
     const refuse = (what: string) => (this.fail(where, 'shape', what), null);
+    /** What can't be shown is said over the words of the paper that prove it */
+    const over = (why: string): FilmScene | null => {
+      const proof = asList(raw.beats).flatMap((beat) => asList(beat.sources)).map((s) => findSource(this.paper.segments, { segment: Number(s.segment), quote: cleanText(s.quote) }));
+      const source = proof.find((s) => s && this.paper.segments[s.segment].type === 'prose');
+      return source ? (this.mend(where, `${why}, so it shows what it quotes`), { ...base, kind: 'quote', source }) : refuse(why);
+    };
     const heading = cleanText(raw.heading);
     const segment = Number(raw.segment);
     const passage = this.paper.segments[segment];
@@ -234,7 +276,8 @@ class Checker implements Findings {
       case 'statement': {
         const text = spoken(cleanText(raw.text));
         const strong = (Array.isArray(raw.strong) ? raw.strong : []).map(cleanText).filter((s) => s && text.includes(s));
-        return text ? { ...base, kind: 'statement', text, ...(strong.length ? { strong } : {}) } : refuse('a statement needs its text');
+        if (wordsOf(text).length > LONGEST_STATEMENT) this.fail(`${where}.text`, 'style', `${wordsOf(text).length} words are too many to fill the stage: one sentence of at most 14`);
+        return text ? { ...base, kind: 'statement', text, ...(strong.length ? { strong } : {}) } : over('the statement had no text');
       }
       case 'board': {
         const board = cleanText(raw.board) || where;
@@ -245,7 +288,7 @@ class Checker implements Findings {
           const [title, text] = [cleanText(item.title), cleanText(item.text)];
           return title || text ? [{ title: title || text, ...(title && text ? { text } : {}) }] : [];
         });
-        if (!items.length) return refuse('a board needs items');
+        if (!items.length) return over('the board had no items');
         const scene: SceneOf<'board'> = { ...base, kind: 'board', board, style, heading, items };
         boards.set(board, scene);
         return scene;
@@ -263,7 +306,7 @@ class Checker implements Findings {
         return { ...base, kind: 'figure', segment, heading, panels };
       }
       case 'equation': {
-        if (passage?.type !== 'equation' || !passage.latex) return refuse(`passage ${raw.segment} is no equation`);
+        if (!isEquation(passage)) return over(`passage ${raw.segment} is no equation`);
         const parts = asList(raw.parts).flatMap((p) => (cleanText(p.latex) ? [{ latex: cleanText(p.latex), meaning: cleanText(p.meaning) || null }] : []));
         const isWhole = plainTex(parts.map((p) => p.latex).join('')) === plainTex(passage.latex) && parts.every((p) => isBalanced(p.latex));
         if (!isWhole) this.fail(`${where}.parts`, 'shape', `the parts must give exactly ${passage.latex} when joined, and each must be a formula by itself, with its braces closed`);
@@ -275,11 +318,12 @@ class Checker implements Findings {
           const printed = readNumbers(text)[0]?.value;
           return text && printed !== undefined ? [{ value: printed, text, label: cleanText(item.label) }] : [];
         });
-        return items.length ? { ...base, kind: 'numbers', heading, items } : refuse('there are no numbers');
+        return items.length ? { ...base, kind: 'numbers', heading, items } : over('there were no numbers');
       }
       case 'quote': {
-        const [source] = this.sources(where, [raw.source]);
-        return source ? { ...base, kind: 'quote', source } : null;
+        const wanted = raw.source as FilmSource | undefined;
+        const source = wanted && findSource(this.paper.segments, wanted);
+        return source ? { ...base, kind: 'quote', source } : over('the quote is not in the paper');
       }
       default:
         return refuse(`"${raw.kind}" is no kind of scene`);
@@ -408,6 +452,7 @@ export function withoutFailed(film: Film, problems: Pick<FilmProblem, 'where' | 
     if (next.kind === 'board' || next.kind === 'numbers') {
       const items = kept(next);
       if (!items.length) return [];
+      beats = beats.map((beat) => withCues(beat, (cue) => (cue.do === 'verdict' && has(`verdict${cue.item + 1}`) ? null : cue)));
       next.items = items.map((i) => next.items[i]) as typeof next.items;
       beats = beats.map((beat) => withCues(beat, (cue) => ('item' in cue ? (items.includes(cue.item) ? { ...cue, item: items.indexOf(cue.item) } : null) : cue)));
     }

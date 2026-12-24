@@ -85,6 +85,15 @@ export const gelAnswers = () => ({
       { passage: 14, finding: 'Salt adds bonds along the strands. No salt minus salt, red is negative.', leadsTo: 'Is that enough?' },
     ],
     leftOut: [],
+    boards: [
+      {
+        name: 'Why',
+        style: 'questions',
+        heading: 'What could salt do?',
+        items: [{ title: 'It slows the water' }, { title: 'It binds the strands' }],
+      },
+    ],
+    awkward: [],
     chapters: [
       {
         name: 'The question',
@@ -96,13 +105,18 @@ export const gelAnswers = () => ({
         name: 'Is it the water?',
         tells: 'It is not the water.',
         claim: 2,
-        scenes: [{ kind: 'figure', passage: 11, tells: 'Same rate.' }, { kind: 'board', board: 'why', tells: 'The first is settled: no.' }],
+        scenes: [{ kind: 'figure', passage: 11, tells: 'Same rate.' }, { kind: 'board', board: 'why', settles: [{ item: 1, is: 'no' }], tells: 'The first is settled: no.' }],
       },
       {
         name: 'The answer',
         tells: 'Bonds along the strands.',
         claim: 1,
-        scenes: [{ kind: 'figure', passage: 14, tells: 'More bonds.' }, { kind: 'numbers', tells: 'The times.' }, { kind: 'statement', tells: 'The answer.' }],
+        scenes: [
+          { kind: 'figure', passage: 14, tells: 'More bonds.' },
+          { kind: 'numbers', tells: 'The times.' },
+          { kind: 'board', board: 'why', settles: [{ item: 2, is: 'partly' }], tells: 'The second holds in part.' },
+          { kind: 'statement', tells: 'The answer.' },
+        ],
       },
     ],
   },
@@ -125,16 +139,13 @@ export const gelAnswers = () => ({
       {
         kind: 'title',
         beats: [
-          { say: 'Gels made in salt water hold their shape for longer than gels made in pure water. This paper asks why.', sources: [from(1, 'Gels made in salt water hold their shape for longer than gels made in pure water, and nobody knows why')] },
+          { say: 'With salt in the water, a gel keeps its shape for longer. This paper asks why.', sources: [from(1, 'Gels made in salt water hold their shape for longer than gels made in pure water, and nobody knows why')] },
           { say: 'The authors cast 24 gels, with and without salt, and weighed them for 48 hours.', sources: [from(4, 'We cast 24 gels')] },
         ],
       },
       {
         kind: 'board',
         board: 'why',
-        style: 'questions',
-        heading: 'What could salt do?',
-        items: [{ title: 'It slows the water' }, { title: 'It binds the strands' }],
         beats: [
           {
             say: 'Two explanations have been proposed. Salt could slow the water that leaves the gel, or it could bind the strands to each other.',
@@ -200,6 +211,17 @@ export const gelAnswers = () => ({
         ],
       },
       {
+        kind: 'board',
+        board: 'why',
+        beats: [
+          {
+            say: 'That speaks for the strands, but only in part, since nobody measured the binding itself.',
+            sources: [from(18, 'although binding was not measured directly')],
+            cues: [{ do: 'verdict', item: 2, is: 'partly', at: 'only in part' }],
+          },
+        ],
+      },
+      {
         kind: 'statement',
         text: 'Salt may hold a gel together by binding its strands.',
         strong: ['binding its strands'],
@@ -220,6 +242,7 @@ export function filmStepOf([system, user]) {
   if (is('You plan such a film')) return { step: 'plan', text, pictures };
   if (is('You look at one figure')) return { step: 'look', at: Number(text.match(/CAPTION\n\[(\d+)\]/)[1]), text, pictures };
   if (is('You measure where things are')) return { step: 'find', at: Number(user.content[1].text.match(/passage (\d+)/)[1]), text, pictures };
+  if (is('You write all that the narrator says')) return { step: 'tell', text, pictures };
   if (is('You write one chapter')) return { step: 'write', at: Number(text.match(/WRITE CHAPTER (\d+)/)[1]) - 1, text, pictures };
   if (is('You check the script')) return { step: 'review', ids: [...text.split('TO JUDGE')[1].matchAll(/^(title|claim\d+|c\d+s\w+\.\w+)$/gm)].map((m) => m[1]), text, pictures };
   if (is('You correct a chapter')) return { step: 'mend', faults: [...text.split('ITS FAULTS')[1].matchAll(/^- (\S+): (.*)$/gm)].map((m) => [m[1], m[2]]), text, pictures };
@@ -245,6 +268,7 @@ export function filmAi({ answers = gelAnswers(), verdicts = () => null, changes 
         const named = [...panels.map((p) => [`panel ${p.id}`, p]), ...marks.map((m, i) => [`spot ${i + 1}`, m])];
         return { boxes: named.map(([id, { left, top, right, bottom }]) => ({ id, seen: true, left, top, right, bottom })) };
       },
+      tell: () => ({ scenes: answers.chapters.flat().map((s, i) => ({ scene: i + 1, heading: s.heading, text: s.text, beats: s.beats.map((b) => b.say) })) }),
       write: () => ({ scenes: answers.chapters[asked.at] }),
       review: () => ({
         verdicts: asked.ids.map((id) => {
