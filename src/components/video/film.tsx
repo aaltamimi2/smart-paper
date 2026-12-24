@@ -61,6 +61,8 @@ class FilmClock {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
   };
+  /** Nobody scrolls a film */
+  lookAt = () => {};
   getTimeline(): { currentMs: number; totalMs: number } {
     const length = (i: number) => this.audio.get(this.paper.segments[i].id)?.durationMs ?? this.paper.segments[i].estimatedDurationMs;
     let currentMs = this.snapshot.elapsedMs;
