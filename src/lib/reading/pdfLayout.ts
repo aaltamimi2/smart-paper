@@ -97,7 +97,8 @@ function* analyse(pages: PdfPageText[]) {
     floats.splice(floats.indexOf(f), 1);
   }
 
-  const { title, authors: names } = markFrontMatter(ordered[opening] || [], bodySize, pages[opening]);
+  const { title, authors: names } = markFrontMatter((ordered[opening] || []).filter((l) => !l.inBox), bodySize, pages[opening]);
+  if (ordered[opening]) ordered[opening] = asidesFirst(ordered[opening]);
   const authors = names.replace(/[\s,;]+$/, '');
   // A title page of its own: names and addresses go on until the abstract on the next page
   const isAbstract = (l: Line) => /^(?:abstract|summary)\s*:?$/i.test(l.text);
@@ -109,6 +110,16 @@ function* analyse(pages: PdfPageText[]) {
   markHeadings(ordered, bodySize, pageColumns);
 
   return { pageLines, ordered, floats, pageColumns, bodySize, title, authors, opening };
+}
+
+/** A box beside the text of the first page, such as "Significance", would cut a paragraph in two. */
+function asidesFirst(lines: Line[]): Line[] {
+  const aside = lines.filter((l) => l.inBox && l.col !== 0 && l.role === 'body');
+  if (!aside.length) return lines;
+  if (/^significance(?: statement)?$/i.test(aside[0].text)) aside[0].runIn = true;
+  const rest = lines.filter((l) => !aside.includes(l));
+  const at = rest.findIndex((l) => l.opensAbstract || (l.role === 'body' && (/^abstract\b/i.test(l.text) || l.words > 3)));
+  return [...rest.slice(0, Math.max(0, at)), ...aside, ...rest.slice(Math.max(0, at))];
 }
 
 /** A list of symbols: short words down the left, each with its meaning at the same distance to the right. */
@@ -295,6 +306,12 @@ function* toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageC
           flush();
           blocks.push({ kind: 'heading', page: l.page, text: 'Abstract', level: 1, isBackMatter: false });
           display = display.slice(opening[0].length);
+        }
+        const significance = p === first && l.inBox && display.match(/^SIGNIFICANCE\s+(?=\p{Lu})/u);
+        if (significance) {
+          flush();
+          blocks.push({ kind: 'heading', page: l.page, text: 'Significance', level: 1, isBackMatter: false });
+          display = display.slice(significance[0].length);
         }
         if (!display) continue;
         const cur = para as { text: string; page: number; last: Line } | null;

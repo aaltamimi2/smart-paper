@@ -55,6 +55,8 @@ export interface Line {
   opensAbstract?: boolean;
   /** A section title cut off the paragraph that follows it on the same line */
   runIn?: boolean;
+  /** Text in a frame of its own, beside or between the columns */
+  inBox?: boolean;
   /** The word on the left of a list of symbols and what they mean */
   term?: boolean;
   /** Share of characters set in mathematics */
