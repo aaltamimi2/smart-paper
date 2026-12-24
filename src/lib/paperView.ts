@@ -19,6 +19,17 @@ export function readArxivId(text: string): string | null {
   return text.match(ARXIV_INPUT)?.[1] ?? null;
 }
 
+/** The same IDs inside a longer text. Safari before 16.4 knows no lookbehind, so the character before is matched too. */
+const ARXIV_IN_TEXT = /(?:^|[^\d.])(\d{2}(?:0[1-9]|1[0-2])\.\d{4,5}(?:v\d+)?)(?!\d)|(?:^|[^\w.-])([a-z-]+(?:\.[a-z]{2})?\/\d{7}(?:v\d+)?)(?!\d)/gi;
+
+/** Every arXiv ID in a pasted link, ID or list of them. Words around a single one make the text a search. */
+export function readArxivIds(text: string): string[] {
+  const only = readArxivId(text);
+  if (only) return [only];
+  const found = [...text.matchAll(ARXIV_IN_TEXT)].map((m) => m[1] ?? m[2]);
+  return found.length > 1 ? found.filter((id, i) => found.findIndex((other) => withoutVersion(other) === withoutVersion(id)) === i) : [];
+}
+
 /** An arXiv ID without its version. Other references are left as they are. */
 export const withoutVersion = (ref: string) => ref.replace(/(\d)v\d+$/, '$1');
 
@@ -156,7 +167,7 @@ export const hasPages = (paper: Pick<PaperDocument, 'sourceType' | 'sourceRef'>)
 /** Papers whose title, authors, venue or tags hold every word typed, or null when nothing was typed. */
 export function searchPapers(papers: PaperDocument[], query: string): PaperDocument[] | null {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0 || readArxivId(query)) return null;
+  if (words.length === 0 || readArxivIds(query).length > 0) return null;
   return papers.filter((paper) => {
     const text = `${paper.title} ${paper.authors} ${paper.venue} ${(paper.tags ?? []).join(' ')}`.toLowerCase();
     return words.every((word) => text.includes(word));
