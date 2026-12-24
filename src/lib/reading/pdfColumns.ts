@@ -76,9 +76,9 @@ export function looksLikeHeading(l: Line, columns: Column[], bodySize: number): 
   if (l.text.length > 110 || l.math > 0.5) return false;
   const c = columns[l.col];
   if (l.x0 > c.x0 + (c.x1 - c.x0) * 0.45) return false;
-  // "1. INTRODUCTION" and "2.1. Sample", centred over their column
+  // "I. Introduction" and "2.1. Sample", centred over their column
   const isCentred = Math.abs(l.x0 + l.x1 - c.x0 - c.x1) < bodySize * 2 && l.x0 > c.x0 + bodySize * 2;
-  if (isCentred && l.size >= bodySize * 0.95 && /^(?:\d{1,2}|[IVX]{1,5})\.\s+[\p{Lu}\d][^\p{Ll}]{4,}$/u.test(l.text) && /\p{Lu}{4}/u.test(l.text)) return true;
+  if (isCentred && l.size >= bodySize * 0.95 && l.x1 - l.x0 < (c.x1 - c.x0) * 0.8 && /^(?:\d{1,2}|[IVX]{1,5})\.\s+\p{Lu}[^.]{4,}$/u.test(l.text) && !/[.;:]$|\p{Ll}.*,$|\d{4}/u.test(l.text)) return true;
   if (isCentred && l.styled && l.size >= bodySize * 0.95 && /^(?:\d{1,2}(?:\.\d{1,2})+|[A-Z])\.\s+\p{Lu}\p{Ll}/u.test(l.text) && !/\d{4}|,\s\p{Lu}\./u.test(l.text) && !/[.,;:]$/.test(l.text)) return true;
   if (NAMED_HEADING.test(l.text) && (l.bold || l.size >= bodySize * 1.05)) return true;
   // "2.1. Molecular dynamics" in italics or a sans serif

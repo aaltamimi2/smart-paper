@@ -74,7 +74,7 @@ function standsAloneNumbered(l: Line, lines: Line[], columns: Column[], bodySize
 /** A short line with space above it and text below it, in capitals, in italics or with a usual name. */
 function isPlainHeading(l: Line, lines: Line[], at: number, columns: Column[], bodySize: number): boolean {
   const c = columns[l.col];
-  if (l.bold || l.term || Math.abs(l.size - bodySize) > bodySize * 0.15 || l.math > 0.1 || l.x0 > c.x0 + 4 || l.x1 > c.x0 + (c.x1 - c.x0) * 0.8 || !/^[\p{Lu}\d]/u.test(l.text) || /[.,;:]$/.test(l.text) || !/\p{L}{3}/u.test(l.text)) return false;
+  if (l.bold || l.term || Math.abs(l.size - bodySize) > bodySize * 0.15 || l.math > 0.1 || (l.x0 > c.x0 + 4 && !(NAMED_HEADING.test(l.text) && Math.abs(l.x0 + l.x1 - c.x0 - c.x1) < l.size * 2)) || l.x1 > c.x0 + (c.x1 - c.x0) * 0.8 || !/^[\p{Lu}\d]/u.test(l.text) || /[.,;:]$/.test(l.text) || !/\p{L}{3}/u.test(l.text)) return false;
   const below = lines.slice(at + 1).find((o) => o.col === l.col && o.role !== 'header');
   const above = lines.slice(0, at).reverse().find((o) => o.col === l.col && o.role !== 'header' && o.y > l.y);
   // "Ligand Library Preparation" straight under "METHODS"
