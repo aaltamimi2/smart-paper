@@ -700,6 +700,52 @@ test('dedicated agent preview host grants full live account view + read/write wi
   );
 });
 
+test('when a paper was opened and published is kept, also in databases from before', async () => {
+  const worker = makeWorker();
+  const env = makeEnv();
+  const jwt = signAccessJwt({ email: OWNER_A });
+  const send = (path, method = 'GET', body) =>
+    worker(
+      new Request(`https://smart-paper.pages.dev${path}`, {
+        method,
+        headers: { 'Cf-Access-Jwt-Assertion': jwt, 'Content-Type': 'application/json' },
+        body: body && JSON.stringify(body),
+      }),
+      env
+    );
+  const patch = (fields) => send('/api/papers/p1/reading', 'PATCH', { patch: fields });
+  const saved = async () => (await (await send('/api/papers?fields=summary')).json()).papers[0];
+  const forgetColumns = async () => {
+    for (const column of ['opened_at', 'published_on', 'position_json']) await env.DB.prepare(`ALTER TABLE papers DROP COLUMN ${column}`).run();
+  };
+  const paper = { id: 'p1', title: 'A paper', sourceType: 'pdf', createdAt: 1, segments: [] };
+
+  await forgetColumns();
+  assert.equal((await send('/api/papers', 'POST', { paper })).status, 201);
+  assert.equal((await saved()).openedAt, undefined);
+  assert.equal((await saved()).publishedOn, undefined);
+  await forgetColumns();
+  const now = Date.now();
+  assert.equal((await patch({ openedAt: now - 1000 })).status, 200);
+  assert.equal((await patch({ publishedOn: '2022-05' })).status, 200);
+
+  // Another device was offline, and sends an earlier time late
+  await patch({ openedAt: now - 9000 });
+  assert.equal((await saved()).openedAt, now - 1000);
+  // A clock that is years ahead must not keep a paper on top
+  await patch({ openedAt: now + 1e11 });
+  assert.ok((await saved()).openedAt < now + 1e6);
+
+  for (const bad of [{ openedAt: 'today' }, { openedAt: null }, { publishedOn: 'May 2022' }, { publishedOn: null }]) {
+    assert.equal((await patch(bad)).status, 400, JSON.stringify(bad));
+  }
+  // Saving the paper again without its date doesn't lose it
+  await send('/api/papers', 'POST', { paper });
+  assert.equal((await saved()).publishedOn, '2022-05');
+  await patch({ publishedOn: '' });
+  assert.equal((await saved()).publishedOn, '', 'nobody knows, which is not the same as not asked');
+});
+
 test('the exact reading place is kept, never goes back in time, and is added to databases that lack it', async () => {
   const worker = makeWorker();
   const env = makeEnv();
@@ -1167,18 +1213,18 @@ test('a large arXiv paper is passed on, and one too large for a phone is refused
   assert.match((await refused.json()).error, /add that file/);
 });
 
-test("title and authors come from arXiv's own page about the paper", async (t) => {
+test("title, authors and date come from arXiv's own page about the paper", async (t) => {
   const worker = makeWorker();
   const asked = [];
   let page = `<meta name="citation_title" content="Drops &amp; glass:
-  a study"/><meta name="citation_author" content="Müller, Zoé" /><meta name="citation_author" content="Sample, Bo, Jr."/><meta name="citation_author" content="The Glass Group"/>`;
+  a study"/><meta name="citation_author" content="Müller, Zoé" /><meta name="citation_author" content="Sample, Bo, Jr."/><meta name="citation_author" content="The Glass Group"/><meta name="citation_date" content="2025/01/17" />`;
   t.mock.method(globalThis, 'fetch', async (url) => {
     asked.push(String(url));
     return new Response(page, { headers: { 'Content-Type': 'text/html' } });
   });
   const ask = (id, headers = { 'Cf-Access-Jwt-Assertion': signAccessJwt({ email: OWNER_A }) }) =>
     worker(new Request(`https://smart-paper.pages.dev/api/arxiv-listing?id=${encodeURIComponent(id)}`, { headers }), makeEnv());
-  assert.deepEqual(await (await ask('2501.10000v2')).json(), { title: 'Drops & glass: a study', authors: ['Zoé Müller', 'Bo Sample Jr.', 'The Glass Group'] });
+  assert.deepEqual(await (await ask('2501.10000v2')).json(), { title: 'Drops & glass: a study', authors: ['Zoé Müller', 'Bo Sample Jr.', 'The Glass Group'], publishedOn: '2025-01-17' });
   assert.deepEqual(asked, ['https://arxiv.org/abs/2501.10000v2']);
   assert.equal((await ask('../evil')).status, 400);
   assert.ok((await ask('2501.10000', {})).status >= 400, 'only for people who are signed in');

@@ -1,12 +1,35 @@
 import { useState } from 'react';
 import { FolderOpen, Plus } from 'lucide-react';
-import type { PaperDocument } from '../../types/paper';
+import type { PaperDocument, Project } from '../../types/paper';
 import { plural } from '../../lib/paperView';
 import { go, goBack } from '../../lib/route';
+import { lastOpened } from '../../lib/shelves';
+import { useSort } from '../../lib/useSort';
 import { CoverStack } from './Shelves';
 import { ErrorNote } from './PageHead';
 import { NewProjectSheet, useAllProjects } from './projects';
 import { BackTitle } from './ShelfPage';
+import { SortRow } from './SortRow';
+
+type ProjectSort = 'changed' | 'opened' | 'created' | 'name';
+
+const SORTS: readonly ProjectSort[] = ['changed', 'opened', 'created', 'name'];
+const PROJECT_SORT_LABELS: Record<ProjectSort, string> = {
+  changed: 'Last changed',
+  opened: 'Last opened',
+  created: 'Date created',
+  name: 'Name',
+};
+
+/** Latest first, names A to Z. A project was opened when one of its papers was. */
+function sortProjects(projects: Project[], papersOf: (project: Project) => PaperDocument[], sort: ProjectSort, reversed: boolean): Project[] {
+  const time = (p: Project) => {
+    if (sort === 'opened') return Math.max(0, ...papersOf(p).map((paper) => lastOpened(paper) ?? 0));
+    return sort === 'created' ? p.createdAt : p.updatedAt;
+  };
+  const sorted = [...projects].sort((a, b) => (sort === 'name' ? a.name.localeCompare(b.name) : time(b) - time(a)));
+  return reversed ? sorted.reverse() : sorted;
+}
 
 interface ProjectsPageProps {
   papers: PaperDocument[];
@@ -19,7 +42,9 @@ export function ProjectsPage({ papers, ready, errorMessage, onDismissError }: Pr
   const { status, projects, retry } = useAllProjects();
   const [naming, setNaming] = useState(false);
   const byId = new Map(papers.map((p) => [p.id, p]));
+  const papersOf = (project: Project) => project.paperIds.flatMap((id) => byId.get(id) ?? []);
   const loaded = ready && status === 'ready';
+  const choice = useSort('projects', SORTS);
 
   return (
     <main className="page">
@@ -35,10 +60,11 @@ export function ProjectsPage({ papers, ready, errorMessage, onDismissError }: Pr
       {!loaded && status !== 'error' && <div className="card featured skeleton" aria-label="Loading your projects" />}
       {status === 'error' && <LoadFailed what="Your projects" onRetry={retry} />}
 
+      {loaded && projects.length > 1 && <SortRow choice={choice} labels={PROJECT_SORT_LABELS} />}
       {loaded && projects.length > 0 && (
         <div className="shelf-tiles">
-          {projects.map((project) => {
-            const inside = project.paperIds.flatMap((id) => byId.get(id) ?? []);
+          {sortProjects(projects, papersOf, choice.sort, choice.reversed).map((project) => {
+            const inside = papersOf(project);
             return (
               <article key={project.id} className="card shelf-tile">
                 <CoverStack papers={inside} />

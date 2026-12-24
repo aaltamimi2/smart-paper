@@ -128,6 +128,7 @@ function sanitizePaperForPreview(paper) {
     startedOn: _startedOn,
     finishedOn: _finishedOn,
     tags: _tags,
+    openedAt: _openedAt,
     ...rest
   } = paper;
   return { ...rest, ownerId: 'preview' };
