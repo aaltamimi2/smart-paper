@@ -13,6 +13,8 @@ export interface NotesOnPage extends Pick<Annotations, 'jot' | 'finish' | 'remov
   /** Plays the paper from a note's place */
   onListen: (note: PageNote) => void;
   onOpenSource?: (source: ExchangeSource) => void;
+  /** A note that was asked for, with its answers. A new object opens it again. */
+  opened?: { id: string } | null;
 }
 
 /** Notes long enough to push the others away are folded */
@@ -57,6 +59,10 @@ function Discussion({ root, replies, page }: NoteThread<PageNote> & { page: Note
   const [chosen, setOpen] = useState<boolean>();
   const all = [root, ...replies];
   const isOpen = chosen ?? all.some(isOwn);
+  const { opened } = page;
+  useEffect(() => {
+    if (opened?.id === root.id) setOpen(true);
+  }, [opened, root.id]);
   // While someone writes, the margin keeps this card at its line
   const active = all.find((n) => n.state === 'writing' || n.state === 'listening');
   const others = [...new Set(replies.map(nameOf))];

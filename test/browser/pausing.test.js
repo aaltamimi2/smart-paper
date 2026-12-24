@@ -67,15 +67,22 @@ browserTests('Pausing', () => {
       await screen.pause();
       await screen.wait(60);
       const spot = await screen.spot();
-      const { time, voice } = await screen.sound();
+      const { time, file, voice } = await screen.sound();
       assert.equal(voice, 'Studio voice');
       await screen.wait(reader.random(50, 600));
       await screen.assertSpot(spot, 'the highlight moved while it was paused');
       assert.equal((await screen.sound()).time, time, 'the sound moved while it was paused');
       if (i % 6 === 2) await screen.changeSpeed();
       await screen.play();
-      const next = (await screen.sound()).time;
-      assert(next >= time && next - time < 1.2, `the sound went from ${time} to ${next}`);
+      const next = await screen.sound();
+      if (next.file === file) {
+        assert(next.time >= time && next.time - time < 1.2, `the sound went from ${time} to ${next.time}`);
+      } else {
+        // Paused in the silence after a passage, when the next one was recorded too late to be in the same file
+        const now = await screen.spot();
+        const ahead = wordNumber(now) - wordNumber(spot);
+        assert(now.passage === spot.passage + 1 && ahead >= 1 && ahead <= 4, `the next recording began ${ahead} words after the spot`);
+      }
     }
     await screen.pause();
     await screen.wait(100);

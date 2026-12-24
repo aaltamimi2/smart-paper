@@ -127,6 +127,8 @@ browserTests('A call', () => {
 
   browserTest("does not take the paper's own voice for a question", async (reader) => {
     const { paper, screen } = await startCall(reader);
+    // A slow computer may only be at the second word, and two words count as an echo only right after they were said
+    await screen.page.waitForFunction(() => window.testSaid.length >= 9);
     const justSaid = await screen.page.evaluate(() => window.testSaid.slice(-9).map(({ text, word }) => text.match(/\S+/g)[word]).join(' '));
     await say(reader, screen, justSaid);
     await until(async () => !(await screen.isPlaying()), 'it listens');

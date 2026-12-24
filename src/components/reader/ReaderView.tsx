@@ -12,6 +12,7 @@ import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { useCurrentWord } from '../../lib/playback/usePaperPlayer';
 import { MarginPen } from '../annotate/MarginPen';
+import { isInSight } from '../annotate/NoteStrip';
 import { PaperNotes, type NotesOnPage } from '../annotate/PaperNotes';
 import { useNoteLayout } from '../annotate/useNoteLayout';
 import { SelectionBar } from './SelectionBar';
@@ -32,6 +33,8 @@ interface ReaderViewProps {
   visit: { at: string } | null;
   /** Opens the chat about words of the paper */
   onAsk: (about: NoteDraft) => void;
+  /** The words of an AI lab's note were tapped, and the note can't be read where the page is now */
+  onLabNote: (id: string) => void;
 }
 
 const NOTE = 'note:';
@@ -39,7 +42,7 @@ const NOTE = 'note:';
 export const noteLink = (id: string) => NOTE + id;
 
 /** The whole paper as one page. The part being read is highlighted where it stands. */
-export function ReaderView({ paper, pictures, player, look, annotations, page, visit, onAsk }: ReaderViewProps) {
+export function ReaderView({ paper, pictures, player, look, annotations, page, visit, onAsk, onLabNote }: ReaderViewProps) {
   const { segmentIndex } = useCurrentWord(player);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
@@ -71,10 +74,7 @@ export function ReaderView({ paper, pictures, player, look, annotations, page, v
       : box.querySelector<HTMLElement>(/^\d+$/.test(visit.at) ? `[data-segment="${at}"]` : `[data-block="${at}"]`);
     if (!passage) return;
     goTo(passage);
-    passage.animate([{ outline: '3px solid var(--accent)', outlineOffset: '4px' }, { outline: '3px solid transparent', outlineOffset: '4px' }], {
-      duration: 2200,
-      easing: 'ease-in',
-    });
+    pointOut(passage);
   }, [goTo, visit]);
 
   const { enabled: canNote, notes, write } = annotations;
@@ -82,14 +82,21 @@ export function ReaderView({ paper, pictures, player, look, annotations, page, v
   const leaveChosen = useCallback(() => setChosen(null), []);
   const latestNotes = useRef(notes);
   latestNotes.current = notes;
-  /** A tap on a highlight: its words open for a change, and one without words offers what can be done with it */
+  /**
+   * A tap on a highlight: its words open for a change, and one without words offers what can be done with it.
+   * What an AI lab wrote is shown.
+   */
   const openNote = useCallback(
     (id: string) => {
       const note = latestNotes.current.find((n) => n.id === id);
-      if (note?.note) write(note);
+      if (note?.lab) {
+        const card = readableCard(id);
+        if (card) pointOut(card);
+        else onLabNote(id);
+      } else if (note?.note) write(note);
       else if (note) setChosen(id);
     },
-    [write]
+    [onLabNote, write]
   );
   useNoteLayout(scrollRef, notes);
   useLinkedMarks(scrollRef);
@@ -117,6 +124,21 @@ export function ReaderView({ paper, pictures, player, look, annotations, page, v
       {zoomed && <Zoom {...zoomed} onClose={() => setZoomed(null)} />}
     </div>
   );
+}
+
+/** Draws the eye to something on the page */
+function pointOut(el: HTMLElement) {
+  el.animate([{ outline: '3px solid var(--accent)', outlineOffset: '4px' }, { outline: '3px solid transparent', outlineOffset: '4px' }], {
+    duration: 2200,
+    easing: 'ease-in',
+  });
+}
+
+/** A note's card, if it is on the screen with all its words */
+function readableCard(id: string): HTMLElement | null {
+  const card = document.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(id)}"]`);
+  const words = card?.querySelector('.rd-note-words');
+  return card && words && words.scrollHeight <= words.clientHeight + 2 && isInSight(id) ? card : null;
 }
 
 const NO_NOTES: PageNote[] = [];
@@ -254,13 +276,13 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
         data-block={block.key}
         data-note={mark?.id}
         data-lab={mark?.lab}
-        onClick={mark && !mark.lab ? (() => window.getSelection()?.isCollapsed !== false && onOpenNote?.(mark.id)) : undefined}
+        onClick={mark ? (() => window.getSelection()?.isCollapsed !== false && onOpenNote?.(mark.id)) : undefined}
         dangerouslySetInnerHTML={html}
       />
     );
   }
   if (block.kind === 'equation') {
-    return <Equation blockKey={block.key} placed={block.placed} {...{ active, image, missing, player, onPlayFrom, onMove, marks }} />;
+    return <Equation blockKey={block.key} placed={block.placed} {...{ active, image, missing, player, onPlayFrom, onMove, marks, onOpenNote }} />;
   }
 
   const { segment, index } = block.placed;
@@ -363,8 +385,7 @@ function Run({ text, placed, isActive, player, onPlayFrom, onMove, marks, onOpen
 
   const onClick = (e: React.MouseEvent) => {
     if (window.getSelection()?.isCollapsed === false) return;
-    // What an AI lab marked is played like the rest of the text, or a tap would do something else all over the page
-    const noteId = (e.target as Element).closest<HTMLElement>('[data-note]:not([data-lab])')?.dataset.note;
+    const noteId = (e.target as Element).closest<HTMLElement>('[data-note]')?.dataset.note;
     if (noteId && onOpenNote) return onOpenNote(noteId);
     const first = Number((e.target as Element).closest<HTMLElement>('[data-s]')?.dataset.s ?? 0);
     const { tokenOf, isReading } = mapSpokenToDisplay(spokenWords(segment.spokenText), tokens);
@@ -421,7 +442,7 @@ function Highlight(props: {
 
 type EquationProps = Omit<BlockProps, 'block' | 'onZoom'> & { placed: PlacedSegment; blockKey: string };
 
-function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom, onMove, marks }: EquationProps) {
+function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom, onMove, marks, onOpenNote }: EquationProps) {
   const { segment, index } = placed;
   const ref = useRef<HTMLDivElement | null>(null);
   const isActive = active === index;
@@ -433,7 +454,7 @@ function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom
   }, [isActive, onMove]);
 
   return (
-    <div ref={ref} className={`rd-equation${isActive ? ' is-active' : ''}${mark ? ' rd-marked' : ''}`} data-segment={index} data-block={blockKey} data-note={mark?.id} data-lab={mark?.lab} onClick={() => onPlayFrom(index, 0, Infinity)}>
+    <div ref={ref} className={`rd-equation${isActive ? ' is-active' : ''}${mark ? ' rd-marked' : ''}`} data-segment={index} data-block={blockKey} data-note={mark?.id} data-lab={mark?.lab} onClick={() => (mark?.lab && onOpenNote ? onOpenNote(mark.id) : onPlayFrom(index, 0, Infinity))}>
       <div className="rd-math">
         {segment.latex ? (
           <EquationTex segment={segment} index={index} isActive={isActive} player={player} />
