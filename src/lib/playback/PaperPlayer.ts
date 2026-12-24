@@ -9,6 +9,7 @@ import {
   type Mp3Clip,
 } from './mp3';
 import { isAppleMobile } from './appleMobile';
+import { cancelVoice, msSinceCancel } from './deviceVoice';
 import { chunkForSpeech, fitTimings, splitWords, wordAt, type SpeechChunk } from './speechChunks';
 
 /** `temporary` means trying again soon may work, as with a lost signal or a busy server. */
@@ -79,11 +80,31 @@ const PREFETCH_AHEAD_MS = 5 * 60_000;
 const PREFETCH_CONCURRENCY = 2;
 const RETRY_AFTER_FAILURE_MS = 60_000;
 const RETRY_EVERY_MS = 4000;
-const MAX_TRIES = 30;
-/** Long enough for a browser to take on a sentence, and too short for it to be done with one */
-const VOICE_TAKEN_MS = 250;
+/** While the reader looks on, the device voice soon steps in. Behind a locked screen it can't, so there it's worth waiting. */
+const MAX_TRIES = 3;
+const MAX_TRIES_LOCKED = 30;
+/** A studio voice that takes longer than this is not worth more silence */
+const SLOW_AUDIO_MS = 20_000;
+/** A request that got no answer by now never will */
+const LOST_AUDIO_MS = 90_000;
 /** Audio that is on the device starts well within this time. */
 const STALL_MS = 3000;
+/** Audio that stands still again sooner than this is not coming back. */
+const TRY_AGAIN_EVERY_MS = 30_000;
+const WATCH_EVERY_MS = 250;
+/** Long enough for a browser to take on a sentence, and too short for it to be done with one */
+const VOICE_TAKEN_MS = 250;
+/** A voice that has taken on a sentence starts it well within this time. */
+const VOICE_STARTS_MS = 3000;
+/** iPhones send no news of a sentence that follows a cancelled one at once (bugs.webkit.org/show_bug.cgi?id=238189). */
+const AFTER_CANCEL_MS = 150;
+/** The silent file starts within this time, or it is not waited for */
+const SILENCE_STARTS_MS = 400;
+/** How often a sentence is tried before the voice goes on with the one after it, and how often in a row before it gives up */
+const TRIES_PER_SENTENCE = 2;
+const MAX_VOICE_STALLS = 4;
+/** After so many stalls in the middle of a sentence, the silent file is taken to be what cuts the voice off. */
+const MAX_CUTS_WITH_SILENCE = 3;
 /** How far a browser's audio time can be off from the time it was set to */
 const ROUNDING_MS = 2;
 /** Moving further than this in one step is a jump, and the reader is offered the way back. */
@@ -106,6 +127,15 @@ function unlockVoice(): void {
   if (navigator.userActivation && !navigator.userActivation.isActive) return;
   voiceIsUnlocked = true;
   window.speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+}
+
+const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+/** The longest that a voice can take from the start of a word to the next one. Numbers and formulas take long. */
+function longestQuiet(words: string[]): number {
+  const text = words.join('');
+  const letters = text.match(/\p{L}/gu)?.length ?? 0;
+  return 2500 + letters * 100 + (text.length - letters) * 400;
 }
 
 let silenceUrl: string | null = null;
@@ -161,13 +191,22 @@ export class PaperPlayer {
   /** The last word the device voice is known to have reached */
   private heardWord = 0;
   private speechRetries = 0;
-  private speechTimer = 0;
+  /** The sentence at the voice now. Browsers can drop one that nobody holds on to, and then never report its end. */
+  private saying: { utterance: SpeechSynthesisUtterance; since: number; startedAt: number; reportsWords: boolean } | null = null;
+  /** The last sign of life from the sound: a word, a start, or audio time that moved on */
+  private lastSign = 0;
+  private lastTime = -1;
+  /** Stalls of the device voice since it last finished a sentence, and where the first of them was */
+  private stalls = 0;
+  private stalledAt: { index: number; word: number } | null = null;
+  /** How often the voice was cut off within a sentence while the silent file played, since the tap on play */
+  private cutsWithSilence = 0;
+  private watchTimer = 0;
   private hiddenAt = 0;
   /** The page was out of sight since the audio element last got a file */
   private wasHidden = false;
-  private stallTimer = 0;
-  /** The element was given its file again because the sound stood still */
-  private triedAgain = false;
+  /** When the element was given its file again because the sound stood still */
+  private triedAgainAt = -Infinity;
   /** Where a file that is still loading must start, in seconds */
   private landing: number | null = null;
   private passagesSinceJump = 0;
@@ -247,7 +286,9 @@ export class PaperPlayer {
     const { segmentIndex, elapsedMs, durationMs, wordIndex } = this.snapshot;
     this.blockedUntil = 0;
     this.speechRetries = 0;
-    this.triedAgain = false;
+    this.stalls = 0;
+    this.cutsWithSilence = 0;
+    this.triedAgainAt = -Infinity;
     const finished = segmentIndex === this.segments.length - 1 && elapsedMs >= durationMs - 50;
     this.update({ isPlaying: true, notice: null });
     unlockVoice();
@@ -436,7 +477,7 @@ export class PaperPlayer {
     const handingOver = this.mode === 'handover';
     this.turn += 1;
     this.stopSpeech();
-    window.clearTimeout(this.stallTimer);
+    window.clearInterval(this.watchTimer);
     cancelAnimationFrame(this.raf);
     this.detach.forEach((fn) => fn());
     if (!handingOver) {
@@ -478,22 +519,28 @@ export class PaperPlayer {
 
   private async waitForAudio(index: number, turn: number): Promise<void> {
     for (let tries = 1; ; tries++) {
-      const failure = await this.fetchAudio(index);
+      const audio = this.fetchAudio(index);
+      let failure = await Promise.race([audio, wait(SLOW_AUDIO_MS).then(() => 'slow' as const)]);
       if (turn !== this.turn) return;
+      if (failure === 'slow') {
+        // Asking again would cost credit, so the same request goes on and serves the passage later.
+        failure = document.hidden ? await audio : new AudioUnavailableError('The studio voice is taking too long.', false);
+        if (turn !== this.turn) return;
+      }
       if (!failure) {
         this.update({ notice: null });
         // The real length is known now, and addRecord has moved the place to the same word in it.
         this.playPart(index, this.snapshot.elapsedMs);
         return;
       }
-      if (!failure.temporary || tries >= MAX_TRIES) {
+      if (!failure.temporary || tries >= (document.hidden ? MAX_TRIES_LOCKED : MAX_TRIES)) {
         this.blockedUntil = Date.now() + RETRY_AFTER_FAILURE_MS;
         this.update({ notice: `${failure.message} The device voice is reading instead.` });
         this.startSpeech(index);
         return;
       }
       this.update({ notice: `${failure.message} Trying again…` });
-      await new Promise((done) => setTimeout(done, RETRY_EVERY_MS));
+      await wait(RETRY_EVERY_MS);
       if (turn !== this.turn) return;
     }
   }
@@ -532,28 +579,6 @@ export class PaperPlayer {
       this.update({ notice: 'Your phone stopped the audio from starting. Tap play to continue.' });
     });
     this.track();
-    this.watchForStall();
-  }
-
-  /** The other face of the bug in `mustReload`: the element says that it plays, but its time stands still. */
-  private watchForStall(): void {
-    window.clearTimeout(this.stallTimer);
-    if (!isHomeScreenApp || this.mode !== 'part') return;
-    const { turn } = this;
-    const from = this.audio.currentTime;
-    this.stallTimer = window.setTimeout(() => {
-      const stands = !this.audio.paused && !this.audio.seeking && this.audio.currentTime === from;
-      if (turn !== this.turn || !this.snapshot.isPlaying || document.hidden || !stands) return;
-      const { segmentIndex, elapsedMs, wordIndex } = this.snapshot;
-      if (!this.triedAgain) {
-        this.triedAgain = true;
-        this.start(segmentIndex, elapsedMs, wordIndex);
-        return;
-      }
-      this.pause();
-      this.mode = 'idle';
-      this.update({ notice: 'Your phone isn’t letting the sound through. Close Smart Paper completely and open it again. Your spot is kept.' });
-    }, STALL_MS);
   }
 
   /** Keeps the audio session open while the next passage is prepared. */
@@ -710,8 +735,10 @@ export class PaperPlayer {
     const pending = this.inFlight.get(index);
     if (pending) return pending;
     const { records, inFlight } = this;
-    const task = this.opts
-      .loadAudio(index)
+    const lost = wait(LOST_AUDIO_MS).then(() => {
+      throw new AudioUnavailableError('The studio voice does not answer.', true);
+    });
+    const task = Promise.race([this.opts.loadAudio(index), lost])
       .then((rec) => {
         // The voice may have been changed while this was being made.
         if (records === this.records) this.addRecord(rec);
@@ -769,32 +796,54 @@ export class PaperPlayer {
 
   /**
    * An iPhone on silent mutes the device voice, but not a page that is playing an audio file, even a silent one.
-   * Starting to speak can stop the file, so this runs again for every sentence.
+   * Starting to speak can stop the file, so this runs again for every sentence. Resolves when the file plays.
    */
-  private soundOnSilent(): void {
-    if (!isAppleMobile()) return;
+  private soundOnSilent(): Promise<void> | null {
+    if (!isAppleMobile() || this.cutsWithSilence >= MAX_CUTS_WITH_SILENCE) return null;
     this.loopSilence();
-    if (this.audio.paused) this.audio.play().catch(() => {});
+    return this.audio.paused ? this.audio.play().catch(() => {}) : null;
+  }
+
+  /**
+   * What the voice has to wait for before a sentence, or null when it can speak at once. An audio file that starts
+   * while the voice speaks can cut it off on an iPhone, so the silence comes first and the voice after it.
+   */
+  private voiceIsClear(): Promise<unknown> | null {
+    const { speaking, pending } = window.speechSynthesis;
+    // Behind a sentence that is stuck, no other is ever said.
+    if (speaking || pending) cancelVoice();
+    const rest = AFTER_CANCEL_MS - msSinceCancel();
+    const silence = this.soundOnSilent();
+    if (rest <= 0 && !silence) return null;
+    return Promise.all([wait(Math.max(0, rest)), silence && Promise.race([silence, wait(SILENCE_STARTS_MS)])]);
   }
 
   private speakChunk(): void {
-    const turn = this.turn;
-    const index = this.snapshot.segmentIndex;
+    const { turn } = this;
+    // Nothing to say, and some voices never come back from it
+    while (this.chunks[this.chunkPos] && !/[\p{L}\p{N}]/u.test(this.chunks[this.chunkPos].text)) this.chunkPos += 1;
     const chunk = this.chunks[this.chunkPos];
     if (!chunk) {
-      this.advance(index);
+      this.advance(this.snapshot.segmentIndex);
       return;
     }
-    const next = () => {
-      if (turn !== this.turn || this.chunks[this.chunkPos] !== chunk) return;
-      window.clearTimeout(this.speechTimer);
-      this.chunkPos += 1;
-      this.speakChunk();
-    };
-    let startedAt = 0;
-    let reportsWords = false;
+    this.saying = null;
+    this.chunkWord = 0;
+    this.heardWord = chunk.firstWord;
+    const clear = this.voiceIsClear();
+    if (!clear) this.say(chunk);
+    else {
+      void clear.then(() => {
+        if (turn === this.turn && this.chunks[this.chunkPos] === chunk) this.say(chunk);
+      });
+    }
+  }
 
+  private say(chunk: SpeechChunk): void {
+    const { turn } = this;
     const utt = new SpeechSynthesisUtterance(chunk.text);
+    const saying = { utterance: utt, since: performance.now(), startedAt: 0, reportsWords: false };
+    const isOver = () => turn !== this.turn || this.saying !== saying;
     utt.lang = 'en-US';
     utt.rate = Math.min(2, Math.max(0.7, this.opts.rate));
     const voices = window.speechSynthesis.getVoices();
@@ -804,29 +853,24 @@ export class PaperPlayer {
       ) || voices.find((v) => v.lang.startsWith('en'));
     if (voice) utt.voice = voice;
     utt.onstart = () => {
-      if (turn !== this.turn) return;
-      this.chunkStartedAt = startedAt = performance.now();
-      this.heardWord = chunk.firstWord;
+      if (isOver()) return;
+      this.lastSign = this.chunkStartedAt = saying.startedAt = performance.now();
       this.readSpeechPosition();
     };
     utt.onboundary = (e) => {
-      if (turn !== this.turn || (e.name && e.name !== 'word')) return;
-      this.hearsWords = reportsWords = true;
+      if (isOver() || (e.name && e.name !== 'word')) return;
+      saying.startedAt ||= performance.now();
+      this.hearsWords = saying.reportsWords = true;
       this.chunkWord = Math.min(chunk.wordCount - 1, wordAt(chunk.text, e.charIndex));
-      this.chunkStartedAt = performance.now();
+      this.lastSign = this.chunkStartedAt = performance.now();
       this.heardWord = chunk.firstWord + this.chunkWord;
       this.readSpeechPosition();
     };
     utt.onend = () => {
-      if (turn === this.turn && startedAt) {
-        this.hearsWords = reportsWords;
-        this.speechRetries = 0;
-        if (!document.hidden) this.learnPace(chunk, performance.now() - startedAt);
-      }
-      next();
+      if (!isOver()) this.handleSaid(chunk);
     };
     utt.onerror = (e) => {
-      if (turn !== this.turn || this.chunks[this.chunkPos] !== chunk) return;
+      if (isOver()) return;
       if (e.error === 'not-allowed') {
         this.pause();
         this.update({ notice: 'Tap play to start the voice.' });
@@ -841,27 +885,123 @@ export class PaperPlayer {
       this.pause();
       this.update({ notice: 'The device voice stopped. Tap play to continue from here.' });
     };
-    this.chunkWord = 0;
-    this.chunkStartedAt = performance.now();
-    this.soundOnSilent();
+    this.saying = saying;
+    this.lastSign = this.chunkStartedAt = saying.since;
     window.speechSynthesis.speak(utt);
-    window.setTimeout(() => {
-      const { speaking, pending } = window.speechSynthesis;
-      if (turn !== this.turn || this.chunks[this.chunkPos] !== chunk || startedAt || speaking || pending || document.hidden) return;
-      // The browser ignored the sentence. The place must not move on through words that nobody hears.
+  }
+
+  /** The voice says it is done with a sentence. An iPhone also says so when something cut it off. */
+  private handleSaid(chunk: SpeechChunk): void {
+    const { saying } = this;
+    if (!saying) return;
+    const tookMs = performance.now() - saying.startedAt;
+    const wasCut =
+      !saying.startedAt || (saying.reportsWords && this.chunkWord < chunk.wordCount / 2 && tookMs < this.chunkMs(chunk) / 2);
+    if (wasCut && !document.hidden) {
+      this.handleVoiceStall(chunk);
+      return;
+    }
+    this.hearsWords = saying.reportsWords;
+    this.speechRetries = 0;
+    this.stalls = 0;
+    if (!document.hidden) this.learnPace(chunk, tookMs);
+    this.nextChunk();
+  }
+
+  private nextChunk(): void {
+    this.chunkPos += 1;
+    this.speakChunk();
+  }
+
+  // ---- sound that stops without a word -------------------------------------------------------
+
+  /** Phones can stop the voice or an audio file without telling the page. Runs all the time while playing. */
+  private watch(): void {
+    window.clearInterval(this.watchTimer);
+    this.lastSign = performance.now();
+    this.lastTime = -1;
+    this.watchTimer = window.setInterval(() => {
+      if (!this.snapshot.isPlaying) window.clearInterval(this.watchTimer);
+      // While locked, timers run late and the voice is silent anyway. handleVisibility looks after the return.
+      else if (document.hidden) this.lastSign = performance.now();
+      else if (this.mode === 'part') this.checkAudio();
+      else if (this.mode === 'speech') this.checkVoice();
+    }, WATCH_EVERY_MS);
+  }
+
+  /** The other face of the bug in `mustReload`: the element says that it plays, but its time stands still. */
+  private checkAudio(): void {
+    const { currentTime, seeking } = this.audio;
+    const now = performance.now();
+    if (seeking || currentTime !== this.lastTime) {
+      this.lastTime = currentTime;
+      this.lastSign = now;
+      return;
+    }
+    if (now - this.lastSign < STALL_MS) return;
+    const { segmentIndex, elapsedMs, wordIndex } = this.snapshot;
+    if (now - this.triedAgainAt > TRY_AGAIN_EVERY_MS) {
+      this.triedAgainAt = now;
+      this.start(segmentIndex, elapsedMs, wordIndex);
+      return;
+    }
+    this.pause();
+    this.mode = 'idle';
+    this.update({
+      notice: isHomeScreenApp
+        ? 'Your phone isn’t letting the sound through. Close Smart Paper completely and open it again. Your spot is kept.'
+        : 'The sound stopped. Tap play to go on from here.',
+    });
+  }
+
+  private checkVoice(): void {
+    const { saying } = this;
+    const chunk = this.chunks[this.chunkPos];
+    if (!saying || !chunk) return;
+    const { speaking, pending } = window.speechSynthesis;
+    const now = performance.now();
+    const quiet = now - this.lastSign;
+    if (!saying.startedAt) {
+      if (quiet > (speaking || pending ? VOICE_STARTS_MS : VOICE_TAKEN_MS)) this.handleVoiceStall(chunk);
+      return;
+    }
+    if (!speaking && !pending) {
+      // Done, but the end was not reported
+      if (quiet > VOICE_TAKEN_MS * 2) this.handleSaid(chunk);
+      return;
+    }
+    if (saying.reportsWords || this.hearsWords) {
+      const words = splitWords(chunk.text).slice(this.chunkWord, this.chunkWord + 2);
+      if (quiet > longestQuiet(words)) this.handleVoiceStall(chunk);
+    } else if (now - saying.startedAt > this.chunkMs(chunk) * 1.6 + 6000) {
+      // This voice gives no news of its words. It had more than enough time for all of them.
+      this.nextChunk();
+    }
+  }
+
+  /** The voice fell silent. It starts again at the word it had reached, and leaves out only what it can't get past. */
+  private handleVoiceStall(chunk: SpeechChunk): void {
+    const index = this.snapshot.segmentIndex;
+    const wasHeard = Boolean(this.saying?.startedAt);
+    const word = this.heardWord;
+    if (this.stalls === 0) this.stalledAt = { index, word };
+    this.stalls += 1;
+    let notice: string | null = null;
+    if (wasHeard && isAppleMobile() && ++this.cutsWithSilence === MAX_CUTS_WITH_SILENCE) {
+      this.audio.pause();
+      notice = 'Your phone keeps cutting off the voice. If it goes quiet now, turn silent mode off.';
+    }
+    if (this.stalls >= MAX_VOICE_STALLS) {
+      const at = this.stalledAt ?? { index, word };
       this.pause();
-      this.setPosition(index, this.wordToMs(index, chunk.firstWord), chunk.firstWord);
-      this.update({ notice: 'Tap play to start the voice.' });
-    }, VOICE_TAKEN_MS);
-    // Some mobile browsers never report the end of a sentence.
-    window.clearTimeout(this.speechTimer);
-    this.speechTimer = window.setTimeout(
-      () => {
-        // While locked the sentence may never have been heard, so wait for the screen to return.
-        if (!document.hidden) next();
-      },
-      this.chunkMs(chunk) * 1.6 + 6000
-    );
+      cancelVoice();
+      this.setPosition(at.index, this.wordToMs(at.index, at.word), at.word);
+      this.update({ notice: wasHeard ? 'The device voice stopped. Tap play to continue from here.' : 'Tap play to start the voice.' });
+      return;
+    }
+    if (this.stalls <= TRIES_PER_SENTENCE) this.start(index, this.wordToMs(index, word), word);
+    else this.nextChunk();
+    if (notice) this.update({ notice });
   }
 
   private chunkMs(chunk: SpeechChunk): number {
@@ -880,8 +1020,8 @@ export class PaperPlayer {
   }
 
   private stopSpeech(): void {
-    window.clearTimeout(this.speechTimer);
-    if (this.mode === 'speech' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+    this.saying = null;
+    if (this.mode === 'speech') cancelVoice();
   }
 
   private readSpeechPosition(): void {
@@ -890,7 +1030,7 @@ export class PaperPlayer {
     const index = this.snapshot.segmentIndex;
     // A locked phone may have silenced the voice, so without news of it the place stays put.
     const now = document.hidden ? this.hiddenAt : performance.now();
-    const within = Math.max(0, now - this.chunkStartedAt) / this.spokenMsPerWord();
+    const within = this.saying?.startedAt ? Math.max(0, now - this.chunkStartedAt) / this.spokenMsPerWord() : 0;
     // Where the voice reports its words, the place never runs ahead of it.
     const guessed = this.chunkWord + (this.hearsWords ? Math.min(0.98, within) : within);
     const word = chunk.firstWord + Math.min(chunk.wordCount - 0.02, guessed);
@@ -933,6 +1073,7 @@ export class PaperPlayer {
       this.raf = requestAnimationFrame(tick);
     };
     this.raf = requestAnimationFrame(tick);
+    this.watch();
   }
 
   private msPerWord(index: number): number {

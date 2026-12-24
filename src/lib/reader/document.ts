@@ -64,7 +64,7 @@ export function buildReaderBlocks(paper: PaperDocument): ReaderBlock[] {
 }
 
 /** Uses the section number when the script doesn't give a level: "3.2.1 ..." is level 3. */
-function headingLevel(segment: PaperSegment): 1 | 2 | 3 {
+export function headingLevel(segment: PaperSegment): 1 | 2 | 3 {
   const dots = /^(?:\d+|[A-Z])((?:\.\d+)*)\.?\s/.exec(segment.displayText)?.[1].split('.').length ?? 1;
   return Math.min(3, Math.max(1, segment.headingLevel ?? dots)) as 1 | 2 | 3;
 }

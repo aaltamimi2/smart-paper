@@ -5,9 +5,12 @@ import { formatListenTime } from '../../lib/paperView';
 import { SKIP_MS } from '../../lib/playback/mediaSession';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { usePlaybackPosition } from '../../lib/playback/usePaperPlayer';
+import { headingLevel } from '../../lib/reader/document';
 
 /** A press this near to a figure's mark, in pixels, goes to the figure */
 const MARK_REACH = 7;
+/** On a phone, more marks than this run together, and then the line is clearer without them */
+const MOST_MARKS = 16;
 
 interface TimelineProps {
   player: PaperPlayer;
@@ -18,16 +21,20 @@ interface TimelineProps {
   isBuffering?: boolean;
 }
 
-/** The paper from start to end, with its sections and figures marked. Drag or tap it to move. */
+/** The paper from start to end, with its main sections and its figures marked. Drag or tap it to move. */
 export function Timeline({ player, paper, section, rate, isBuffering }: TimelineProps) {
   const { segmentIndex, elapsedMs } = usePlaybackPosition(player);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [dragMs, setDragMs] = useState<number | null>(null);
   const [hoverMs, setHoverMs] = useState<number | null>(null);
-  const figures = useMemo(
-    () => paper.segments.flatMap((s, index) => (s.type === 'figure' || s.type === 'table' ? [{ index, label: s.figureLabel }] : [])),
-    [paper]
-  );
+  const figures = useMemo(() => {
+    const all = paper.segments.flatMap((s, index) => (s.type === 'figure' || s.type === 'table' ? [{ index, label: s.figureLabel }] : []));
+    return all.length > MOST_MARKS ? [] : all;
+  }, [paper]);
+  const sections = useMemo(() => {
+    const main = paper.chapters.slice(1).filter((ch) => headingLevel(paper.segments[ch.startSegmentIndex]) === 1);
+    return main.length > MOST_MARKS ? [] : main;
+  }, [paper]);
 
   // Rebuilt every render on purpose: lengths change as audio replaces estimates.
   const starts: number[] = [];
@@ -97,7 +104,7 @@ export function Timeline({ player, paper, section, rate, isBuffering }: Timeline
       >
         <div className="timeline-rail">
           <div className="timeline-fill" style={{ width: `${percent(shownMs)}%` }} />
-          {paper.chapters.slice(1).map((ch) => (
+          {sections.map((ch) => (
             <span key={ch.id} className="timeline-tick" style={{ left: `${percent(starts[ch.startSegmentIndex] ?? 0)}%` }} />
           ))}
         </div>

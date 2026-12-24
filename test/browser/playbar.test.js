@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { browserTest, browserTests, until } from './support/app.js';
+import { LAST, longPaper } from './support/paper.js';
 
 const WINDOW = { width: 1440, height: 900 };
 const SCREENS = {
@@ -127,6 +128,14 @@ browserTests('The play bar', () => {
     await screen.button('Back to where I was').click();
     await screen.wait(300);
     assert.equal((await screen.spot()).passage, 3);
+  });
+
+  browserTest('marks the sections on the timeline, unless they are too many to tell apart', async (reader) => {
+    const device = await reader.device();
+    const marks = async (screen) => screen.page.locator('.timeline-tick').count();
+    assert.equal(await marks(await device.open(await reader.addPaper())), 7);
+    const chapters = Array.from({ length: LAST + 1 }, (_, i) => ({ id: `ch${i}`, title: `Part ${i + 1}`, startSegmentIndex: i, endSegmentIndex: i }));
+    assert.equal(await marks(await device.open(await reader.addPaper(longPaper, { chapters }))), 0);
   });
 
   browserTest('answers questions while the voice reads on', async (reader) => {
