@@ -24,10 +24,11 @@ import {
   updatePaperReading,
 } from './lib/paperStore';
 import { forgetAllCovers, forgetCover } from './lib/covers';
-import { dequeue, enqueue, queuedPapers, reorder, resumeIndex } from './lib/queue';
+import { arrived, dequeue, enqueue, rearrange, refEntry, refOf, resumeIndex } from './lib/queue';
 import { forgetFeed } from './lib/feed/useFeed';
 import { forgetTopics } from './lib/feed/useTopics';
 import { forgetSuggestions } from './lib/recommend/useRecommendations';
+import { forgetUpNext, useUpNext } from './lib/recommend/useUpNext';
 import { moveToShelf, toDay } from './lib/shelves';
 import { useQueueIds } from './lib/useQueueIds';
 import {
@@ -64,7 +65,7 @@ import { LibraryPage } from './components/site/LibraryPage';
 import { MiniPlayer } from './components/site/MiniPlayer';
 import { NowPlayingContext } from './components/site/nowPlaying';
 import { PaperPage } from './components/site/PaperPage';
-import { QueueContext, type AddingPaper } from './components/site/queue';
+import { QueueContext, type AddingPaper, type QueueItem } from './components/site/queue';
 import { QueueSheet } from './components/site/QueueSheet';
 import { ReadingContext } from './components/site/reading';
 import { ShelfPage } from './components/site/ShelfPage';
@@ -143,6 +144,10 @@ const withoutVersion = (ref: string) => ref.replace(/(\d)v\d+$/, '$1');
 /** The next paper's opening is prepared when this much of the current one is left. */
 const PREPARE_NEXT_MS = 4 * 60_000;
 const PREPARE_LENGTH_MS = 60_000;
+/** A recommended paper is downloaded when it is next and this much of the current one is left. */
+const DOWNLOAD_NEXT_MS = 15 * 60_000;
+/** After this many failed downloads something else is wrong, so no more are tried. */
+const MAX_FAILED_DOWNLOADS = 3;
 
 export function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -364,16 +369,67 @@ export function App() {
   const [queue, changeQueue] = useQueueIds(user?.uid ?? null, () =>
     setErrorMessage('Your queue could not be saved. It will last until you close this page.')
   );
-  const queued = useMemo(() => queuedPapers(queue, papers), [papers, queue]);
+  const queueRef = useRef(queue);
+  queueRef.current = queue;
   const [queueOpen, setQueueOpen] = useState(false);
   const [adding, setAdding] = useState<AddingPaper[]>([]);
+  const upNext = useUpNext({
+    ownerId: user?.uid ?? null,
+    papers,
+    queue,
+    activeId: activePaper?.id ?? null,
+    enabled: Boolean(user) && libraryReady && (Boolean(activePaper) || queueOpen),
+    frozen: queueOpen || adding.some((p) => !p.failed),
+  });
 
+  const own = useMemo(() => {
+    const byId = new Map(papers.map((p) => [p.id, p]));
+    return queue.flatMap((entry): QueueItem[] => {
+      const ref = refOf(entry);
+      const paper = byId.get(entry);
+      const waiting = ref === null ? undefined : adding.find((p) => p.ref === ref);
+      return paper || waiting ? [{ key: entry, paper, adding: waiting }] : [];
+    });
+  }, [adding, papers, queue]);
+  const queued = useMemo(() => own.flatMap((item) => item.paper ?? []), [own]);
+  const recommended = useMemo(
+    () =>
+      upNext.picks
+        .filter((p) => !queue.includes(refEntry(p.ref)) && !(p.paperId && queue.includes(p.paperId)))
+        .filter((p) => !p.paperId || p.paperId !== activePaper?.id)
+        .map((pick): QueueItem => {
+          const now = adding.find((p) => p.ref === pick.ref);
+          // Its pictures are still being saved while it is being added.
+          const paper = now && !now.failed ? undefined : papers.find((p) => p.id === pick.paperId);
+          return { key: refEntry(pick.ref), paper, pick, adding: paper ? undefined : now };
+        }),
+    [activePaper?.id, adding, papers, queue, upNext.picks]
+  );
+  const gaveUp = recommended.filter((item) => item.adding?.failed).length >= MAX_FAILED_DOWNLOADS;
+  const nextItem = [...own, ...recommended].find((item) =>
+    item.paper ? item.paper.id !== activePaper?.id : !item.adding?.failed && (item.adding || !gaveUp)
+  );
+
+  const nextPaper = nextItem?.paper;
+
+  /** The paper to play as soon as it is downloaded */
+  const wantedRef = useRef<string | null>(null);
   const startPaper = useCallback(
     (paper: PaperDocument, segmentIndex = resumeIndex(paper)) => {
+      wantedRef.current = null;
       setPlayWhenReady(true);
       void handleOpenPaper(paper, segmentIndex);
     },
     [handleOpenPaper]
+  );
+  /** Starts a paper from the queue. The reading screen follows along when it shows the current one. */
+  const readingId = route.screen === 'read' ? route.paperId : null;
+  const switchTo = useCallback(
+    (paper: PaperDocument) => {
+      startPaper(paper);
+      if (readingId && readingId === activePaper?.id) go({ screen: 'read', paperId: paper.id }, { replace: true });
+    },
+    [activePaper?.id, readingId, startPaper]
   );
 
   const handleChangeReading = useCallback((paper: PaperDocument, patch: ReadingPatch) => {
@@ -391,14 +447,24 @@ export function App() {
     );
   }, []);
 
+  const { arrived: nextArrived, started: startedNext, dismiss: dismissNext, arrange: arrangeNext } = upNext;
   const handleStarted = useCallback((paperId: string) => {
     if (!auth.currentUser) return;
     changeQueue((q) => dequeue(q, paperId));
+    startedNext(paperId);
+    // Recommendations that could not be downloaded get another chance.
+    setAdding((list) => {
+      const left = list.filter((p) => !p.failed || queueRef.current.includes(refEntry(p.ref)));
+      return left.length === list.length ? list : left;
+    });
     const paper = papersRef.current.find((p) => p.id === paperId);
     if (!paper || (paper.shelf && paper.shelf !== 'want')) return;
     void updatePaperReading(paperId, moveToShelf(paper, 'reading', toDay(new Date()))).catch(() => {});
-  }, [changeQueue]);
+  }, [changeQueue, startedNext]);
 
+  /** The finished paper that is followed by one still being looked for or downloaded */
+  const waitingAfter = useRef<string | null>(null);
+  const isLooking = Boolean(user) && upNext.status === 'loading';
   const handleFinished = useCallback((): boolean => {
     if (!auth.currentUser) return false;
     const finishedPaperId = activePaper?.id;
@@ -407,14 +473,15 @@ export function App() {
       handleChangeReading(paper, moveToShelf(paper, 'read', toDay(new Date())));
       setFinishedId(paper.id);
     }
-    const next = queued.find((p) => p.id !== finishedPaperId);
-    if (!next) return false;
-    startPaper(next);
-    if (route.screen === 'read' && route.paperId === finishedPaperId) {
-      go({ screen: 'read', paperId: next.id }, { replace: true });
+    if (nextItem?.paper) {
+      switchTo(nextItem.paper);
+      return true;
     }
+    if (!finishedPaperId || (!nextItem && !isLooking)) return false;
+    // The player keeps the phone's audio session open in the meantime.
+    waitingAfter.current = finishedPaperId;
     return true;
-  }, [activePaper?.id, handleChangeReading, queued, route, startPaper]);
+  }, [activePaper?.id, handleChangeReading, isLooking, nextItem, switchTo]);
 
   // Save watch progress across desktop & phone
   const handleChangeIndex = useCallback(
@@ -526,26 +593,21 @@ export function App() {
     [ensureSignedInUser, runCompilationPipeline]
   );
 
-  // Imports one suggested paper at a time, leaving the open paper and what is playing alone.
-  const addingNow = useRef<Promise<void>>(Promise.resolve());
-  const requested = useRef(new Set<string>());
-  const handleQueueByRef = useCallback(
-    ({ ref, title }: { ref: string; title: string }) => {
+  // Downloads one paper at a time, leaving the open paper and what is playing alone.
+  const lastDownload = useRef<Promise<unknown>>(Promise.resolve());
+  const downloads = useRef(new Map<string, Promise<PaperDocument>>());
+  const importPaper = useCallback(
+    ({ ref, title }: { ref: string; title: string }): Promise<PaperDocument> => {
       const id = withoutVersion(ref);
       const owned = papersRef.current.find((p) => withoutVersion(p.sourceRef) === id);
-      if (owned) {
-        changeQueue((q) => enqueue(q, owned.id));
-        return;
-      }
+      const known = downloads.current.get(id) ?? (owned && Promise.resolve(owned));
+      if (known) return known;
       const signedUser = auth.currentUser;
-      if (!signedUser || requested.current.has(id)) return;
-      requested.current.add(id);
+      if (!signedUser) return Promise.reject(new Error('Sign in to add papers.'));
       const show = (label: string) =>
         setAdding((list) => list.map((p) => (p.ref === ref ? { ...p, label } : p)));
-      const leave = () => setAdding((list) => list.filter((p) => p.ref !== ref));
-      leave();
-      setAdding((list) => [...list, { ref, title, label: 'Waiting to be added' }]);
-      addingNow.current = addingNow.current.then(async () => {
+      setAdding((list) => [...list.filter((p) => p.ref !== ref), { ref, title, label: 'Waiting to be added' }]);
+      const download = lastDownload.current.then(async () => {
         try {
           show('Downloading');
           const { paper, assets } = await compilePaper(
@@ -554,23 +616,47 @@ export function App() {
             (progress) => show(progress.label)
           );
           show('Saving to your library');
+          nextArrived(ref, paper.id);
           await saveCompiledPaper(paper, assets).catch((err) => {
             if (!(err instanceof PicturesUnsavedError)) throw err;
           });
-          changeQueue((q) => enqueue(q, paper.id));
-          leave();
+          changeQueue((q) => arrived(q, ref, paper.id));
+          setAdding((list) => list.filter((p) => p.ref !== ref));
+          return paper;
         } catch (err) {
-          console.error('Queueing a suggested paper failed', err);
-          setErrorMessage(`“${title}” could not be added to your queue. Try again in a moment.`);
+          console.error('Downloading a paper for the queue failed', err);
           setAdding((list) =>
             list.map((p) => (p.ref === ref ? { ...p, label: 'Could not be added', failed: true } : p))
           );
+          throw err;
         } finally {
-          requested.current.delete(id);
+          downloads.current.delete(id);
         }
       });
+      downloads.current.set(id, download);
+      lastDownload.current = download.catch(() => {});
+      return download;
     },
-    [changeQueue, compilePaper]
+    [changeQueue, compilePaper, nextArrived]
+  );
+  /** For papers the reader asked for. A recommendation that fails on its own is passed over quietly. */
+  const importRequested = useCallback(
+    (wanted: { ref: string; title: string }): Promise<PaperDocument | null> =>
+      importPaper(wanted).catch(() => {
+        setErrorMessage(`“${wanted.title}” could not be added to your queue. Try again in a moment.`);
+        return null;
+      }),
+    [importPaper]
+  );
+  const handleQueueByRef = useCallback(
+    (wanted: { ref: string; title: string }) => {
+      if (!auth.currentUser) return;
+      const id = withoutVersion(wanted.ref);
+      const owned = papersRef.current.find((p) => withoutVersion(p.sourceRef) === id);
+      changeQueue((q) => enqueue(q, owned && !downloads.current.has(id) ? owned.id : refEntry(wanted.ref)));
+      void importRequested(wanted);
+    },
+    [changeQueue, importRequested]
   );
 
   // Recorded audio for one passage: the sample's own files, this browser's cache, or ElevenLabs
@@ -710,8 +796,38 @@ export function App() {
     });
   }, [activeId, handleStarted, player]);
 
+  // Downloads the recommended paper that is next once its turn comes near. The others stay online.
+  const toDownload = nextItem && !nextItem.paper && !nextItem.adding ? nextItem.pick : undefined;
+  const latestDownload = useRef(toDownload);
+  latestDownload.current = toDownload;
+  useEffect(() => {
+    if (!player || !toDownload?.ref) return;
+    let done = false;
+    const check = () => {
+      if (done || !latestDownload.current || !player.getSnapshot().isPlaying) return;
+      const { currentMs, totalMs } = player.getTimeline();
+      if (totalMs - currentMs > DOWNLOAD_NEXT_MS) return;
+      done = true;
+      // When this fails, the recommendation after it becomes the next one.
+      importPaper(latestDownload.current).catch(() => {});
+    };
+    check();
+    return player.subscribe(check);
+  }, [importPaper, player, toDownload?.ref]);
+
+  // The last paper ended before the next one was ready.
+  useEffect(() => {
+    if (!waitingAfter.current) return;
+    const { currentMs, totalMs } = player?.getTimeline() ?? { currentMs: 0, totalMs: 1 };
+    const stillWaiting = waitingAfter.current === activeId && player?.getSnapshot().isPlaying && currentMs >= totalMs;
+    if (stillWaiting && !nextPaper && (nextItem || isLooking)) return;
+    waitingAfter.current = null;
+    if (!stillWaiting) return;
+    if (nextPaper) switchTo(nextPaper);
+    else player.pause();
+  }, [activeId, isLooking, nextItem, nextPaper, player, switchTo]);
+
   // Has the next paper's opening on the device before it is needed, so a weak signal can't stop the queue.
-  const nextPaper = queued.find((p) => p.id !== activeId);
   const nextStart = nextPaper ? resumeIndex(nextPaper) : 0;
   const latestNext = useRef(nextPaper);
   latestNext.current = nextPaper;
@@ -797,6 +913,7 @@ export function App() {
         await deletePaperCascade(auth.currentUser.uid, paper.id);
         forgetCover(paper.id);
         changeQueue((q) => dequeue(q, paper.id));
+        startedNext(paper.id);
         if (activePaper?.id === paper.id) {
           setActivePaper(null);
         }
@@ -805,7 +922,7 @@ export function App() {
         setErrorMessage(err instanceof Error ? err.message : 'Failed to delete paper.');
       }
     },
-    [activePaper?.id, changeQueue]
+    [activePaper?.id, changeQueue, startedNext]
   );
 
   // The paper named in the address: one from the library, the open one while it is being saved, or the sample.
@@ -853,21 +970,92 @@ export function App() {
     () => ({ papers, goals, onChange: handleChangeReading, onSetGoal: handleSetGoal }),
     [goals, handleChangeReading, handleSetGoal, papers]
   );
+  const playItem = useCallback(
+    (item: QueueItem) => {
+      if (item.paper) {
+        if (item.paper.id === activePaper?.id) handleListen(item.paper);
+        else switchTo(item.paper);
+        return;
+      }
+      const wanted = item.pick ?? item.adding;
+      if (!wanted) return;
+      wantedRef.current = wanted.ref;
+      void importRequested(wanted).then((paper) => {
+        if (paper && wantedRef.current === wanted.ref) latestSwitch.current(paper);
+      });
+    },
+    [activePaper?.id, handleListen, importRequested, switchTo]
+  );
+  // A download takes a while, and by then another paper or screen may be open.
+  const latestSwitch = useRef(switchTo);
+  latestSwitch.current = switchTo;
+
+  const retryItem = useCallback(
+    (item: QueueItem) => {
+      const wanted = item.pick ?? item.adding;
+      if (wanted) void importRequested(wanted);
+    },
+    [importRequested]
+  );
+  const removeItem = useCallback(
+    (item: QueueItem) => {
+      changeQueue((q) => dequeue(q, item.key));
+      const ref = refOf(item.key);
+      if (ref !== null) dismissNext(ref);
+    },
+    [changeQueue, dismissNext]
+  );
+  const moveItem = useCallback(
+    (key: string, to: number) => {
+      const before = { own: own.map((item) => item.key), recommended: recommended.map((item) => item.key) };
+      const from = [...before.own, null, ...before.recommended].indexOf(key);
+      const after = rearrange(before, from, to);
+      const picked = recommended.filter((item) => after.own.includes(item.key));
+      // Rows are counted without deleted papers, so the queue is saved without them too.
+      changeQueue(() => after.own.map((entry) => picked.find((item) => item.key === entry)?.paper?.id ?? entry));
+      if (after.recommended.join() !== before.recommended.join() && !picked.length) {
+        arrangeNext(after.recommended.flatMap((entry) => refOf(entry) ?? []));
+      }
+      for (const { paper, pick } of picked) if (!paper && pick) void importRequested(pick);
+    },
+    [arrangeNext, changeQueue, importRequested, own, recommended]
+  );
+  const { status: nextStatus, retry: retryNext } = upNext;
   const queueValue = useMemo(
     () => ({
       enabled: Boolean(user),
       papers: queued,
+      own,
+      recommended,
+      recommendations: { status: nextStatus, retry: retryNext },
       adding,
       has: (paperId: string) => queue.includes(paperId),
       toggle: (paper: PaperDocument) =>
         changeQueue((q) => (q.includes(paper.id) ? dequeue(q, paper.id) : enqueue(q, paper.id))),
       addByRef: handleQueueByRef,
-      // Rows are counted without deleted papers, so the queue is saved without them too.
-      move: (from: number, to: number) => changeQueue(() => reorder(queued.map((p) => p.id), from, to)),
+      play: playItem,
+      retry: retryItem,
+      remove: removeItem,
+      move: moveItem,
       clear: () => changeQueue(() => []),
       openSheet: () => setQueueOpen(true),
     }),
-    [adding, changeQueue, handleQueueByRef, queue, queued, user]
+    [
+      adding,
+      changeQueue,
+      handleQueueByRef,
+      moveItem,
+      nextStatus,
+      own,
+      playItem,
+      queue,
+      queued,
+      recommended,
+      removeItem,
+      retryItem,
+      retryNext,
+      user,
+    ]
   );
   const finishedPaper = papers.find((p) => p.id === finishedId);
 
@@ -876,6 +1064,7 @@ export function App() {
     setActivePaper(null);
     forgetAllCovers();
     forgetSuggestions();
+    forgetUpNext();
     forgetFeed();
     forgetTopics();
     go({ screen: 'home' });
@@ -1050,7 +1239,9 @@ export function App() {
               current={activePaper}
               onClose={() => {
                 setQueueOpen(false);
+                const failed = adding.filter((p) => p.failed).map((p) => refEntry(p.ref));
                 setAdding((list) => list.filter((p) => !p.failed));
+                changeQueue((q) => (q.some((entry) => failed.includes(entry)) ? q.filter((entry) => !failed.includes(entry)) : q));
               }}
             />
           )}

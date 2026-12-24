@@ -1,9 +1,11 @@
 import { createContext, useContext } from 'react';
 import { Check, ListMusic, ListPlus } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
+import type { UpNextPick } from '../../lib/recommend/upNext';
+import type { Recommendations } from '../../lib/recommend/useRecommendations';
 import { NowPlayingContext } from './nowPlaying';
 
-/** A suggested paper on its way into the library and the queue. */
+/** A paper found online, on its way into the library. */
 export interface AddingPaper {
   /** An arXiv or PubMed Central ID */
   ref: string;
@@ -14,16 +16,38 @@ export interface AddingPaper {
   failed?: boolean;
 }
 
+/** One row of the queue. A recommended paper isn't in the library until its turn is near. */
+export interface QueueItem {
+  /** Stays the same while the order changes */
+  key: string;
+  paper?: PaperDocument;
+  /** What is known of a paper that isn't in the library */
+  pick?: UpNextPick;
+  adding?: AddingPaper;
+}
+
 interface QueueValue {
   /** False for anyone who has no library of their own */
   enabled: boolean;
+  /** The reader's own picks that are ready to play */
   papers: PaperDocument[];
+  /** The reader's own picks, which play first */
+  own: QueueItem[];
+  /** What plays after them */
+  recommended: QueueItem[];
+  recommendations: Pick<Recommendations, 'status' | 'retry'>;
   adding: AddingPaper[];
   has: (paperId: string) => boolean;
   toggle: (paper: PaperDocument) => void;
   /** Imports a paper by its arXiv or PubMed Central ID without interrupting what is playing, then queues it. */
   addByRef: (paper: { ref: string; title: string }) => void;
-  move: (from: number, to: number) => void;
+  /** Plays a row now, after downloading it if needed. */
+  play: (item: QueueItem) => void;
+  /** Tries a failed download again. */
+  retry: (item: QueueItem) => void;
+  remove: (item: QueueItem) => void;
+  /** Rows are counted as shown: own picks, the dividing row, then recommendations. */
+  move: (key: string, to: number) => void;
   clear: () => void;
   openSheet: () => void;
 }
@@ -33,10 +57,16 @@ const nothing = () => {};
 export const QueueContext = createContext<QueueValue>({
   enabled: false,
   papers: [],
+  own: [],
+  recommended: [],
+  recommendations: { status: 'loading', retry: nothing },
   adding: [],
   has: () => false,
   toggle: nothing,
   addByRef: nothing,
+  play: nothing,
+  retry: nothing,
+  remove: nothing,
   move: nothing,
   clear: nothing,
   openSheet: nothing,
