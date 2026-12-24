@@ -36,7 +36,7 @@ It needs a connection to open. There is no service worker, because one could sho
 
 ## What loads first
 
-The first download holds what the home page and the library need, about 160 KB compressed. The rest follows in the background, one part after another: the reading screen, KaTeX, project pages, and the PDF and Word import with PDF.js (`src/parts.tsx`). A component behind one of these parts must be loaded through that file. If a plain import brings KaTeX, PDF.js or the reading screen into the first download, the build stops and shows the imports that lead there.
+The first download holds what the home page and the library need, about 175 KB compressed. The rest follows in the background, one part after another: the reading screen, KaTeX, project pages, and the PDF and Word import with PDF.js (`src/parts.tsx`). A component behind one of these parts must be loaded through that file. If a plain import brings KaTeX, PDF.js or the reading screen into the first download, the build stops and shows the imports that lead there.
 
 Files in `dist/assets` have their content in their name, and the Worker lets browsers keep them for good.
 

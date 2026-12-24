@@ -11,11 +11,13 @@ import { parseRoute } from './lib/route';
 
 const reading = later(() => import('./components/reader/parts'));
 const project = later(() => import('./components/site/ProjectPage'));
+const answer = later(() => import('./components/AnswerText'));
 const tex = later(() => import('./lib/tex'));
 
 export const PaperScreen = lazy(async () => ({ default: (await reading()).PaperScreen }));
 export const PlayBar = lazy(async () => ({ default: (await reading()).PlayBar }));
 const LazyProjectPage = lazy(async () => ({ default: (await project()).ProjectPage }));
+const LazyAnswerText = lazy(async () => ({ default: (await answer()).AnswerText }));
 
 /** What the reading screen and its play bar go in */
 export function ReadingWorkspace({ children }: { children: ReactNode }) {
@@ -30,6 +32,15 @@ export function ProjectPage(props: ComponentProps<typeof LazyProjectPage>) {
   return (
     <PartBoundary>
       <LazyProjectPage {...props} />
+    </PartBoundary>
+  );
+}
+
+/** For the parts of the app that are there from the start. The others import it as usual. */
+export function AnswerText(props: ComponentProps<typeof LazyAnswerText>) {
+  return (
+    <PartBoundary>
+      <LazyAnswerText {...props} />
     </PartBoundary>
   );
 }
