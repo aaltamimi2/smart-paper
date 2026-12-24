@@ -1,10 +1,12 @@
-import type { NotePlace, NoteSpot, PaperNote, PaperSegment } from '../../types/paper';
-import { captionText } from './document.ts';
+import type { NotePlace, NoteSpot, PaperDocument, PaperNote, PaperSegment } from '../../types/paper';
+import { captionText, type ReaderBlock } from './document.ts';
 import { mapSpokenToDisplay, spokenWords, tokenizeDisplay, type DisplayToken } from './wordMap.ts';
 
 /** Words `from` up to and including `to` of one passage, in the colour of a highlight. */
 export interface Mark {
   id: string;
+  /** Whether words were written about it, which stand beside or below it */
+  hasWords: boolean;
   from: number;
   to: number;
 }
@@ -15,15 +17,16 @@ export type Marks = Map<number | string, Mark[]>;
 export function marksOf(notes: PaperNote[]): Marks {
   const marks: Marks = new Map();
   const add = (key: number | string, mark: Mark) => marks.set(key, [...(marks.get(key) ?? []), mark]);
-  for (const { id, place } of notes) {
+  for (const { id, place, note } of notes) {
     if (!place) continue;
+    const hasWords = Boolean(note);
     if ('block' in place) {
-      add(place.block, { id, from: 0, to: Infinity });
+      add(place.block, { id, hasWords, from: 0, to: Infinity });
       continue;
     }
     const [first, last] = [place.from[0], place.to[0]];
     for (let i = first; i <= last; i++) {
-      add(i, { id, from: i === first ? place.from[1] : 0, to: i === last ? place.to[1] : Infinity });
+      add(i, { id, hasWords, from: i === first ? place.from[1] : 0, to: i === last ? place.to[1] : Infinity });
     }
   }
   return marks;
@@ -61,7 +64,17 @@ export function sentenceAt(segments: PaperSegment[], index: number, spokenWord: 
   if (segment.type === 'equation') return { from: [index, 0], to: [index, 0] };
   const tokens = tokenizeDisplay(shownText(segment));
   const { tokenOf } = mapSpokenToDisplay(spokenWords(segment.spokenText), tokens);
-  const at = tokenOf[Math.max(0, spokenWord)] ?? 0;
+  return sentenceOf(index, tokens, tokenOf[Math.max(0, spokenWord)] ?? 0);
+}
+
+/** The sentence that holds a word as the page shows it, or all of an equation. */
+export function shownSentenceAt(segments: PaperSegment[], index: number, shownWord: number): { from: NoteSpot; to: NoteSpot } {
+  const segment = segments[index];
+  if (segment.type === 'equation') return { from: [index, 0], to: [index, 0] };
+  return sentenceOf(index, tokenizeDisplay(shownText(segment)), shownWord);
+}
+
+function sentenceOf(index: number, tokens: DisplayToken[], at: number): { from: NoteSpot; to: NoteSpot } {
   let from = at;
   while (from > 0 && !tokens[from].startsSentence) from -= 1;
   let to = at;
@@ -69,13 +82,19 @@ export function sentenceAt(segments: PaperSegment[], index: number, spokenWord: 
   return { from: [index, from], to: [index, to] };
 }
 
+/** What a note on the sentence at the voice is about. Take the spot when the reader starts, not when they are done. */
+export function noteHere(paper: Pick<PaperDocument, 'segments'>, spot: { segmentIndex: number; wordIndex: number }): { quote: string; place: NotePlace } {
+  const place = sentenceAt(paper.segments, spot.segmentIndex, spot.wordIndex);
+  return { quote: quoteBetween(paper.segments, place.from, place.to), place };
+}
+
 /** Which passage or block a note is at, as addresses and sources name it */
 export const placeKey = (place?: NotePlace): string | undefined =>
   place && ('block' in place ? place.block : String(place.from[0]));
 
 /** Notes in the order of the paper. Those with no place come last, as do those on parts that aren't read. */
-export function inPaperOrder(notes: PaperNote[]): PaperNote[] {
-  const at = ({ place }: PaperNote): NoteSpot => (place && 'from' in place ? place.from : [Infinity, 0]);
+export function inPaperOrder<T extends Pick<PaperNote, 'place' | 'createdAt'>>(notes: T[]): T[] {
+  const at = ({ place }: T): NoteSpot => (place && 'from' in place ? place.from : [Infinity, 0]);
   return [...notes].sort((a, b) => {
     const [x, y] = [at(a), at(b)];
     return x[0] === y[0] ? x[1] - y[1] || a.createdAt - b.createdAt : x[0] - y[0];
@@ -98,4 +117,34 @@ export function spokenWordAt(segment: PaperSegment, shownWord: number): number {
   if (segment.type === 'equation') return 0;
   const { tokenOf } = mapSpokenToDisplay(spokenWords(segment.spokenText), tokenizeDisplay(shownText(segment)));
   return Math.max(0, tokenOf.findIndex((t) => t >= shownWord));
+}
+
+/** Notes by the block they stand at, which is where their highlight ends. The rest are under ''. */
+export function notesByBlock<T extends Pick<PaperNote, 'place' | 'createdAt'>>(notes: T[], blocks: ReaderBlock[]): Map<string, T[]> {
+  const blockOf = new Map<number, string>();
+  const keys = new Set<string>();
+  for (const block of blocks) {
+    keys.add(block.key);
+    if (block.kind === 'paragraph') for (const s of block.segments) blockOf.set(s.index, block.key);
+    else if (block.kind !== 'unread') blockOf.set(block.placed.index, block.key);
+  }
+  const placed = new Map<string, T[]>();
+  for (const note of inPaperOrder(notes)) {
+    const { place } = note;
+    const key = !place ? '' : 'block' in place ? (keys.has(place.block) ? place.block : '') : (blockOf.get(place.to[0]) ?? '');
+    placed.set(key, [...(placed.get(key) ?? []), note]);
+  }
+  return placed;
+}
+
+/**
+ * Where notes go in the margin, each as close to its line as the others allow. The one at `pivot`, such as
+ * the one being written, gets its own line, and the others make way above and below it.
+ */
+export function stackNotes(boxes: { anchor: number; height: number }[], pivot: number, gap: number): number[] {
+  const tops = boxes.map((b) => b.anchor);
+  const start = pivot >= 0 && pivot < boxes.length ? pivot : 0;
+  for (let i = start + 1; i < boxes.length; i++) tops[i] = Math.max(tops[i], tops[i - 1] + boxes[i - 1].height + gap);
+  for (let i = start - 1; i >= 0; i--) tops[i] = Math.min(tops[i], tops[i + 1] - gap - boxes[i].height);
+  return tops;
 }

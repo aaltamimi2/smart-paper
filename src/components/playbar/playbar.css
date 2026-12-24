@@ -294,6 +294,7 @@
 }
 [data-shape='card'] .pb-deck > .transport-speed,
 [data-shape='card'] .pb-tools .pb-tool,
+[data-shape='line'] .pb-tools .pb-tool,
 [data-shape='wide'] .pb-deck > .transport-speed,
 [data-shape='wide'] .pb-tools .pb-tool {
   width: 40px;

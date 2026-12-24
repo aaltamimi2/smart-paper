@@ -7,9 +7,11 @@ import { mapSpokenToDisplay, spokenWords, tokenizeDisplay } from '../../lib/read
 import { figuresBeside } from '../../lib/video/figures';
 import { subtitleLines } from '../../lib/video/subtitles';
 import { formatListenTime } from '../../lib/paperView';
+import type { PageNote } from '../../lib/annotate/useAnnotations';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { useCurrentWord, usePlaybackPosition } from '../../lib/playback/usePaperPlayer';
+import type { NotesOnPage } from '../annotate/PaperNotes';
 import { PaperArticle, useCue, Zoom } from '../reader/ReaderView';
 import type { ReaderLook } from '../reader/ReaderToolbar';
 import { useFollowScroll, type OnAway } from '../reader/useFollowScroll';
@@ -23,6 +25,9 @@ interface VideoViewProps {
   player: PaperPlayer;
   look: ReaderLook;
   subtitles: boolean;
+  /** The reader's notes, and what can be done with them. The downloaded film has none. */
+  notes?: PageNote[];
+  page?: NotesOnPage;
   /** Whether the contents are open, which may cover the lower half */
   panelOpen?: boolean;
   onAway?: OnAway;
@@ -32,7 +37,7 @@ interface VideoViewProps {
  * The paper as a film: the whole text glides past with the sentence being read lit, and a figure the
  * text talks about comes up beside it.
  */
-export function VideoView({ paper, pictures, player, look, subtitles, panelOpen = false, onAway }: VideoViewProps) {
+export function VideoView({ paper, pictures, player, look, subtitles, notes, page, panelOpen = false, onAway }: VideoViewProps) {
   const { segmentIndex } = useCurrentWord(player);
   const isPlaying = usePlaying(player);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -82,6 +87,15 @@ export function VideoView({ paper, pictures, player, look, subtitles, panelOpen 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(figure), panelOpen]);
 
+  const write = page?.write;
+  const openNote = useCallback(
+    (id: string) => {
+      const note = notes?.find((n) => n.id === id);
+      if (note) write?.(note);
+    },
+    [notes, write]
+  );
+
   const segment = paper.segments[segmentIndex];
   return (
     <div
@@ -93,7 +107,7 @@ export function VideoView({ paper, pictures, player, look, subtitles, panelOpen 
       <div className="vd-scroll" ref={scrollRef} tabIndex={0} aria-label={`Full text of ${paper.title}`}>
         <div className="vd-column">
           <span ref={markerRef} className="vd-marker" aria-hidden="true" />
-          <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={onMove} />
+          <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={onMove} notes={notes} page={page} onOpenNote={openNote} />
         </div>
       </div>
 
