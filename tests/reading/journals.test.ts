@@ -141,6 +141,7 @@ test('the short last line of a wide paragraph stays above the two columns', () =
 test('letters and their accents are put together', () => {
   assert.equal(joinAccents('Marcus Mu¨ ller, Go´ra, Gonza´lez and Presse´'), 'Marcus Müller, Góra, González and Pressé');
   assert.equal(joinAccents('J¨ulicher, Mart´ınez, Gr¨uneis, Bucˇar'), 'Jülicher, Martínez, Grüneis, Bučar');
+  assert.equal(joinAccents('between 5 and 8 A˚. Next, 10 A˚, and (12 A˚)'), 'between 5 and 8 Å. Next, 10 Å, and (12 Å)');
   assert.equal(joinAccents('the authors´ work at t´'), 'the authors´ work at t´');
 });
 
