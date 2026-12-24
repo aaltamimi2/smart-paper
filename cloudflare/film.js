@@ -24,9 +24,13 @@ const AT_ONCE = 5;
 const MOST_TRIES = 3;
 /** In characters, about four to a token. The plan needs all of a paper, and the rest only what it is about in very long ones. */
 const PLAN_LENGTH = 600_000;
-const WRITE_LENGTH = 160_000;
-/** Passages before and after one that a chapter is about */
-const AROUND = 8;
+const TELL_LENGTH = 160_000;
+const WRITE_LENGTH = 90_000;
+const MEND_LENGTH = 60_000;
+/** Passages before and after one that a chapter is about, as many as there is room for */
+const AROUND = [8, 5, 3, 1, 0];
+/** Corrections of a chapter, before what still fails is left out */
+const MOST_MENDS = 2;
 const MOST_CLAIMS = 5;
 const MOST_CHAPTERS = 9;
 /** A chapter with more scenes than these is written in parts */
@@ -121,11 +125,15 @@ function mentionsOf(paper, at, most = 10) {
 }
 
 /** The paper for the writer: all of it, or of a very long one what the chapter is about */
-function paperFor(paper, passages) {
-  const whole = numbered(paper, WRITE_LENGTH + 1);
-  if (whole.length <= WRITE_LENGTH) return whole;
-  const near = (i) => passages.some((p) => Math.abs(p - i) <= AROUND);
-  return `${numbered(paper, WRITE_LENGTH, (i) => near(i) || paper.segments[i].type === 'heading')}\n(The paper is long. These are its headings, and the passages around those that this chapter is about.)`;
+function paperFor(paper, passages, most) {
+  const whole = numbered(paper, most + 1);
+  if (whole.length <= most) return whole;
+  let some = '';
+  for (const around of AROUND) {
+    some = numbered(paper, most, (i) => paper.segments[i].type === 'heading' || passages.some((p) => Math.abs(p - i) <= around));
+    if (some.length < most * 0.95) break;
+  }
+  return `${some}\n(The paper is long. These are its headings, and the passages around those that this chapter is about.)`;
 }
 
 /** The picture of a figure or table for the model, or null when it isn't there */
@@ -149,7 +157,7 @@ async function plan(job) {
   const figures = figuresToShow(paper).map((i) => `${labelOf(paper, i)} is passage ${i}`);
   const text = `THE PAPER\n\n${numbered(paper, PLAN_LENGTH)}\n\nITS FIGURES\n${figures.join('\n') || '(none)'}`;
   work.plan = cleanPlan(await ask(job, PLAN, text, { effort: 'medium' }), paper, work.caught);
-  work.chapters = work.plan.chapters.map(() => ({ stage: 'write', draft: [], problems: [], failed: [] }));
+  work.chapters = work.plan.chapters.map(() => ({ stage: 'write', draft: [], problems: [], failed: [], mends: 0 }));
 }
 
 /** A plan that can be followed: with real quotes and passages, and a place for every figure */
@@ -232,8 +240,12 @@ function plannedBoards(raw, chapters) {
     const scenes = chapters.flatMap((c) => c.scenes).filter((s) => s.board === name);
     if (!name || !items.length || !scenes.length) continue;
     boards[name] = { style: ['questions', 'steps', 'points'].includes(board.style) ? board.style : 'points', heading: cleanText(board.heading), items };
+    if (board.style !== 'questions') {
+      // Steps and limits are neither right nor wrong
+      for (const scene of scenes) delete scene.settles;
+      continue;
+    }
     for (const scene of scenes) if (scene.settles) scene.settles = scene.settles.filter(({ item }) => items[item - 1]);
-    if (board.style !== 'questions') continue;
     const settled = new Set(scenes.flatMap((s) => s.settles ?? []).map(({ item }) => item));
     const open = items.map((_, i) => i + 1).filter((n) => !settled.has(n));
     if (!open.length) continue;
@@ -563,7 +575,7 @@ async function tell(job) {
     }),
   ]);
   const text = [
-    `THE PAPER\n\n${paperFor(paper, [...figures, ...figures.flatMap((at) => mentionsOf(paper, at)), ...plan.claims.flatMap((c) => c.sources.map((s) => s.segment))])}`,
+    `THE PAPER\n\n${paperFor(paper, [...figures, ...figures.flatMap((at) => mentionsOf(paper, at)), ...plan.claims.flatMap((c) => c.sources.map((s) => s.segment))], TELL_LENGTH)}`,
     `THE QUESTION\n${plan.question}`,
     `THE CLAIMS\n${plan.claims.map((c, i) => `${i + 1}. ${c.text}`).join('\n')}`,
     figures.length && `WHAT IS SEEN IN THE FIGURES\n${figures.map((at) => describeLook(paper, work.looks[at], at)).join('\n\n')}`,
@@ -608,7 +620,7 @@ async function write(job, here) {
       .join('\n');
   });
   const text = [
-    `THE PAPER\n\n${paperFor(paper, about)}`,
+    `THE PAPER\n\n${paperFor(paper, about, WRITE_LENGTH)}`,
     `THE PLAN\n${describePlan(work.plan, here)}`,
     figures.length && `WHAT IS SEEN IN THE FIGURES OF THIS CHAPTER\n${figures.map((at) => describeLook(paper, work.looks[at], at)).join('\n\n')}`,
     findings.length && `THEIR FINDINGS\n${describeFindings(findings)}`,
@@ -711,14 +723,16 @@ function stageDuring(scene, beat, look) {
   };
   const seen = (beat.cues ?? []).map((cue) => {
     const when = cue.at ? ` at "${cue.at}"` : '';
-    if (cue.do === 'show') return `shows "${scene.items[cue.item].title || scene.items[cue.item].text}"${when}`;
+    if (cue.do === 'show') return `shows ${scene.style === 'questions' ? 'the open question' : ''} "${scene.items[cue.item].title || `${scene.items[cue.item].text}, ${scene.items[cue.item].label}`}"${when}`;
     if (cue.do === 'verdict') return `marks "${scene.items[cue.item].title}" with "${cue.is}"${when}`;
     if (cue.do === 'focus') return `goes to ${cue.panels.length ? cue.panels.map(named).join(' and ') : 'the whole figure'}${when}`;
     if (cue.do === 'point') return `circles a spot of ${named(cue.panel)}${cue.label ? ` with the label "${cue.label}"` : ''}${when}`;
     return `lights up ${scene.parts[cue.part].latex}${when}`;
   });
   const thing = scene.kind === 'figure' ? `the figure of passage ${scene.segment}` : scene.kind === 'equation' ? `the equation of passage ${scene.segment}` : `a ${scene.kind} scene`;
-  return `  stage: ${[thing, ...seen].join('; ')}\n`;
+  const cued = scene.beats.flatMap((b) => (b.cues ?? []).map((c) => c.item));
+  const there = scene.kind === 'numbers' ? scene.items.filter((_, i) => !cued.includes(i)).map((item) => `"${item.text}, ${item.label}" is there from the start`) : [];
+  return `  stage: ${[thing, ...there, ...seen].join('; ')}\n`;
 }
 
 /** Lets the model judge a chapter, or the parts of it in `only`. Gives what failed and what it said nothing about. */
@@ -752,20 +766,30 @@ async function review(job, here) {
   const chapter = work.chapters[here];
   const { faults, open, scenes } = await judge(job, here);
   catching(work, 'review', faults, scenes);
-  const isMild = (p) => /\.verdict\d+$/.test(p.where) && p.what.startsWith('too strong') && setVerdict(chapter.draft, p.where, 'partly');
+  const isMild = (p) => /\.verdict\d+$/.test(p.where) && p.what.startsWith('too strong') && setVerdict(chapter.draft, p.where, 'partly', 'yes');
   const mild = faults.filter(isMild).map((p) => p.where);
   chapter.problems.push(...faults.filter((p) => !mild.includes(p.where)));
   chapter.open = [...open, ...mild];
   chapter.stage = chapter.problems.length ? 'mend' : chapter.open.length ? 'again' : 'done';
 }
 
-/** Changes how the board settles an item. False when it says so already. */
-function setVerdict(draft, where, is) {
+/** Changes how the board settles an item, or only when it is settled as `only` says. False when nothing changed. */
+function setVerdict(draft, where, is, only) {
   const [id, part] = where.split('.');
   const cues = draft.find((s) => s.id === id)?.beats.flatMap((b) => asList(b.cues)) ?? [];
-  const found = cues.filter((c) => c.do === 'verdict' && `verdict${numberOf(c.item)}` === part && c.is !== is);
+  const found = cues.filter((c) => c.do === 'verdict' && `verdict${numberOf(c.item)}` === part && c.is !== is && (!only || c.is === only));
   for (const cue of found) cue.is = is;
   return found.length > 0;
+}
+
+/** Shows a figure whole during a beat, and points at nothing. False when it isn't one of a figure. */
+function showWhole(draft, where) {
+  const [id, part] = where.split('.');
+  const scene = draft.find((s) => s.id === id);
+  const beat = scene?.beats[Number(part.match(/^beat(\d+)$/)?.[1]) - 1];
+  if (!beat || scene.kind !== 'figure') return false;
+  beat.cues = [{ do: 'focus', panels: [] }];
+  return true;
 }
 
 /** Puts what the model changed into a chapter. Gives the ids of everything that is new. */
@@ -862,7 +886,7 @@ async function mend(job, here) {
   }));
   const claims = here === 0 ? work.plan.claims.map((c, i) => `claim${i + 1}: ${c.text} (${c.sources.map((x) => `passage ${x.segment}, "${x.quote}"`).join('; ')})`).join('\n') : '';
   const text = [
-    `THE PAPER\n\n${paperFor(paper, [...figures, ...figures.flatMap((at) => mentionsOf(paper, at)), ...named])}`,
+    `THE PAPER\n\n${paperFor(paper, [...figures, ...figures.flatMap((at) => mentionsOf(paper, at)), ...named], MEND_LENGTH)}`,
     `THE PLAN\n${describePlan(work.plan, here)}`,
     figures.length && `WHAT IS SEEN IN THE FIGURES OF THIS CHAPTER\n${figures.map((at) => describeLook(paper, work.looks[at], at)).join('\n\n')}`,
     said && `SAID BEFORE THIS CHAPTER\n${said}`,
@@ -878,18 +902,24 @@ async function mend(job, here) {
   const { changed, dropped } = applyChanges(work, here, changes, asked, paper);
   const untouched = chapter.problems.filter((p) => p.kind !== 'style' && !changed.includes(p.where)).map((p) => p.where);
   const open = [...new Set([...changed, ...(chapter.open ?? [])])];
-  const { scenes, problems } = put(work, here, { stage: 'again', open, failed: [...new Set([...dropped, ...untouched])] }, paper);
+  const { scenes, problems } = put(work, here, { stage: 'again', open, mends: chapter.mends + 1, failed: [...new Set([...chapter.failed, ...dropped, ...untouched])] }, paper);
   catching(work, 'mend', problems, scenes);
 }
 
-/** The last look at a chapter. What still fails, or wasn't judged, is left out of the film. */
+/** A look at what was corrected. What fails again gets another try, and what fails then, or wasn't judged, is left out of the film. */
 async function reviewAgain(job, here) {
   const { work } = job;
   const chapter = work.chapters[here];
   const { faults, open, scenes } = await judge(job, here, chapter.open);
   catching(work, 'again', faults, scenes);
-  const wrong = chapter.problems.filter((p) => p.kind !== 'style').map((p) => p.where);
-  chapter.failed = [...new Set([...chapter.failed, ...wrong, ...faults.map((p) => p.where), ...open])];
+  const wrong = [...chapter.problems.filter((p) => p.kind !== 'style'), ...faults];
+  if (wrong.length && chapter.mends < MOST_MENDS) {
+    Object.assign(chapter, { stage: 'mend', problems: wrong, open });
+    return;
+  }
+  // Where only the camera is wrong, what is said can stay
+  const unseen = faults.filter((p) => /^(?:wrong picture|not visible)/.test(p.what) && showWhole(chapter.draft, p.where));
+  chapter.failed = [...new Set([...chapter.failed, ...wrong.filter((p) => !unseen.includes(p)).map((p) => p.where), ...open])];
   chapter.stage = 'done';
 }
 
@@ -1038,7 +1068,7 @@ export async function takeFilmStep({ store, ownerId, paperId, headers, env, body
       film = finishFilm(paper, work);
     } catch (err) {
       work.told = null;
-      work.chapters = work.chapters.map(() => ({ stage: 'write', draft: [], problems: [], failed: [] }));
+      work.chapters = work.chapters.map(() => ({ stage: 'write', draft: [], problems: [], failed: [], mends: 0 }));
       await store.saveFilmWork(ownerId, paper.id, turn.turn, work);
       throw err;
     }

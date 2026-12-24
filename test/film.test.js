@@ -351,12 +351,16 @@ test('the narration is written as a whole, and every chapter gets its own part o
   assert.doesNotMatch(second, /24 gels/);
 });
 
-test('an explanation that the plan never settles gets a scene for its verdict', () => {
+test('an explanation that the plan never settles gets a scene for its verdict, and other boards get none', () => {
   const { plan } = gelAnswers();
   plan.chapters[2].scenes.splice(2, 1);
   const { chapters } = cleanPlan(plan, gelPaper());
   assert.deepEqual([chapters[2].scenes[0].board, chapters[2].scenes[0].settles], ['why', [{ item: 2 }]]);
   assert.match(chapters[2].scenes[0].tells, /It binds the strands/);
+
+  const { plan: steps } = gelAnswers();
+  steps.boards[0].style = 'steps';
+  assert.ok(cleanPlan(steps, gelPaper()).chapters.every((c) => c.scenes.every((x) => !x.settles)), 'steps have no verdicts');
 });
 
 test('statements in a row are one scene, and an equation that wasn’t read is none', () => {
@@ -386,6 +390,22 @@ test('a board without its verdict is sent back, and a verdict is judged and can 
   assert.equal(next.scenes.at(-2).beats[0].cues[0].is, 'partly');
   assert.equal(stepsOf('mend').length, 0);
   assert.deepEqual(stepsOf('review').at(-1).ids, ['c3s3.verdict2']);
+});
+
+test('what still fails after a correction gets one more, and a picture that never fits is shown whole', async () => {
+  await addPaper();
+  let left = 2;
+  const again = { say: 'After that, the salted gels stay slightly heavier than the grey ones.', sources: TRUE_SOURCES };
+  ai = filmAi({ changes: { 'c2s1.beat2': again }, verdicts: (id) => (id === 'c2s1.beat2' && left-- > 0 ? 'too strong: one word is missing' : null) });
+  const { film: made } = await make();
+  assert.equal(stepsOf('mend').length, 2);
+  assert.match(JSON.stringify(made.scenes), /stay slightly heavier/);
+
+  await film('DELETE');
+  ai = filmAi({ changes: { 'c2s1.beat2': again }, verdicts: (id) => (id === 'c2s1.beat2' ? 'wrong picture: the circle is beside the curve' : null) });
+  const { film: next } = await make();
+  const beat = next.scenes.flatMap((s) => s.beats).find((b) => /stay slightly heavier/.test(b.say));
+  assert.deepEqual(beat.cues, [{ do: 'focus', panels: [] }]);
 });
 
 test('panels are found by where they are', () => {

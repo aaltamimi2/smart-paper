@@ -6,6 +6,7 @@ import { bare } from './checkQuotes.ts';
 const ONES = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
 const TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
 const SCALES: Record<string, number> = { thousand: 1e3, million: 1e6, billion: 1e9, trillion: 1e12 };
+const SHORT: Record<string, number> = { k: 1e3, K: 1e3, M: 1e6, B: 1e9 };
 const PARTS: Record<string, number> = { half: 1 / 2, halves: 1 / 2, third: 1 / 3, thirds: 1 / 3, quarter: 1 / 4, quarters: 1 / 4, fifth: 1 / 5, fifths: 1 / 5, tenth: 1 / 10, tenths: 1 / 10 };
 
 /** Each unit by every way it is written or said */
@@ -85,6 +86,7 @@ const flat = (text: string): string =>
     .replace(/\\pm/g, '±')
     .replace(/μ/g, 'µ')
     .replace(/\\AA|Å|A\u030a|\\r(?:ing)?\{?A\}?/g, 'Å')
+    .replace(/µ\s+(?=[A-Za-z](?![A-Za-z]))/g, 'µ')
     .replace(/\^\s*\{?\s*\\circ\s*\}?/g, '°')
     .replace(/\\%/g, '%')
     .replace(/\\[,;:! ]|\{,\}|[\u2009\u202f\u00a0]/g, (gap) => (gap === '{,}' ? ',' : ' '))
@@ -153,7 +155,11 @@ export function readNumbers(input: string): NumberRead[] {
     const value = inWords ? valueOfWords(raw) : valueOfDigits(raw);
     const isNegative = /(?:^|[\s([,;:=~≈])-\s?$|(?:minus|negative)\s$/i.test(text.slice(Math.max(0, from - 12), from));
     const unit = text.slice(to, to + 30).match(UNIT)?.[0] ?? '';
-    if (Number.isFinite(value)) found.push({ value: isNegative ? -value : value, units: unit ? unitsOf(unit) : [], text: raw + unit, inWords, from, to: to + unit.length });
+    if (!Number.isFinite(value)) return;
+    found.push({ value: isNegative ? -value : value, units: unit ? unitsOf(unit) : [], text: raw + unit, inWords, from, to: to + unit.length });
+    // "85k" can be kelvins, but is mostly 85,000
+    const short = text.slice(to).match(/^([kKMB])(?![\p{L}])/u)?.[1];
+    if (short) found.push({ value: value * SHORT[short], units: [], text: raw + short, inWords, from, to: to + 1 });
   };
   for (const { 0: raw, index, groups } of text.matchAll(NUMBER)) {
     if (groups?.digits) {
@@ -174,13 +180,17 @@ const LABEL = /(?:\b(?:fig(?:ure|s)?|tab(?:le)?s?|eqs?|equations?|figures|panels
 /** In characters, for lists such as "Figures 2, 3 and 4" */
 const LONGEST_LABEL = 60;
 
-/** Whether digits belong to a name: "Figure 3", "GPT-4", "2D", "H2O", "C16" */
+/** Letters that directly follow a quantity: "18µW", "5V", "85k" */
+const ATTACHED = /^(?:[µmknpMG]?(?:W|V|J|N|A|g|L|Pa|Hz)|[kKMB])(?![\p{L}\d])/u;
+
+/** Whether digits belong to a name: "Figure 3", "GPT-4", "2D", "H2O", "C16", "360°-Net" */
 function isInName(text: string, from: number, to: number): boolean {
   const before = text.slice(Math.max(0, from - LONGEST_LABEL), from);
   if (LABEL.test(before)) return true;
   if (/[\p{L}][-_]?$/u.test(before) && !/(?:^|\s)(?:to|and|or|by)-$/i.test(before)) return true;
   const after = text.slice(to, to + 30);
-  return /^-?[\p{L}]/u.test(after) && !UNIT.test(after) && !/^-[\p{L}]{2,}/u.test(after);
+  if (/^°?-\p{Lu}{2,}/u.test(after)) return true;
+  return /^-?[\p{L}]/u.test(after) && !ATTACHED.test(after) && !UNIT.test(after) && !/^-[\p{L}]{2,}/u.test(after);
 }
 
 /** Names with digits in them, which have to be the paper's own */

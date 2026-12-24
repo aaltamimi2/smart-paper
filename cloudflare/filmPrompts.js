@@ -33,7 +33,7 @@ const VOICE = `NARRATION
   Spoken: "Without the coating, the tip moves by 4 nanometres. With it, only by 2. The coated surface gives way less."
   Stiff: "Experimental work showed that the additive reduces corrosion-induced failure."
   Spoken: "Experiments had shown that steel lasts longer with the additive."
-- Sentences of 8 to 20 words, one thing at a time, that follow from each other. Use the small words that speech is held together by: "but", "here", "this one", "so far", "that leaves". Never telegraph style: keep every article, every apostrophe and every verb. And no lists of half-sentences behind commas.
+- Sentences of at most 20 words, one thing at a time, that follow from each other. A short one is good. Never fill one up with "here", "at all" or "completely". Use the small words that speech is held together by: "but", "here", "this one", "so far", "that leaves". Never telegraph style: keep every article, every apostrophe and every verb. And no lists of half-sentences behind commas.
   Telegraph: "Direction runs below, velocity above. Orange squares show fast stage."
   Half-sentences: "Here time runs along the bottom, weight up the side, blue for salt and grey without."
   Spoken: "Time runs along the bottom, and the weight goes up. The blue curve is the gel with salt."
@@ -43,8 +43,8 @@ const VOICE = `NARRATION
 - A beat is mostly two or three sentences, and at most 40 words.
 - The authors are "the authors" or "they", also when there is only one, since nobody knows more about them.
 - No symbols, formulas, brackets, citations or abbreviated units. Digits for all measured values, with the unit as a word: "2.5 angstroms", "60 percent", never "two point five". Few numbers: only those that carry the point.
-- With a figure, in this order: what the viewer looks at, so what runs along the bottom and what goes up, or what the colours mean. Then where to look, and what it shows. Then what that means for the question, which leads on. Leave out what the viewer can see without being told. Don't name panels by their letters: say "on the left", "this map", "the red curve". Where each panel is stands with the figure, so don't guess.
-- Say in one clause why a figure comes next. Good: "If the pump were blocked, the dye should stay inside. Here is the dye." Bad: "Next, Figure 5 shows the dye assay."
+- With a figure, in this order: in one clause why it comes now. What the viewer looks at, so what runs along the bottom and what goes up, or what the colours mean. Then where to look, and what it shows. Then what that means for the question, which leads on. Leave out what the viewer can see without being told, and what was the same in the figure before. Don't name panels by their letters: say "on the left", "this map", "the red curve". Where each panel is stands with the figure, so don't guess.
+- Why a figure comes next: Good: "If the pump were blocked, the dye should stay inside. Here is the dye." Bad: "Next, Figure 5 shows the dye assay."
 - Vary the beats. A figure that only backs up another gets one. Never the same three steps of axis, trend and "this suggests" for every figure.
 - No hosts and no hype. Not: "let's", "we", "fascinating", "crucially", "not just this but that". A question is fine if the next sentence answers it.`;
 
@@ -105,7 +105,7 @@ BOARDS are planned here once, with all their items, and scenes only name them. 2
 Every board that a scene names is on the list.
 - "questions": the explanations that the paper weighs, as they stood before the evidence, with their direction and all their parts. Each "title" is a short claim with a verb ("Salt binds the strands"), without results, numbers or hedges. If the paper weighs none, don't make some up: take "steps" or "points". Every item needs a scene of that board that "settles" it, after the evidence. "yes" is for what the authors conclude or suggest from their results, if these cover all that the item says. "partly" is for a weak or mixed effect, or if one part of it wasn't measured. "no" is for what they find no support for or speak against. "open" is for what the paper doesn't test.
 - "steps" of a method or proof. "points", such as the limits: several limits are one such board, never a row of statements.
-STATEMENTS are for the puzzle and for the answer, two or three in the whole film. Figures take well over half of it. A paper without figures is told with boards, equations, numbers that matter and quotes. Then the argument itself needs room: what is set up, step by step, what goes wrong, and what the authors do about it.
+STATEMENTS are for the puzzle and for the answer, two or three in the whole film. Figures take well over half of it. A paper without figures is told with boards, equations, numbers that matter and quotes. Then the argument itself needs room, in the order in which it convinces: what is set up, what follows from one view, what follows from the other, where the two collide and with which result, and only then what the authors do about it.
 
 ${TRUTH}
 
@@ -144,10 +144,11 @@ ${MATERIAL}
 HOW TO TELL IT
 - Understand the paper first, then put it aside and tell its story, from the question at the start to its answer at the end. Each scene takes up what the one before it left open. Whoever only listens must be able to follow.
 - The title scene says what one would like to know and why it wasn't known, then what the authors conclude. It never reads out the title or the names.
-- Every scene begins where the one before it stopped. Write that down first, as "follows", and let the first beat say it: "If the pump were blocked, the dye should stay inside. Here is the dye."
+- Every scene begins where the one before it stopped. Write that down first, as "follows", and let the first beat begin with it, in a clause of its own: "If the pump were blocked, the dye should stay inside. Here is the dye." No figure begins with its axes.
 - A board of explanations is told one item at a time, each with its direction. When it comes back, say what the evidence did to that explanation, in the strength of the plan's verdict, and where that leaves the question.
 - An equation is told in words: what goes in, what comes out, and what makes it large or small.
 - Tell every result on the list of awkward ones, in its place. Say plainly what is unexpected about it, but "surprisingly" only where the authors are surprised, and don't call it awkward.
+- Say what happens to whom: whose curve, whose claim, who mixes with what. "It" and "they" need a word that they stand for in the sentence before.
 - Nothing is said twice. The length is a limit: leave out what the story doesn't need, rather than squeezing it in.
 - The last chapter takes up the opening question in its own words and answers it with the authors' hedges. Then their limits, then one closing sentence that adds nothing new.
 - "heading" and "text" are written last, and say no more than the beats of their scene.
@@ -162,7 +163,7 @@ ${VOICE}
 ${TOLD}
 
 ${ONLY_JSON} One entry for every scene of the plan, in its order. A title or statement has 1 to 3 beats, a board 1 to 4, a main figure 2 to 4, a supporting one 1 or 2, anything else 1 or 2.
-{"scenes": [{"scene": 1, "follows": "<what the scene before left open, and how this one takes it up>", "beats": ["<two or three sentences>", "..."], "heading": "<for a figure, an equation or numbers>", "text": "<for a statement>"}]}`;
+{"scenes": [{"scene": 1, "follows": "<what the scene before left open, and how this one takes it up>", "beats": ["<begins with that, two or three sentences>", "..."], "heading": "<for a figure, an equation or numbers>", "text": "<for a statement>"}]}`;
 
 export const WRITE = `${FILM}
 You write one chapter of such a film. The narration is there already. You find the proof for every beat in the paper, and say what the stage does meanwhile.
@@ -188,20 +189,20 @@ You get every beat with what the narrator says, what the stage shows, and its so
 Headings, statements, items, names of panels and verdicts are read by themselves, by someone who doesn't listen. Judge them as strictly as the narration: they lose hedges and conditions most easily.
 
 First find the proof, then judge. Where it says "look closely", a word was counted by a machine. That is often harmless, and sometimes the fault. Look for:
-- "reversed": higher and lower, more and less, with and without, before and after, left and right are swapped; a colour, curve or panel is taken for another one; for a difference, what is subtracted from what is mixed up, so the colours mean the opposite.
+- "reversed": higher and lower, more and less, with and without, before and after, left and right, or who does what to whom, are swapped; a colour, curve or panel is taken for another one; for a difference, what is subtracted from what is mixed up, so the colours mean the opposite.
 - "too strong": a hedge was dropped ("suggests", "may", "slightly", "in our simulations"), or a word that narrows the claim ("specific", "significant", "main"); a condition is missing, or one case is told as all. A verdict of "yes" for something that the authors find only in part or weakly, or of which one part was never measured. That they "suggest" it is no fault of a verdict, only of a sentence without the hedge.
 - "cause": "so", "because", "causes", "leads to" or "explains", where the source has only that both were seen.
 - "misattributed": the authors' interpretation, or a hypothesis from the introduction, is told as an established fact or as a result; earlier work by others is told as this paper's, or the other way round.
 - "unsupported": the passages and the picture don't say it. A number, a unit, a comparison or a name that isn't there. A value that belongs to something else than the film says. A hypothesis that lost its direction or one of its parts.
 - "not visible": the beat says that something can be seen in the picture, and it can't.
 - "wrong picture": the stage goes to a panel or circles a spot that shows another condition, sample or quantity than the narrator speaks of at that word.
-A beat that says nothing about the paper, such as a transition, is "ok" without a proof. So is counting what is listed, wording that is plainer than the paper's but means the same, and leaving out details that don't change the meaning. A quote that is short is no fault if the passage around it proves the beat.
+A beat that says nothing about the paper, such as a transition, is "ok" without a proof. So is counting what is listed, wording that is plainer than the paper's but means the same, and leaving out details that don't change the meaning. "Time runs along the bottom, and the weight goes up" names the axes and claims no trend. A quote that is short is no fault if the passage around it proves the beat.
 
 ${ONLY_JSON} One entry for every id you are given, none left out.
 {"verdicts": [{"id": "<the id>", "proof": "<the few words of a source, or what in the picture, that carry it; empty if there are none>", "verdict": "ok" | "reversed" | "too strong" | "cause" | "misattributed" | "unsupported" | "not visible" | "wrong picture", "why": "<empty if ok; else what is wrong and what the source really says>"}]}`;
 
 export const MEND = `${FILM}
-You correct a chapter of such a film. A check found faults in it. Change only what is named, so that it says what the paper says and still fits what stands before and after it. Say less rather than something uncertain, in the same plainly spoken voice. If a beat can't be saved, drop it. A verdict that is too strong gets a weaker one, and then the beat that speaks of it says so too, if it is on the list.
+You correct a chapter of such a film. A check found faults in it. Change only what is named, so that it says what the paper says and still reads on from the beat before it and into the next one, whose first words may point back to it. Say less rather than something uncertain, in the same plainly spoken voice. If a beat can't be saved, drop it. A verdict that is too strong gets a weaker one, and then the beat that speaks of it says so too, if it is on the list.
 ${MATERIAL}
 
 ${TRUTH}

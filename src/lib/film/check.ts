@@ -133,7 +133,7 @@ function copiedWords(say: string, sources: FilmSource[]): string {
 /** What a colleague wouldn't say */
 const CHATTER = /\b(?:let[’']s|dive in|deep dive|fascinating|crucially|game[- ]chang\w+|groundbreaking|revolutionary|remarkabl[ey]|stay tuned|buckle up|imagine|not just)\b/i;
 /** What the narrator would only say to somebody who makes the film */
-const BACKSTAGE = /\b(?:verdicts?|(?:the|this) board|(?:\w+) item (?:now |is |gets|receives|finds)|this (?:film|scene|chapter)|awkward(?:ly)?)\b/i;
+const BACKSTAGE = /\b(?:verdicts?|(?:the|this) board|in the (?:yes|no) direction|(?:\w+) item (?:now |is |gets|receives|finds)|this (?:film|scene|chapter)|awkward(?:ly)?)\b/i;
 /** The narrator is none of the authors */
 const WE = /\b(?:we|our|ours)\b/i;
 /** So many words in a row that are the paper's own aren't told, but read out */
@@ -213,7 +213,7 @@ class Checker implements Findings {
         return isItem(raw.item) ? [{ do: 'show', item: raw.item as number, ...when }] : lose('there is no such item');
       case 'verdict': {
         const is = (['yes', 'no', 'partly', 'open'] as const).find((v) => v === raw.is);
-        return isItem(raw.item) && is && scene.kind === 'board' ? [{ do: 'verdict', item: raw.item as number, is, ...when }] : lose('there is no such verdict');
+        return isItem(raw.item) && is && scene.kind === 'board' && scene.style === 'questions' ? [{ do: 'verdict', item: raw.item as number, is, ...when }] : lose('there is no such verdict');
       }
       case 'focus': {
         if (scene.kind !== 'figure') return lose('there is no figure');

@@ -60,7 +60,9 @@ test('numbers are read from digits, words and TeX, with their units', () => {
   assert.deepEqual(read('eight thousand three hundred and fifty-two; two point five angstroms; minus one hundred and five'), [[8352], [2.5, 'Å'], [-105]]);
   assert.deepEqual(read('between ten and fifteen nanoseconds, seven point eight billion'), [[10], [15, 'ns'], [7.8e9]]);
   assert.deepEqual(read('$1.5 \\times 10^{-3}$, $37^{\\circ}$C, 5 $\\mu$s'), [[0.0015], [37, '°C'], [5, 'µs']]);
-  assert.deepEqual(read('Figure 3, Eqs. 1 and 2, GPT-4, H2O, 2D'), []);
+  assert.deepEqual(read('Figure 3, Eqs. 1 and 2, GPT-4, H2O, 2D, 360°-GEL'), []);
+  assert.deepEqual(readNumbers('18µW at 5V').map((n) => n.value), [18, 5]);
+  assert.deepEqual(read('85k steps').at(-1), [85000]);
 });
 
 test('a number has to be in the sources, with its unit', () => {
@@ -124,7 +126,7 @@ test('a number from a table has the unit of its column', () => {
 test('the narrator is none of the authors, doesn’t read the paper out and doesn’t speak of the film', () => {
   const kinds = (say: string, more = sources) => check(film([scene({ beats: [{ say, sources: more }] })])).problems.map((p) => p.kind);
   assert.deepEqual(kinds('We test the gel without salt.'), ['shape']);
-  assert.deepEqual(kinds('The second item now gets its verdict.'), ['style']);
+  for (const backstage of ['The second item now gets its verdict.', 'The gel is tested in the no direction.']) assert.deepEqual(kinds(backstage), ['style'], backstage);
   const long = 'Gels that were kept in the dark for some weeks lost none of their water.';
   assert.deepEqual(kinds(long, [{ segment: 6, quote: long }]), ['style']);
   assert.deepEqual(kinds('Take out the salt, and the effect gets slightly weaker.'), []);
