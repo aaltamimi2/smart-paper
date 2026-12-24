@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Exchange, NotePlace, PaperNote } from '../types/paper';
+import type { PaperCall } from '../types/call';
+import { deleteCall, exchangesOf, keepCall, withHeldCalls, withoutExchange } from './call/callStore';
 import { apiJson } from './paperStore';
 
 export type NotebookStatus = 'loading' | 'ready' | 'error';
@@ -18,7 +20,12 @@ export interface PaperNotebook {
   enabled: boolean;
   status: NotebookStatus;
   notes: PaperNote[];
+  /** Typed questions */
   exchanges: Exchange[];
+  /** Typed questions and what was said in calls, as one conversation */
+  conversation: Exchange[];
+  /** Voice calls about the paper, the one going on included */
+  calls: PaperCall[];
   retry: () => void;
   /** Shows the note at once. Rejects, and takes it back, when it can't be saved. */
   save: (draft: NoteDraft) => Promise<void>;
@@ -26,6 +33,9 @@ export interface PaperNotebook {
   /** An answer that has arrived. The server has saved it already. */
   addExchange: (exchange: Exchange) => void;
   removeExchange: (exchange: Exchange) => Promise<void>;
+  /** Shows a call as it now is. The call saves itself. */
+  putCall: (call: PaperCall) => void;
+  removeCall: (call: PaperCall) => Promise<void>;
 }
 
 const pathOf = (paperId: string) => `/api/papers/${encodeURIComponent(paperId)}`;
@@ -37,6 +47,7 @@ export function useNotebook(paperId: string, enabled: boolean): PaperNotebook {
   const [status, setStatus] = useState<NotebookStatus>('loading');
   const [notes, setNotes] = useState<PaperNote[]>([]);
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
+  const [calls, setCalls] = useState<PaperCall[]>([]);
   const [attempt, setAttempt] = useState(0);
   const current = useRef(paperId);
   current.current = paperId;
@@ -44,17 +55,19 @@ export function useNotebook(paperId: string, enabled: boolean): PaperNotebook {
   useEffect(() => {
     setNotes([]);
     setExchanges([]);
+    setCalls([]);
   }, [paperId]);
 
   useEffect(() => {
     if (!enabled) return;
     let active = true;
     setStatus('loading');
-    apiJson<{ notes: PaperNote[]; exchanges: Exchange[] }>(`${pathOf(paperId)}/notebook`).then(
+    apiJson<{ notes: PaperNote[]; exchanges: Exchange[]; calls?: PaperCall[] }>(`${pathOf(paperId)}/notebook`).then(
       (saved) => {
         if (!active) return;
         setNotes(saved.notes);
         setExchanges(saved.exchanges);
+        setCalls(withHeldCalls(paperId, saved.calls ?? []));
         setStatus('ready');
       },
       (err) => {
@@ -116,12 +129,37 @@ export function useNotebook(paperId: string, enabled: boolean): PaperNotebook {
     []
   );
   const removeExchange = useCallback(async (exchange: Exchange) => {
+    if (exchange.callId) {
+      setCalls((list) =>
+        list.map((call) => {
+          if (call.id !== exchange.callId) return call;
+          const left = withoutExchange(call, exchange.id);
+          keepCall(left);
+          return left;
+        })
+      );
+      return;
+    }
     await deleteExchange(exchange.id);
     setExchanges((list) => list.filter((e) => e.id !== exchange.id));
   }, []);
 
+  const putCall = useCallback((call: PaperCall) => {
+    if (call.paperId !== current.current) return;
+    setCalls((list) => (list.some((c) => c.id === call.id) ? list.map((c) => (c.id === call.id ? call : c)) : [...list, call]));
+  }, []);
+  const removeCall = useCallback(async (call: PaperCall) => {
+    await deleteCall(call);
+    setCalls((list) => list.filter((c) => c.id !== call.id));
+  }, []);
+
+  const conversation = useMemo(
+    () => [...exchanges, ...calls.flatMap(exchangesOf)].sort((a, b) => a.createdAt - b.createdAt),
+    [calls, exchanges]
+  );
+
   return useMemo(
-    () => ({ enabled, status, notes, exchanges, retry, save, remove, addExchange, removeExchange }),
-    [addExchange, enabled, exchanges, notes, remove, removeExchange, retry, save, status]
+    () => ({ enabled, status, notes, exchanges, conversation, calls, retry, save, remove, addExchange, removeExchange, putCall, removeCall }),
+    [addExchange, calls, conversation, enabled, exchanges, notes, putCall, remove, removeCall, removeExchange, retry, save, status]
   );
 }

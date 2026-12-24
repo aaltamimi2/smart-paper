@@ -11,7 +11,8 @@ export interface ChatPanelProps {
   player: PaperPlayer;
   notebook: PaperNotebook;
   isOpen: boolean;
-  onAsk: (question: string, segmentIndex: number) => Promise<Exchange>;
+  /** Null when the question went into a call, which adds it to the list itself */
+  onAsk: (question: string, segmentIndex: number) => Promise<Exchange | null>;
   /** Shows a passage without moving the voice */
   onShow: (at: string) => void;
   /** Opens the full text of an entry that has more than fits here */
@@ -79,9 +80,10 @@ export function ChatPanel({ paper, player, notebook, isOpen, onAsk, onShow, onOp
     const id = crypto.randomUUID();
     setSent((all) => [...all, { id, question, segmentIndex: from }]);
     try {
-      addExchange(await onAsk(question, from));
+      const answered = await onAsk(question, from);
+      if (answered) addExchange(answered);
       setSent((all) => all.filter((s) => s.id !== id));
-      if (!latest.current.isOpen) latest.current.onNews();
+      if (answered && !latest.current.isOpen) latest.current.onNews();
     } catch (err) {
       const problem = err instanceof Error ? err.message : 'Your question could not be sent. Check your connection.';
       setSent((all) => all.map((s) => (s.id === id ? { ...s, problem } : s)));
@@ -133,7 +135,7 @@ export function ChatPanel({ paper, player, notebook, isOpen, onAsk, onShow, onOp
               <div className="pb-answer">
                 <AnswerText answer={e.answer} sources={e.sources} />
                 <div className="pb-answer-foot">
-                  {onOpenExchange && e.sources?.length ? (
+                  {onOpenExchange && e.findingId ? (
                     <button type="button" className="text-btn" onClick={() => onOpenExchange(e)}>
                       Open in full
                     </button>
