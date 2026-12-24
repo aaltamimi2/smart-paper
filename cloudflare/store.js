@@ -32,6 +32,8 @@ const VALID_IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'imag
 const VALID_AUDIO_MIMES = new Set(['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/ogg']);
 const DAY_MS = 86_400_000;
 const DAY_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+/** As exact as it is known. Empty when it was looked for and not found */
+const PUBLISHED_RE = /^(?:[0-9]{4}(?:-[0-9]{2}){0,2})?$/;
 const SAFE_ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 
 export class StoreError extends Error {
@@ -149,21 +151,26 @@ function cleanPosition(input) {
   return position;
 }
 
-/** Runs a query that uses papers.position_json, adding the column first where a database lacks it. */
-export async function withPositionColumn(db, query) {
-  try {
-    return await query();
-  } catch (err) {
-    if (!/no such column: *(?:papers\.)?position_json/i.test(String(err?.message))) throw err;
+/** Columns of `papers` that older databases lack */
+const NEW_COLUMNS = { position_json: 'TEXT', opened_at: 'INTEGER', published_on: 'TEXT' };
+
+/** Runs a query that uses one of those columns, adding what the database lacks first. */
+export async function withNewColumns(db, query) {
+  for (let missing = Object.keys(NEW_COLUMNS).length; ; missing--) {
+    try {
+      return await query();
+    } catch (err) {
+      const [, name] = /(?:no such column: *(?:papers\.)?|has no column named )(\w+)/i.exec(String(err?.message)) ?? [];
+      if (!missing || !Object.hasOwn(NEW_COLUMNS, name)) throw err;
+      await db
+        .prepare(`ALTER TABLE papers ADD COLUMN ${name} ${NEW_COLUMNS[name]}`)
+        .run()
+        .catch((failure) => {
+          // Another request may have added it in the meantime
+          if (!/duplicate column/i.test(String(failure?.message))) throw failure;
+        });
+    }
   }
-  await db
-    .prepare('ALTER TABLE papers ADD COLUMN position_json TEXT')
-    .run()
-    .catch((err) => {
-      // Another request may have added it in the meantime
-      if (!/duplicate column/i.test(String(err?.message))) throw err;
-    });
-  return query();
 }
 
 function sanitizeId(value, label) {
@@ -272,7 +279,7 @@ function readCall(row) {
 // so that a device can tell whether the copy it keeps is current.
 const SUMMARY_COLUMNS = `id, owner_id, title, authors, venue, abstract, source_type, source_ref, page_count, status,
   math_mode, figure_interludes, estimated_duration_ms, progress_segment_index, position_json, shelf, rating,
-  started_on, finished_on, tags_json, created_at, updated_at, json_extract(body_json, '$.rev') AS rev`;
+  started_on, finished_on, tags_json, opened_at, published_on, created_at, updated_at, json_extract(body_json, '$.rev') AS rev`;
 
 const refOf = (row) => sourceRefOf({ title: row.title, sourceType: row.source_type, sourceRef: row.source_ref });
 
@@ -302,6 +309,8 @@ function paperSummary(row) {
   if (row.rating !== null && row.rating !== undefined) paper.rating = Number(row.rating);
   if (row.started_on) paper.startedOn = row.started_on;
   if (row.finished_on) paper.finishedOn = row.finished_on;
+  if (row.opened_at) paper.openedAt = Number(row.opened_at);
+  if (typeof row.published_on === 'string') paper.publishedOn = row.published_on;
   if (row.tags_json) {
     const tags = safeJsonParse(row.tags_json, null);
     if (Array.isArray(tags)) paper.tags = tags;
@@ -394,7 +403,7 @@ export function createCloudflareStore(env) {
 
     /** The library without the papers' texts: one D1 query and no KV reads. */
     async listPaperSummaries(ownerId) {
-      const { results } = await withPositionColumn(db, () =>
+      const { results } = await withNewColumns(db, () =>
         db
           .prepare(`SELECT ${SUMMARY_COLUMNS} FROM papers WHERE owner_id = ? ORDER BY updated_at DESC, created_at DESC`)
           .bind(ownerId)
@@ -466,6 +475,7 @@ export function createCloudflareStore(env) {
       const rating = input.rating !== undefined && VALID_RATINGS.has(Number(input.rating)) ? Number(input.rating) : null;
       const startedOn = typeof input.startedOn === 'string' && DAY_RE.test(input.startedOn) ? input.startedOn : null;
       const finishedOn = typeof input.finishedOn === 'string' && DAY_RE.test(input.finishedOn) ? input.finishedOn : null;
+      const publishedOn = typeof input.publishedOn === 'string' && PUBLISHED_RE.test(input.publishedOn) ? input.publishedOn : null;
       let tagsJson = null;
       if (Array.isArray(input.tags)) {
         const cleanTags = input.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 20);
@@ -494,15 +504,15 @@ export function createCloudflareStore(env) {
         await blobs.putText(paperBodyKvKey(ownerId, id), bodyStr);
       }
 
-      await db
+      const insert = db
         .prepare(
           `INSERT INTO papers (
             id, owner_id, title, authors, venue, abstract,
             source_type, source_ref, page_count, status, math_mode,
             figure_interludes, estimated_duration_ms, progress_segment_index,
-            shelf, rating, started_on, finished_on, tags_json,
+            shelf, rating, started_on, finished_on, tags_json, published_on,
             body_in_kv, body_json, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             title = excluded.title,
             authors = excluded.authors,
@@ -518,6 +528,7 @@ export function createCloudflareStore(env) {
             started_on = excluded.started_on,
             finished_on = excluded.finished_on,
             tags_json = excluded.tags_json,
+            published_on = COALESCE(excluded.published_on, papers.published_on),
             body_in_kv = excluded.body_in_kv,
             body_json = excluded.body_json,
             updated_at = MAX(papers.updated_at, excluded.updated_at)`
@@ -542,14 +553,15 @@ export function createCloudflareStore(env) {
           startedOn,
           finishedOn,
           tagsJson,
+          publishedOn,
           bodyInKv,
           d1BodyJson,
           createdAt,
           updatedAt
-        )
-        .run();
+        );
+      await withNewColumns(db, () => insert.run());
 
-      const row = await withPositionColumn(db, () =>
+      const row = await withNewColumns(db, () =>
         db.prepare(`SELECT ${SUMMARY_COLUMNS} FROM papers WHERE id = ?`).bind(id).first()
       );
       const { rev: _rev, ...text } = bodyPayload;
@@ -611,7 +623,7 @@ export function createCloudflareStore(env) {
 
     /** The reader's place in one paper, or null before the first one was kept */
     async getPosition(ownerId, paperId) {
-      const row = await withPositionColumn(db, () =>
+      const row = await withNewColumns(db, () =>
         db
           .prepare('SELECT position_json FROM papers WHERE id = ? AND owner_id = ?')
           .bind(sanitizeId(paperId, 'paper ID'), ownerId)
@@ -689,12 +701,28 @@ export function createCloudflareStore(env) {
         }
       }
 
+      if ('openedAt' in patch) {
+        if (!Number.isInteger(patch.openedAt) || patch.openedAt <= 0) throw new StoreError(400, 'Invalid openedAt time.');
+        // Another device may have opened it later, and sent that first
+        sets.push('opened_at = MAX(COALESCE(opened_at, 0), ?)');
+        values.push(Math.min(patch.openedAt, Date.now() + CLOCK_DRIFT_MS));
+      }
+      if ('publishedOn' in patch) {
+        if (typeof patch.publishedOn !== 'string' || !PUBLISHED_RE.test(patch.publishedOn)) {
+          throw new StoreError(400, 'Invalid publishedOn date.');
+        }
+        sets.push('published_on = ?');
+        values.push(patch.publishedOn);
+      }
+
       if (sets.length === 0) return { updated: false };
       values.push(paperId, ownerId);
-      await db
-        .prepare(`UPDATE papers SET ${sets.join(', ')} WHERE id = ? AND owner_id = ?`)
-        .bind(...values)
-        .run();
+      await withNewColumns(db, () =>
+        db
+          .prepare(`UPDATE papers SET ${sets.join(', ')} WHERE id = ? AND owner_id = ?`)
+          .bind(...values)
+          .run()
+      );
       return { updated: true };
     },
 
@@ -1028,17 +1056,21 @@ export function createCloudflareStore(env) {
       const [projects, members] = await Promise.all([
         db.prepare('SELECT * FROM projects WHERE owner_id = ? ORDER BY updated_at DESC').bind(ownerId).all(),
         db
-          .prepare('SELECT project_id, paper_id FROM project_papers WHERE owner_id = ? ORDER BY added_at DESC')
+          .prepare('SELECT project_id, paper_id, added_at FROM project_papers WHERE owner_id = ? ORDER BY added_at DESC')
           .bind(ownerId)
           .all(),
       ]);
-      return (projects.results || []).map((row) => ({
-        id: row.id,
-        name: row.name,
-        paperIds: (members.results || []).filter((m) => m.project_id === row.id).map((m) => m.paper_id),
-        createdAt: Number(row.created_at) || 0,
-        updatedAt: Number(row.updated_at) || 0,
-      }));
+      return (projects.results || []).map((row) => {
+        const inside = (members.results || []).filter((m) => m.project_id === row.id);
+        return {
+          id: row.id,
+          name: row.name,
+          paperIds: inside.map((m) => m.paper_id),
+          addedAt: Object.fromEntries(inside.map((m) => [m.paper_id, Number(m.added_at) || 0])),
+          createdAt: Number(row.created_at) || 0,
+          updatedAt: Number(row.updated_at) || 0,
+        };
+      });
     },
 
     async createProject(ownerId, input) {
@@ -1051,7 +1083,7 @@ export function createCloudflareStore(env) {
         .prepare('INSERT INTO projects (id, owner_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
         .bind(id, ownerId, name, now, now)
         .run();
-      return { id, name, paperIds: [], createdAt: now, updatedAt: now };
+      return { id, name, paperIds: [], addedAt: {}, createdAt: now, updatedAt: now };
     },
 
     async renameProject(ownerId, projectId, input) {

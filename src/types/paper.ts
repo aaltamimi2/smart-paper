@@ -135,10 +135,12 @@ export interface PaperReading {
   startedOn?: string;
   finishedOn?: string;
   tags?: string[];
+  /** When the paper was last opened, as a time stamp. Missing until then; see lastOpened */
+  openedAt?: number;
 }
 
 /** Fields to change. Null removes one. */
-export type ReadingPatch = { [K in keyof PaperReading]?: PaperReading[K] | null };
+export type ReadingPatch = { [K in keyof PaperReading | 'publishedOn']?: PaperDocument[K] | null };
 
 export interface PaperDocument extends PaperReading {
   id: string;
@@ -146,6 +148,11 @@ export interface PaperDocument extends PaperReading {
   title: string;
   authors: string;
   venue: string;
+  /**
+   * YYYY, YYYY-MM or YYYY-MM-DD, as exact as it is known. Empty when it was looked for and not found, and
+   * missing until then; see publishedOf
+   */
+  publishedOn?: string;
   abstract: string;
   /** 'pdf' is any uploaded file, Word documents included; `sourceRef` is its name, and the library names it after the title */
   sourceType: 'pdf' | 'arxiv';
@@ -259,6 +266,8 @@ export interface Project {
   name: string;
   /** Latest first */
   paperIds: string[];
+  /** When each paper was put in, by its id */
+  addedAt: Record<string, number>;
   createdAt: number;
   /** Also moves when a note, highlight or answer is saved on one of its papers */
   updatedAt: number;

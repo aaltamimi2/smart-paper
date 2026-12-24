@@ -34,6 +34,7 @@ import { forgetSuggestions } from './lib/recommend/useRecommendations';
 import { forgetUpNext, useUpNext } from './lib/recommend/useUpNext';
 import { moveToShelf, shelfOf, toDay } from './lib/shelves';
 import { useProjects } from './lib/useProjects';
+import { usePublished } from './lib/usePublished';
 import { useQueueIds } from './lib/useQueueIds';
 import {
   clearPreviewToken,
@@ -511,6 +512,13 @@ export function App() {
       () => setErrorMessage('That change could not be saved.')
     );
   }, []);
+
+  // Coding agents look at the library through a preview link, and what they open isn't what the reader opened.
+  const shownId = route.screen === 'paper' || route.screen === 'read' ? route.paperId : undefined;
+  const isOpened = Boolean(user) && !previewToken && papers.some((p) => p.id === shownId);
+  useEffect(() => {
+    if (isOpened && shownId) updatePaperReading(shownId, { openedAt: Date.now() }).catch(() => {});
+  }, [isOpened, shownId]);
 
   const handleSetGoal = useCallback((year: number, target: number) => {
     if (!auth.currentUser) return;
@@ -1003,6 +1011,13 @@ export function App() {
     enabled: Boolean(user) && libraryReady,
     papers,
     openPaperId: activePaper?.id,
+    isPlaying: () => Boolean(player?.getSnapshot().isPlaying),
+    getIdToken: () => (auth.currentUser as User).getIdToken(),
+    download: (paper) => downloadAgain(auth.currentUser as User, paper),
+  });
+  usePublished({
+    enabled: Boolean(user) && libraryReady,
+    papers,
     isPlaying: () => Boolean(player?.getSnapshot().isPlaying),
     getIdToken: () => (auth.currentUser as User).getIdToken(),
     download: (paper) => downloadAgain(auth.currentUser as User, paper),

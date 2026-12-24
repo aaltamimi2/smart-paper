@@ -6,6 +6,7 @@
 import { registerArxivSourceRoute } from '../server/arxivSource.js';
 import { registerFeedRoutes } from '../server/feed.js';
 import { registerOpenPaperRoute } from '../server/openPaper.js';
+import { registerPublishedRoute } from '../server/published.js';
 import { createDrawings } from '../server/structures.js';
 import { registerSuggestionRoute } from '../server/suggestions.js';
 import { sendingOf } from './agentNotes.js';
@@ -111,6 +112,7 @@ function sanitizePaperForPreview(paper) {
     startedOn: _startedOn,
     finishedOn: _finishedOn,
     tags: _tags,
+    openedAt: _openedAt,
     ...rest
   } = paper;
   return { ...rest, ownerId: 'preview' };
@@ -185,6 +187,7 @@ function createMiniRouter() {
 const sharedRouter = createMiniRouter();
 registerArxivSourceRoute(sharedRouter);
 registerOpenPaperRoute(sharedRouter);
+registerPublishedRoute(sharedRouter);
 registerSuggestionRoute(sharedRouter);
 registerFeedRoutes(sharedRouter);
 
@@ -677,6 +680,7 @@ export function createWorkerHandler(options = {}) {
           pathname === '/api/arxiv-html' ||
           pathname === '/api/arxiv-listing' ||
           pathname === '/api/fetch-open-paper' ||
+          pathname === '/api/published' ||
           pathname === '/api/suggestions' ||
           pathname.startsWith('/api/feed/')
         ) {

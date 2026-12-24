@@ -17,13 +17,18 @@ CREATE TABLE IF NOT EXISTS papers (
   figure_interludes INTEGER NOT NULL DEFAULT 0,
   estimated_duration_ms INTEGER NOT NULL DEFAULT 0,
   progress_segment_index INTEGER NOT NULL DEFAULT 0,
-  -- The exact place: {segmentIndex, word, at, page?}. store.js adds this column to older databases.
+  -- store.js adds position_json, opened_at and published_on to databases from before they were kept.
+  -- The exact place: {segmentIndex, word, at, page?}
   position_json TEXT,
   shelf TEXT,
   rating REAL,
   started_on TEXT,
   finished_on TEXT,
   tags_json TEXT,
+  -- When its page was last opened
+  opened_at INTEGER,
+  -- YYYY, YYYY-MM or YYYY-MM-DD, as exact as it is known. Empty when it was looked for and not found
+  published_on TEXT,
   body_in_kv INTEGER NOT NULL DEFAULT 0,
   body_json TEXT,
   created_at INTEGER NOT NULL,

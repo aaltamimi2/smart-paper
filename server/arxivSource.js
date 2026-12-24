@@ -97,7 +97,10 @@ const decode = (s) =>
     return ENTITIES[name?.toLowerCase()] ?? whole;
   });
 
-/** Title and authors as arXiv lists them, from the page about the paper: "Menet, Julien" becomes "Julien Menet" */
+/**
+ * Title, authors and the day of the first version as arXiv lists them, from the page about the paper:
+ * "Menet, Julien" becomes "Julien Menet"
+ */
 export function readArxivListing(html) {
   const metas = (name) =>
     [...html.matchAll(new RegExp(`<meta\\s+name="${name}"\\s+content="([^"]*)"`, 'g'))].map((m) => decode(m[1]).replace(/\s+/g, ' ').trim());
@@ -105,7 +108,8 @@ export function readArxivListing(html) {
     const [last, first, ...suffix] = name.split(/\s*,\s*/);
     return first ? [first, last, ...suffix].join(' ') : last;
   });
-  return { title: metas('citation_title')[0] ?? '', authors: authors.filter(Boolean) };
+  const publishedOn = (metas('citation_date')[0] ?? '').match(/^(\d{4})\/(\d{2})\/(\d{2})$/)?.slice(1).join('-') ?? '';
+  return { title: metas('citation_title')[0] ?? '', authors: authors.filter(Boolean), publishedOn };
 }
 
 async function fetchArxivListing(id) {
@@ -148,7 +152,7 @@ export function registerArxivSourceRoute(app, ...guards) {
     }
   });
 
-  /** GET /api/arxiv-listing?id=1706.03762v7 returns { title, authors } as arXiv lists them */
+  /** GET /api/arxiv-listing?id=1706.03762v7 returns { title, authors, publishedOn } as arXiv lists them */
   app.get('/api/arxiv-listing', ...guards, async (req, res) => {
     const id = typeof req.query.id === 'string' ? req.query.id.trim() : '';
     if (!ARXIV_ID.test(id)) {

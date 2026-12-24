@@ -1,2 +1,2 @@
-export { compilePdfIntoPaper, readTablesAgain } from './pdfProcessor';
+export { compilePdfIntoPaper, firstDois, readTablesAgain } from './pdfProcessor';
 export { compileWordIntoPaper } from './wordProcessor';

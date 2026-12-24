@@ -241,13 +241,14 @@ export function makePdfWithoutFonts() {
   return Buffer.from(file, 'latin1');
 }
 
-/** A small paper as a PDF: a title, an abstract, two sections and a figure */
-export async function makePdf(title = 'A tiny made-up paper') {
+/** A small paper as a PDF: a title, an abstract, two sections and a figure, and what a journal prints at the end */
+export async function makePdf(title = 'A tiny made-up paper', imprint = '') {
   const page = await browser.newPage();
   await page.setContent(`<h1>${title}</h1><p>Abstract. We study small papers that are very quick to read aloud.</p>
     <h2>1 Introduction</h2><p>This is the first paragraph of this paper, and it is short.</p>
     <svg width="300" height="150"><rect width="200" height="90" fill="red" /></svg><p>Figure 1: A red box.</p>
-    <h2>2 Results</h2><p>This is the last paragraph of this paper, and it is shorter.</p>`);
+    <h2>2 Results</h2><p>This is the last paragraph of this paper, and it is shorter.</p>
+    ${imprint && `<p><small>${imprint}</small></p>`}`);
   const pdf = await page.pdf();
   await page.close();
   return pdf;
