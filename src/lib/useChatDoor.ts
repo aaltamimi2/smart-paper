@@ -1,18 +1,25 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { AskedTopic } from './reader/asked';
 
 /** Words of the paper that a question is about */
-export interface AskedQuote {
+export interface AskedQuote extends AskedTopic {
   text: string;
-  /** The passage they stand in */
-  segmentIndex: number;
 }
 
 /** Whether the chat of the open paper is open, for the play bar that holds it and for the page beside it. */
 export interface ChatDoor {
   isOpen: boolean;
+  /** Words the next question is about */
   quote: AskedQuote | null;
+  /** What the open chat is about, where it stands in the margin beside that place */
+  topic: AskedTopic | null;
+  /** Where the chat goes in the page's margin. Null where there is none, and then the play bar holds it. */
+  margin: HTMLElement | null;
+  setMargin: (place: HTMLElement | null) => void;
   /** With a quote, the next question is about it */
   open: (quote?: AskedQuote) => void;
+  /** Opens what was asked about a place, to read it or to ask more */
+  openAt: (topic: AskedTopic) => void;
   close: () => void;
   dropQuote: () => void;
 }
@@ -21,15 +28,27 @@ export interface ChatDoor {
 export function useChatDoor(paperId: string | undefined): ChatDoor {
   const [isOpen, setOpen] = useState(false);
   const [quote, setQuote] = useState<AskedQuote | null>(null);
+  const [topic, setTopic] = useState<AskedTopic | null>(null);
+  const [margin, setMargin] = useState<HTMLElement | null>(null);
   useEffect(() => {
     setQuote(null);
+    setTopic(null);
     if (!paperId) setOpen(false);
   }, [paperId]);
   const open = useCallback((about?: AskedQuote) => {
     setOpen(true);
+    setTopic(about ?? null);
     if (about) setQuote(about);
+  }, []);
+  const openAt = useCallback((about: AskedTopic) => {
+    setOpen(true);
+    setTopic(about);
+    setQuote(null);
   }, []);
   const close = useCallback(() => setOpen(false), []);
   const dropQuote = useCallback(() => setQuote(null), []);
-  return useMemo(() => ({ isOpen, quote, open, close, dropQuote }), [close, dropQuote, isOpen, open, quote]);
+  return useMemo(
+    () => ({ isOpen, quote, topic, margin, setMargin, open, openAt, close, dropQuote }),
+    [close, dropQuote, isOpen, margin, open, openAt, quote, topic]
+  );
 }

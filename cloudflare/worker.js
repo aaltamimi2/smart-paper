@@ -6,6 +6,7 @@
 import { registerArxivSourceRoute } from '../server/arxivSource.js';
 import { registerFeedRoutes } from '../server/feed.js';
 import { registerOpenPaperRoute } from '../server/openPaper.js';
+import { createDrawings } from '../server/structures.js';
 import { registerSuggestionRoute } from '../server/suggestions.js';
 import { sendingOf } from './agentNotes.js';
 import { askAboutPaper, askAcrossProject } from './ask.js';
@@ -684,6 +685,22 @@ export function createWorkerHandler(options = {}) {
           if (sharedResp) return sharedResp;
         }
 
+        // The drawing of a molecule that an answer shows
+        const structure = request.method === 'GET' && /^\/api\/structures\/((?:CHEBI|CID):[1-9]\d{0,11})$/.exec(pathname)?.[1];
+        if (structure) {
+          const drawing = await createDrawings(env.BLOBS).get(structure).catch(() => null);
+          if (!drawing) return json({ error: 'This structure could not be fetched. Try again in a moment.' }, 502);
+          return new Response(drawing.bytes, {
+            headers: {
+              'Content-Type': drawing.type,
+              'Cache-Control': 'private, max-age=31536000, immutable',
+              // It comes from another site, and opened by itself it must not run anything
+              'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+              'X-Content-Type-Options': 'nosniff',
+            },
+          });
+        }
+
         // Streaming arXiv PDF proxy (avoids buffering it in Worker memory)
         if (pathname === '/api/fetch-arxiv' && request.method === 'POST') {
           const body = await readJsonBody(request);
@@ -827,7 +844,7 @@ export function createWorkerHandler(options = {}) {
         // Raise Hand Q&A
         if (pathname === '/api/ask' && request.method === 'POST') {
           const body = await readJsonBody(request);
-          return json(await askAboutPaper({ store, ownerId: user.uid, headers: request.headers, env, body }));
+          return json(await askAboutPaper({ store, ownerId: user.uid, headers: request.headers, env, body, drawings: createDrawings(env.BLOBS) }));
         }
 
         if (pathname.startsWith('/api/call/')) {

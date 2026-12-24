@@ -1,9 +1,11 @@
 import { NotebookPen, Pencil } from 'lucide-react';
 import type { PaperDocument, PaperNote } from '../types/paper';
+import { withoutPictures } from '../lib/answer';
 import { inPaperOrder, placeKey, quoteBetween, sentenceAt } from '../lib/reader/notes';
 import { plural } from '../lib/paperView';
 import { labName } from '../lib/readers/roster';
 import { threadsOf } from '../lib/readers/threads';
+import { readQuestion } from '../lib/question';
 import { textHtml } from '../lib/reader/render';
 import type { NoteDraft, PaperNotebook } from '../lib/useNotebook';
 
@@ -16,9 +18,9 @@ interface NotesPanelProps {
   onShow: (at: string) => void;
 }
 
-/** Every highlight and note of the open paper, in the paper's order. */
+/** Every highlight and note of the open paper, in the paper's order, and then what was asked about it. */
 export function NotesPanel({ paper, notebook, spot, onNote, onShow }: NotesPanelProps) {
-  const { enabled, status, notes, retry } = notebook;
+  const { enabled, status, notes, conversation, retry } = notebook;
   if (!enabled) return <p className="panel-note">Notes can be saved once this paper is in your library.</p>;
 
   const noteHere = () => {
@@ -55,12 +57,22 @@ export function NotesPanel({ paper, notebook, spot, onNote, onShow }: NotesPanel
           onEdit={root.lab ? undefined : () => onNote(root)}
         />
       ))}
+      {conversation.length > 0 && <h3 className="panel-part">Questions</h3>}
+      {conversation.map(({ id, question, answer, placeLabel, segmentIndex }) => (
+        <article key={id} className="note-row">
+          <button type="button" className="note-open" disabled={segmentIndex === undefined} onClick={() => onShow(String(segmentIndex))}>
+            {placeLabel && <span className="quiet one-line">{placeLabel}</span>}
+            <span className="note-words">{readQuestion(question).question}</span>
+            <span className="quiet clamped" dangerouslySetInnerHTML={{ __html: textHtml(withoutMarks(answer)) }} />
+          </button>
+        </article>
+      ))}
     </>
   );
 }
 
 /** An answer in one flow of text, without the marks for bold words and sources */
-const withoutMarks = (answer: string) => answer.replace(/\s*\[S\d+(?:\s*[,;]\s*S\d+)*\]/g, '').replace(/\*\*(.+?)\*\*/g, '$1');
+const withoutMarks = (answer: string) => withoutPictures(answer).replace(/\s*\[S\d+(?:\s*[,;]\s*S\d+)*\]/g, '').replace(/\*\*(.+?)\*\*/g, '$1');
 
 /** The section, figure or equation a note is in */
 export function labelOf(paper: PaperDocument | undefined, { place }: PaperNote): string {

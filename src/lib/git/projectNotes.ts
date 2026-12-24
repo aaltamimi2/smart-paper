@@ -1,4 +1,5 @@
 import type { Exchange, ExchangeSource, PaperDocument, PaperNote, PaperSegment } from '../../types/paper';
+import { withoutPictures } from '../answer.ts';
 import { hasPages } from '../paperView.ts';
 import { labName } from '../readers/roster.ts';
 import { inPaperOrder, placeKey } from '../reader/notes.ts';
@@ -116,6 +117,9 @@ function publicPart(saved: SavedNotebook, papers: CitedPaper[]): SavedNotebook {
   };
 }
 
+/** Pictures live in the app. The folder names them, with a link to a molecule's entry. */
+const forFolder = (answer: string) => withoutPictures(answer, (words, url) => `[${words}](${url})`);
+
 /** Turns what the app saved into what the folder is made from. `papers` holds at least the project's own. */
 export function projectNotes(notebook: SavedNotebook, papers: CitedPaper[], isPublic: boolean): ProjectNotes {
   const saved = isPublic ? publicPart(notebook, papers) : notebook;
@@ -143,7 +147,7 @@ export function projectNotes(notebook: SavedNotebook, papers: CitedPaper[], isPu
       {
         id,
         by: 'ai',
-        text: answer,
+        text: forFolder(answer),
         at: createdAt,
         model: model || undefined,
         label: leftBy.has(id) ? `Left note ${leftBy.get(id)} for the coding agents` : undefined,
@@ -223,7 +227,7 @@ export function projectNotes(notebook: SavedNotebook, papers: CitedPaper[], isPu
         id: n.id,
         paperId: n.paperId,
         place: { quote: n.quote, ...placeIn(paper, placeKey(n.place)) },
-        note: n.note,
+        note: n.by === 'ai' ? forFolder(n.note) : n.note,
         by: n.by ?? 'reader',
         author: n.lab && `an AI in the role of the ${labName(n.lab)}`,
         replyTo: n.replyTo,

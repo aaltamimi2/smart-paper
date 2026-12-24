@@ -10,7 +10,7 @@ import type { ChatDoor } from '../../lib/useChatDoor';
 import type { NoteDraft, PaperNotebook } from '../../lib/useNotebook';
 import { NoteStrip } from '../annotate/NoteStrip';
 import type { NotesOnPage } from '../annotate/PaperNotes';
-import type { PaperPictures } from '../../lib/usePaperPictures';
+import { figuresOf, type PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { SpeedPicker } from '../playbar/Speed';
 import { ContentsPanel, type ContentsTab } from '../contents/ContentsPanel';
@@ -133,9 +133,10 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
   useEffect(leaveTapped, [leaveTapped, paper.id, view]);
   const [opened, setOpened] = useState<{ id: string } | null>(null);
   const { jot, finish, remove, retry, speak, stopSpeaking, recording } = annotations;
+  const figureAt = useMemo(() => figuresOf(paper, pictures), [paper, pictures]);
   const page = useMemo(
-    (): NotesOnPage => ({ write, jot, finish, remove, retry, speak, stopSpeaking, recording, onListen: listen, onOpenSource: openSource, opened }),
-    [finish, jot, listen, opened, openSource, recording, remove, retry, speak, stopSpeaking, write]
+    (): NotesOnPage => ({ write, jot, finish, remove, retry, speak, stopSpeaking, recording, onListen: listen, onOpenSource: openSource, opened, figureAt }),
+    [figureAt, finish, jot, listen, opened, openSource, recording, remove, retry, speak, stopSpeaking, write]
   );
   const askAbout = useCallback(
     ({ quote, place }: NoteDraft) => {
@@ -177,7 +178,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
           onStage={isFull}
         />
       ) : (
-        <ReaderView {...{ paper, pictures, player, look, annotations, page, visit }} onAsk={askAbout} onLabNote={setTappedNote} />
+        <ReaderView {...{ paper, pictures, player, look, annotations, page, visit, chat }} conversation={notebook.conversation} onAsk={askAbout} onLabNote={setTappedNote} />
       )}
       {isPhone && chosen === 'video' && !isVideo && <div className="vd-curtain" />}
       <ReaderToolbar

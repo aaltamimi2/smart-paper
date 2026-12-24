@@ -1,0 +1,208 @@
+// Chat, notes and answers beside the text. The page itself stays as it is and is never covered.
+
+import assert from 'node:assert/strict';
+import { browserTest, browserTests, until } from './support/app.js';
+import { longPaper } from './support/paper.js';
+
+const WIDE = { desktop: true, context: { viewport: { width: 1440, height: 900 } } };
+const DRAWING = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="440" viewBox="0 0 640 440"><path d="M80 220 320 80l240 140" fill="none" stroke="#000"/></svg>';
+
+/** A database that has one molecule. Drawings are kept for every reader, so each test has a number of its own. `drawings.fail` holds the drawing back. */
+function chemistry(ref, drawings = {}) {
+  return (url) => {
+    if (url.includes('/ols4/api/search')) {
+      const isKnown = new URL(url).searchParams.get('q') === 'fengycin';
+      return Response.json({ response: { docs: isKnown ? [{ obo_id: ref, label: 'fengycin', synonym: ['Fengycins'] }] : [] } });
+    }
+    if (!url.includes('/chebi/backend/')) return undefined;
+    drawings.asked = (drawings.asked ?? 0) + 1;
+    if (drawings.fail) return new Response('', { status: 503 });
+    return new Response(DRAWING, { headers: { 'content-type': 'image/svg+xml' } });
+  };
+}
+
+/** Where every line of the text stands, and what lies over it */
+const textOf = (page) =>
+  page.evaluate(() => {
+    const view = document.querySelector('.rd-scroll').getBoundingClientRect();
+    const lines = [...document.querySelectorAll('.rd-run')].flatMap((run) => [...run.getClientRects()].map((r) => ({ run, r }))).filter(({ r }) => r.width > 4 && r.top > view.top + 70 && r.bottom < view.bottom - 4);
+    return {
+      lines: lines.map(({ r }) => [r.left, r.top, r.width].map(Math.round).join(' ')),
+      covered: lines.filter(({ r }) => [0.02, 0.5, 0.98].some((x) => !document.elementFromPoint(r.left + r.width * x, r.top + r.height / 2)?.closest('.rd-page p, .rd-page h2, .rd-page h3'))).length,
+    };
+  });
+
+async function askAbout(screen, passage, question, [from, to] = [30, 70]) {
+  await screen.select(passage, from, to);
+  await screen.page.locator('.rd-select').getByText('Ask', { exact: true }).click();
+  await screen.page.locator('.rd-chat .mc > blockquote').waitFor();
+  await screen.page.fill('.rd-chat textarea', question);
+  await screen.page.keyboard.press('Enter');
+}
+
+browserTests('The margin', () => {
+  for (const [name, options] of Object.entries({ 'a wide screen': WIDE, 'a small laptop': { desktop: true, context: { viewport: { width: 1100, height: 700 } } } })) {
+    browserTest(`has the chat beside the words it is about, and the text stays as it is, on ${name}`, async (reader) => {
+      reader.services.answers = 'It **falls steadily**. '.repeat(40);
+      const paper = await reader.addPaper();
+      const screen = await (await reader.device(options)).open(paper);
+      const { page } = screen;
+      await screen.select(12, 30, 70);
+      const before = await textOf(page);
+      assert(before.lines.length > 8);
+      const line = await page.evaluate(() => getSelection().getRangeAt(0).getClientRects()[0].top);
+      await page.locator('.rd-select').getByText('Ask', { exact: true }).click();
+      const chat = page.locator('.rd-chat .mc');
+      await chat.waitFor();
+      await screen.wait(300);
+      assert.deepEqual(await textOf(page), { ...before, covered: 0 });
+      const box = await chat.boundingBox();
+      assert(Math.abs(box.y - line) < 60 || box.y < line, `the chat is at ${box.y}, and the words at ${line}`);
+
+      await page.fill('.rd-chat textarea', 'Why?');
+      await page.keyboard.press('Enter');
+      await page.locator('.rd-chat .pb-answer').waitFor();
+      await screen.wait(300);
+      assert.deepEqual(await textOf(page), { ...before, covered: 0 }, 'with a long answer');
+      const { y, height } = await chat.boundingBox();
+      const bar = await page.locator('.transport-bar').boundingBox();
+      assert(y > 60 && y + height <= bar.y, `the chat goes from ${y} to ${y + height}, and the bar begins at ${bar.y}`);
+
+      await page.keyboard.press('Escape');
+      await chat.waitFor({ state: 'detached' });
+      await page.locator('.rd-asked', { hasText: 'Why?' }).waitFor();
+      await screen.wait(300);
+      assert.deepEqual(await textOf(page), { ...before, covered: 0 }, 'with the closed question');
+    });
+  }
+
+  browserTest('keeps every question at its place, to read again and to go on with', async (reader) => {
+    reader.services.answers = 'First answer.';
+    const paper = await reader.addPaper();
+    const device = await reader.device(WIDE);
+    let screen = await device.open(paper);
+    await askAbout(screen, 3, 'What is this?');
+    await screen.page.locator('.rd-chat .pb-answer').waitFor();
+    await screen.reload();
+    const { page } = screen;
+    const card = page.locator('.rd-asked');
+    await card.getByRole('button', { name: 'What is this?' }).click();
+    await page.locator('.rd-chat .pb-answer', { hasText: 'First answer.' }).waitFor();
+    reader.services.answers = 'Second answer.';
+    await page.fill('.rd-chat textarea', 'And why?');
+    await page.keyboard.press('Enter');
+    await page.locator('.rd-chat .pb-answer', { hasText: 'Second answer.' }).waitFor();
+    // It is still about the same words
+    const { exchanges } = await reader.api(`papers/${paper}/notebook`);
+    assert.equal(exchanges.length, 2);
+    assert.equal(new Set(exchanges.map((e) => `${e.segmentIndex} ${e.question.split('\n')[0]}`)).size, 1);
+    await page.keyboard.press('Escape');
+    assert.equal(await card.count(), 1);
+    await card.getByText('2 questions here').waitFor();
+  });
+
+  browserTest('shows a structure from the database, never one from the AI', async (reader) => {
+    const drawings = {};
+    reader.services.outside = chemistry('CHEBI:29583', drawings);
+    reader.services.answers = `Here it is.\n\n[[structure: fengycin]]\n\n![made up](structure:CHEBI:1)`;
+    const paper = await reader.addPaper();
+    const screen = await (await reader.device(WIDE)).open(paper);
+    const { page } = screen;
+    await askAbout(screen, 3, 'Show the structure in the margin');
+    const picture = page.locator('.rd-chat .answer-picture');
+    await until(() => picture.locator('img').evaluateAll((all) => all.length === 1 && all[0].naturalWidth > 0), 'the structure is drawn');
+    assert.equal(await picture.getByRole('link').getAttribute('href'), 'https://www.ebi.ac.uk/chebi/CHEBI:29583');
+    assert.equal(drawings.asked, 1, 'the drawing was fetched more than once');
+    // It stays beside the words when the chat is closed
+    await page.keyboard.press('Escape');
+    await page.locator('.rd-asked .answer-picture img').waitFor();
+    // A tap draws it large
+    await page.locator('.rd-asked .answer-image').click();
+    await page.locator('dialog[open] img, .rd-zoom img').first().waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.rd-chat .mc').count(), 0, 'a tap on the picture opened the chat');
+
+    // The model is told what it asked for, not what became of it
+    await page.locator('.rd-asked-open').click();
+    await page.fill('.rd-chat textarea', 'And its mass?');
+    await page.keyboard.press('Enter');
+    await until(() => reader.services.asked.length === 2, 'the next question is asked');
+    assert.match(JSON.stringify(reader.services.asked[1]), /\[\[structure: fengycin\]\]/);
+  });
+
+  browserTest('says when no database has a structure, and fetches a drawing again when it failed', async (reader) => {
+    const drawings = { fail: true };
+    reader.services.outside = chemistry('CHEBI:29584', drawings);
+    reader.services.answers = '[[structure: unobtainium | wishalloy]]';
+    const screen = await (await reader.device(WIDE)).open(await reader.addPaper());
+    const { page } = screen;
+    await askAbout(screen, 3, 'Draw it');
+    await page.locator('.rd-chat .pb-answer', { hasText: 'no structure under the name unobtainium or wishalloy' }).waitFor();
+    assert.equal(await page.locator('.answer-picture').count(), 0);
+
+    reader.services.answers = '[[structure: fengycin]]';
+    await page.fill('.rd-chat textarea', 'Then fengycin');
+    await page.keyboard.press('Enter');
+    await page.locator('.rd-chat').getByText('The drawing did not arrive.').waitFor();
+    drawings.fail = false;
+    await page.locator('.rd-chat .answer-picture').getByRole('button', { name: 'Try again' }).click();
+    await until(() => page.locator('.rd-chat .answer-picture img').evaluate((img) => img.naturalWidth > 0), 'the structure is drawn');
+    assert.equal(await page.locator('.rd-note-writing').count(), 0, 'the press began a note');
+  });
+
+  browserTest('shows a figure of the paper by its label', async (reader) => {
+    const paper = await reader.addPaper((id) => {
+      const made = longPaper(id);
+      const figure = { type: 'figure', figureLabel: 'Figure 2', figureCaption: 'A drop.', assetKey: 'fig-2', displayText: 'A drop.' };
+      return { ...made, segments: made.segments.map((s, i) => (i === 5 ? { ...s, ...figure } : s)) };
+    });
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    await reader.api(`papers/${paper}/assets/fig-2`, { method: 'PUT', body: { dataUrl: png, width: 1, height: 1 } });
+    reader.services.answers = 'See below.\n[[figure: Fig. 2A]]';
+    const screen = await (await reader.device(WIDE)).open(paper);
+    await askAbout(screen, 3, 'Show it');
+    const picture = screen.page.locator('.rd-chat .answer-picture');
+    await picture.getByText('Figure 2 of this paper').waitFor();
+    await until(() => picture.locator('img').evaluate((img) => img.naturalWidth > 0), 'the figure is shown');
+  });
+
+  browserTest('is for one thing at a time, and scrolling the chat leaves the page with the voice', async (reader) => {
+    reader.services.answers = 'A long answer. '.repeat(200);
+    const screen = await (await reader.device(WIDE)).open(await reader.addPaper());
+    const { page } = screen;
+    await askAbout(screen, 1, 'Why?', [0, 20]);
+    await page.locator('.rd-chat .pb-answer').waitFor();
+    await screen.play();
+    const list = await page.locator('.rd-chat .pb-messages').boundingBox();
+    await page.mouse.move(list.x + 60, list.y + 60);
+    const top = () => page.locator('.rd-scroll').evaluate((el) => el.scrollTop);
+    const at = await top();
+    await page.mouse.wheel(0, 120);
+    await until(() => page.locator('.rd-chat .pb-messages').evaluate((el) => el.scrollTop > 60), 'the chat scrolls');
+    assert.equal(await top(), at, 'the page moved with it');
+    assert.equal(await screen.backToVoice.count(), 0, 'the page left the voice');
+    await screen.pause();
+
+    // A click on an empty line of the margin starts a note, and the chat makes way
+    const margin = await page.locator('.rd-margin').boundingBox();
+    await page.mouse.click(margin.x + 60, list.y + list.height + 88);
+    await page.locator('.rd-note-writing textarea').waitFor();
+    assert.equal(await page.locator('.rd-chat .mc').count(), 0);
+  });
+
+  browserTest('goes with the page: the Video view and a narrow window have the chat in the play bar', async (reader) => {
+    reader.services.answers = 'An answer.';
+    const screen = await (await reader.device(WIDE)).open(await reader.addPaper());
+    const { page } = screen;
+    await askAbout(screen, 3, 'Why?');
+    await page.locator('.rd-chat .pb-answer').waitFor();
+    await page.setViewportSize({ width: 700, height: 900 });
+    await page.locator('.transport-bar[data-chat] .pb-answer').waitFor();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator('.rd-chat .pb-answer').waitFor();
+    await screen.show('Video');
+    assert.equal(await page.locator('.transport-bar[data-chat]').count(), 0, 'the chat covers the video');
+    await page.click('.pb-chat-button');
+    await page.locator('.transport-bar[data-chat] .pb-answer').waitFor();
+  });
+});

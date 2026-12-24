@@ -5,6 +5,7 @@ import type { Annotations, Meter, PageNote } from '../../lib/annotate/useAnnotat
 import { plural } from '../../lib/paperView';
 import { labName } from '../../lib/readers/roster';
 import { isOwn, threadsOf, type NoteThread } from '../../lib/readers/threads';
+import type { FigureAt } from '../../lib/usePaperPictures';
 import { textHtml } from '../../lib/reader/render';
 import { AnswerText } from '../AnswerText';
 import { LevelBars } from './LevelBars';
@@ -15,6 +16,7 @@ export interface NotesOnPage extends Pick<Annotations, 'jot' | 'finish' | 'remov
   onOpenSource?: (source: ExchangeSource) => void;
   /** A note that was asked for, with its answers. A new object opens it again. */
   opened?: { id: string } | null;
+  figureAt?: FigureAt;
 }
 
 /** Notes long enough to push the others away are folded */
@@ -143,12 +145,16 @@ function NoteBody({ note, page, onPress }: { note: PageNote; page: NotesOnPage; 
 /** What a note says. A press opens it for a change, or does `onPress`. What an AI lab wrote can't be changed. */
 function Words({ note, page, onPress }: { note: PageNote; page: NotesOnPage; onPress?: () => void }) {
   const [unfolded, setUnfolded] = useState(false);
+  const { opened } = page;
+  useEffect(() => {
+    if (opened?.id === note.id) setUnfolded(true);
+  }, [note.id, opened]);
   if (!note.note) return null;
   const canFold = note.note.length > LONG_NOTE;
   const words = (
     <div className={canFold && !unfolded ? 'is-folded' : undefined}>
       {note.by === 'ai' ? (
-        <AnswerText answer={note.note} sources={note.sources} onOpenSource={page.onOpenSource} />
+        <AnswerText answer={note.note} sources={note.sources} onOpenSource={page.onOpenSource} figureAt={page.figureAt} />
       ) : (
         <span dangerouslySetInnerHTML={{ __html: textHtml(note.note) }} />
       )}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ExchangeSource } from '../types/paper.ts';
-import { answerAsText, readAnswer } from './answer.ts';
+import { answerAsText, readAnswer, splitPictures, withoutPictures } from './answer.ts';
 
 const source = (key: string): ExchangeSource => ({ key, kind: 'passage', paperId: 'p', title: key, label: '' });
 
@@ -50,4 +50,19 @@ test('an answer to paste elsewhere has its formulas, and its sources with links 
     '[2] S2, https://arxiv.org/abs/2607.26056',
   ].join('\n'));
   assert.equal(answerAsText('Plain.'), 'Plain.');
+});
+
+test('pictures stand by themselves, and are named with their link where none can be shown', () => {
+  const answer = 'Two rings.\n\n![fengycin](structure:CHEBI:29583)\n\n![Figure 1](figure:4)';
+  assert.deepEqual(readAnswer(answer).blocks.slice(1), [
+    { kind: 'picture', of: 'structure', name: 'fengycin', ref: 'CHEBI:29583' },
+    { kind: 'picture', of: 'figure', name: 'Figure 1', at: 4 },
+  ]);
+  assert.equal(splitPictures(answer).words, 'Two rings.');
+  assert.equal(
+    withoutPictures(answer, (words, url) => `[${words}](${url})`),
+    'Two rings.\n\n[Structure of fengycin](https://www.ebi.ac.uk/chebi/CHEBI:29583)\n\n(Figure 1)'
+  );
+  // Nothing else is taken for a picture
+  assert.equal(readAnswer('![x](https://example.com/x.png)').blocks[0].kind, 'paragraph');
 });
