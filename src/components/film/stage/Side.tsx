@@ -33,7 +33,7 @@ export function Side({ film, scene, shown, segment, layout, hasDock }: SideProps
           ))}
         </ul>
       )}
-      {!hasList && shape !== 'upright' && <PanelNames names={lit} />}
+      {!hasList && shape !== 'upright' && <PanelNames names={lit} most={shape === 'low' && lit.length > 1 ? 24 : 70} />}
       {shape === 'wide' && claim && !hasDock && (
         <p className="fs-claim">
           <b>Claim {scene.claim! + 1}</b>

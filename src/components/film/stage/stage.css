@@ -328,6 +328,22 @@
   align-items: baseline;
   line-height: 1.3;
 }
+/* A phone on its side has room for one line under the heading, so a longer name ends in dots and not halfway down its second line */
+.fs.is-low .fs-side .fs-names {
+  flex-wrap: nowrap;
+  max-width: 100%;
+}
+.fs.is-low .fs-side .fs-names span {
+  display: block;
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fs.is-low .fs-side .fs-names b {
+  display: inline-block;
+  margin-right: 0.6em;
+}
 .fs-under {
   position: absolute;
   display: grid;
