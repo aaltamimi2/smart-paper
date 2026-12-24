@@ -10,6 +10,7 @@ import { registerSuggestionRoute } from '../server/suggestions.js';
 import { askAboutPaper, askAcrossProject } from './ask.js';
 import { parseCsvSet, verifyAccessRequest } from './auth.js';
 import { handleCall } from './call.js';
+import { afterRequest, describeFolders } from './notesSync.js';
 import { createCloudflareStore, StoreError, withoutText } from './store.js';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{24,96}$/;
@@ -495,6 +496,16 @@ async function handlePreviewRoute(request, url, store, env) {
     }
     if (!(await store.ownsPaper(tok.ownerId, paperId))) return json({ error: 'Paper not found.' }, 404);
 
+    // The uploaded file, for agents that download a project's papers
+    if (sub.length === 3 && sub[2] === 'original' && request.method === 'GET') {
+      const original = await store.getOriginal(tok.ownerId, paperId);
+      if (!original) return json({ error: 'The original file of this paper was not kept.' }, 404);
+      return new Response(original.bytes, {
+        status: 200,
+        headers: { 'Content-Type': original.mimeType, 'Content-Disposition': 'attachment', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' },
+      });
+    }
+
     if (sub.length === 3 && sub[2] === 'assets') {
       const rawAssets = await store.listAssetsForPaper(
         tok.ownerId,
@@ -570,7 +581,7 @@ async function verifyAgentPreviewToken(request, env, store) {
 export function createWorkerHandler(options = {}) {
   const verifyAuth = options.verifyAuth || verifyAccessRequest;
 
-  return async function handleRequest(request, env) {
+  async function handleRequest(request, env) {
     const url = new URL(request.url);
     const { pathname } = url;
     const isAgentPreviewHost = String(env?.AGENT_PREVIEW_HOST || '').toLowerCase() === 'true';
@@ -870,6 +881,11 @@ export function createWorkerHandler(options = {}) {
             return json(updated);
           }
 
+          if (segs.length === 4 && segs[3] === 'original' && request.method === 'PUT') {
+            const mimeType = (request.headers.get('content-type') || 'application/octet-stream').split(';')[0].trim();
+            return json(await store.saveOriginal(user.uid, paperId, mimeType, await request.arrayBuffer()));
+          }
+
           if (segs.length === 4 && segs[3] === 'assets' && request.method === 'GET') {
             const assets = await store.listAssetsForPaper(user.uid, paperId);
             return json({ assets });
@@ -975,6 +991,11 @@ export function createWorkerHandler(options = {}) {
           if (segs.length === 5 && segs[3] === 'papers' && method === 'DELETE') {
             return json(await store.removeProjectPaper(user.uid, projectId, segs[4]));
           }
+        }
+
+        // /api/git-folders: where each project's notes went in the notes repository
+        if (segs.length === 2 && segs[1] === 'git-folders' && request.method === 'GET') {
+          return json(await describeFolders(store, env, user.uid));
         }
 
         // /api/reading-goals
@@ -1144,6 +1165,18 @@ export function createWorkerHandler(options = {}) {
       console.error('Worker request failed:', err);
       return json({ error: err instanceof Error ? err.message : 'Internal server error.' }, 500);
     }
+  }
+
+  return async function handle(request, env, ctx) {
+    const response = await handleRequest(request, env);
+    const { pathname } = new URL(request.url);
+    // Only a signed-in reader's requests get an answer that is ok here, apart from the health check
+    if (ctx?.waitUntil && response.ok && pathname.startsWith('/api/') && pathname !== '/api/health') {
+      const store = options.store || createCloudflareStore(env);
+      const work = afterRequest({ store, env, method: request.method, pathname, wait: options.notesWait });
+      if (work) ctx.waitUntil(work);
+    }
+    return response;
   };
 }
 

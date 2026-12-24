@@ -137,7 +137,7 @@ function rank(segment: PaperSegment): number {
 }
 
 /** A Word document has no pages until Word lays it out, so its page numbers mean nothing. */
-export const hasPages = (paper: PaperDocument) => paper.sourceType === 'arxiv' || !/\.do[ct][xm]?$/i.test(paper.sourceRef);
+export const hasPages = (paper: Pick<PaperDocument, 'sourceType' | 'sourceRef'>) => paper.sourceType === 'arxiv' || !/\.do[ct][xm]?$/i.test(paper.sourceRef);
 
 /** Papers whose title, authors or venue hold every word typed, or null when nothing was typed. */
 export function searchPapers(papers: PaperDocument[], query: string): PaperDocument[] | null {
