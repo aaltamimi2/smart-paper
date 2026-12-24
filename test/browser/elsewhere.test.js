@@ -87,6 +87,25 @@ browserTests('Reading here and there', () => {
     await reader.waitUntilSaved(paper, next);
   });
 
+  browserTest('a save that fails only after the app was closed is not the last try', async (reader) => {
+    const paper = await reader.addPaper();
+    const screen = await (await reader.device()).open(paper);
+    let fail;
+    const closed = new Promise((resolve) => (fail = resolve));
+    let isUnderWay = false;
+    reader.services.refuses = (req, pathname) => {
+      if (isUnderWay || req.method !== 'PATCH' || !pathname.endsWith('/progress')) return false;
+      isUnderWay = true;
+      return closed.then(() => true);
+    };
+    const spot = await listenFrom(screen, 40);
+    await until(() => isUnderWay, 'the save is under way');
+    await screen.wait(1800);
+    await screen.close();
+    fail();
+    await reader.waitUntilSaved(paper, spot);
+  });
+
   browserTest('with a weak signal, the spot of the other device stays one tap away', async (reader) => {
     const paper = await reader.addPaper();
     const device = await reader.device();
