@@ -35,6 +35,7 @@ export function plainTex(markup) {
       return part
         .replace(/\s*\^\s*\{?\s*\\?circ\b(?:\s*\})?/g, '°')
         .replace(/\\(?:emph|textbf|textit|textsc|texttt|text)\{([^{}]*)\}/g, '$1')
+        .replace(/\{?\\(?:em|it|bf|sl|tt|sc|rm)(?![a-zA-Z])\s*([^{}]*)\}?/g, '$1')
         .replace(/\\([%&#_])/g, '$1')
         .replace(/``|''/g, (m) => (m === '``' ? '“' : '”'))
         .replace(/(?<=[^\s-])\s?---\s?(?=[^\s-])/g, '—')

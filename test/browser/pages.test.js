@@ -167,6 +167,35 @@ browserTests('The pages', () => {
     await until(async () => (await page.getByText('Nothing so far').count()) === 0, 'the first message goes');
   });
 
+  browserTest('a topic that nothing matches has an answer in time, though an archive never does', async (reader) => {
+    let answer;
+    const never = new Promise((resolve) => (answer = resolve));
+    reader.services.outside = (url) => (url.startsWith('https://api.crossref.org/') ? never.then(() => Response.json({})) : undefined);
+    const page = await (await reader.device()).visit();
+    await page.getByRole('button', { name: 'Following', exact: true }).click();
+    await page.fill('.topic-form input', 'zzqy wobble');
+    await page.getByRole('button', { name: 'Follow', exact: true }).click();
+    await page.getByText('Nothing new here').waitFor({ timeout: 14_000 });
+    // The archive takes one request at a time, and the next test has some too
+    answer();
+  });
+
+  browserTest('a paper whose screen is still on its way shows its title', async (reader) => {
+    const paper = await reader.addPaper(longPaper, { title: 'A paper on a slow line' });
+    const device = await reader.device();
+    let arrive;
+    const slow = new Promise((resolve) => (arrive = resolve));
+    await device.context.route(/assets\/parts-/, async (route) => {
+      await slow;
+      await route.continue();
+    });
+    const page = await device.visit();
+    await page.evaluate((id) => (location.hash = `#/paper/${id}/read`), paper);
+    await page.locator('.part-loading').getByText('A paper on a slow line').waitFor();
+    arrive();
+    await page.locator('.rd-page').waitFor();
+  });
+
   browserTest('a search on Home that the library can\'t answer goes on to new articles', async (reader) => {
     await reader.addPaper(shortPaper);
     reader.services.outside = madeUpArxiv(await makePdf());

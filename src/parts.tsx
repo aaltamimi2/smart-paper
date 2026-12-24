@@ -20,10 +20,10 @@ const LazyProjectPage = lazy(async () => ({ default: (await project()).ProjectPa
 const LazyAnswerText = lazy(async () => ({ default: (await answer()).AnswerText }));
 
 /** What the reading screen and its play bar go in */
-export function ReadingWorkspace({ children }: { children: ReactNode }) {
+export function ReadingWorkspace({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="watch-workspace">
-      <PartBoundary>{children}</PartBoundary>
+      <PartBoundary title={title}>{children}</PartBoundary>
     </div>
   );
 }

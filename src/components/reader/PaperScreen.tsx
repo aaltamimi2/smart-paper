@@ -71,9 +71,16 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
   // On a phone the video always has the whole window, and leaving that means reading
   const toggleFull = isTheater ? () => setView('read') : toggleFullscreen;
   const hasPanel = panelOpen[view] && !isTheater;
+  /** The contents were opened from the video, which goes on once they are closed */
+  const fromVideo = useRef(false);
   const showPanel = (open: boolean) => {
     // Nothing lies over the video on a phone, so there the contents open beside the text
     if (isTheater) setView('read');
+    if (open) fromVideo.current = isTheater;
+    else if (fromVideo.current) {
+      fromVideo.current = false;
+      setView('video');
+    }
     if (open && window.matchMedia(NARROW_SCREEN).matches) chat.close();
     setPanelOpen((now) => ({ ...now, [isTheater ? 'read' : view]: open }));
   };
@@ -81,7 +88,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
   /** On a phone the contents make way for the place that was picked in them */
   const pick = <T,>(goTo: (place: T) => void) => (place: T) => {
     goTo(place);
-    if (window.matchMedia(NARROW_SCREEN).matches) showPanel(false);
+    if (fromVideo.current || window.matchMedia(NARROW_SCREEN).matches) showPanel(false);
   };
 
   // On a phone the contents and the chat have the same place, so one makes way for the other
@@ -233,7 +240,11 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
           assets={pictures.pictures}
           spot={player.getSnapshot}
           onNote={writeAt}
-          onShow={pick(show)}
+          onShow={pick((at: string) => {
+            // A note stands in the text
+            fromVideo.current = false;
+            show(at);
+          })}
           onJump={pick(onJump)}
           onClose={() => showPanel(false)}
         />

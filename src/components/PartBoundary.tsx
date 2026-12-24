@@ -3,7 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { PartMissingError } from '../lib/later';
 
 /** Stands in for a part of the app while it is fetched, and says so when it can't be. */
-export class PartBoundary extends Component<{ children: ReactNode }, { error: unknown }> {
+export class PartBoundary extends Component<{ title?: string; children: ReactNode }, { error: unknown }> {
   state = { error: null };
 
   static getDerivedStateFromError(error: unknown) {
@@ -28,6 +28,7 @@ export class PartBoundary extends Component<{ children: ReactNode }, { error: un
         fallback={
           <div className="empty part-loading" role="status" aria-label="Loading">
             <Loader2 size={28} className="spin" />
+            {this.props.title && <strong>{this.props.title}</strong>}
           </div>
         }
       >

@@ -7,6 +7,8 @@ const FRESH_MS = 2 * 3600_000;
 /** Older articles than this are not worth showing while new ones load */
 const KEEP_MS = 3 * 86_400_000;
 const MAX_KEPT = 12;
+/** How long the page says that the slower archives are still answering. What they bring later still shows. */
+const SEARCHING_MS = 5000;
 
 interface Answer {
   at: number;
@@ -179,6 +181,7 @@ export function useFeed(keys: Key[]): Feed {
           show(answer);
           const hasNone = current && answer.articles.length === 0;
           if (hasNone) setSearching((s) => [...s, key]);
+          if (hasNone) window.setTimeout(() => done(), SEARCHING_MS);
           const done = () => current && setSearching((s) => s.filter((k) => k !== key));
           newest.then(
             (latest) => {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import { Prose } from '../Prose';
 import type { NoteNews } from '../../lib/annotate/useAnnotations';
 
 const STAYS_MS = 8000;
@@ -42,7 +43,7 @@ export function NoteStrip({ news, onShow, onClose }: { news: NoteNews; onShow: (
   const words = (
     <>
       <strong>{title}</strong>
-      <span>{text}</span>
+      <Prose text={text} />
     </>
   );
   return (

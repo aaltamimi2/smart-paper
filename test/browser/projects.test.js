@@ -152,5 +152,17 @@ browserTests('Projects', () => {
       const { left, width, top, height } = el.getBoundingClientRect();
       return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
     }), 'something lies over the field');
+
+    for (const size of [page.viewportSize(), { width: 750, height: 340 }]) {
+      await page.setViewportSize(size);
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight / 2));
+      await page.waitForTimeout(300);
+      const under = await page.locator('.project-ask > .link-field').evaluate((el) => {
+        const { left, width, bottom } = el.getBoundingClientRect();
+        const heights = Array.from({ length: Math.floor((innerHeight - bottom) / 4) }, (_, i) => bottom + 2 + i * 4);
+        return heights.filter((y) => document.elementFromPoint(left + width / 2, y)?.closest('.ask-list')).length;
+      });
+      assert.equal(under, 0, `answers show below the field at ${size.width} by ${size.height}`);
+    }
   });
 });

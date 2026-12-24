@@ -1404,7 +1404,7 @@ export function App() {
           {authNotice && <AuthNotice notice={authNotice} onDismiss={() => setAuthNotice(null)} />}
 
           {isReading && activePaper && activePaper.id === route.paperId && player && (
-            <ReadingWorkspace>
+            <ReadingWorkspace title={activePaper.title}>
               <PaperScreen
                 paper={activePaper}
                 pictures={pictures}
