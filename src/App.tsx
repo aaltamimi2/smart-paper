@@ -907,6 +907,12 @@ export function App() {
     Boolean(user) && papers.some((p) => p.id === activePaper?.id)
   );
   const annotations = useAnnotations({ paper: route.screen === 'read' ? activePaper : null, notebook, player, voiceKeys });
+  const voiceNote = annotations.enabled
+    ? {
+        button: <VoiceNoteButton annotations={annotations} />,
+        live: annotations.recording && <VoiceNoteStrip annotations={annotations} recording={annotations.recording} />,
+      }
+    : undefined;
 
   const handleAskQuestion = useCallback(
     async (questionText: string, askedAt: number): Promise<Exchange> => {
@@ -1193,6 +1199,7 @@ export function App() {
                 player={player}
                 annotations={annotations}
                 notebook={notebook}
+                extras={[voiceNote]}
                 showAt={route.at}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
                 onAway={setWayBack}
@@ -1217,14 +1224,7 @@ export function App() {
                   onAsk: handleAskQuestion,
                   onShow: (at) => go({ screen: 'read', paperId: activePaper.id, at }, { replace: true }),
                 }}
-                voiceNote={
-                  annotations.enabled
-                    ? {
-                        button: <VoiceNoteButton annotations={annotations} />,
-                        live: annotations.recording && <VoiceNoteStrip annotations={annotations} recording={annotations.recording} />,
-                      }
-                    : undefined
-                }
+                voiceNote={voiceNote}
               />
             </div>
           )}

@@ -2,8 +2,15 @@ import { useEffect, type RefObject } from 'react';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 
 const HIDE_AFTER_MS = 3200;
-/** Something is open, or a key press has put the focus on a control */
-const IN_USE = '[aria-expanded="true"], .companion-panel, .transport-notice, .rd-toolbar :focus-visible, .transport-bar :focus-visible, .timeline-track.dragging, .is-dragged, .pb-live';
+/** Something is open, or a key press has put the focus on a control. The play bar has no say while it is hidden. */
+const IN_USE = [
+  '[aria-expanded="true"]:not(.is-theater .transport-bar *)',
+  '.watch-workspace:not(.is-theater) :is(.transport-notice:not(:has(.btn)), .pb-live)',
+  '.companion-panel, .vd-notice, .timeline-track.dragging, .is-dragged',
+  ':is(.rd-toolbar, .transport-bar, .vd-controls) :focus-visible',
+].join();
+/** What stays on the screen when the controls go works at the first tap */
+const ALWAYS_THERE = '.vd-live, .vd-back.is-away, .rd-return';
 
 /**
  * Fades the buttons and the playback bar out while the paper plays and nobody touches the screen.
@@ -27,7 +34,7 @@ export function useControls(view: RefObject<HTMLElement | null>, player: PaperPl
     };
     let swallow = false;
     const onPointerDown = (e: PointerEvent) => {
-      swallow = e.pointerType !== 'mouse' && screen.classList.contains('is-idle');
+      swallow = e.pointerType !== 'mouse' && screen.classList.contains('is-idle') && !(e.target as Element).closest(ALWAYS_THERE);
       wake();
     };
     const onClick = (e: MouseEvent) => {
