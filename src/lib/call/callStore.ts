@@ -126,7 +126,7 @@ export function exchangesOf(call: PaperCall): Exchange[] {
       paperId: call.paperId,
       model: f.model,
       question: f.request,
-      answer: f.status === 'done' ? f.text : '',
+      answer: f.status === 'done' ? `**${f.headline}**\n${f.text}` : f.status === 'failed' ? f.headline : 'Still working on this.',
       sources: f.sources,
       segmentIndex: f.place?.segmentIndex,
       placeLabel: f.place?.label,

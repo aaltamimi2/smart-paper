@@ -232,10 +232,10 @@ export class CallSession {
   dismissNotice = (): void => this.update({ notice: null });
 
   /** Something typed during the call */
-  type = (text: string): void => {
+  type = (text: string, askedAt: number): void => {
     const { segmentIndex, wordIndex } = this.open.player.getSnapshot();
     this.wait();
-    this.takeTurn(text.trim(), 'text', { segmentIndex, wordIndex });
+    this.takeTurn(text.trim(), 'text', { segmentIndex: askedAt, wordIndex: askedAt === segmentIndex ? wordIndex : 0 });
   };
 
   retryWork = (findingId: string): void => this.record.retry(findingId);

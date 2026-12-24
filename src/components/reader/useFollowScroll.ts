@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import type { PagePlace } from '../../types/paper';
+import { COVER_CHANGED } from '../playbar/useDock';
 
 // The line being read stays between the buttons and BOTTOM. Past the lower end, the page moves up so that
 // the line sits near the top again: a few calm moves a minute, like turning a page.
+// Both are shares of the room that the play bar leaves free.
 const BOTTOM = 0.72;
 const REST = 0.2;
 // The floating buttons cover the top of the page (--rd-bar)
@@ -19,9 +21,18 @@ export interface Camera {
   release?: () => void;
 }
 
+/** The part of the scroller that isn't behind a floating play bar. Its scroll padding says how much is. */
+function freeView(box: HTMLElement) {
+  const { top, bottom } = box.getBoundingClientRect();
+  const style = getComputedStyle(box);
+  const from = top + (parseFloat(style.scrollPaddingTop) || 0);
+  const to = bottom - (parseFloat(style.scrollPaddingBottom) || 0);
+  return { top: from, bottom: to, height: to - from };
+}
+
 const pageTurner: Camera = {
   frame(box, spoken, figure, { force }) {
-    const view = box.getBoundingClientRect();
+    const view = freeView(box);
     const line = spoken.getBoundingClientRect();
     const block = figure?.getBoundingClientRect();
     const top = line.top - view.top;
@@ -36,7 +47,7 @@ const pageTurner: Camera = {
         if (!inView || force) target = block.top - view.top - BAR - (room - block.height) / 2;
       } else if (force || top < BAR || bottom > view.height) target = bottom - view.height * 0.94;
     } else if (force || top < BAR || bottom > view.height * BOTTOM) {
-      target = top - view.height * REST;
+      target = top - Math.max(BAR + 8, view.height * REST);
     }
     if (target === null || Math.abs(target) < 2) return;
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -239,6 +250,10 @@ export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, play
       if (following.current) place(false, true);
       else if (held.current) showPlace(box, held.current);
     });
+    // So does the play bar when it is put down over the text
+    const covered = () => following.current && place(false, true);
+    const workspace = box.closest('.watch-workspace');
+    workspace?.addEventListener(COVER_CHANGED, covered);
     resized.observe(box);
     if (box.firstElementChild) resized.observe(box.firstElementChild);
     box.addEventListener('wheel', leave, { passive: true });
@@ -250,6 +265,7 @@ export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, play
       window.clearTimeout(settled);
       window.clearTimeout(reading);
       camera.release?.();
+      workspace?.removeEventListener(COVER_CHANGED, covered);
       resized.disconnect();
       box.removeEventListener('wheel', leave);
       box.removeEventListener('touchmove', leave);

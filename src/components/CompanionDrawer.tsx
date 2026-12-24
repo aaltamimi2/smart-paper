@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
-import { BookText, Highlighter, MessageSquare, Send, Sigma, Trash2, X } from 'lucide-react';
-import type { Exchange, PaperAssetRecord, PaperDocument, PaperSegment } from '../types/paper';
+import { BookText, Highlighter, Sigma, X } from 'lucide-react';
+import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../types/paper';
 import type { NoteDraft, PaperNotebook } from '../lib/useNotebook';
 import { hasPages } from '../lib/paperView';
 import {
@@ -9,7 +9,6 @@ import {
   renderInlineSymbolHtml,
   renderProseWithInlineMath,
 } from '../lib/mathSpeech';
-import { AnswerText } from './AnswerText';
 import { NotesPanel } from './NotesPanel';
 
 interface CompanionDrawerProps {
@@ -17,8 +16,6 @@ interface CompanionDrawerProps {
   assets: Record<string, PaperAssetRecord>;
   activeIndex: number;
   onJumpSegment: (index: number) => void;
-  onAskQuestion: (question: string) => Promise<Exchange>;
-  onPauseForQuestion: () => void;
   notebook: PaperNotebook;
   /** Where the voice is, down to the word */
   spot: ComponentProps<typeof NotesPanel>['spot'];
@@ -30,7 +27,7 @@ interface CompanionDrawerProps {
   onClose?: () => void;
 }
 
-type DrawerTab = 'script' | 'symbols' | 'notes' | 'ask';
+type DrawerTab = 'script' | 'symbols' | 'notes';
 type ScriptFilter = 'all' | 'equations' | 'figures';
 
 const rowTexts = new WeakMap<PaperSegment, string>();
@@ -53,8 +50,6 @@ export function CompanionDrawer({
   assets,
   activeIndex,
   onJumpSegment,
-  onAskQuestion,
-  onPauseForQuestion,
   notebook,
   spot,
   onNote,
@@ -65,11 +60,6 @@ export function CompanionDrawer({
   const [tab, setTab] = useState<DrawerTab>('script');
   const [filter, setFilter] = useState<ScriptFilter>('all');
   const hasSymbols = paper.symbolRegistry.length > 0;
-  const [question, setQuestion] = useState('');
-  /** The question that waits for its answer */
-  const [asking, setAsking] = useState<string | null>(null);
-  const [problem, setProblem] = useState('');
-  const { exchanges, addExchange, removeExchange } = notebook;
   const activeRowRef = useRef<HTMLButtonElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -107,33 +97,6 @@ export function CompanionDrawer({
     return out;
   }, [paper.segments]);
 
-  const handleAsk = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = question.trim();
-    if (!q || asking) return;
-    onPauseForQuestion();
-    setQuestion('');
-    setProblem('');
-    setAsking(q);
-    try {
-      addExchange(await onAskQuestion(q));
-    } catch (err) {
-      // The question goes back into its field, ready to be sent again
-      setQuestion((typed) => typed || q);
-      setProblem(err instanceof Error ? err.message : 'Your question could not be sent. Check your connection.');
-    } finally {
-      setAsking(null);
-    }
-  };
-
-  // The latest answer is in view when the tab opens and when one arrives
-  const messagesRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    const list = messagesRef.current;
-    const last = list?.querySelector<HTMLElement>('.exchange:last-of-type');
-    if (list && last) list.scrollTop = last.offsetTop - list.offsetTop;
-  }, [asking, exchanges, tab]);
-
   let lastChapter = '';
   const visibleSegments = paper.segments
     .map((seg, idx) => ({ seg, idx }))
@@ -147,8 +110,8 @@ export function CompanionDrawer({
     outline && filter === 'all' ? visibleSegments.filter(({ idx }) => idx <= activeIndex).pop()?.idx : activeIndex;
 
   return (
-    <aside className="companion-panel" aria-label="Paper read-along, symbols, and Q&A">
-      <div className="companion-tabs" role="tablist" style={{ gridTemplateColumns: `repeat(${hasSymbols ? 4 : 3}, 1fr)${onClose ? ' auto' : ''}` }}>
+    <aside className="companion-panel" aria-label="Contents, symbols and notes">
+      <div className="companion-tabs" role="tablist" style={{ gridTemplateColumns: `repeat(${hasSymbols ? 3 : 2}, 1fr)${onClose ? ' auto' : ''}` }}>
         <button
           type="button"
           role="tab"
@@ -180,16 +143,6 @@ export function CompanionDrawer({
         >
           <Highlighter size={15} />
           <span>Notes</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'ask'}
-          className={`companion-tab ${tab === 'ask' ? 'active' : ''}`}
-          onClick={() => setTab('ask')}
-        >
-          <MessageSquare size={15} />
-          <span>Ask</span>
         </button>
         {onClose && (
           <button type="button" className="companion-tab" onClick={onClose} aria-label="Close panel">
@@ -227,7 +180,7 @@ export function CompanionDrawer({
           <div ref={scrollRef} className="companion-scroll">
             {visibleSegments.length === 0 ? (
               <p style={{ padding: 14, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                No {filter} detected in this paper yet.
+                {filter === 'all' ? 'This paper has no section headings.' : `No ${filter} were found in this paper.`}
               </p>
             ) : (
               visibleSegments.map(({ seg, idx }) => {
@@ -344,115 +297,6 @@ export function CompanionDrawer({
       )}
 
       {tab === 'notes' && <NotesPanel {...{ paper, notebook, spot, onNote, onShow }} />}
-
-      {tab === 'ask' && (
-        <div className="qa-wrap">
-          <div className="qa-messages" ref={messagesRef}>
-            {notebook.enabled && notebook.status === 'error' && (
-              <p className="panel-note">
-                Your earlier questions could not be loaded.{' '}
-                <button type="button" className="text-btn" onClick={notebook.retry}>
-                  Try again
-                </button>
-              </p>
-            )}
-            {exchanges.length === 0 && !asking ? (
-              <div
-                style={{
-                  padding: 10,
-                  color: 'var(--text-secondary)',
-                  fontSize: '0.86rem',
-                  lineHeight: 1.55,
-                }}
-              >
-                Pause anytime to ask a question about the current equation, figure, or paragraph on
-                screen—for example:
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
-                  {[
-                    'Break down this equation one step slower.',
-                    'Why did the authors make this design choice?',
-                    'What is the key takeaway from this figure?',
-                  ].map((prompt) => (
-                    <button
-                      key={prompt}
-                      type="button"
-                      className="btn btn-sm"
-                      style={{ justifyContent: 'flex-start', textAlign: 'left' }}
-                      onClick={() => setQuestion(prompt)}
-                    >
-                      {prompt}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              exchanges.map((e) => (
-                <div key={e.id} className="exchange">
-                  <div className="qa-bubble user">
-                    {e.placeLabel && (
-                      <button
-                        type="button"
-                        className="exchange-place one-line"
-                        disabled={e.segmentIndex === undefined}
-                        onClick={() => onShow(String(e.segmentIndex))}
-                      >
-                        {e.placeLabel}
-                      </button>
-                    )}
-                    {e.question}
-                  </div>
-                  <div className="qa-bubble assistant">
-                    <AnswerText answer={e.answer} />
-                    <button
-                      type="button"
-                      className="exchange-remove"
-                      aria-label="Delete this question and its answer"
-                      onClick={() => {
-                        if (!window.confirm('Delete this question and its answer?')) return;
-                        removeExchange(e).catch(() => setProblem('This could not be deleted. Check your connection and try again.'));
-                      }}
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-            {asking && (
-              <div className="exchange">
-                <div className="qa-bubble user">{asking}</div>
-                <div className="qa-bubble assistant" role="status">
-                  Thinking through the paper…
-                </div>
-              </div>
-            )}
-          </div>
-          {problem && (
-            <p className="qa-problem" role="alert">
-              {problem}
-            </p>
-          )}
-
-          <form className="qa-form" onSubmit={handleAsk}>
-            <input
-              type="text"
-              className="text-input"
-              placeholder="Ask about this moment…"
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              disabled={asking !== null}
-            />
-            <button
-              type="submit"
-              className="btn btn-primary btn-icon"
-              disabled={asking !== null || !question.trim()}
-              aria-label="Send question"
-            >
-              <Send size={16} />
-            </button>
-          </form>
-        </div>
-      )}
     </aside>
   );
 }

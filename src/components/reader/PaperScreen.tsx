@@ -29,7 +29,7 @@ interface PaperScreenProps {
   onBack: () => void;
 }
 
-/** An open paper: the full text by default, or the video, with contents and Q&A beside it. */
+/** An open paper: the full text by default, or the video, with contents and notes beside it. */
 export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook, voiceKeys, showAt, onBack }: PaperScreenProps) {
   const [view, setView] = useState<PaperView>('read');
   // The video starts with the whole screen to itself
@@ -88,11 +88,10 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook
   );
 
   useEffect(() => {
-    if (!isVideo) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (e.metaKey || e.ctrlKey || e.altKey || target.closest('input, textarea, select, dialog')) return;
-      if (e.key === 'c') setSubtitles((on) => !on);
+      if (e.key === 'c' && isVideo) setSubtitles((on) => !on);
       if (e.key === 'f') toggleFullscreen();
     };
     window.addEventListener('keydown', onKeyDown);
@@ -126,7 +125,6 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook
           )
         }
         buttons={
-          isVideo &&
           document.fullscreenEnabled && (
             <button type="button" className="rd-round vd-fullscreen" aria-label={isFullscreen ? 'Leave full screen' : 'Full screen'} title="Full screen (F)" onClick={toggleFullscreen}>
               {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
