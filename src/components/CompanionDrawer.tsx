@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookText, MessageSquare, Send, Sigma, X } from 'lucide-react';
-import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../types/paper';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { BookText, Highlighter, MessageSquare, Send, Sigma, Trash2, X } from 'lucide-react';
+import type { Exchange, PaperAssetRecord, PaperDocument, PaperSegment } from '../types/paper';
+import type { NoteDraft, PaperNotebook } from '../lib/useNotebook';
 import { hasPages } from '../lib/paperView';
 import {
   formatTimeMs,
@@ -8,27 +9,29 @@ import {
   renderInlineSymbolHtml,
   renderProseWithInlineMath,
 } from '../lib/mathSpeech';
+import { AnswerText } from './AnswerText';
+import { NotesPanel } from './NotesPanel';
 
 interface CompanionDrawerProps {
   paper: PaperDocument;
   assets: Record<string, PaperAssetRecord>;
   activeIndex: number;
   onJumpSegment: (index: number) => void;
-  onAskQuestion: (question: string) => Promise<string>;
+  onAskQuestion: (question: string) => Promise<Exchange>;
   onPauseForQuestion: () => void;
+  notebook: PaperNotebook;
+  /** Where the voice is, down to the word */
+  spot: ComponentProps<typeof NotesPanel>['spot'];
+  onNote: (draft: NoteDraft) => void;
+  /** Shows a passage without moving the voice */
+  onShow: (at: string) => void;
   /** List sections instead of every passage, for a screen that already shows the full text */
   outline?: boolean;
   onClose?: () => void;
 }
 
-type DrawerTab = 'script' | 'symbols' | 'ask';
+type DrawerTab = 'script' | 'symbols' | 'notes' | 'ask';
 type ScriptFilter = 'all' | 'equations' | 'figures';
-
-interface QaMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  text: string;
-}
 
 const rowTexts = new WeakMap<PaperSegment, string>();
 
@@ -52,6 +55,10 @@ export function CompanionDrawer({
   onJumpSegment,
   onAskQuestion,
   onPauseForQuestion,
+  notebook,
+  spot,
+  onNote,
+  onShow,
   outline = false,
   onClose,
 }: CompanionDrawerProps) {
@@ -59,8 +66,10 @@ export function CompanionDrawer({
   const [filter, setFilter] = useState<ScriptFilter>('all');
   const hasSymbols = paper.symbolRegistry.length > 0;
   const [question, setQuestion] = useState('');
-  const [asking, setAsking] = useState(false);
-  const [messages, setMessages] = useState<QaMessage[]>([]);
+  /** The question that waits for its answer */
+  const [asking, setAsking] = useState<string | null>(null);
+  const [problem, setProblem] = useState('');
+  const { exchanges, addExchange, removeExchange } = notebook;
   const activeRowRef = useRef<HTMLButtonElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -104,27 +113,26 @@ export function CompanionDrawer({
     if (!q || asking) return;
     onPauseForQuestion();
     setQuestion('');
-    setMessages((prev) => [...prev, { id: `u_${Date.now()}`, role: 'user', text: q }]);
-    setAsking(true);
+    setProblem('');
+    setAsking(q);
     try {
-      const answer = await onAskQuestion(q);
-      setMessages((prev) => [
-        ...prev,
-        { id: `a_${Date.now()}`, role: 'assistant', text: answer },
-      ]);
+      addExchange(await onAskQuestion(q));
     } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `e_${Date.now()}`,
-          role: 'assistant',
-          text: err instanceof Error ? err.message : 'Could not reach the Q&A assistant.',
-        },
-      ]);
+      // The question goes back into its field, ready to be sent again
+      setQuestion((typed) => typed || q);
+      setProblem(err instanceof Error ? err.message : 'Your question could not be sent. Check your connection.');
     } finally {
-      setAsking(false);
+      setAsking(null);
     }
   };
+
+  // The latest answer is in view when the tab opens and when one arrives
+  const messagesRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const list = messagesRef.current;
+    const last = list?.querySelector<HTMLElement>('.exchange:last-of-type');
+    if (list && last) list.scrollTop = last.offsetTop - list.offsetTop;
+  }, [asking, exchanges, tab]);
 
   let lastChapter = '';
   const visibleSegments = paper.segments
@@ -140,7 +148,7 @@ export function CompanionDrawer({
 
   return (
     <aside className="companion-panel" aria-label="Paper read-along, symbols, and Q&A">
-      <div className="companion-tabs" role="tablist" style={{ gridTemplateColumns: `repeat(${hasSymbols ? 3 : 2}, 1fr)${onClose ? ' auto' : ''}` }}>
+      <div className="companion-tabs" role="tablist" style={{ gridTemplateColumns: `repeat(${hasSymbols ? 4 : 3}, 1fr)${onClose ? ' auto' : ''}` }}>
         <button
           type="button"
           role="tab"
@@ -160,9 +168,19 @@ export function CompanionDrawer({
             onClick={() => setTab('symbols')}
           >
             <Sigma size={15} />
-            <span>Symbols ({paper.symbolRegistry.length})</span>
+            <span>Symbols</span>
           </button>
         )}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'notes'}
+          className={`companion-tab ${tab === 'notes' ? 'active' : ''}`}
+          onClick={() => setTab('notes')}
+        >
+          <Highlighter size={15} />
+          <span>Notes</span>
+        </button>
         <button
           type="button"
           role="tab"
@@ -325,10 +343,20 @@ export function CompanionDrawer({
         </div>
       )}
 
+      {tab === 'notes' && <NotesPanel {...{ paper, notebook, spot, onNote, onShow }} />}
+
       {tab === 'ask' && (
         <div className="qa-wrap">
-          <div className="qa-messages">
-            {messages.length === 0 ? (
+          <div className="qa-messages" ref={messagesRef}>
+            {notebook.enabled && notebook.status === 'error' && (
+              <p className="panel-note">
+                Your earlier questions could not be loaded.{' '}
+                <button type="button" className="text-btn" onClick={notebook.retry}>
+                  Try again
+                </button>
+              </p>
+            )}
+            {exchanges.length === 0 && !asking ? (
               <div
                 style={{
                   padding: 10,
@@ -358,14 +386,52 @@ export function CompanionDrawer({
                 </div>
               </div>
             ) : (
-              messages.map((m) => (
-                <div key={m.id} className={`qa-bubble ${m.role}`}>
-                  {m.text}
+              exchanges.map((e) => (
+                <div key={e.id} className="exchange">
+                  <div className="qa-bubble user">
+                    {e.placeLabel && (
+                      <button
+                        type="button"
+                        className="exchange-place one-line"
+                        disabled={e.segmentIndex === undefined}
+                        onClick={() => onShow(String(e.segmentIndex))}
+                      >
+                        {e.placeLabel}
+                      </button>
+                    )}
+                    {e.question}
+                  </div>
+                  <div className="qa-bubble assistant">
+                    <AnswerText answer={e.answer} />
+                    <button
+                      type="button"
+                      className="exchange-remove"
+                      aria-label="Delete this question and its answer"
+                      onClick={() => {
+                        if (!window.confirm('Delete this question and its answer?')) return;
+                        removeExchange(e).catch(() => setProblem('This could not be deleted. Check your connection and try again.'));
+                      }}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
                 </div>
               ))
             )}
-            {asking && <div className="qa-bubble assistant">Thinking through the paper…</div>}
+            {asking && (
+              <div className="exchange">
+                <div className="qa-bubble user">{asking}</div>
+                <div className="qa-bubble assistant" role="status">
+                  Thinking through the paper…
+                </div>
+              </div>
+            )}
           </div>
+          {problem && (
+            <p className="qa-problem" role="alert">
+              {problem}
+            </p>
+          )}
 
           <form className="qa-form" onSubmit={handleAsk}>
             <input
@@ -374,12 +440,12 @@ export function CompanionDrawer({
               placeholder="Ask about this moment…"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
-              disabled={asking}
+              disabled={asking !== null}
             />
             <button
               type="submit"
               className="btn btn-primary btn-icon"
-              disabled={asking || !question.trim()}
+              disabled={asking !== null || !question.trim()}
               aria-label="Send question"
             >
               <Send size={16} />

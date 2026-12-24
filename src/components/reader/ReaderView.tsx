@@ -1,12 +1,15 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, NotebookPen, X } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
 import { buildReaderBlocks, captionText, type PlacedSegment, type ReaderBlock } from '../../lib/reader/document';
+import { marksOf, type Mark, type Marks } from '../../lib/reader/notes';
 import { equationHtml, sentencesHtml, textHtml } from '../../lib/reader/render';
 import { activeCue, mapSpokenToDisplay, spokenWords, tokenizeDisplay } from '../../lib/reader/wordMap';
+import type { NoteDraft, PaperNotebook } from '../../lib/useNotebook';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { useCurrentWord } from '../../lib/playback/usePaperPlayer';
+import { SelectionBar } from './SelectionBar';
 import { useFollowScroll } from './useFollowScroll';
 import type { ReaderLook } from './ReaderToolbar';
 import './reader.css';
@@ -16,14 +19,20 @@ interface ReaderViewProps {
   pictures: PaperPictures;
   player: PaperPlayer;
   look: ReaderLook;
+  notebook: PaperNotebook;
+  /** Opens a note, or a new one on the selected text */
+  onNote: (draft: NoteDraft) => void;
+  onHighlight: (draft: NoteDraft) => void;
+  /** A passage to show without moving the voice. A new object shows it again. */
+  visit: { at: string } | null;
 }
 
 /** The whole paper as one page. The part being read is highlighted where it stands. */
-export function ReaderView({ paper, pictures, player, look }: ReaderViewProps) {
+export function ReaderView({ paper, pictures, player, look, notebook, onNote, onHighlight, visit }: ReaderViewProps) {
   const { segmentIndex } = useCurrentWord(player);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
-  const { away, returnToVoice, voiceJumped, resume, follow } = useFollowScroll(scrollRef, player);
+  const { away, returnToVoice, voiceJumped, resume, follow, visit: goTo } = useFollowScroll(scrollRef, player);
 
   const playFrom = useCallback(
     (index: number, word: number, end: number) => {
@@ -42,10 +51,35 @@ export function ReaderView({ paper, pictures, player, look }: ReaderViewProps) {
     if (jumped) voiceJumped();
   }, [segmentIndex, voiceJumped]);
 
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (!visit || !box) return;
+    const at = CSS.escape(visit.at);
+    const passage = box.querySelector<HTMLElement>(/^\d+$/.test(visit.at) ? `[data-segment="${at}"]` : `[data-block="${at}"]`);
+    if (!passage) return;
+    goTo(passage);
+    passage.animate([{ outline: '3px solid var(--accent)', outlineOffset: '4px' }, { outline: '3px solid transparent', outlineOffset: '4px' }], {
+      duration: 2200,
+      easing: 'ease-in',
+    });
+  }, [goTo, visit]);
+
+  const { enabled: canNote, notes } = notebook;
+  const marks = useMemo(() => marksOf(notes), [notes]);
+  const latestNotes = useRef(notes);
+  latestNotes.current = notes;
+  const openNote = useCallback(
+    (id: string) => {
+      const note = latestNotes.current.find((n) => n.id === id);
+      if (note) onNote(note);
+    },
+    [onNote]
+  );
+
   return (
     <div className="rd-frame" data-theme={look.theme} style={{ '--rd-size': `${look.size}px` } as React.CSSProperties}>
       <div className="rd-scroll" ref={scrollRef} tabIndex={0} aria-label={`Full text of ${paper.title}`}>
-        <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} />
+        <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} marks={marks} onOpenNote={openNote} />
       </div>
 
       {away && (
@@ -54,6 +88,7 @@ export function ReaderView({ paper, pictures, player, look }: ReaderViewProps) {
           Back to the voice
         </button>
       )}
+      {canNote && <SelectionBar page={scrollRef} paper={paper} onHighlight={onHighlight} onWrite={onNote} />}
       {zoomed && <Zoom {...zoomed} onClose={() => setZoomed(null)} />}
     </div>
   );
@@ -64,10 +99,13 @@ interface PaperArticleProps extends Pick<BlockProps, 'player' | 'onPlayFrom' | '
   pictures: PaperPictures;
   /** The passage being read */
   segmentIndex: number;
+  /** The reader's highlights. The video doesn't show them. */
+  marks?: Marks;
+  onOpenNote?: (id: string) => void;
 }
 
 /** The paper's title, text, equations and figures in order, with the passage being read marked. */
-export function PaperArticle({ paper, pictures, segmentIndex, ...shared }: PaperArticleProps) {
+export function PaperArticle({ paper, pictures, segmentIndex, marks, ...shared }: PaperArticleProps) {
   const blocks = useMemo(() => buildReaderBlocks(paper), [paper]);
   const hasTitle = blocks.some((b) => b.kind === 'heading' && b.isTitle);
   const readsAbstract = blocks.some((b) => b.kind === 'paragraph' && b.isAbstract);
@@ -82,12 +120,19 @@ export function PaperArticle({ paper, pictures, segmentIndex, ...shared }: Paper
     return image ? { image } : { missing };
   };
 
+  // Only blocks with a highlight are given them, so the others aren't drawn again when one is added
+  const marksIn = (b: ReaderBlock) => {
+    if (!marks?.size) return undefined;
+    if (b.kind === 'paragraph') return b.segments.some((s) => marks.has(s.index)) ? marks : undefined;
+    return marks.has(b.kind === 'unread' ? b.key : b.placed.index) ? marks : undefined;
+  };
+
   return (
     <article className="rd-page">
       <header className="rd-front">
         {!hasTitle && <h1 className="rd-title">{paper.title}</h1>}
         {hasTitle &&
-          blocks.map((b) => b.kind === 'heading' && b.isTitle && <Block key={b.key} block={b} active={holds(b, segmentIndex) ? segmentIndex : -1} {...shared} />)}
+          blocks.map((b) => b.kind === 'heading' && b.isTitle && <Block key={b.key} block={b} active={holds(b, segmentIndex) ? segmentIndex : -1} marks={marksIn(b)} {...shared} />)}
         {paper.authors && <p className="rd-authors">{paper.authors}</p>}
         {paper.venue && <p className="rd-venue">{paper.venue}</p>}
       </header>
@@ -99,7 +144,7 @@ export function PaperArticle({ paper, pictures, segmentIndex, ...shared }: Paper
       )}
       {blocks.map((b) =>
         b.kind === 'heading' && b.isTitle ? null : (
-          <Block key={b.key} block={b} active={holds(b, segmentIndex) ? segmentIndex : -1} {...pictureOf(b)} {...shared} />
+          <Block key={b.key} block={b} active={holds(b, segmentIndex) ? segmentIndex : -1} marks={marksIn(b)} {...pictureOf(b)} {...shared} />
         )
       )}
     </article>
@@ -124,10 +169,13 @@ interface BlockProps {
   onPlayFrom: (index: number, word: number, end: number) => void;
   onZoom: (image: { src: string; alt: string }) => void;
   onMove: (spoken: HTMLElement, block?: HTMLElement | null) => void;
+  /** Given only when the block has a highlight */
+  marks?: Marks;
+  onOpenNote?: (id: string) => void;
 }
 
 /** Only the blocks the voice enters or leaves are drawn again. */
-const Block = memo(function Block({ block, active, image, missing, player, onPlayFrom, onZoom, onMove }: BlockProps) {
+const Block = memo(function Block({ block, active, image, missing, player, onPlayFrom, onZoom, onMove, marks, onOpenNote }: BlockProps) {
   const run = (placed: PlacedSegment, text: string) => (
     <Run
       key={placed.segment.id}
@@ -137,6 +185,8 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
       player={player}
       onPlayFrom={onPlayFrom}
       onMove={onMove}
+      marks={marks?.get(placed.index)}
+      onOpenNote={onOpenNote}
     />
   );
 
@@ -161,10 +211,18 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
       const isAbstract = /^abstract$/i.test(text.trim());
       return <h2 className={`rd-h rd-h1${isAbstract ? ' rd-abstract-title' : ''}`} data-block={block.key} dangerouslySetInnerHTML={html} />;
     }
-    return <p className={`rd-p rd-${kind}`} data-block={block.key} dangerouslySetInnerHTML={html} />;
+    const mark = marks?.get(block.key)?.at(-1);
+    return (
+      <p
+        className={`rd-p rd-${kind}${mark ? ' rd-marked' : ''}`}
+        data-block={block.key}
+        onClick={mark && (() => window.getSelection()?.isCollapsed !== false && onOpenNote?.(mark.id))}
+        dangerouslySetInnerHTML={html}
+      />
+    );
   }
   if (block.kind === 'equation') {
-    return <Equation blockKey={block.key} placed={block.placed} {...{ active, image, missing, player, onPlayFrom, onMove }} />;
+    return <Equation blockKey={block.key} placed={block.placed} {...{ active, image, missing, player, onPlayFrom, onMove, marks, onOpenNote }} />;
   }
 
   const { segment, index } = block.placed;
@@ -226,17 +284,21 @@ interface RunProps {
   player: PaperPlayer;
   onPlayFrom: BlockProps['onPlayFrom'];
   onMove: BlockProps['onMove'];
+  marks?: Mark[];
+  onOpenNote: BlockProps['onOpenNote'];
 }
 
-/** One segment's text. A tap plays from the sentence that was tapped. */
-function Run({ text, placed, isActive, player, onPlayFrom, onMove }: RunProps) {
+/** One segment's text. A tap plays from the sentence that was tapped, or opens the highlight there. */
+function Run({ text, placed, isActive, player, onPlayFrom, onMove, marks, onOpenNote }: RunProps) {
   const { segment, index } = placed;
   const tokens = useMemo(() => tokenizeDisplay(text), [text]);
-  const html = useMemo(() => sentencesHtml(tokens, isActive), [tokens, isActive]);
+  const html = useMemo(() => sentencesHtml(tokens, isActive, marks), [tokens, isActive, marks]);
   const ref = useRef<HTMLSpanElement | null>(null);
 
   const onClick = (e: React.MouseEvent) => {
     if (window.getSelection()?.isCollapsed === false) return;
+    const noteId = (e.target as Element).closest<HTMLElement>('[data-note]')?.dataset.note;
+    if (noteId && onOpenNote) return onOpenNote(noteId);
     const first = Number((e.target as Element).closest<HTMLElement>('[data-s]')?.dataset.s ?? 0);
     const { tokenOf, isReading } = mapSpokenToDisplay(spokenWords(segment.spokenText), tokens);
     if (!isReading && !isBodyText(segment)) return onPlayFrom(index, 0, Infinity);
@@ -248,7 +310,7 @@ function Run({ text, placed, isActive, player, onPlayFrom, onMove }: RunProps) {
   return (
     <>
       <span ref={ref} className="rd-run" data-segment={index} onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />{' '}
-      {isActive && <Highlight container={ref} segment={segment} index={index} text={text} player={player} onMove={onMove} />}
+      {isActive && <Highlight container={ref} html={html} segment={segment} index={index} text={text} player={player} onMove={onMove} />}
     </>
   );
 }
@@ -256,13 +318,15 @@ function Run({ text, placed, isActive, player, onPlayFrom, onMove }: RunProps) {
 /** Moves the highlight by changing classes on the page, so nothing is laid out again. */
 function Highlight(props: {
   container: React.RefObject<HTMLSpanElement | null>;
+  /** What the container shows. New HTML has to be marked again. */
+  html: string;
   segment: PaperSegment;
   index: number;
   text: string;
   player: PaperPlayer;
   onMove: BlockProps['onMove'];
 }) {
-  const { container, segment, index, text, player, onMove } = props;
+  const { container, html, segment, index, text, player, onMove } = props;
   const current = useCurrentWord(player);
   const word = current.segmentIndex === index ? current.wordIndex : -1;
   const map = useMemo(() => mapSpokenToDisplay(spokenWords(segment.spokenText), tokenizeDisplay(text)), [segment.spokenText, text]);
@@ -283,17 +347,18 @@ function Highlight(props: {
       lit.forEach((s) => s.classList.remove('is-now'));
       token?.classList.remove('is-word');
     };
-  }, [container, index, map, onMove, segment, word]);
+  }, [container, html, index, map, onMove, segment, word]);
 
   return null;
 }
 
 type EquationProps = Omit<BlockProps, 'block' | 'onZoom'> & { placed: PlacedSegment; blockKey: string };
 
-function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom, onMove }: EquationProps) {
+function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom, onMove, marks, onOpenNote }: EquationProps) {
   const { segment, index } = placed;
   const ref = useRef<HTMLDivElement | null>(null);
   const isActive = active === index;
+  const mark = marks?.get(index)?.at(-1);
   const number = /\(([^)]+)\)\s*$/.exec(segment.equationLabel ?? '')?.[1];
 
   useLayoutEffect(() => {
@@ -301,7 +366,7 @@ function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom
   }, [isActive, onMove]);
 
   return (
-    <div ref={ref} className={`rd-equation${isActive ? ' is-active' : ''}`} data-segment={index} data-block={blockKey} onClick={() => onPlayFrom(index, 0, Infinity)}>
+    <div ref={ref} className={`rd-equation${isActive ? ' is-active' : ''}${mark ? ' rd-marked' : ''}`} data-segment={index} data-block={blockKey} onClick={() => onPlayFrom(index, 0, Infinity)}>
       <div className="rd-math">
         {segment.latex ? (
           <EquationTex segment={segment} index={index} isActive={isActive} player={player} />
@@ -312,6 +377,11 @@ function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom
         )}
       </div>
       {number && <span className="rd-number">({number})</span>}
+      {mark && (
+        <button type="button" className="rd-note-btn" aria-label="Open your note" onClick={(e) => (e.stopPropagation(), onOpenNote?.(mark.id))}>
+          <NotebookPen size={16} />
+        </button>
+      )}
     </div>
   );
 }

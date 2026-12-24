@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
-import { Maximize2, Minimize2 } from 'lucide-react';
+import { Maximize2, Minimize2, X } from 'lucide-react';
 import type { PaperAudioRecord, PaperDocument } from '../../types/paper';
+import { spokenWordAt } from '../../lib/reader/notes';
+import { go } from '../../lib/route';
+import { useNotebook, type NoteDraft } from '../../lib/useNotebook';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { CompanionDrawer } from '../CompanionDrawer';
+import { NoteSheet } from '../NoteSheet';
 import { useDownloads } from '../video/useDownloads';
 import { VideoView } from '../video/VideoView';
 import { ReaderToolbar, useReaderLook, WIDE_SCREEN, type PaperView } from './ReaderToolbar';
@@ -15,12 +19,16 @@ interface PaperScreenProps {
   pictures: PaperPictures;
   audioMap: Record<string, PaperAudioRecord>;
   player: PaperPlayer;
-  panel: Omit<ComponentProps<typeof CompanionDrawer>, 'paper' | 'assets' | 'outline' | 'onClose'>;
+  panel: Omit<ComponentProps<typeof CompanionDrawer>, 'paper' | 'assets' | 'outline' | 'onClose' | 'notebook' | 'onNote' | 'onShow' | 'spot'>;
+  /** Whether the library has the paper, so that notes on it can be saved */
+  isSaved: boolean;
+  /** A passage to show first, from a link to it */
+  showAt?: string;
   onBack: () => void;
 }
 
 /** An open paper: the full text by default, or the video, with contents and Q&A beside it. */
-export function PaperScreen({ paper, pictures, audioMap, player, panel, onBack }: PaperScreenProps) {
+export function PaperScreen({ paper, pictures, audioMap, player, panel, isSaved, showAt, onBack }: PaperScreenProps) {
   const [view, setView] = useState<PaperView>('read');
   // The video starts with the whole screen to itself
   const [panelOpen, setPanelOpen] = useState(() => ({ read: window.matchMedia(WIDE_SCREEN).matches, video: false }));
@@ -32,6 +40,32 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, onBack }
   const [isFullscreen, toggleFullscreen] = useFullscreen(rootRef);
   const isVideo = view === 'video';
   const showPanel = (open: boolean) => setPanelOpen((now) => ({ ...now, [view]: open }));
+
+  const notebook = useNotebook(paper.id, isSaved);
+  const [draft, setDraft] = useState<NoteDraft | null>(null);
+  const [notice, setNotice] = useState('');
+  const [visit, setVisit] = useState<{ at: string } | null>(null);
+  const show = useCallback((at: string) => {
+    setView('read');
+    setVisit({ at });
+  }, []);
+  useEffect(() => {
+    if (!showAt) return;
+    show(showAt);
+    // A reload later on goes to the reader's own place, not back to the link's
+    go({ screen: 'read', paperId: paper.id }, { replace: true });
+  }, [paper.id, show, showAt]);
+
+  const { notes, save, remove } = notebook;
+  const highlight = useCallback(
+    (wanted: NoteDraft) => {
+      setNotice('');
+      save(wanted).catch(() => setNotice('That highlight could not be saved. Check your connection and try again.'));
+    },
+    [save]
+  );
+  const openNote = draft?.id ? notes.find((n) => n.id === draft.id) : undefined;
+  const heardAt = draft?.id && draft.place && 'from' in draft.place ? draft.place.from : undefined;
 
   useEffect(() => {
     if (!isVideo) return;
@@ -50,7 +84,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, onBack }
       {isVideo ? (
         <VideoView {...{ paper, pictures, player, look, subtitles }} panelOpen={panelOpen.video} />
       ) : (
-        <ReaderView paper={paper} pictures={pictures} player={player} look={look} />
+        <ReaderView {...{ paper, pictures, player, look, notebook, visit }} onNote={setDraft} onHighlight={highlight} />
       )}
       <ReaderToolbar
         onBack={onBack}
@@ -81,7 +115,41 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, onBack }
         }
       />
       {downloads.status}
-      {panelOpen[view] && <CompanionDrawer {...panel} paper={paper} assets={pictures.pictures} outline onClose={() => showPanel(false)} />}
+      {panelOpen[view] && (
+        <CompanionDrawer
+          {...panel}
+          {...{ paper, notebook }}
+          assets={pictures.pictures}
+          spot={player.getSnapshot}
+          onNote={setDraft}
+          onShow={show}
+          outline
+          onClose={() => showPanel(false)}
+        />
+      )}
+      {notice && (
+        <div className="rd-notice" role="alert">
+          {notice}
+          <button type="button" onClick={() => setNotice('')} aria-label="Dismiss">
+            <X size={16} />
+          </button>
+        </div>
+      )}
+      {draft && (
+        <NoteSheet
+          draft={draft}
+          onSave={save}
+          onRemove={openNote && (() => remove(openNote))}
+          onListen={
+            heardAt && (() => {
+              setDraft(null);
+              const word = spokenWordAt(paper.segments[heardAt[0]], heardAt[1]);
+              player.playFrom(heardAt[0], word, word + 1);
+            })
+          }
+          onClose={() => setDraft(null)}
+        />
+      )}
     </div>
   );
 }

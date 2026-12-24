@@ -30,6 +30,7 @@ import { forgetTopics } from './lib/feed/useTopics';
 import { forgetSuggestions } from './lib/recommend/useRecommendations';
 import { forgetUpNext, useUpNext } from './lib/recommend/useUpNext';
 import { moveToShelf, toDay } from './lib/shelves';
+import { useProjects } from './lib/useProjects';
 import { useQueueIds } from './lib/useQueueIds';
 import {
   clearPreviewToken,
@@ -48,6 +49,7 @@ import { setFreshPictures, usePaperPictures } from './lib/usePaperPictures';
 import {
   DEFAULT_SETTINGS,
   type CompileProgress,
+  type Exchange,
   type PaperAssetRecord,
   type PaperAudioRecord,
   type PaperDocument,
@@ -67,6 +69,9 @@ import { LibraryPage } from './components/site/LibraryPage';
 import { MiniPlayer } from './components/site/MiniPlayer';
 import { NowPlayingContext } from './components/site/nowPlaying';
 import { PaperPage } from './components/site/PaperPage';
+import { ProjectPage } from './components/site/ProjectPage';
+import { ProjectsPage } from './components/site/ProjectsPage';
+import { ProjectsContext } from './components/site/projects';
 import { QueueContext, type AddingPaper, type QueueItem } from './components/site/queue';
 import { QueueSheet } from './components/site/QueueSheet';
 import { ReadingContext } from './components/site/reading';
@@ -866,20 +871,31 @@ export function App() {
     };
   }, [hasStudioVoice, loadPassageAudio, nextPaper?.id, nextStart, player]);
 
+  const askKeys = useMemo(
+    (): Record<string, string> => ({
+      ...(settings.openrouterApiKey && { 'x-openrouter-key': settings.openrouterApiKey }),
+      ...(settings.geminiApiKey && { 'x-gemini-key': settings.geminiApiKey }),
+      ...(settings.openaiApiKey && { 'x-openai-key': settings.openaiApiKey }),
+    }),
+    [settings.geminiApiKey, settings.openaiApiKey, settings.openrouterApiKey]
+  );
+  const canAsk = Boolean(Object.keys(askKeys).length || serverKeys.openrouter || serverKeys.gemini || serverKeys.openai);
+
+  const projects = useProjects(user?.uid ?? null, () =>
+    setErrorMessage('That change to your project could not be saved. Check your connection and try again.')
+  );
+
   const handleAskQuestion = useCallback(
-    async (questionText: string): Promise<string> => {
-      if (!activePaper) return 'No paper is currently open.';
+    async (questionText: string): Promise<Exchange> => {
+      if (!activePaper) throw new Error('No paper is open.');
       const signedUser = await ensureSignedInUser();
-      if (!signedUser) {
-        return 'Please sign in with Google to ask interactive questions about this paper.';
-      }
+      if (!signedUser) throw new Error('Sign in to ask questions about this paper.');
       const idToken = await signedUser.getIdToken();
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
       };
-      if (settings.geminiApiKey) headers['x-gemini-key'] = settings.geminiApiKey;
-      if (settings.openaiApiKey) headers['x-openai-key'] = settings.openaiApiKey;
+      Object.assign(headers, askKeys);
 
       const windowSegs = activePaper.segments.slice(
         Math.max(0, activeIndex - 2),
@@ -892,6 +908,8 @@ export function App() {
         headers,
         body: JSON.stringify({
           question: questionText,
+          paperId: activePaper.isSample ? undefined : activePaper.id,
+          segmentIndex: activeIndex,
           paperTitle: activePaper.title,
           currentSegment: activePaper.segments[activeIndex],
           symbolRegistry: activePaper.symbolRegistry,
@@ -904,16 +922,26 @@ export function App() {
       if (!resp.ok) {
         throw new Error(data.error || 'Could not answer your question.');
       }
-      return data.answer || 'No response received.';
+      // Without a saved copy, as for the sample, the answer lasts until the paper is closed
+      return (
+        data.exchange ?? {
+          id: crypto.randomUUID(),
+          model: '',
+          paperId: activePaper.id,
+          question: questionText,
+          answer: data.answer,
+          createdAt: Date.now(),
+        }
+      );
     },
-    [activeIndex, activePaper, ensureSignedInUser, settings]
+    [activeIndex, activePaper, askKeys, ensureSignedInUser, settings.llmProvider]
   );
 
   const handleDeletePaper = useCallback(
     async (paper: PaperDocument) => {
       if (!auth.currentUser) return;
       const loss = paper.shelf === 'read' ? ' It will no longer count in your reading challenge.' : '';
-      if (!window.confirm(`Delete "${paper.title}" from your library?${loss}`)) return;
+      if (!window.confirm(`Delete "${paper.title}" from your library? Your notes and questions on it are deleted too.${loss}`)) return;
       try {
         await deletePaperCascade(auth.currentUser.uid, paper.id);
         changeQueue((q) => dequeue(q, paper.id));
@@ -1098,7 +1126,7 @@ export function App() {
   const isReading = route.screen === 'read';
   // Shelves and the challenge belong to a signed-in reader. Anyone else sees the plain pages.
   const canTrack = Boolean(user) || !libraryReady;
-  const isShelf = route.screen === 'shelf' || route.screen === 'tag';
+  const isShelf = ['shelf', 'tag', 'projects', 'project'].includes(route.screen);
 
   const exitPreview = useCallback(() => {
     clearPreviewToken();
@@ -1110,6 +1138,7 @@ export function App() {
 
   return (
     <ReadingContext.Provider value={reading}>
+      <ProjectsContext.Provider value={projects}>
       <NowPlayingContext.Provider value={nowPlaying}>
         <QueueContext.Provider value={queueValue}>
         <div className="app-shell">
@@ -1138,6 +1167,8 @@ export function App() {
                 paper={activePaper}
                 pictures={pictures}
                 player={player}
+                isSaved={Boolean(user) && papers.some((p) => p.id === activePaper.id)}
+                showAt={route.at}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
                 audioMap={activeAudioMap}
                 panel={{
@@ -1195,6 +1226,20 @@ export function App() {
               ready={libraryReady}
               shelf={route.screen === 'shelf' ? route.shelf : undefined}
               tag={route.screen === 'tag' ? route.tag : undefined}
+              errorMessage={errorMessage}
+              onDismissError={() => setErrorMessage(null)}
+            />
+          )}
+          {route.screen === 'projects' && canTrack && (
+            <ProjectsPage papers={papers} ready={libraryReady} errorMessage={errorMessage} onDismissError={() => setErrorMessage(null)} />
+          )}
+          {route.screen === 'project' && canTrack && (
+            <ProjectPage
+              key={route.projectId}
+              projectId={route.projectId}
+              papers={papers}
+              ready={libraryReady}
+              ask={{ provider: settings.llmProvider, keys: askKeys, isReady: canAsk, onOpenSettings: () => setSettingsOpen(true) }}
               errorMessage={errorMessage}
               onDismissError={() => setErrorMessage(null)}
             />
@@ -1268,6 +1313,7 @@ export function App() {
         </div>
         </QueueContext.Provider>
       </NowPlayingContext.Provider>
+      </ProjectsContext.Provider>
     </ReadingContext.Provider>
   );
 }

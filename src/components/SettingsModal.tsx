@@ -277,17 +277,33 @@ export function SettingsModal({
             className="select-input"
             value={draft.llmProvider}
             onChange={(e) =>
-              setDraft({ ...draft, llmProvider: e.target.value as 'gemini' | 'openai' })
+              setDraft({ ...draft, llmProvider: e.target.value as UserSettings['llmProvider'] })
             }
           >
-            <option value="gemini">Gemini 2.5 Flash, recommended</option>
-            <option value="openai">OpenAI GPT-4o mini</option>
+            <option value="openrouter">Muse Ember 1.1 through OpenRouter, recommended</option>
+            <option value="gemini">Gemini 3.8 Flash</option>
+            <option value="openai">OpenAI GPT-6 Luna</option>
           </select>
         </div>
 
         <div className="field-group">
+          <label htmlFor="openrouter-key">
+            <span>OpenRouter key</span>
+            {serverKeys.openrouter && <span className="chip chip-sage">Already set up</span>}
+          </label>
+          <input
+            id="openrouter-key"
+            type="password"
+            className="text-input"
+            placeholder="sk-or-..."
+            value={draft.openrouterApiKey}
+            onChange={(e) => setDraft({ ...draft, openrouterApiKey: e.target.value.trim() })}
+          />
+        </div>
+
+        <div className="field-group">
           <label htmlFor="gemini-key">
-            <span>Gemini key</span>
+            <span>Gemini key, optional</span>
             {serverKeys.gemini && <span className="chip chip-sage">Already set up</span>}
           </label>
           <input
@@ -314,7 +330,8 @@ export function SettingsModal({
             onChange={(e) => setDraft({ ...draft, openaiApiKey: e.target.value.trim() })}
           />
           <p className="field-hint">
-            Only used when you ask a question about a paper. Adding and listening to papers needs no key here.
+            One key is enough. It is only used when you ask about a paper or a project. Adding and listening to
+            papers needs no key here.
           </p>
         </div>
 

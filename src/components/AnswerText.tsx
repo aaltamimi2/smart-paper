@@ -1,0 +1,72 @@
+import { useMemo } from 'react';
+import type { ExchangeSource } from '../types/paper';
+import { readAnswer, type AnswerPart, type CitedSource } from '../lib/answer';
+import { textHtml } from '../lib/reader/render';
+
+interface AnswerTextProps {
+  answer: string;
+  sources?: ExchangeSource[];
+  onOpenSource?: (source: ExchangeSource) => void;
+}
+
+const KIND = { passage: '', note: 'Your note', question: 'Your question', outside: '' };
+
+/** What a source is called on screen: "Your note, Methods" */
+const whereOf = (s: CitedSource) => [KIND[s.kind], s.label.replace(/\.$/, '')].filter(Boolean).join(', ');
+
+/** A model's answer, set as text, with the sources it cites as links. */
+export function AnswerText({ answer, sources, onOpenSource }: AnswerTextProps) {
+  const { blocks, cited } = useMemo(() => readAnswer(answer, sources), [answer, sources]);
+  const show = (parts: AnswerPart[]) =>
+    parts.map((part, i) => {
+      if (part.kind !== 'cite') {
+        const Tag = part.kind === 'bold' ? 'strong' : 'span';
+        return <Tag key={i} dangerouslySetInnerHTML={{ __html: textHtml(part.text) }} />;
+      }
+      return part.sources.map((s) => (
+        <button
+          key={`${i} ${s.key}`}
+          type="button"
+          className="cite"
+          title={`${s.title}${whereOf(s) && `: ${whereOf(s)}`}`}
+          aria-label={`Source ${s.number}: ${s.title}`}
+          onClick={() => onOpenSource?.(s)}
+        >
+          {s.number}
+        </button>
+      ));
+    });
+
+  return (
+    <div className="answer">
+      {blocks.map((block, i) => {
+        if (block.kind === 'paragraph') return <p key={i}>{show(block.parts)}</p>;
+        const Tag = block.ordered ? 'ol' : 'ul';
+        return (
+          <Tag key={i}>
+            {block.items.map((item, k) => (
+              <li key={k}>{show(item)}</li>
+            ))}
+          </Tag>
+        );
+      })}
+      {cited.length > 0 && (
+        <ol className="sources" aria-label="Sources">
+          {cited.map((s) => (
+            <li key={s.key}>
+              <button type="button" onClick={() => onOpenSource?.(s)}>
+                <span className="cite" aria-hidden="true">
+                  {s.number}
+                </span>
+                <span className="source-text">
+                  <span className="one-line">{s.title}</span>
+                  {whereOf(s) && <span className="quiet one-line">{whereOf(s)}</span>}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}

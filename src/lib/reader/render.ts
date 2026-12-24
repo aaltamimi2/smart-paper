@@ -1,4 +1,5 @@
 import katex from 'katex';
+import type { Mark } from './notes.ts';
 import { splitMath, type DisplayToken } from './wordMap.ts';
 
 const escapeHtml = (raw: string) =>
@@ -66,16 +67,27 @@ export function partsHtml(parts: { math: boolean; text: string }[]): string {
 
 export const textHtml = (text: string) => partsHtml(splitMath(text));
 
-/** One span per sentence (`data-s` is its first token), and inside it one per word if `words`. */
-export function sentencesHtml(tokens: DisplayToken[], words: boolean): string {
+/**
+ * One span per sentence (`data-s` is its first token), and inside it one per word if `words`.
+ * Highlighted words sit in a `mark`, a new one in every sentence. Where two overlap, the later one shows.
+ */
+export function sentencesHtml(tokens: DisplayToken[], words: boolean, marks: Mark[] = []): string {
   let html = '';
+  let open: Mark | undefined;
   tokens.forEach((token, i) => {
+    const mark = marks.filter((m) => m.from <= i && i <= m.to).pop();
+    if (open && (mark !== open || token.startsSentence)) {
+      html += '</mark>';
+      open = undefined;
+    }
     if (token.startsSentence) html += `${i ? '</span> ' : ''}<span class="rd-sentence" data-s="${i}">`;
     else html += ' ';
+    if (mark && !open) html += `<mark class="rd-mark" data-note="${escapeHtml(mark.id)}">`;
+    open = mark;
     const inner = partsHtml(token.parts);
     html += words ? `<span data-w="${i}">${inner}</span>` : inner;
   });
-  return html && `${html}</span>`;
+  return html && `${html}${open ? '</mark>' : ''}</span>`;
 }
 
 /** A displayed equation, with the term being spoken picked out in colour. */
