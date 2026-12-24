@@ -1,6 +1,6 @@
 import type { ExchangeSource, PaperDocument } from '../../types/paper';
-import { isQuoted, passageLabel, passageText, sourceOf } from './passages';
-import { SOURCES_MARK } from './prompts';
+import { isQuoted, passageLabel, passageText, sourceOf } from './passages.ts';
+import { SOURCES_MARK } from './prompts.ts';
 
 const MARK = new RegExp(`\\s*${SOURCES_MARK}[\\s\\S]*$`);
 

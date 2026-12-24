@@ -44,7 +44,10 @@ export class Voice {
   /** What has been said in the last sentences, to recognise it in the microphone */
   recent = '';
 
-  constructor(private readonly options: VoiceOptions) {
+  private readonly options: VoiceOptions;
+
+  constructor(options: VoiceOptions) {
+    this.options = options;
     this.audio.setAttribute('playsinline', '');
   }
 

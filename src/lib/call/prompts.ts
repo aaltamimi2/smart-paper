@@ -1,7 +1,7 @@
 import type { PaperDocument, PaperNote } from '../../types/paper';
 import type { CallFinding, CallTurn, PaperCall } from '../../types/call';
-import { inPaperOrder } from '../reader/notes';
-import { paperText } from './passages';
+import { inPaperOrder } from '../reader/notes.ts';
+import { paperText } from './passages.ts';
 import type { Message, Tool } from './think';
 
 /** What comes after a spoken answer: the passages it rests on. It is shown as links, and not said. */
@@ -21,7 +21,7 @@ QUESTIONS
 
 THOUGHTS
 - When they state a thought, an idea, a doubt or a reaction about what is being read, save it with save_note. Do this without being asked. A plain question is not a note. An instruction to you is not a note.
-- After saving a note say next to nothing, such as "Noted.", unless the thought is wrong according to the paper or you have something that really adds to it. Then say that in one sentence.
+- Write nothing beside the call to save_note. After it, say only "Noted.", unless the thought is wrong according to the paper or you have something that really adds to it. Then say that in one sentence.
 
 BACKGROUND WORK
 - Anything that needs other papers, the researcher's own library or a calculation goes to start_background_work, so that the reading can go on: is this known, does other work agree, who did it first, work out this number, does this scaling hold. Start it without asking when a claim or an idea of theirs can be checked and the answer would matter to them. Say in a few words what you are checking. The result is announced to them later; don't guess it.

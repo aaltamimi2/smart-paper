@@ -1,4 +1,4 @@
-import { Phone, PhoneOff } from 'lucide-react';
+import { Phone } from 'lucide-react';
 import { useCall } from './CallContext';
 import './call.css';
 
@@ -14,7 +14,7 @@ export function CallButton({ className = '' }: { className?: string }) {
       aria-label={active ? 'Hang up' : 'Call the AI'}
       title={active ? 'Hang up' : 'Talk with the AI while the paper is read'}
     >
-      {active ? <PhoneOff size={19} /> : <Phone size={19} />}
+      <Phone size={19} />
     </button>
   );
 }

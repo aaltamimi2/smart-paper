@@ -9,7 +9,10 @@ export class Downsampler {
   private sum = 0;
   private count = 0;
   private at = 0;
-  constructor(private readonly from: number) {}
+  private readonly from: number;
+  constructor(from: number) {
+    this.from = from;
+  }
 
   next(samples: Float32Array): Float32Array {
     if (this.from === SAMPLE_RATE) return samples;
