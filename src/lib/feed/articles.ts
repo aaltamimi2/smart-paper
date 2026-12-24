@@ -33,10 +33,13 @@ function groupOf(a: Article): string {
   return /Rxiv$/.test(a.venue) ? a.venue : 'journal';
 }
 
-/** 0 to 1. Votes, citations and a journal's own selection are different scales, so the strongest one counts. */
+/**
+ * 0 to 1. ChemRxiv papers have neither votes nor citations at first, so they get a head start.
+ * Votes, citations and a journal's own selection are different scales, so the strongest one counts.
+ */
 export function heat(a: Article): number {
   const share = (count: number, ceiling: number) => Math.min(1, Math.log1p(count) / Math.log1p(ceiling));
-  const venue = FLAGSHIPS.has(a.venue) ? 0.55 : LEADING.has(a.venue) ? 0.4 : 0.15;
+  const venue = FLAGSHIPS.has(a.venue) ? 0.55 : LEADING.has(a.venue) ? 0.4 : a.venue === 'ChemRxiv' ? 0.3 : 0.15;
   return Math.max(venue, share(a.votes ?? 0, 1000), share(a.citations ?? 0, 12));
 }
 

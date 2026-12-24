@@ -39,6 +39,29 @@ export async function get(url) {
   return response;
 }
 
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Runs tasks one at a time, with a pause after each, however many are waiting. */
+export function createTurns(gapMs) {
+  let last = Promise.resolve();
+  return (task) => {
+    const result = last.then(task);
+    const pause = () => wait(gapMs);
+    last = result.then(pause, pause);
+    return result;
+  };
+}
+
+/** A second try helps when an archive is busy for a moment; longer trouble must not hold up the page. */
+export async function getTwice(url, pauseMs) {
+  try {
+    return await get(url);
+  } catch {
+    await wait(pauseMs);
+    return get(url);
+  }
+}
+
 /**
  * Answers by key, kept for a while. Each is `{ papers, complete }`. One with a failed search in it is
  * kept for `keepIncompleteMs` only, so that the search is tried again.
@@ -101,9 +124,8 @@ export function readArxivFeed(xml) {
   });
 }
 
-let arxivTurn = Promise.resolve();
+const inArxivTurn = createTurns(ARXIV_GAP_MS);
 
-/** One request at a time, however many searches are waiting */
 export function searchArxiv(query, { days, max, sortBy }, now) {
   const since = day(now - days * DAY_MS).replaceAll('-', '');
   const until = day(now + DAY_MS).replaceAll('-', '');
@@ -112,13 +134,10 @@ export function searchArxiv(query, { days, max, sortBy }, now) {
     sortBy,
     max_results: String(max),
   });
-  const result = arxivTurn.then(async () => {
+  return inArxivTurn(async () => {
     const response = await get(`https://export.arxiv.org/api/query?${params}`);
     return readArxivFeed(await response.text());
   });
-  const pause = () => new Promise((resolve) => setTimeout(resolve, ARXIV_GAP_MS));
-  arxivTurn = result.then(pause, pause);
-  return result;
 }
 
 /* --------------------------------------------------------- Hugging Face */
@@ -153,25 +172,9 @@ export async function popularPapers(days, now) {
 
 /* ----------------------------------------------------------- Europe PMC */
 
-/** Its gateway answers 503 for seconds at a time. A second try helps with short ones; longer ones must not hold up the page. */
+/** Its gateway answers 503 for seconds at a time */
 const EUROPE_RETRY_MS = 800;
-let europeTurn = Promise.resolve();
-
-async function tryEurope(url) {
-  try {
-    return await get(url);
-  } catch {
-    await new Promise((resolve) => setTimeout(resolve, EUROPE_RETRY_MS));
-    return get(url);
-  }
-}
-
-/** One request at a time, as for arXiv */
-function askEurope(url) {
-  const result = europeTurn.then(() => tryEurope(url));
-  europeTurn = result.then(() => {}, () => {});
-  return result;
-}
+const inEuropeTurn = createTurns(0);
 
 export async function searchEuropePmc(query, { days, max, sort }, now) {
   const params = new URLSearchParams({
@@ -181,7 +184,9 @@ export async function searchEuropePmc(query, { days, max, sort }, now) {
     pageSize: String(max),
     ...(sort && { sort }),
   });
-  const response = await askEurope(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?${params}`);
+  const response = await inEuropeTurn(() =>
+    getTwice(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?${params}`, EUROPE_RETRY_MS)
+  );
   return response.json();
 }
 

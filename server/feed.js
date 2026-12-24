@@ -2,10 +2,11 @@
 // Everything is listed, also articles behind a paywall. Only the open ones can be added with one tap.
 import {
   createAnswers,
+  createTurns,
   DAY_MS,
   day,
   gather,
-  get,
+  getTwice,
   plainText,
   popularPapers,
   searchArxiv,
@@ -23,7 +24,7 @@ const NEW_DAYS = 14;
 const TOPIC_DAYS = 90;
 const PER_TOPIC_SEARCH = 60;
 /** With fewer articles than this that hold a topic's words side by side, ones that hold them apart count too */
-const ENOUGH = 12;
+const ENOUGH = 25;
 const FIGURE_GAP_MS = 500;
 const FIGURE_BYTES = 3 * 1024 * 1024;
 const CACHE_FIGURES = 1000;
@@ -113,6 +114,10 @@ export function readChemrxiv(data) {
   });
 }
 
+/** Crossref takes one request a second, and answers 429 to more */
+const inCrossrefTurn = createTurns(1500);
+const CROSSREF_RETRY_MS = 5000;
+
 async function searchChemrxiv({ words, days, max, sort }, now) {
   const params = new URLSearchParams({
     filter: `prefix:${CHEMRXIV_PREFIX},from-posted-date:${day(now - days * DAY_MS)}`,
@@ -121,7 +126,8 @@ async function searchChemrxiv({ words, days, max, sort }, now) {
     order: 'desc',
     ...(words && { 'query.bibliographic': words }),
   });
-  return readChemrxiv(await (await get(`https://api.crossref.org/works?${params}`)).json());
+  const response = await inCrossrefTurn(() => getTwice(`https://api.crossref.org/works?${params}`, CROSSREF_RETRY_MS));
+  return readChemrxiv(await response.json());
 }
 
 /* --------------------------------------------------------------- topics */
@@ -207,7 +213,6 @@ function collectHot() {
     popularPapers(HOT_DAYS, now),
     searchArxiv(ARXIV_FIELDS.map((f) => `cat:${f}`).join(' OR '), { days: NEW_DAYS, max: 60, sortBy: 'submittedDate' }, now),
     searchChemrxiv({ days: NEW_DAYS, max: 50, sort: 'published' }, now),
-    searchChemrxiv({ days: HOT_DAYS, max: 15, sort: 'is-referenced-by-count' }, now),
   ]);
 }
 
@@ -271,15 +276,12 @@ export function registerFeedRoutes(app, ...guards) {
   });
 
   const figures = new Map();
-  let turn = Promise.resolve();
+  const inFigureTurn = createTurns(FIGURE_GAP_MS);
   app.post('/api/feed/figure', ...guards, async (req, res) => {
     const ref = String(req.body?.ref ?? '');
     if (!/^\d{4}\.\d{4,5}$/.test(ref)) return res.status(400).json({ error: 'Send an arXiv ID.' });
     if (!figures.has(ref)) {
-      const found = turn.then(() => findArxivFigure(ref));
-      const pause = () => new Promise((resolve) => setTimeout(resolve, FIGURE_GAP_MS));
-      turn = found.then(pause, pause);
-      figures.set(ref, found);
+      figures.set(ref, inFigureTurn(() => findArxivFigure(ref)));
       if (figures.size > CACHE_FIGURES) figures.delete(figures.keys().next().value);
     }
     try {

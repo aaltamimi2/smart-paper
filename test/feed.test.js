@@ -107,8 +107,8 @@ test('words apart count only when few articles hold them side by side', () => {
   const make = (title, i) => ({ title, abstract: '', ref: String(i) });
   const apart = make('Simulation with the Martini force field', 'apart');
   assert.deepEqual(onTopic([apart, make('Martini in a bar', 1)], ['martini', 'simulations']), [apart]);
-  const many = Array.from({ length: 12 }, (_, i) => make('Martini simulations', i));
-  assert.equal(onTopic([apart, ...many], ['martini', 'simulations']).length, 12);
+  const many = Array.from({ length: 25 }, (_, i) => make('Martini simulations', i));
+  assert.equal(onTopic([apart, ...many], ['martini', 'simulations']).length, 25);
 });
 
 test('an article with a public PDF opens here and shows its first figure', async () => {
