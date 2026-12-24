@@ -218,6 +218,10 @@ export interface Exchange {
   quote?: string;
   sources?: ExchangeSource[];
   createdAt: number;
+  /** Said in this call, not typed */
+  callId?: string;
+  /** What this piece of a call's background work found */
+  findingId?: string;
 }
 
 export interface Project {

@@ -1,5 +1,5 @@
-import { FRAME_MS, loudness, TurnDetector } from './turns';
-import { Downsampler, SAMPLE_RATE, toWav } from './wav';
+import { FRAME_MS, loudness, TurnDetector } from './turns.ts';
+import { Downsampler, SAMPLE_RATE, toWav } from './wav.ts';
 
 /** Kept from before talking was noticed, so that the first word is whole */
 const BEFORE_MS = 500;

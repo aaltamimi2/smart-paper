@@ -55,7 +55,8 @@ export function usePaperPlayer(options: UsePaperPlayerOptions): PaperPlayer | nu
 
     // Keeps iPhones playing through the lock screen and the silent switch.
     const nav = navigator as Navigator & { audioSession?: { type: string } };
-    if (nav.audioSession) nav.audioSession.type = 'playback';
+    // During a call the microphone needs a mode of its own, which this one would end.
+    if (nav.audioSession && nav.audioSession.type !== 'play-and-record') nav.audioSession.type = 'playback';
 
     const next = new PaperPlayer(audio, {
       segments: opts.paper.segments,

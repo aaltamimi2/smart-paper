@@ -1,5 +1,5 @@
 import type { PaperDocument } from '../../types/paper';
-import { splitWords } from '../playback/speechChunks';
+import { splitWords } from '../playback/speechChunks.ts';
 
 /** Turns recorded speech into text. `headers` carry the reader's keys. */
 export async function transcribe(wav: Blob, keyterms: string[], headers: Record<string, string>): Promise<string> {

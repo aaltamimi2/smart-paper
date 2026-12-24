@@ -97,9 +97,8 @@ export async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
     }
   }
   if (!resp.ok) {
-    throw new Error(
-      typeof data.error === 'string' ? data.error : `Request failed (${resp.status}).`
-    );
+    const message = typeof data.error === 'string' ? data.error : `Request failed (${resp.status}).`;
+    throw Object.assign(new Error(message), { status: resp.status });
   }
   return data as T;
 }

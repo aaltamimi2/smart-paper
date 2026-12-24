@@ -1,6 +1,8 @@
 // Finds papers of any age on a question, for checking a claim against other work.
 import { createTurns, DAY_MS, gather, getTwice, plainText, searchArxiv, searchEuropePmc, shorten } from './archives.js';
 
+const LONGEST_MS = 12_000;
+const AFTER_FIRST_MS = 4_000;
 const PER_ARCHIVE = 6;
 const ALL_DAYS = 100 * 365;
 const MAX_QUERY = 300;
@@ -90,17 +92,32 @@ async function searchPreprints(words, now) {
   }));
 }
 
+/** One slow archive must not hold up the answer of the others: it gets a little longer than the first. */
+function untilLate(searches) {
+  const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+  const late = Promise.race([wait(LONGEST_MS), Promise.any(searches).then(() => wait(AFTER_FIRST_MS), () => {})]);
+  return searches.map((search) =>
+    Promise.race([
+      search,
+      late.then(() => {
+        throw new Error('It took too long.');
+      }),
+    ])
+  );
+}
+
 /** Papers that hold the question's words, best first in each archive, taken from the archives in turn. */
 export async function searchLiterature(query, now = Date.now()) {
   const words = queryWords(query);
   if (!words.length) return { papers: [], complete: true };
-  const { papers, complete } = await gather([
+  const searches = [
     searchEuropePmc(words.join(' AND '), { days: Math.floor(now / DAY_MS) + 365 * 60, max: PER_ARCHIVE }, now)
       .then(readEurope)
       .then((list) => list.map((p, i) => ({ ...p, rank: i }))),
     searchPreprints(words, now).then((list) => list.map((p, i) => ({ ...p, rank: i + 0.3 }))),
     searchCrossref(words).then((list) => list.map((p, i) => ({ ...p, rank: i + 0.6 }))),
-  ]);
+  ];
+  const { papers, complete } = await gather(untilLate(searches));
   return { papers: papers.sort((a, b) => a.rank - b.rank).map(({ rank: _rank, ...paper }) => paper), complete };
 }
 
