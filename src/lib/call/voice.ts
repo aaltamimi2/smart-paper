@@ -1,6 +1,6 @@
 // Says the model's words aloud, a sentence at a time, so that talking starts before it is done writing.
 
-import { cancelVoice } from '../playback/deviceVoice';
+import { cancelVoice } from '../playback/deviceVoice.ts';
 
 const MIN_SENTENCE = 24;
 const NOT_AN_END = /(?:\b(?:e\.g|i\.e|et al|vs|cf|Fig|Figs|Eq|Eqs|Ref|Refs|Dr|Prof|approx|Sec|No)|\b\p{Lu})\.$/u;
