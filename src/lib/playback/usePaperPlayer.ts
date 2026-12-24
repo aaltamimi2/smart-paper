@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import type { PaperAudioRecord, PaperDocument, ReadingPosition } from '../../types/paper';
 import { passageAt } from '../reader/document';
 import { bindMediaSession } from './mediaSession';
-import { PaperPlayer, type PlayerSnapshot } from './PaperPlayer';
+import { PaperPlayer, type PlayerSnapshot, type Reading } from './PaperPlayer';
 
 interface UsePaperPlayerOptions {
   paper: PaperDocument | null;
@@ -19,6 +19,14 @@ interface UsePaperPlayerOptions {
   onSegmentChange: (index: number) => void;
   /** Returns true when another paper starts right after this one */
   onFinish: () => boolean;
+  /** What tells this voice from others for the same paper, such as that of its film */
+  name?: string;
+  /** False while another voice has the lock screen and the headphone buttons */
+  isCurrent?: boolean;
+  /** Something moves on the screen while the voice speaks, so the screen stays on */
+  isWatched?: boolean;
+  /** How far ahead of the voice audio is made */
+  aheadMs?: number;
 }
 
 /**
@@ -26,18 +34,19 @@ interface UsePaperPlayerOptions {
  * views does not interrupt the voice.
  */
 export function usePaperPlayer(options: UsePaperPlayerOptions): PaperPlayer | null {
-  const [made, setMade] = useState<{ paperId: string; player: PaperPlayer } | null>(null);
+  const [made, setMade] = useState<{ name: string; player: PaperPlayer } | null>(null);
   const latest = useRef(options);
   latest.current = options;
-  const { paper, audioMap, rate, recorded, voiceKey } = options;
-  const paperId = paper?.id;
+  const { paper, audioMap, rate, recorded, voiceKey, isCurrent = true, isWatched = false } = options;
+  const name = paper ? (options.name ?? paper.id) : undefined;
   const appliedVoice = useRef('');
   // Until the effect below has run, the player still belongs to the previous paper.
-  const player = made && made.paperId === paperId ? made.player : null;
+  const player = made && made.name === name ? made.player : null;
 
   // One element for every paper: a locked phone lets an element that is playing carry on with another
   // file, but does not let a new element start.
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const lockScreen = useRef<{ hold: () => void; letGo: () => void } | null>(null);
   useEffect(
     () => () => {
       audioRef.current?.remove();
@@ -68,16 +77,33 @@ export function usePaperPlayer(options: UsePaperPlayerOptions): PaperPlayer | nu
       onSegmentChange: (i) => latest.current.onSegmentChange(i),
       passageAt: (page) => (latest.current.paper ? passageAt(latest.current.paper, page) : null),
       onFinish: () => latest.current.onFinish(),
+      aheadMs: opts.aheadMs,
     });
     appliedVoice.current = `${opts.voiceKey}|${opts.recorded}`;
-    const unbind = bindMediaSession(next, audio, opts.paper);
-    setMade({ paperId: opts.paper.id, player: next });
+    const about = opts.paper;
+    let letGo: (() => void) | null = null;
+    const screen = {
+      hold: () => (letGo ??= bindMediaSession(next, audio, about)),
+      letGo: () => {
+        letGo?.();
+        letGo = null;
+      },
+    };
+    lockScreen.current = screen;
+    if (opts.isCurrent !== false) screen.hold();
+    setMade({ name: opts.name ?? about.id, player: next });
     return () => {
-      unbind();
+      screen.letGo();
+      lockScreen.current = null;
       next.destroy();
       setMade(null);
     };
-  }, [paperId]);
+  }, [name]);
+
+  useEffect(() => {
+    if (isCurrent) lockScreen.current?.hold();
+    else lockScreen.current?.letGo();
+  }, [isCurrent, player]);
 
   useEffect(() => {
     const voice = `${voiceKey}|${recorded}`;
@@ -94,7 +120,7 @@ export function usePaperPlayer(options: UsePaperPlayerOptions): PaperPlayer | nu
     player?.setRate(rate);
   }, [player, rate]);
 
-  useKeepScreenOn(player);
+  useKeepScreenOn(player, isWatched);
   useOneVoice(player);
   return player;
 }
@@ -129,12 +155,12 @@ export function useCurrentWord(player: PaperPlayer): { segmentIndex: number; wor
 }
 
 /** The passage the reader is at: the one before their eyes when they scrolled away from the voice, or else the voice's. */
-export function passageInView(player: PaperPlayer): number {
+export function passageInView(player: Reading): number {
   const { inView, segmentIndex } = player.getSnapshot();
   return inView ?? segmentIndex;
 }
 
-export function usePassageInView(player: PaperPlayer): number {
+export function usePassageInView(player: Reading): number {
   return useSyncExternalStore(player.subscribe, () => passageInView(player));
 }
 
@@ -157,11 +183,11 @@ function useOneVoice(player: PaperPlayer | null): void {
   }, [player]);
 }
 
-/** The device voice falls silent when the phone locks, so stop the screen from locking by itself. */
-function useKeepScreenOn(player: PaperPlayer | null): void {
+/** The device voice falls silent when the phone locks, so stop the screen from locking by itself. So does someone who watches. */
+function useKeepScreenOn(player: PaperPlayer | null, isWatched: boolean): void {
   const needed = useSyncExternalStore(player?.subscribe ?? noSubscription, () => {
     const s = player?.getSnapshot();
-    return Boolean(s?.isPlaying && s.source === 'browser');
+    return Boolean(s?.isPlaying && (isWatched || s.source === 'browser'));
   });
   useEffect(() => {
     if (!needed || !('wakeLock' in navigator)) return;
