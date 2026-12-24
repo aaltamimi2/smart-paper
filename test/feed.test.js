@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { after, afterEach, before, test } from 'node:test';
 import express from 'express';
-import { gatherSoon } from '../server/archives.js';
+import { gatherSoon, plainTex } from '../server/archives.js';
 import { readPmcFiles } from '../server/openPaper.js';
 import { firstFigure, onTopic, readArticles, readChemrxiv, readTopic, registerFeedRoutes, topicTerms, venueName } from '../server/feed.js';
 
@@ -99,6 +99,13 @@ test('short forms are searched as what papers write', () => {
   assert.deepEqual(topicTerms('constructor'), ['constructor']);
 });
 
+test('leftover TeX becomes the characters it stands for, and formulas stay', () => {
+  assert.equal(plainTex('A 360^circ view, 90$^\\circ$ apart'), 'A 360° view, 90° apart');
+  assert.equal(plainTex('objective---predicting Accuracy--Cost'), 'objective—predicting Accuracy–Cost');
+  assert.equal(plainTex("``quoted'' \\emph{words}, 5\\%, run --flag"), '“quoted” words, 5%, run --flag');
+  assert.equal(plainTex('where $x--y^\\circ$ holds'), 'where $x--y^\\circ$ holds');
+});
+
 test('a topic can’t carry search syntax', () => {
   assert.equal(readTopic({ topic: '  martini   simulations ' }), 'martini simulations');
   for (const topic of ['', 'a', 'x" OR ti:"y', '(a OR b)', 7, undefined, 'a'.repeat(61)]) assert.equal(readTopic({ topic }), null);
@@ -149,11 +156,15 @@ test('a first look leaves slow archives out, unless nothing else has come', asyn
   assert.deepEqual(await gatherSoon([later(5, [a]), later(200, [b])], 50), [a]);
   assert.deepEqual(await gatherSoon([later(100, [b]), later(5, []), later(400, [a])], 20), [b]);
   assert.deepEqual(await gatherSoon([Promise.reject(new Error('down')), later(5, [])], 1000), []);
+  assert.deepEqual(await gatherSoon([later(5, []), later(400, [a])], 20, 60), [], 'nothing by the limit');
 });
 
-test('a first look with nothing in it waits for every archive', async () => {
+test('a first look with nothing in it says so, and that more is due', async () => {
   down = new Set(['www.ebi.ac.uk', 'export.arxiv.org']);
-  const response = await post('topic', { topic: 'martini' });
+  const first = await post('topic', { topic: 'martini' });
+  assert.equal(isDue(first), true);
+  assert.deepEqual((await first.json()).papers, []);
+  const response = await post('topic', { topic: 'martini', wait: true });
   assert.equal(isDue(response), false);
   assert.deepEqual((await response.json()).papers.map((p) => p.venue), ['ChemRxiv']);
 });
@@ -167,9 +178,9 @@ test('the hot list survives one archive being down', async () => {
 
 test('with every archive down there is no answer, and nothing is kept', async () => {
   down = new Set(['www.ebi.ac.uk', 'export.arxiv.org', 'api.crossref.org']);
-  assert.equal((await post('topic', { topic: 'polymers' })).status, 502);
+  assert.equal((await post('topic', { topic: 'polymers', wait: true })).status, 502);
   down = new Set();
-  assert.equal((await post('topic', { topic: 'polymers' })).status, 200);
+  assert.equal((await post('topic', { topic: 'polymers', wait: true })).status, 200);
 });
 
 test('a figure is found on the arXiv page, and logos are passed over', async () => {

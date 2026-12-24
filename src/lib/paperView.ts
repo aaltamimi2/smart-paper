@@ -19,6 +19,20 @@ export function readArxivId(text: string): string | null {
   return text.match(ARXIV_INPUT)?.[1] ?? null;
 }
 
+/** An arXiv ID without its version. Other references are left as they are. */
+export const withoutVersion = (ref: string) => ref.replace(/(\d)v\d+$/, '$1');
+
+/**
+ * The paper in the library that an arXiv reference names. A reference with a version only names that version,
+ * or a paper whose version is not known.
+ */
+export function ownedCopy(papers: PaperDocument[], ref: string): PaperDocument | undefined {
+  const id = withoutVersion(ref);
+  const hasVersion = (r: string) => withoutVersion(r) !== r;
+  const same = papers.filter((p) => p.sourceType === 'arxiv' && withoutVersion(p.sourceRef) === id);
+  return same.find((p) => p.sourceRef === ref) ?? same.find((p) => !hasVersion(ref) || !hasVersion(p.sourceRef));
+}
+
 /** The page of the ChemRxiv paper in a pasted link or DOI, or null when it is something else. */
 export function readChemrxivLink(text: string): string | null {
   const doi = text.match(/10\.26434\/chemrxiv[-.\w]*\w/i)?.[0];
@@ -139,12 +153,12 @@ function rank(segment: PaperSegment): number {
 /** A Word document has no pages until Word lays it out, so its page numbers mean nothing. */
 export const hasPages = (paper: Pick<PaperDocument, 'sourceType' | 'sourceRef'>) => paper.sourceType === 'arxiv' || !/\.do[ct][xm]?$/i.test(paper.sourceRef);
 
-/** Papers whose title, authors or venue hold every word typed, or null when nothing was typed. */
+/** Papers whose title, authors, venue or tags hold every word typed, or null when nothing was typed. */
 export function searchPapers(papers: PaperDocument[], query: string): PaperDocument[] | null {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0 || readArxivId(query)) return null;
   return papers.filter((paper) => {
-    const text = `${paper.title} ${paper.authors} ${paper.venue}`.toLowerCase();
+    const text = `${paper.title} ${paper.authors} ${paper.venue} ${(paper.tags ?? []).join(' ')}`.toLowerCase();
     return words.every((word) => text.includes(word));
   });
 }

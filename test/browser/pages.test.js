@@ -1,0 +1,169 @@
+// The pages around a paper: Home, the library, a paper's own page, projects, and what they say when something goes wrong.
+
+import assert from 'node:assert/strict';
+import { browserTest, browserTests, makePdf, until } from './support/app.js';
+import { madeUpArxiv } from './support/archive.js';
+import { shortPaper } from './support/paper.js';
+
+const SIDEWAYS = { viewport: { width: 750, height: 340 } };
+/** An iPhone whose page also has the space beside the camera */
+const SIDEWAYS_WIDE = { viewport: { width: 844, height: 390 } };
+
+const boxOf = (page, selector) => page.locator(selector).first().boundingBox();
+const isInSight = (page, selector) =>
+  page.locator(selector).first().evaluate((el) => {
+    const { top, bottom, left, right } = el.getBoundingClientRect();
+    const middle = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+    return top >= 0 && bottom <= innerHeight && el.contains(middle);
+  });
+
+async function addFromLibraryPage(page, link) {
+  await page.getByRole('button', { name: /^add/i }).first().click();
+  await page.fill('#arxiv-url-input', link);
+  await page.getByRole('button', { name: 'Add from arXiv' }).click();
+}
+
+browserTests('The pages', () => {
+  browserTest('a paper that is in the library already opens, instead of a second copy', async (reader) => {
+    const id = await reader.addPaper(shortPaper, { sourceType: 'arxiv', sourceRef: '2501.10000v2' });
+    reader.services.outside = madeUpArxiv(await makePdf());
+    const page = await (await reader.device()).visit('library');
+    await page.waitForSelector('.paper-tile');
+    await addFromLibraryPage(page, 'https://arxiv.org/abs/2501.10000');
+    await page.waitForFunction((id) => location.hash === `#/paper/${id}`, id);
+    assert.equal((await reader.api('papers')).papers.length, 1);
+  });
+
+  for (const desktop of [false, true]) {
+    browserTest(`what went wrong while adding is in sight, on a ${desktop ? 'computer' : 'phone'}`, async (reader) => {
+      const pdf = await makePdf();
+      const arxiv = madeUpArxiv(pdf);
+      reader.services.outside = (url) => (/\/pdf\//.test(url) ? new Response('', { status: 404 }) : arxiv(url));
+      const page = await (await reader.device({ desktop })).visit();
+      await page.waitForSelector('.article h3');
+      await page.evaluate(() => window.scrollTo(0, 900));
+      await addFromLibraryPage(page, '2501.99999');
+      await page.waitForSelector('.notice-error');
+      assert.equal(await page.locator('.notice-error').innerText(), 'arXiv has no paper with this number.');
+      assert(await isInSight(page, '.notice-error button'), 'after adding');
+      await page.evaluate(() => window.scrollTo(0, 900));
+      assert(await isInSight(page, '.notice-error button'), 'after scrolling on');
+      await page.locator('.notice-error button').click();
+
+      await page.getByRole('button', { name: /^add/i }).first().click();
+      await page.setInputFiles('#paper-file-input', { name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a pdf') });
+      await page.waitForSelector('.notice-error');
+      assert.equal(await page.locator('.notice-error').innerText(), 'This file isn’t a PDF that can be opened.');
+    });
+  }
+
+  browserTest('an article with a figure stays in its column, however long its authors’ names are', async (reader) => {
+    const wide = `<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="300"><rect width="2400" height="300" fill="red"/></svg>`;
+    const papers = [1, 2, 3, 4].map((n) => ({
+      ref: `2502.0000${n}`, source: 'arxiv', title: `Wide figures, part ${n}`, authors: 'Alexandra Longsurname, Benedicta Longersurname, Christopher Longestsurname, D. Author', abstract: 'We draw wide figures.',
+      venue: 'arXiv', published: new Date().toISOString(), field: 'physics', citations: 0,
+    }));
+    // Three columns, with the figure above the text
+    const device = await reader.device({ desktop: true, context: { viewport: { width: 1440, height: 900 } } });
+    // The server's own list depends on what the tests before this one asked it for
+    await device.context.route('**/api/feed/hot', (route) => route.fulfill({ json: { papers, complete: true } }));
+    await device.context.route('**/api/feed/figure', (route) => route.fulfill({ json: { figure: 'https://arxiv.org/html/x1.svg' } }));
+    await device.context.route('https://arxiv.org/html/**', (route) => route.fulfill({ contentType: 'image/svg+xml', body: wide }));
+    const page = await device.visit();
+    await page.waitForFunction(() => [...document.querySelectorAll('.article-figure img')].some((img) => img.naturalWidth === 2400));
+    const over = await page.locator('.articles > li').evaluateAll((list) =>
+      list.filter((li) => li.firstElementChild.getBoundingClientRect().right > li.getBoundingClientRect().right + 1).length
+    );
+    assert.equal(over, 0);
+  });
+
+  browserTest('the link to a paper shows next to its button', async (reader) => {
+    const id = await reader.addPaper();
+    const page = await (await reader.device({ context: { permissions: ['clipboard-write', 'clipboard-read'] } })).visit(`paper/${id}`);
+    await page.waitForSelector('.paper-hero');
+    await page.evaluate(() => window.scrollTo(0, 500));
+    await page.locator('#share-paper-preview-btn').click();
+    await page.getByText('Link copied').waitFor();
+    assert(await isInSight(page, '.preview-share-note input'));
+    const link = await page.getByLabel('Link to this paper').inputValue();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), link);
+    await page.getByRole('button', { name: 'Dismiss' }).click();
+    assert.equal(await page.locator('.preview-share-note').count(), 0);
+  });
+
+  browserTest('nothing lies under the buttons of a paper’s page', async (reader) => {
+    const id = await reader.addPaper();
+    const page = await (await reader.device({ context: SIDEWAYS })).visit(`paper/${id}`);
+    await page.waitForSelector('.paper-hero');
+    const title = await boxOf(page, '.paper-hero h1');
+    assert(title.y + title.height < 340, 'the title is on the first screen');
+    for (let y = 60; y < 700; y += 80) {
+      await page.evaluate((y) => window.scrollTo(0, y), y);
+      const between = await page.evaluate(() => {
+        const bar = document.querySelector('.float-bar');
+        const { left, right, top, bottom } = bar.getBoundingClientRect();
+        return bar.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)) && getComputedStyle(bar).backgroundColor;
+      });
+      assert.equal(between, 'rgb(255, 255, 255)', `scrolled to ${y}`);
+    }
+  });
+
+  for (const [name, context] of [['', SIDEWAYS], [' with room for the camera', SIDEWAYS_WIDE]]) {
+    browserTest(`the player leaves most of a sideways phone free${name}`, async (reader) => {
+      const id = await reader.addPaper();
+      const screen = await (await reader.device({ context })).open(id);
+      await screen.play();
+      const { page } = screen;
+      await page.evaluate(() => (location.hash = '#/library'));
+      await page.waitForSelector('.mini-player');
+      await page.waitForTimeout(400);
+      const player = await boxOf(page, '.mini-player');
+      assert(player.y > context.viewport.height - 80, 'the player is at the bottom');
+      const tabs = await page.locator('.tabbar').boundingBox();
+      if (tabs) {
+        assert(tabs.y > context.viewport.height - 80, 'the tabs are at the bottom');
+        assert(tabs.x + tabs.width <= player.x, 'they are side by side');
+      }
+    });
+  }
+
+  browserTest('the end of a paper fits on a sideways phone', async (reader) => {
+    const id = await reader.addPaper(shortPaper);
+    await reader.api('reading-goals/' + new Date().getFullYear(), { method: 'PUT', body: { target: 12 } });
+    const screen = await (await reader.device({ context: SIDEWAYS, settings: { playbackRate: 10 } })).open(id);
+    await screen.play();
+    await screen.page.waitForSelector('.finish', { timeout: 60_000 });
+    await screen.page.waitForTimeout(400);
+    assert(await isInSight(screen.page, '.finish .btn-primary'), 'Done');
+    assert(await isInSight(screen.page, '.finish .text-btn'), 'I haven’t finished it yet');
+  });
+
+  browserTest('a table in an answer is a table', async (reader) => {
+    const id = await reader.addPaper();
+    reader.services.answers = 'The costs:\n\n| Layer | Cost |\n|---|---|\n| Attention | `n2` |\n| Recurrent | n |';
+    const project = `${reader.id}-costs`;
+    await reader.api('projects', { method: 'POST', body: { id: project, name: 'Costs' } });
+    await reader.api(`projects/${project}/papers/${id}`, { method: 'PUT' });
+    const page = await (await reader.device()).visit(`library/project/${project}`);
+    await page.locator('.project-tabs .tab-ask').click();
+    await page.locator('.ask-prompt').first().click();
+    await page.waitForSelector('.answer table');
+    assert.deepEqual(await page.locator('.answer td').allTextContents(), ['Attention', 'n2', 'Recurrent', 'n']);
+    assert.equal(await page.locator('.answer code').textContent(), 'n2');
+  });
+
+  browserTest('a topic that nothing matches says so while the slow archives are still answering', async (reader) => {
+    let answer;
+    const slow = new Promise((resolve) => (answer = resolve));
+    reader.services.outside = (url) => (url.startsWith('https://api.crossref.org/') ? slow.then(() => Response.json({})) : undefined);
+    const page = await (await reader.device()).visit();
+    await page.getByRole('button', { name: 'Following', exact: true }).click();
+    await page.fill('.topic-form input', 'zzqx wibble');
+    await page.getByRole('button', { name: 'Follow', exact: true }).click();
+    await page.getByText('Nothing so far').waitFor();
+    answer();
+    // Searches of arXiv take turns, three seconds apart
+    await page.getByText('Nothing new here').waitFor({ timeout: 60_000 });
+    await until(async () => (await page.getByText('Nothing so far').count()) === 0, 'the first message goes');
+  });
+});

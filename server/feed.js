@@ -23,6 +23,8 @@ const INCOMPLETE_FRESH_MS = 5 * 60_000;
 const KEPT_IN_MEMORY = 100;
 /** With no kept answer, what the quick archives give in this time is shown first */
 const FIRST_LOOK_MS = 2500;
+/** Few articles match a narrow topic, so the reader hears after this long that nothing has come so far */
+const TOPIC_FIRST_LOOK_MS = 5000;
 const HOT_DAYS = 60;
 const NEW_DAYS = 14;
 const TOPIC_DAYS = 90;
@@ -189,9 +191,9 @@ export function onTopic(articles, terms) {
 }
 
 /** ChemRxiv's list at Crossref takes 4 to 7 seconds, and the other archives about one, so a first look goes without it. */
-async function gatherFor(firstLook, chemrxiv, quickSearches) {
+async function gatherFor(firstLook, chemrxiv, quickSearches, limitMs) {
   if (!firstLook) return gather([searchChemrxiv(...chemrxiv), ...quickSearches()]);
-  return { papers: await gatherSoon(quickSearches(), FIRST_LOOK_MS), complete: false };
+  return { papers: await gatherSoon(quickSearches(), FIRST_LOOK_MS, limitMs), complete: false };
 }
 
 async function collectTopic(topic, firstLook) {
@@ -204,7 +206,7 @@ async function collectTopic(topic, firstLook) {
   const found = await gatherFor(firstLook, [{ ...options, words: terms.join(' '), sort: 'relevance' }, now], () => [
     journals(inEurope, { ...options, sort: 'FIRST_PDATE_D desc' }, now),
     searchArxiv(inArxiv, { ...options, sortBy: 'submittedDate' }, now),
-  ]);
+  ], TOPIC_FIRST_LOOK_MS);
   return { ...found, papers: onTopic(found.papers, terms), searchedAs: terms.join(' ') };
 }
 
@@ -290,7 +292,8 @@ function withEarlier(found, earlier, days) {
  * POST /api/feed/hot            answers { papers, complete }
  * POST /api/feed/topic { topic } answers { papers, complete, searchedAs }
  * Both answer at once with what is kept, or with a first look. When the header X-Feed-Due is on it, the
- * same request with { wait: true } answers with the newest articles from every archive.
+ * same request with { wait: true } answers with the newest articles from every archive. A first look at a
+ * topic can be empty.
  * POST /api/feed/figure { ref }  answers { figure } for an arXiv paper
  */
 export function registerFeedRoutes(app, ...guards) {
@@ -344,7 +347,7 @@ export function registerFeedRoutes(app, ...guards) {
       if (kept && !(due && wait)) return reply(kept.body, due);
       if (!wait) {
         const first = await feed.collect(true);
-        if (first.papers.length) return reply(JSON.stringify(first), true);
+        if (first.papers.length || feed.canBeEmpty) return reply(JSON.stringify(first), true);
       }
       return reply(await newest(store, key, feed, kept), false);
     } catch (err) {
@@ -360,7 +363,7 @@ export function registerFeedRoutes(app, ...guards) {
     const topic = readTopic(req.body);
     if (!topic) return res.status(400).json({ error: 'A topic is 2 to 60 letters, numbers and spaces.' });
     const collect = (firstLook) => collectTopic(topic, firstLook);
-    return send(req, res, `topic ${topic.toLowerCase()}`, { days: TOPIC_DAYS, freshMs: TOPIC_FRESH_MS, collect });
+    return send(req, res, `topic ${topic.toLowerCase()}`, { days: TOPIC_DAYS, freshMs: TOPIC_FRESH_MS, canBeEmpty: true, collect });
   });
 
   const figures = new Map();

@@ -142,6 +142,8 @@ export interface Feed {
   found: { key: Key; articles: Article[]; searchedAs?: string }[];
   /** Still on their way, with nothing to show yet */
   loading: Key[];
+  /** Nothing was found so far, and the slower archives have yet to answer */
+  searching: Key[];
   failed: Key[];
   retry: () => void;
 }
@@ -153,6 +155,7 @@ export interface Feed {
 export function useFeed(keys: Key[]): Feed {
   const [answers, setAnswers] = useState<Kept>(() => ({ ...readKept() }));
   const [failed, setFailed] = useState<Key[]>([]);
+  const [searching, setSearching] = useState<Key[]>([]);
   const [attempt, setAttempt] = useState(0);
   const wanted = keys.join('\n');
   const shown = useRef(answers);
@@ -161,6 +164,7 @@ export function useFeed(keys: Key[]): Feed {
   useEffect(() => {
     let current = true;
     setFailed([]);
+    setSearching([]);
     for (const key of wanted ? wanted.split('\n') : []) {
       const stored = readKept()[key];
       if (stored && !shown.current[key]) setAnswers((a) => ({ ...a, [key]: stored }));
@@ -173,8 +177,20 @@ export function useFeed(keys: Key[]): Feed {
       first.then(
         (answer) => {
           show(answer);
-          // Without the newest ones, the first ones stay on the page
-          newest.then((latest) => latest !== answer && show(latest), () => {});
+          const hasNone = current && answer.articles.length === 0;
+          if (hasNone) setSearching((s) => [...s, key]);
+          const done = () => current && setSearching((s) => s.filter((k) => k !== key));
+          newest.then(
+            (latest) => {
+              if (latest !== answer) show(latest);
+              done();
+            },
+            () => {
+              // Without the newest ones, the first ones stay on the page
+              if (current && hasNone) setFailed((f) => [...f, key]);
+              done();
+            }
+          );
         },
         () => current && !shown.current[key] && setFailed((f) => [...f, key])
       );
@@ -190,10 +206,11 @@ export function useFeed(keys: Key[]): Feed {
     return {
       found: list.flatMap((key) => (answers[key] ? [{ key, articles: answers[key].articles, searchedAs: answers[key].searchedAs }] : [])),
       loading: list.filter((key) => !answers[key] && !failed.includes(key)),
+      searching,
       failed,
       retry,
     };
-  }, [answers, failed, retry, wanted]);
+  }, [answers, failed, retry, searching, wanted]);
 }
 
 const figures = new Map<string, Promise<string | null>>();

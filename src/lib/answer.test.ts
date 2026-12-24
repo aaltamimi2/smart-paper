@@ -25,3 +25,14 @@ test('lists, bold words, headings and every way to write mathematics are read', 
     ],
   });
 });
+
+test('tables and code are read, and a bar in a formula or in code does not end a cell', () => {
+  const { blocks } = readAnswer('Costs:\n| Layer | Cost |\n|---|:-:|\n| `a|b` | $|x|$ [S1] |\n| Recurrent |\nThe end.', [source('S1')]);
+  assert.deepEqual(blocks.map((b) => b.kind), ['paragraph', 'table', 'paragraph']);
+  const table = blocks[1];
+  assert(table.kind === 'table');
+  assert.deepEqual(table.head, [[{ kind: 'text', text: 'Layer' }], [{ kind: 'text', text: 'Cost' }]]);
+  assert.deepEqual(table.rows[0][0], [{ kind: 'code', text: 'a|b' }]);
+  assert.deepEqual(table.rows[0][1].map((p) => p.kind), ['text', 'cite']);
+  assert.deepEqual(table.rows[1], [[{ kind: 'text', text: 'Recurrent' }], []]);
+});

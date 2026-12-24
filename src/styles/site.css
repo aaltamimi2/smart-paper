@@ -327,6 +327,18 @@
   color: var(--danger);
 }
 
+/* What went wrong is in sight also for a reader who has scrolled on */
+.page > .notice-error {
+  position: sticky;
+  /* Under the top bar, which phones don't have */
+  top: calc(80px + env(safe-area-inset-top));
+  z-index: 20;
+}
+
+.paper-page > .notice-error {
+  top: calc(72px + env(safe-area-inset-top));
+}
+
 /* Cards */
 .card {
   position: relative;
@@ -745,29 +757,21 @@
   background: var(--mark-figure);
 }
 
-/* Paper page */
+/* Paper page. The bar has the page's own colour, so that text passes behind the buttons and not between them. */
 .float-bar {
   position: sticky;
-  top: calc(12px + env(safe-area-inset-top));
+  top: 0;
   z-index: 30;
   display: flex;
   justify-content: space-between;
-  pointer-events: none;
-}
-
-.float-bar > * {
-  pointer-events: auto;
+  margin: -24px calc(-1 * var(--gutter)) -8px;
+  padding: calc(12px + env(safe-area-inset-top)) var(--gutter) 8px;
+  background: var(--bg-cinema);
 }
 
 .float-bar-end {
   display: flex;
   gap: 8px;
-}
-
-.float-bar .round-btn {
-  backdrop-filter: blur(18px) saturate(1.4);
-  -webkit-backdrop-filter: blur(18px) saturate(1.4);
-  box-shadow: var(--shadow-card);
 }
 
 .paper-hero {
@@ -1807,6 +1811,7 @@
 }
 
 .settings-form .field-hint {
+  margin-inline: 0;
   font-size: 0.9rem;
   color: var(--text-secondary);
 }
@@ -1818,6 +1823,10 @@
   border-radius: var(--radius-md);
   background: var(--bg-surface-2);
   font-size: 1rem;
+}
+
+.settings-form .chip-sage {
+  color: #1f6a44;
 }
 
 .field-pair {
@@ -1967,9 +1976,17 @@
     display: inline-flex;
   }
 
+  :root {
+    --gutter: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
+  }
+
   .page {
-    padding: calc(20px + env(safe-area-inset-top)) 16px calc(200px + env(safe-area-inset-bottom));
+    padding: calc(20px + env(safe-area-inset-top)) var(--gutter) calc(200px + env(safe-area-inset-bottom));
     gap: 18px;
+  }
+
+  .float-bar {
+    margin-top: calc(-20px - env(safe-area-inset-top));
   }
 
   .page-head {
@@ -1989,6 +2006,15 @@
 
   .search-row {
     flex: none;
+  }
+
+  .page:not(.paper-page) > .notice-error {
+    top: calc(12px + env(safe-area-inset-top));
+  }
+
+  .back-title h1 {
+    font-size: 1.6rem;
+    hyphens: auto;
   }
 
   .page > .pill-switch {
@@ -2079,9 +2105,9 @@
   }
 
   .strip {
-    margin: 0 -16px;
-    padding: 4px 16px 20px;
-    scroll-padding: 16px;
+    margin: 0 calc(-1 * var(--gutter));
+    padding: 4px var(--gutter) 20px;
+    scroll-padding: var(--gutter);
   }
 
   .strip-card {
@@ -2188,6 +2214,99 @@
   }
 }
 
+/* A phone held sideways is short: the tabs and the player share one low row */
+@media (max-width: 960px) and (max-height: 480px) {
+  .paper-hero {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: start;
+    gap: 24px;
+  }
+
+  .paper-hero > .cover {
+    height: 220px;
+  }
+
+  .paper-hero h1 {
+    font-size: 1.7rem;
+  }
+
+  .float-bar {
+    padding-block: calc(6px + env(safe-area-inset-top)) 6px;
+  }
+
+  .mini-player {
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    padding: 4px 8px;
+  }
+
+  .mini-player .cover {
+    width: 40px;
+    height: 40px;
+  }
+
+  .finish {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 20px;
+  }
+
+  .finish > :is(.finish-title, .finish-goal) {
+    grid-column: 1 / -1;
+  }
+
+  .finish > :is(p, .star-input) {
+    align-self: center;
+    justify-self: center;
+    margin: 0;
+  }
+
+  .sheet {
+    max-height: calc(100dvh - 12px);
+  }
+
+  .sheet:has(.finish) {
+    width: min(640px, calc(100% - 24px));
+  }
+
+  .sheet:has(.finish) .sheet-body {
+    gap: 8px;
+    padding: 10px 20px 14px;
+  }
+}
+
+@media (max-width: 760px) and (max-height: 480px) {
+  .page {
+    padding-bottom: calc(80px + env(safe-area-inset-bottom));
+  }
+
+  .tabbar {
+    left: var(--gutter);
+    right: auto;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    width: 300px;
+    padding: 3px;
+  }
+
+  .tabbar button {
+    gap: 0;
+    min-height: 44px;
+    font-size: 0.75rem;
+  }
+
+  .tabbar svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .mini-player.over-tabs {
+    left: calc(var(--gutter) + 308px);
+    right: var(--gutter);
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    width: auto;
+    transform: none;
+  }
+}
+
 @keyframes rise {
   from {
     transform: translateY(40%);
@@ -2238,16 +2357,34 @@
   gap: 8px;
 }
 
+/* Under the share button, wherever the page is scrolled to */
 .preview-share-note {
+  position: absolute;
+  top: 100%;
+  right: var(--gutter);
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-bottom: 16px;
-  padding: 12px 14px;
-  border-radius: 12px;
+  width: min(400px, calc(100% - 2 * var(--gutter)));
+  padding: 8px 14px 14px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
-  font-size: 0.84rem;
+  box-shadow: var(--shadow-float);
+  font-size: 0.9rem;
+}
+
+.share-note-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.share-note-head .round-btn {
+  margin-right: -8px;
+  border-color: transparent;
+  background: none;
 }
 
 
@@ -2600,6 +2737,8 @@
 
   .articles > li {
     display: grid;
+    /* As wide as its column, also when the authors' names on one line are longer */
+    grid-template-columns: minmax(0, 1fr);
     container-type: inline-size;
   }
 
@@ -3017,6 +3156,38 @@
 .answer ul,
 .answer ol {
   padding-left: 1.3em;
+}
+
+.answer code {
+  padding: 0.1em 0.35em;
+  border-radius: 6px;
+  background: var(--bg-surface-2);
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+}
+
+/* A wide table scrolls by itself */
+.answer-table {
+  margin: 0 0 0.9em;
+  overflow-x: auto;
+  overflow-wrap: normal;
+}
+
+.answer-table table {
+  border-collapse: collapse;
+  font-size: 0.94em;
+}
+
+.answer-table :is(th, td) {
+  min-width: 5em;
+  padding: 7px 18px 7px 0;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  vertical-align: top;
+}
+
+.answer-table th {
+  border-bottom-color: var(--border-strong);
 }
 
 .cite {

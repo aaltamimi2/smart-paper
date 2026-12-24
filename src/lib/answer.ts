@@ -1,8 +1,11 @@
 import type { ExchangeSource } from '../types/paper';
 
-/** A stretch of an answer: words (with `$math$`), bold words, or the sources that back what comes before */
-export type AnswerPart = { kind: 'text' | 'bold'; text: string } | { kind: 'cite'; sources: CitedSource[] };
-export type AnswerBlock = { kind: 'paragraph'; parts: AnswerPart[] } | { kind: 'list'; ordered: boolean; items: AnswerPart[][] };
+/** A stretch of an answer: words (with `$math$`), bold words, code, or the sources that back what comes before */
+export type AnswerPart = { kind: 'text' | 'bold' | 'code'; text: string } | { kind: 'cite'; sources: CitedSource[] };
+export type AnswerBlock =
+  | { kind: 'paragraph'; parts: AnswerPart[] }
+  | { kind: 'list'; ordered: boolean; items: AnswerPart[][] }
+  | { kind: 'table'; head: AnswerPart[][]; rows: AnswerPart[][][] };
 
 export interface CitedSource extends ExchangeSource {
   /** Counts from 1 in the order the answer cites them */
@@ -13,7 +16,23 @@ export interface CitedSource extends ExchangeSource {
 const evenMath = (text: string) =>
   text.replace(/\\\(\s*([\s\S]+?)\s*\\\)|\\\[\s*([\s\S]+?)\s*\\\]|\$\$\s*([\s\S]+?)\s*\$\$/g, (_, a, b, c) => `$${a ?? b ?? c}$`);
 
-const PIECES = /(\$(?!\s)(?:\\.|[^$\\\n])+?\$)|\*\*(.+?)\*\*|\s*\[(S\d+(?:\s*[,;]\s*S\d+)*)\]/g;
+const PIECES = /(\$(?!\s)(?:\\.|[^$\\\n])+?\$)|\*\*(.+?)\*\*|\s*\[(S\d+(?:\s*[,;]\s*S\d+)*)\]|`([^`\n]+)`/g;
+
+/** The line under a table's head: |---|:--:| */
+const TABLE_RULE = /^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$/;
+/** A cell runs up to the next bar that is not part of a formula or of code */
+const CELL = /((?:\$(?!\s)(?:\\.|[^$\\\n])+?\$|`[^`\n]*`|\\.|[^|])*)(?:\||$)/g;
+
+function cellsOf(row: string): string[] {
+  const inside = row.replace(/^\|/, '').replace(/(?<!\\)\|$/, '');
+  const cells: string[] = [];
+  for (const m of inside.matchAll(CELL)) {
+    // The last match is the empty one at the end of the line
+    if (m.index === inside.length && cells.length) break;
+    cells.push(m[1].replace(/\\\|/g, '|').trim());
+  }
+  return cells;
+}
 
 /** Splits a model's answer into what the page can show, with its sources numbered as they come. */
 export function readAnswer(answer: string, sources: ExchangeSource[] = []): { blocks: AnswerBlock[]; cited: CitedSource[] } {
@@ -41,6 +60,7 @@ export function readAnswer(answer: string, sources: ExchangeSource[] = []): { bl
       from = m.index + m[0].length;
       if (m[1]) add(m[1]);
       else if (m[2]) parts.push({ kind: 'bold', text: m[2] });
+      else if (m[4]) parts.push({ kind: 'code', text: m[4] });
       else {
         const found = m[3].split(/\s*[,;]\s*/).flatMap(cite);
         if (found.length) parts.push({ kind: 'cite', sources: found });
@@ -51,9 +71,23 @@ export function readAnswer(answer: string, sources: ExchangeSource[] = []): { bl
   };
 
   const blocks: AnswerBlock[] = [];
-  for (const raw of evenMath(answer).split('\n')) {
-    const line = raw.trim();
+  const lines = evenMath(answer)
+    .split('\n')
+    .map((l) => l.trim());
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     if (!line) continue;
+    if (line.includes('|') && lines[i + 1]?.includes('|') && TABLE_RULE.test(lines[i + 1])) {
+      const head = cellsOf(line).map(partsOf);
+      const rows: AnswerPart[][][] = [];
+      for (i += 2; lines[i]?.includes('|'); i++) {
+        const cells = cellsOf(lines[i]).map(partsOf);
+        rows.push(head.map((_, c) => cells[c] ?? []));
+      }
+      i--;
+      blocks.push({ kind: 'table', head, rows });
+      continue;
+    }
     const item = /^(?:[-*•]|(\d+)[.)])\s+(.*)$/.exec(line);
     if (item) {
       const ordered = item[1] !== undefined;

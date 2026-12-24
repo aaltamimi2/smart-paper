@@ -20,6 +20,7 @@ export function AnswerText({ answer, sources, onOpenSource }: AnswerTextProps) {
   const { blocks, cited } = useMemo(() => readAnswer(answer, sources), [answer, sources]);
   const show = (parts: AnswerPart[]) =>
     parts.map((part, i) => {
+      if (part.kind === 'code') return <code key={i}>{part.text}</code>;
       if (part.kind !== 'cite') {
         const Tag = part.kind === 'bold' ? 'strong' : 'span';
         return <Tag key={i} dangerouslySetInnerHTML={{ __html: textHtml(part.text) }} />;
@@ -42,6 +43,32 @@ export function AnswerText({ answer, sources, onOpenSource }: AnswerTextProps) {
     <div className="answer">
       {blocks.map((block, i) => {
         if (block.kind === 'paragraph') return <p key={i}>{show(block.parts)}</p>;
+        if (block.kind === 'table') {
+          return (
+            <div key={i} className="answer-table">
+              <table>
+                <thead>
+                  <tr>
+                    {block.head.map((cell, c) => (
+                      <th key={c} scope="col">
+                        {show(cell)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row, r) => (
+                    <tr key={r}>
+                      {row.map((cell, c) => (
+                        <td key={c}>{show(cell)}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        }
         const Tag = block.ordered ? 'ol' : 'ul';
         return (
           <Tag key={i}>

@@ -23,6 +23,26 @@ export function plainText(markup) {
     .trim();
 }
 
+/**
+ * Titles and abstracts from arXiv are written in TeX. Formulas stay as they are, since the page draws them,
+ * and the marks for dashes, quotes and degrees around them become the characters they stand for.
+ */
+export function plainTex(markup) {
+  return plainText(markup)
+    .split(/(\$[^$]+\$)/)
+    .map((part, i) => {
+      if (i % 2) return /^\$\s*(\d*)\s*\^\s*\{?\s*\\circ\s*\}?\s*\$$/.test(part) ? part.replace(/[^\d]/g, '') + '°' : part;
+      return part
+        .replace(/\s*\^\s*\{?\s*\\?circ\b(?:\s*\})?/g, '°')
+        .replace(/\\(?:emph|textbf|textit|textsc|texttt|text)\{([^{}]*)\}/g, '$1')
+        .replace(/\\([%&#_])/g, '$1')
+        .replace(/``|''/g, (m) => (m === '``' ? '“' : '”'))
+        .replace(/(?<=[^\s-])\s?---\s?(?=[^\s-])/g, '—')
+        .replace(/(?<=[\p{L}\p{N})])--(?=[\p{L}\p{N}(])/gu, '–');
+    })
+    .join('');
+}
+
 /** Cut between words, with a sign that there was more. */
 export function shorten(text, length = MAX_ABSTRACT) {
   return text.length <= length ? text : `${text.slice(0, length).replace(/\s+\S*$/, '')}…`;
@@ -116,15 +136,17 @@ export async function gather(searches) {
   };
 }
 
-/** The papers that have arrived after `ms`, or once the first ones arrive if that takes longer. */
-export function gatherSoon(searches, ms) {
+/** The papers that have arrived after `ms`, or once the first ones arrive if that takes longer, but not after `limitMs`. */
+export function gatherSoon(searches, ms, limitMs = Infinity) {
   return new Promise((resolve) => {
     const arrived = searches.map(() => []);
     let open = searches.length;
     let isLate = false;
+    let isOver = false;
     const check = () => {
-      if (open === 0 || (isLate && arrived.some((papers) => papers.length > 0))) {
+      if (open === 0 || isOver || (isLate && arrived.some((papers) => papers.length > 0))) {
         clearTimeout(timer);
+        clearTimeout(limit);
         resolve(mergeByRef(arrived.flat()));
       }
     };
@@ -132,6 +154,12 @@ export function gatherSoon(searches, ms) {
       isLate = true;
       check();
     }, ms);
+    const limit = Number.isFinite(limitMs)
+      ? setTimeout(() => {
+          isOver = true;
+          check();
+        }, limitMs)
+      : undefined;
     searches.forEach((search, i) =>
       search
         .then(
@@ -165,9 +193,9 @@ export function readArxivFeed(xml) {
     return {
       ref,
       source: 'arxiv',
-      title: field('title'),
+      title: plainTex(field('title')),
       authors: [...entry.matchAll(/<name>([\s\S]*?)<\/name>/g)].map((m) => plainText(m[1])).join(', '),
-      abstract: shorten(field('summary')),
+      abstract: shorten(plainTex(field('summary'))),
       publishedOn: field('published').slice(0, 10),
       venue: 'arXiv',
     };
@@ -198,9 +226,9 @@ export function readDailyPapers(list) {
     return {
       ref: paper.id,
       source: 'arxiv',
-      title: plainText(paper.title),
+      title: plainTex(paper.title),
       authors: (paper.authors ?? []).map((a) => plainText(a?.name)).filter(Boolean).join(', '),
-      abstract: shorten(plainText(paper.summary)),
+      abstract: shorten(plainTex(paper.summary)),
       publishedOn: String(paper.publishedAt ?? '').slice(0, 10),
       venue: 'arXiv',
       votes: Number(paper.upvotes) || 0,

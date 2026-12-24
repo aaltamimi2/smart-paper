@@ -129,7 +129,8 @@ export function SettingsModal({
               <p className="field-hint">
                 Generate a revocable link for your agents to open your full live account view
                 (Home, Following, Library, Shelves, Challenge, Queue, uploads, and Reader) without
-                entering an email login code. Rotate or revoke anytime.
+                entering an email login code. Anyone with this link can also add, change and delete
+                your papers, so treat it like a password. Rotate or revoke anytime.
               </p>
 
               {previewError && (
@@ -196,7 +197,7 @@ export function SettingsModal({
                       className="btn btn-sm"
                       disabled={previewBusy}
                       onClick={() => void handleRevoke()}
-                      title="Revoke read-only preview link"
+                      title="Stop this link from working"
                     >
                       <Trash2 size={14} />
                       <span>Revoke</span>
@@ -212,7 +213,7 @@ export function SettingsModal({
                   onClick={() => void handleCreateOrRotate(false)}
                 >
                   <Link2 size={15} />
-                  <span>{previewBusy ? 'Creating…' : 'Create read-only preview link'}</span>
+                  <span>{previewBusy ? 'Creating…' : 'Create library link'}</span>
                 </button>
               )}
             </div>
@@ -321,7 +322,7 @@ export function SettingsModal({
               setDraft({ ...draft, llmProvider: e.target.value as UserSettings['llmProvider'] })
             }
           >
-            <option value="openrouter">Muse Ember 1.1 through OpenRouter, recommended</option>
+            <option value="openrouter">Muse Ember 1.1, recommended</option>
             <option value="gemini">Gemini 3.8 Flash</option>
             <option value="openai">OpenAI GPT-6 Luna</option>
           </select>

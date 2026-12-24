@@ -145,6 +145,8 @@ function texOf(math: Node): string {
 
 const BACK_MATTER = /^(?:(?:\d+|[A-Z]|[IVX]+)\.?\s+)?(acknowled?ge?ments?|references|bibliography|literature cited|author contributions?|contributions(?: and acknowled\S+)?|competing interests?|(?:declaration of )?(?:competing|conflicts?) (?:of )?interests?|funding|(?:neurips |paper |reproducibility )*checklist|credit authorship.*|data availability.*|code availability.*)\s*[:.]?$/i;
 const INSTITUTION = /\b(?:Universit\S+|Institut\S*|Departments?|Laborator\S+|College|School of|Research (?:Center|Centre|Lab)|Inc\.?|Corporation)\b/i;
+/** Often on the author's own line, with several people of one institution as {ann, bob}@mit.edu */
+const EMAIL = /(?:\{[^{}@]*\}|[\w.+-]+)\s*@\s*[\w-]+(?:\.[\w-]+)+/g;
 const NUMBERED_FLOAT = /^\s*(Extended Data Fig(?:ure|\.)?|Supplementary (?:Figure|Fig\.|Table)|Figure|Fig\.?|Table|Tab\.?|Algorithm|Listing|Scheme|Chart)\s*~?\s*((?:[A-Z]\.?)?\d+(?:[.-]\d+)*[a-z]?|[IVXL]+|[A-Z])\b/i;
 const HEADING_LEVEL: Record<string, number> = { part: 1, chapter: 1, section: 1, appendix: 1, abstract: 1, bibliography: 1, subsection: 2, subsubsection: 3, paragraph: 4, subparagraph: 5 };
 const RUNIN = ['ltx_title_theorem', 'ltx_title_proof'];
@@ -531,7 +533,8 @@ class PageReader {
       lines.forEach((line, i) => {
         const text = PageReader.tidy(line.map((k) => this.inline(k, notes, [], FRONT)).join('')).replace(/[∗†‡*§¶]/g, '').replace(/^[\s,;&]+|[\s,;&]+$|^and\s+/g, '');
         if (i === 0) {
-          if (text && !/@/.test(text) && !(this.authors.length && INSTITUTION.test(text))) this.authors.push(text);
+          const name = text.replace(EMAIL, '').replace(/[\s,;]+$/, '');
+          if (name && !/@/.test(name) && !(this.authors.length && INSTITUTION.test(name))) this.authors.push(name);
         } else if (countWords(text) >= 12 && /^[A-Z].*\b(is|are|was|were|has|have)\b/.test(text)) {
           line.forEach((k) => leaves(k, (l) => this.roles.set(l, READ)));
           notes.push({ kind: 'footnote', page: 1, text });

@@ -115,7 +115,11 @@ export async function compilePdfIntoPaper(params: CompileParams): Promise<{ pape
 async function openPdf(bytes: ArrayBuffer, onPage?: (n: number, of: number) => void | Promise<void>): Promise<{ pdf: pdfjsLib.PDFDocumentProxy; pages: PdfPageText[] }> {
   // Letters are drawn as shapes. Otherwise PDF.js adds every font of the PDF to our own page, and each
   // time Safari lays out all the text of the open paper again, which takes it half a second.
-  const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(bytes), disableFontFace: true }).promise;
+  const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(bytes), disableFontFace: true }).promise.catch((err: Error) => {
+    if (err.name === 'PasswordException') throw new Error('This PDF is locked with a password. Add a copy that opens without one.');
+    if (err.name === 'InvalidPDFException') throw new Error('This file isn’t a PDF that can be opened.');
+    throw err;
+  });
   const pages: PdfPageText[] = [];
   for (let n = 1; n <= pdf.numPages; n++) {
     const page = await pdf.getPage(n);

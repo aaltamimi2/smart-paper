@@ -694,8 +694,9 @@ export function createWorkerHandler(options = {}) {
           const upstream = await fetch(`https://arxiv.org/pdf/${encodeURIComponent(arxivId)}.pdf`, {
             headers: { 'User-Agent': 'SmartPaperReader/1.0 (+https://github.com/aaltamimi2/smart-paper)' },
           });
+          if (upstream.status === 404) return json({ error: 'arXiv has no paper with this number.' }, 404);
           if (!upstream.ok) {
-            return json({ error: `Could not fetch arXiv PDF (${upstream.status}).` }, 502);
+            return json({ error: `arXiv could not send this paper (${upstream.status}). Try again in a moment.` }, 502);
           }
           const contentType = upstream.headers.get('content-type') || '';
           if (!contentType.includes('pdf') && !contentType.includes('octet-stream')) {
