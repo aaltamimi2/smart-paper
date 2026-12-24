@@ -349,23 +349,46 @@ export async function loadPaperAssets(
   return assets || {};
 }
 
-export async function loadPaperAudioMap(
-  _ownerId: string,
-  paperId: string,
-  voiceId: string
-): Promise<Record<string, PaperAudioRecord>> {
-  const { audio } = await apiJson<{ audio: Record<string, PaperAudioRecord> }>(
+export const audioCacheKey = (paperId: string, segmentId: string, voiceId: string) =>
+  `${paperId}__${segmentId}__${voiceId}`;
+
+type SavedAudio = Record<string, PaperAudioRecord>;
+const savedAudio = new Map<string, Promise<SavedAudio>>();
+
+/**
+ * What the library has of a paper's studio audio, by passage: lengths and word times, but not the
+ * sound. `withSound` gets that for one passage. Asked once, or again with `refresh`.
+ */
+export function loadSavedAudio(paperId: string, voiceId: string, refresh = false): Promise<SavedAudio> {
+  const key = `${paperId}|${voiceId}`;
+  const known = savedAudio.get(key);
+  if (known && !refresh) return known;
+  const list = apiJson<{ audio: SavedAudio }>(
     `/api/papers/${encodeURIComponent(paperId)}/audio?voiceId=${encodeURIComponent(voiceId)}`
+  ).then(({ audio }) => audio || {});
+  savedAudio.set(key, list);
+  list.catch(() => savedAudio.delete(key));
+  return list;
+}
+
+/** Resolves to null when the library no longer has the sound. */
+export async function withSound(record: PaperAudioRecord): Promise<PaperAudioRecord | null> {
+  if (record.audioBase64) return record;
+  const key = audioCacheKey(record.paperId, record.segmentId, record.voiceId);
+  const kept = await getCachedAudioLocal(key);
+  if (kept?.audioBase64) return kept;
+  const resp = await fetch(
+    `/api/papers/${encodeURIComponent(record.paperId)}/audio/${encodeURIComponent(record.id ?? '')}`,
+    { credentials: 'same-origin', cache: 'no-store' }
   );
-  return audio || {};
+  if (resp.status === 404) return null;
+  if (!resp.ok) throw new Error(`Saved audio could not be loaded (${resp.status}).`);
+  const complete = { ...record, audioBase64: (await resp.json()).audioBase64 as string };
+  await setCachedAudioLocal(key, complete);
+  return complete;
 }
 
 export async function savePaperAudioChunk(record: PaperAudioRecord): Promise<void> {
-  const safeId = `${record.paperId}__${record.segmentId}__${record.voiceId}__${record.modelId}`.replace(
-    /[^a-zA-Z0-9_-]/g,
-    '_'
-  );
-  await setCachedAudioLocal(safeId, record);
   const { id: _id, ...payload } = withoutUndefined(record);
   await apiJson(`/api/papers/${encodeURIComponent(record.paperId)}/audio`, {
     method: 'PUT',

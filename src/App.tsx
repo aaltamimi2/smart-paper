@@ -9,9 +9,10 @@ import {
   type User,
 } from './lib/firebase';
 import {
+  audioCacheKey,
   deletePaperCascade,
   getCachedAudioLocal,
-  loadPaperAudioMap,
+  loadSavedAudio,
   PicturesUnsavedError,
   saveCompiledPaper,
   saveHeldPictures,
@@ -21,6 +22,7 @@ import {
   subscribeReadingGoals,
   subscribeUserPapers,
   updatePaperReading,
+  withSound,
 } from './lib/paperStore';
 import { arrived, dequeue, enqueue, rearrange, refEntry, refOf, resumeIndex } from './lib/queue';
 import { forgetFeed } from './lib/feed/useFeed';
@@ -136,9 +138,6 @@ function describeSaveFailure(err: unknown): string {
   }
   return 'This paper is open, but it could not be saved to your library. You can keep listening; import it again later to find it on your other devices.';
 }
-
-const audioCacheKey = (paperId: string, segmentId: string, voiceId: string) =>
-  `${paperId}__${segmentId}__${voiceId}`;
 
 /** An arXiv ID without its version. Other references are left as they are. */
 const withoutVersion = (ref: string) => ref.replace(/(\d)v\d+$/, '$1');
@@ -361,8 +360,9 @@ export function App() {
       setActiveAudioMap({});
       if (paper.isSample || !auth.currentUser) return;
       try {
-        const audioMap = await loadPaperAudioMap(auth.currentUser.uid, paper.id, settings.elevenLabsVoiceId);
-        if (openRequest.current === paper.id) setActiveAudioMap(audioMap);
+        const saved = await loadSavedAudio(paper.id, settings.elevenLabsVoiceId, true);
+        // Passages played in the meantime already have their sound
+        if (openRequest.current === paper.id) setActiveAudioMap((played) => ({ ...saved, ...played }));
       } catch (err) {
         // Passages without stored audio are made again when they are played
         console.warn('Stored audio could not be loaded', err);
@@ -657,7 +657,7 @@ export function App() {
     [changeQueue, importRequested]
   );
 
-  // Recorded audio for one passage: the sample's own files, this browser's cache, or ElevenLabs
+  // Recorded audio for one passage: the sample's own files, this browser's cache, the library, or ElevenLabs
   const loadPassageAudio = useCallback(
     async (paper: PaperDocument, segmentIndex: number): Promise<PaperAudioRecord> => {
       const seg = paper.segments[segmentIndex];
@@ -670,6 +670,15 @@ export function App() {
       const key = audioCacheKey(paper.id, seg.id, settings.elevenLabsVoiceId);
       const localCached = await getCachedAudioLocal(key);
       if (localCached?.audioBase64) return localCached;
+
+      try {
+        const saved = (await loadSavedAudio(paper.id, settings.elevenLabsVoiceId))[seg.id];
+        const complete = saved && (await withSound(saved));
+        if (complete) return complete;
+      } catch {
+        // Making it again would cost credit, so wait for the library instead
+        throw new AudioUnavailableError('No connection to your saved audio.', true);
+      }
 
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (settings.elevenLabsApiKey) headers['x-elevenlabs-key'] = settings.elevenLabsApiKey;
@@ -836,13 +845,9 @@ export function App() {
     let done = false;
     let cancelled = false;
     const prepare = async (paper: PaperDocument) => {
-      const saved = await loadPaperAudioMap(paper.ownerId, paper.id, settings.elevenLabsVoiceId);
       let ready = 0;
       for (let i = nextStart; i < paper.segments.length && ready < PREPARE_LENGTH_MS && !cancelled; i++) {
-        const seg = paper.segments[i];
-        const record = saved[seg.id];
-        if (record) await setCachedAudioLocal(audioCacheKey(paper.id, seg.id, record.voiceId), record);
-        ready += (record ?? (await loadPassageAudio(paper, i))).durationMs;
+        ready += (await loadPassageAudio(paper, i)).durationMs;
       }
     };
     const check = () => {
@@ -859,7 +864,7 @@ export function App() {
       cancelled = true;
       unsubscribe();
     };
-  }, [hasStudioVoice, loadPassageAudio, nextPaper?.id, nextStart, player, settings.elevenLabsVoiceId]);
+  }, [hasStudioVoice, loadPassageAudio, nextPaper?.id, nextStart, player]);
 
   const handleAskQuestion = useCallback(
     async (questionText: string): Promise<string> => {
