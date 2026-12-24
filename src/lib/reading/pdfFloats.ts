@@ -69,7 +69,7 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
   };
 
   const drawings = findDrawings(page, lines, isBoundary);
-  const claimed = assignDrawings(floats, drawings, lines, isBoundary, earlier || []);
+  const claimed = assignDrawings(floats, drawings, lines, columns, isBoundary, earlier || []);
 
   for (const f of floats) {
     const own = claimed.get(f) || [];
@@ -371,8 +371,25 @@ function withDrawnLabels(art: Rect, page: PdfPageText, lines: Line[], isBoundary
   return grown;
 }
 
+/** The drawing next to a narrow caption, with all of its panels */
+function panelsBeside(f: Float, cap: Rect, isIndented: boolean, drawings: Rect[], lines: Line[], isBoundary: (l: Line) => boolean): Rect[] {
+  if (!isIndented && cap.y1 - cap.y0 <= (cap.x1 - cap.x0) * 0.4) return [];
+  const isClear = (a: Rect) => !lines.some((l) => !f.caption.includes(l) && isBoundary(l) && l.y > Math.min(cap.y0, a.y0) && l.y < Math.max(cap.y1, a.y1) && l.x0 < Math.max(cap.x0, a.x1) && l.x1 > Math.min(cap.x1, a.x0));
+  for (const side of [drawings.filter((d) => d.x1 < cap.x0 + 2), drawings.filter((d) => d.x0 > cap.x1 - 2)]) {
+    const own = side.filter((d) => Math.min(cap.y1, d.y1) - Math.max(cap.y0, d.y0) > Math.min(cap.y1 - cap.y0, d.y1 - d.y0) * 0.8);
+    if (!own.length) continue;
+    for (const d of side) {
+      const art = own.reduce(union);
+      if (!own.includes(d) && Math.max(d.y0 - art.y1, art.y0 - d.y1) < 30 && Math.max(d.x0 - art.x1, art.x0 - d.x1) < 40 && isClear(union(art, d))) own.push(d);
+    }
+    const art = own.reduce(union);
+    if (Math.max(art.x0 - cap.x1, cap.x0 - art.x1) < 36 && Math.min(cap.y1, art.y1) - Math.max(cap.y0, art.y0) > Math.min(cap.y1 - cap.y0, art.y1 - art.y0) * 0.8 && isClear(art)) return own;
+  }
+  return [];
+}
+
 /** Matches captions with drawings: nearest first, with nothing readable in between. */
-function assignDrawings(floats: Float[], drawings: Rect[], lines: Line[], isBoundary: (l: Line) => boolean, earlier: Float[]): Map<Float, Rect[]> {
+function assignDrawings(floats: Float[], drawings: Rect[], lines: Line[], columns: Column[], isBoundary: (l: Line) => boolean, earlier: Float[]): Map<Float, Rect[]> {
   const result = new Map<Float, Rect[]>();
   // A page of a manuscript that holds one figure and its number
   if (floats.length === 1 && floats[0].kind === 'figure' && drawings.length && !lines.some((l) => l.words > 3 && !floats[0].caption.includes(l) && l.role !== 'header')) return result.set(floats[0], drawings);
@@ -382,10 +399,12 @@ function assignDrawings(floats: Float[], drawings: Rect[], lines: Line[], isBoun
   // Some journals set a narrow caption beside its figure
   for (const f of floats.filter((q) => q.kind === 'figure')) {
     const cap = extent(f.caption);
-    const beside = drawings.filter((d) => Math.min(cap.y1, d.y1) - Math.max(cap.y0, d.y0) > Math.min(cap.y1 - cap.y0, d.y1 - d.y0) * 0.8 && Math.abs(cap.x0 < d.x0 ? d.x0 - cap.x1 : cap.x0 - d.x1) < 36 && cap.y1 - cap.y0 > (cap.x1 - cap.x0) * 0.4
-      && !lines.some((l) => !f.caption.includes(l) && isBoundary(l) && l.y > cap.y0 && l.y < cap.y1 && l.x0 < Math.max(cap.x0, d.x0) && l.x1 > Math.min(cap.x1, d.x1)));
-    if (beside.length !== 1 || used.has(beside[0])) continue;
-    used.add(beside[0]);
+    // A few lines can be wider than they are high, but they leave a part of their column to the figure
+    const column = columns[f.col];
+    const isIndented = f.col !== 0 && f.caption.length > 1 && Math.max(cap.x0 - column.x0, column.x1 - cap.x1) > (column.x1 - column.x0) * 0.2;
+    const beside = panelsBeside(f, cap, isIndented, drawings.filter((d) => !used.has(d)), lines, isBoundary);
+    if (!beside.length) continue;
+    beside.forEach((d) => used.add(d));
     f.beside = true;
     result.set(f, beside);
   }
