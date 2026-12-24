@@ -3002,8 +3002,32 @@
 }
 
 .asked-row summary {
+  position: relative;
+  padding-right: 32px;
   cursor: pointer;
   font-weight: 600;
+  list-style: none;
+}
+
+.asked-row summary::-webkit-details-marker {
+  display: none;
+}
+
+.asked-row summary::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border: solid var(--text-muted);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.asked-row[open] summary::after {
+  top: 10px;
+  transform: rotate(-135deg);
 }
 
 .asked-row summary .quiet {
