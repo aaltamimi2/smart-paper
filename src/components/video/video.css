@@ -95,14 +95,7 @@
   --vd-edge: initial;
   --vd-row: initial;
   --vd-live: initial;
-  --float-top: initial;
-  --float-bottom: initial;
-  --beside-top: initial;
-  --beside-bottom: initial;
-  --transport-top: initial;
   --transport-height: initial;
-  --page-top: initial;
-  --page-bottom: initial;
   /* It is handed down too */
   touch-action: pan-x pan-y;
   max-width: none;
