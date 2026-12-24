@@ -77,7 +77,9 @@ function showPlace(box: HTMLElement, { block, offset }: PagePlace): boolean {
   const el = box.querySelector<HTMLElement>(`[data-block="${CSS.escape(block)}"]`);
   if (!el) return false;
   const rect = el.getBoundingClientRect();
-  box.scrollTo({ top: box.scrollTop + rect.top + offset * rect.height - box.getBoundingClientRect().top - BAR, behavior: 'auto' });
+  const by = rect.top + offset * rect.height - box.getBoundingClientRect().top - BAR;
+  // Setting the position, even to what it is, stops a page that is still gliding from a flick
+  if (Math.abs(by) >= 1) box.scrollTo({ top: box.scrollTop + by, behavior: 'auto' });
   return true;
 }
 
@@ -234,10 +236,12 @@ export function useFollowScroll(
     const onScroll = () => {
       if (following.current) return;
       updateAway();
+      // Read at every step: where the page was a moment ago is far from here in a fast scroll, and a
+      // block that changes its height just then would take the page back there
+      if (!isRestored.current) held.current = readPlace(box);
       reading ||= window.setTimeout(() => {
         reading = 0;
         if (following.current || isRestored.current) return;
-        held.current = readPlace(box);
         player.lookAt(held.current);
       }, 100);
       // A small nudge that leaves the voice on screen isn't leaving

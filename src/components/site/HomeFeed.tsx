@@ -68,13 +68,14 @@ function Following({ library, followed, onAdd }: { library: PaperDocument[]; fol
   const chosen = only && topics.includes(only) ? only : null;
 
   const keys = useMemo(() => (topics.length ? topics.map((t) => `topic ${t}`) : NO_KEYS), [topics]);
-  const { found, loading, failed, retry } = useFeed(keys);
+  const { found, loading, searching, failed, retry } = useFeed(keys);
   const articles = useMemo(
     () => mergeTopics(found.map((f) => ({ topic: f.key.slice('topic '.length), articles: f.articles })), library),
     [found, library]
   );
   const shown = chosen ? articles.filter((a) => a.topics.includes(chosen)) : articles;
   const isLoading = chosen ? loading.includes(`topic ${chosen}`) : loading.length > 0;
+  const isSearching = chosen ? searching.includes(`topic ${chosen}`) : searching.length > 0;
   const hasFailed = chosen ? failed.includes(`topic ${chosen}`) : failed.length > 0;
   const searchedAs = found.find((f) => f.key === `topic ${chosen}`)?.searchedAs;
 
@@ -133,7 +134,12 @@ function Following({ library, followed, onAdd }: { library: PaperDocument[]; fol
       )}
       {isLoading && shown.length === 0 && <Waiting />}
       {hasFailed && <LoadFailed onRetry={retry} />}
-      {!isLoading && !hasFailed && shown.length === 0 && (
+      {!isLoading && !hasFailed && isSearching && shown.length === 0 && (
+        <p className="quiet feed-status" role="status">
+          <Loader2 size={18} className="spin" /> Nothing so far. The slower archives are still answering.
+        </p>
+      )}
+      {!isLoading && !hasFailed && !isSearching && shown.length === 0 && (
         <p className="empty-line quiet">Nothing new here in the last three months. Fewer or broader words find more.</p>
       )}
       {shown.length > 0 && <ArticleList key={chosen ?? ''} articles={shown} onAdd={onAdd} />}

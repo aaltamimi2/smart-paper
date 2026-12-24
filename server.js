@@ -171,8 +171,9 @@ app.post('/api/fetch-arxiv', apiComputeLimiter, async (req, res) => {
     const response = await fetch(pdfUrl, {
       headers: { 'User-Agent': 'SmartPaperReader/1.0 (+https://github.com/aaltamimi2/smart-paper)' },
     });
+    if (response.status === 404) return res.status(404).json({ error: 'arXiv has no paper with this number.' });
     if (!response.ok) {
-      return res.status(502).json({ error: `Could not fetch arXiv PDF (${response.status}).` });
+      return res.status(502).json({ error: `arXiv could not send this paper (${response.status}). Try again in a moment.` });
     }
     const contentType = response.headers.get('content-type') || '';
     if (!contentType.includes('pdf') && !contentType.includes('octet-stream')) {

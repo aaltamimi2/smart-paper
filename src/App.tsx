@@ -39,7 +39,7 @@ import {
   fetchPreviewPapers,
   getActivePreviewToken,
 } from './lib/previewClient';
-import { paperProgress } from './lib/paperView';
+import { ownedCopy, paperProgress, readArxivId, withoutVersion } from './lib/paperView';
 import { go, goBack, useRoute } from './lib/route';
 import { NoFileError } from './lib/oldTables';
 import { useOldTables } from './lib/useOldTables';
@@ -170,9 +170,6 @@ function describeSaveFailure(err: unknown): string {
   return 'This paper is open, but it could not be saved to your library. You can keep listening; import it again later to find it on your other devices.';
 }
 
-/** An arXiv ID without its version. Other references are left as they are. */
-const withoutVersion = (ref: string) => ref.replace(/(\d)v\d+$/, '$1');
-
 /** The next paper's opening is prepared when this much of the current one is left. */
 const PREPARE_NEXT_MS = 4 * 60_000;
 const PREPARE_LENGTH_MS = 60_000;
@@ -188,6 +185,12 @@ const OTHER_CALL_VOICE = 'JBFqnCBsd6RMkjVDRZzb';
 const LATER_PARTS_MS = 1500;
 
 const START_OF_PAPER: ReadingPosition = { segmentIndex: 0, word: 0, at: 0 };
+
+/** Home shows how far a new paper is, at its top */
+function goToProgress(): void {
+  go({ screen: 'home' });
+  window.scrollTo(0, 0);
+}
 
 export function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -555,6 +558,14 @@ export function App() {
             })
           : await compilePaper(signedUser, { pdfBytes: bytes, filename, sourceType, sourceRef }, setCompileProgress);
 
+        // A file from arXiv says which paper it is, and a second copy would have its own reading spot and notes
+        const owned = paper.sourceType === 'arxiv' ? ownedCopy(papersRef.current, paper.sourceRef) : undefined;
+        if (owned) {
+          setCompileProgress({ stage: 'idle', label: '', detail: '', percent: 0 });
+          go({ screen: 'paper', paperId: owned.id });
+          return;
+        }
+
         setCompileProgress({
           stage: 'done',
           label: 'Paper ready',
@@ -603,6 +614,14 @@ export function App() {
       const signedUser = await ensureSignedInUser();
       if (!signedUser) return;
       try {
+        const forQueue = downloads.current.get(withoutVersion(readArxivId(input) ?? input));
+        if (forQueue) {
+          setCompileProgress({ stage: 'reading', label: 'Adding this paper', detail: 'It is on its way to your queue already.', percent: 30 });
+          const { id } = await forQueue;
+          setCompileProgress({ stage: 'idle', label: '', detail: '', percent: 0 });
+          go({ screen: 'paper', paperId: id });
+          return;
+        }
         setCompileProgress({
           stage: 'reading',
           label: 'Downloading arXiv PDF',
@@ -1230,14 +1249,19 @@ export function App() {
 
   const importArxiv = useCallback(
     (input: string) => {
-      go({ screen: 'home' });
+      const owned = ownedCopy(papersRef.current, readArxivId(input) ?? input);
+      if (owned) {
+        go({ screen: 'paper', paperId: owned.id });
+        return;
+      }
+      goToProgress();
       void handleSubmitArxiv(input);
     },
     [handleSubmitArxiv]
   );
   const uploadFile = useCallback(
     (file: File) => {
-      go({ screen: 'home' });
+      goToProgress();
       void handleUploadFile(file);
     },
     [handleUploadFile]

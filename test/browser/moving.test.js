@@ -187,4 +187,25 @@ browserTests('Moving around', () => {
       await until(() => reader.savedSpot(first).spot?.segmentIndex === LAST, 'the first paper keeps its own spot');
     });
   }
+
+  browserTest('a fast scroll never goes back when a line above changes its height', async (reader) => {
+    const paper = await reader.addPaper();
+    const { page } = await (await reader.device()).open(paper);
+    const steps = await page.evaluate(async () => {
+      const box = document.querySelector('.rd-scroll');
+      const first = document.querySelector('[data-block]');
+      const steps = [];
+      for (let i = 0; i < 60; i++) {
+        box.dispatchEvent(new Event('touchmove'));
+        box.scrollTop += 90;
+        // As equations and pictures do when they come near
+        if (i % 7 === 6) first.style.paddingBottom = `${i}px`;
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        steps.push(Math.round(box.scrollTop));
+      }
+      return steps;
+    });
+    const back = steps.filter((at, i) => i > 0 && at < steps[i - 1]);
+    assert.deepEqual(back, [], `it went ${steps.join(' ')}`);
+  });
 });

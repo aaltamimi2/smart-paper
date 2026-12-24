@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bookmark, Check, ChevronLeft, ExternalLink, Share2, Trash2 } from 'lucide-react';
+import { Bookmark, Check, ChevronLeft, ExternalLink, Share2, Trash2, X } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
 import { auth } from '../../lib/firebase';
 import { pickCover } from '../../lib/covers';
@@ -79,7 +79,7 @@ function PaperOverview({
   const own = usePaperPictures(pictures ? null : paper, { userId, previewToken: previewToken ?? null });
   const assets = (pictures ?? own).pictures;
   const [fullAbstract, setFullAbstract] = useState(false);
-  const [shareState, setShareState] = useState<'idle' | 'working' | 'copied' | 'error'>('idle');
+  const [shareState, setShareState] = useState<'idle' | 'working' | 'copied' | 'made' | 'error'>('idle');
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const counts = countKinds(paper);
   const equations = useMemo(() => paper.segments.filter((s) => s.type === 'equation' && s.latex), [paper]);
@@ -113,16 +113,11 @@ function PaperOverview({
       const idToken = await auth.currentUser.getIdToken();
       const link = await createOrRotatePreviewLink(idToken, { scope: 'paper', paperId: paper.id });
       setShareUrl(link.readUrl);
-      try {
-        await navigator.clipboard.writeText(link.readUrl);
-      } catch {
-        // Fallback shown inline below
-      }
-      setShareState('copied');
-      setTimeout(() => setShareState('idle'), 3500);
+      // Without permission to copy, the link is shown for the reader to copy
+      const copy = async () => navigator.clipboard.writeText(link.readUrl);
+      setShareState(await copy().then(() => 'copied' as const, () => 'made' as const));
     } catch {
       setShareState('error');
-      setTimeout(() => setShareState('idle'), 3500);
     }
   };
 
@@ -162,23 +157,34 @@ function PaperOverview({
             </button>
           )}
         </span>
+        {shareState !== 'idle' && shareState !== 'working' && (
+          <div className="preview-share-note" role="status">
+            <span className="share-note-head">
+              <strong>
+                {{ copied: 'Link copied', made: 'Copy this link', error: 'The link could not be made. Try again.' }[shareState]}
+              </strong>
+              <button type="button" className="round-btn" onClick={() => setShareState('idle')} aria-label="Dismiss">
+                <X size={18} />
+              </button>
+            </span>
+            {shareUrl && shareState !== 'error' && (
+              <>
+                <input
+                  type="text"
+                  readOnly
+                  className="text-input preview-url-input"
+                  aria-label="Link to this paper"
+                  value={shareUrl}
+                  onFocus={(e) => e.currentTarget.select()}
+                />
+                <span className="quiet">Anyone with it can read this paper, but not change it.</span>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {errorMessage && <ErrorNote message={errorMessage} onDismiss={onDismissError} />}
-      {shareUrl && (
-        <div className="preview-share-note" role="status">
-          <span>
-            {shareState === 'copied' ? 'Read-only preview link copied:' : 'Read-only preview link:'}
-          </span>
-          <input
-            type="text"
-            readOnly
-            className="text-input preview-url-input"
-            value={shareUrl}
-            onFocus={(e) => e.currentTarget.select()}
-          />
-        </div>
-      )}
 
       <div className="paper-hero">
         <CoverImage paper={paper} cover={pickCover(paper, assets)} />

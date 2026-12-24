@@ -44,8 +44,8 @@
   --font-serif: 'Newsreader Variable', Georgia, 'Times New Roman', serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, monospace;
 
-  /* The space at the sides of every page, in line with the top bar */
-  --gutter: clamp(32px, 2.6vw, 64px);
+  /* The space at the sides of every page, in line with the top bar. Sideways, a phone's camera needs some of it. */
+  --gutter: max(clamp(32px, 2.6vw, 64px), env(safe-area-inset-left), env(safe-area-inset-right));
 
   /* Shape */
   --radius-sm: 12px;
