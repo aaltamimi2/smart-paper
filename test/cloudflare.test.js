@@ -791,6 +791,16 @@ test('projects gather papers with their notes and questions, and answers across 
   assert.deepEqual([note.quote, note.note, note.place], ['lipid bilayers', 'DPPC?', place]);
   assert.equal((await mine('/api/papers/p1/notes/n2', 'PUT', { quote: ' ', note: '' })).status, 400);
 
+  // A note keeps how it was made, also when its words are changed later, and nothing it shouldn't have
+  const spoken = { via: 'call', by: 'ai', callId: 'call-1', said: 'uh, check that', sources: [{ title: 'Souza 2021' }] };
+  const heard = await mine('/api/papers/p1/notes/n3', 'PUT', { quote: 'q', note: 'Checked.', place, ...spoken, ownerId: 'x' });
+  const { id, paperId, createdAt, updatedAt, ...kept } = heard.note;
+  assert.deepEqual(kept, { quote: 'q', note: 'Checked.', place, ...spoken });
+  const reworded = await mine('/api/papers/p1/notes/n3', 'PUT', { quote: 'q', note: 'Checked twice.', place });
+  assert.deepEqual([reworded.note.note, reworded.note.via, reworded.note.sources], ['Checked twice.', 'call', spoken.sources]);
+  assert.ok(!('via' in note));
+  await mine('/api/papers/p1/notes/n3', 'DELETE');
+
   // No key, no question
   assert.equal((await mine('/api/projects/proj/ask', 'POST', { question: 'Which force field?' })).status, 400);
 

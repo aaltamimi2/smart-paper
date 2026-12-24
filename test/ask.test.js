@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseModel, layOutSources, passagesOf, searchWords } from '../cloudflare/ask.js';
+import { chooseModel, layOutSources, notesForModel, passagesOf, searchWords } from '../cloudflare/ask.js';
 
 const prose = (chapterTitle, displayText) => ({ type: 'prose', chapterTitle, displayText });
 
@@ -56,4 +56,25 @@ test('of a project too long to send, what fits the question goes along, and some
   assert.match(text, /The dielectric constant is 80/);
   assert.ok(sources.some((s) => s.paperId === 'b' && s.label === 'Conclusions'));
   assert.equal(new Set(sources.map((s) => s.key)).size, sources.length);
+});
+
+test('the model gets the notes in the order of the paper, and knows who made them and how', () => {
+  const at = (i) => ({ from: [i, 0], to: [i, 4] });
+  const text = notesForModel(
+    [
+      { quote: 'late', note: 'typed', place: at(9) },
+      { quote: 'early', note: 'spoken', place: at(1), via: 'voice' },
+      { quote: 'open', note: 'found', place: at(4), via: 'call', by: 'ai' },
+      { quote: 'marked', note: '', place: at(2) },
+      { quote: 'a table', note: 'why?', place: { block: 'table_1' } },
+    ],
+    4
+  );
+  assert.deepEqual(text.split('\n'), [
+    '- highlighted "early" and said "spoken"',
+    '- highlighted "marked"',
+    '- (on the passage they are at) the AI noted "found" on "open"',
+    '- highlighted "late" and wrote "typed"',
+    '- highlighted "a table" and wrote "why?"',
+  ]);
 });
