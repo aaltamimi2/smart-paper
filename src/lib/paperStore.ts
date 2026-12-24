@@ -72,7 +72,7 @@ export async function setCachedAudioLocal(cacheKey: string, record: PaperAudioRe
 
 /* ----------------------------------------------------- REST helpers & reactive local state */
 
-async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
+export async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(url, {
     credentials: 'same-origin',
     cache: 'no-store',

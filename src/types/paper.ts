@@ -144,6 +144,69 @@ export interface PaperDocument extends PaperReading {
   isSample?: boolean;
 }
 
+/** A word on the page: the segment's number, and the word's among those shown */
+export type NoteSpot = [segment: number, word: number];
+/** Where a note belongs: from one word up to and including another, or a block that isn't read aloud */
+export type NotePlace = { from: NoteSpot; to: NoteSpot } | { block: string };
+
+/** A highlight, a note, or both */
+export interface PaperNote {
+  id: string;
+  paperId: string;
+  /** The highlighted text, with its mathematics between dollar signs */
+  quote: string;
+  /** Empty for a plain highlight */
+  note: string;
+  place?: NotePlace;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** What an answer cites */
+export interface ExchangeSource {
+  /** How the answer names it, such as S3 */
+  key: string;
+  /** `outside` is a page or paper that isn't in the library, and has a `url` in place of a `paperId` */
+  kind: 'passage' | 'note' | 'question' | 'outside';
+  paperId?: string;
+  title: string;
+  /** The section, figure or equation */
+  label: string;
+  /** A segment's number, or the key of a block */
+  at?: string;
+  /** The start of the text the model was given */
+  quote?: string;
+  url?: string;
+  doi?: string;
+}
+
+/** A question and its answer. One about a paper has `paperId`, one across a project `projectId`. */
+export interface Exchange {
+  id: string;
+  /** The language model that answered */
+  model: string;
+  question: string;
+  answer: string;
+  paperId?: string;
+  projectId?: string;
+  /** The passage that was open, with its text */
+  segmentIndex?: number;
+  placeLabel?: string;
+  quote?: string;
+  sources?: ExchangeSource[];
+  createdAt: number;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  /** Latest first */
+  paperIds: string[];
+  createdAt: number;
+  /** Also moves when a note, highlight or answer is saved on one of its papers */
+  updatedAt: number;
+}
+
 export interface PaperAssetRecord {
   id?: string;
   ownerId: string;
@@ -178,7 +241,9 @@ export interface PaperAudioRecord {
 }
 
 export interface UserSettings {
-  llmProvider: 'gemini' | 'openai';
+  /** Which key answers questions when there are several */
+  llmProvider: 'openrouter' | 'gemini' | 'openai';
+  openrouterApiKey: string;
   geminiApiKey: string;
   openaiApiKey: string;
   elevenLabsApiKey: string;
@@ -198,6 +263,7 @@ export interface CompileProgress {
 }
 
 export interface ServerKeyStatus {
+  openrouter?: boolean;
   gemini: boolean;
   openai: boolean;
   elevenlabs: boolean;
@@ -213,7 +279,8 @@ export const ELEVENLABS_VOICES = [
 ] as const;
 
 export const DEFAULT_SETTINGS: UserSettings = {
-  llmProvider: 'gemini',
+  llmProvider: 'openrouter',
+  openrouterApiKey: '',
   geminiApiKey: '',
   openaiApiKey: '',
   elevenLabsApiKey: '',

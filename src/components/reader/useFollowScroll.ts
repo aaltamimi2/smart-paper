@@ -82,6 +82,8 @@ export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, play
   const held = useRef<PagePlace | null>(null);
   /** The page was put back there by itself, and the reader has not touched it since */
   const isRestored = useRef(false);
+  /** The player's page when last looked at, so that only a new one moves the page */
+  const seenPage = useRef<PagePlace | null>(null);
   /** The passage the voice moved to together with a place on the page */
   const arrivedAt = useRef(-1);
 
@@ -131,6 +133,23 @@ export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, play
     if (!cameWithPlace) returnToVoice();
   }, [player, returnToVoice]);
 
+  /** Shows a passage the reader asked to see. The voice keeps its place, and so does what is saved of it. */
+  const visit = useCallback(
+    (passage: HTMLElement) => {
+      const box = scroller.current;
+      if (!box) return;
+      camera.release?.();
+      following.current = false;
+      isRestored.current = true;
+      const view = box.getBoundingClientRect();
+      const top = passage.getBoundingClientRect().top - view.top;
+      box.scrollTo({ top: box.scrollTop + top - Math.max(BAR + 12, view.height * REST), behavior: 'auto' });
+      held.current = readPlace(box);
+      updateAway();
+    },
+    [camera, scroller, updateAway]
+  );
+
   useEffect(() => {
     const box = scroller.current;
     if (!box) return;
@@ -144,11 +163,14 @@ export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, play
       updateAway();
     };
     const { page } = player.getSnapshot();
+    seenPage.current = page;
     if (page && !wasPlaying) restore(page);
     else resume();
     return player.subscribe(() => {
       const now = player.getSnapshot();
-      if (now.page && now.page !== held.current && !now.isPlaying) {
+      const isNew = now.page !== seenPage.current && now.page !== held.current;
+      seenPage.current = now.page;
+      if (now.page && isNew && !now.isPlaying) {
         arrivedAt.current = now.segmentIndex;
         restore(now.page);
       }
@@ -222,5 +244,5 @@ export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, play
     };
   }, [camera, place, player, resume, scroller, updateAway]);
 
-  return { away, returnToVoice, voiceJumped, resume, follow };
+  return { away, returnToVoice, voiceJumped, resume, follow, visit };
 }

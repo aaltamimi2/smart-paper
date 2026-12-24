@@ -7,6 +7,7 @@ import { registerArxivSourceRoute } from '../server/arxivSource.js';
 import { registerFeedRoutes } from '../server/feed.js';
 import { registerOpenPaperRoute } from '../server/openPaper.js';
 import { registerSuggestionRoute } from '../server/suggestions.js';
+import { askAboutPaper, askAcrossProject } from './ask.js';
 import { parseCsvSet, verifyAccessRequest } from './auth.js';
 import { createCloudflareStore, StoreError, withoutText } from './store.js';
 
@@ -582,6 +583,7 @@ export function createWorkerHandler(options = {}) {
           previewHost: isAgentPreviewHost,
           ownerRestricted: true,
           serverKeys: {
+            openrouter: Boolean(env.OPENROUTER_API_KEY),
             gemini: Boolean(env.GEMINI_API_KEY),
             openai: Boolean(env.OPENAI_API_KEY),
             elevenlabs: Boolean(env.ELEVENLABS_API_KEY),
@@ -792,70 +794,7 @@ export function createWorkerHandler(options = {}) {
         // Raise Hand Q&A
         if (pathname === '/api/ask' && request.method === 'POST') {
           const body = await readJsonBody(request);
-          const {
-            question = '',
-            paperTitle = '',
-            currentSegment = null,
-            symbolRegistry = [],
-            surroundingContext = '',
-            provider = 'gemini',
-          } = body || {};
-          if (!String(question).trim()) return json({ error: 'Please enter a question.' }, 400);
-
-          const geminiKey = String(request.headers.get('x-gemini-key') || env.GEMINI_API_KEY || '').trim();
-          const openaiKey = String(request.headers.get('x-openai-key') || env.OPENAI_API_KEY || '').trim();
-          const useProvider =
-            provider === 'openai' && openaiKey ? 'openai' : geminiKey ? 'gemini' : openaiKey ? 'openai' : null;
-          if (!useProvider) {
-            return json({ error: 'Add a Gemini or OpenAI API key in Settings to ask questions while watching.' }, 400);
-          }
-
-          const prompt = `You are a sharp, concise research professor answering a reader's question paused mid-paper on "${paperTitle}".
-Current segment:
-${JSON.stringify(currentSegment, null, 2)}
-
-Known paper symbols:
-${JSON.stringify(symbolRegistry.slice(0, 35))}
-
-Surrounding verbatim context:
-${String(surroundingContext).slice(0, 3500)}
-
-Reader's question: ${question}
-
-Answer clearly in 2-5 crisp sentences. Refer to the exact equations, symbols, or figures on screen without filler.`;
-
-          let answer = '';
-          if (useProvider === 'gemini') {
-            const resp = await fetch(
-              `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
-              {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  contents: [{ role: 'user', parts: [{ text: prompt }] }],
-                  generationConfig: { temperature: 0.3, maxOutputTokens: 600 },
-                }),
-              }
-            );
-            if (!resp.ok) throw new Error(`Gemini error (${resp.status})`);
-            const data = await resp.json();
-            answer = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
-          } else {
-            const resp = await fetch('https://api.openai.com/v1/chat/completions', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${openaiKey}` },
-              body: JSON.stringify({
-                model: 'gpt-4o-mini',
-                temperature: 0.3,
-                max_tokens: 600,
-                messages: [{ role: 'user', content: prompt }],
-              }),
-            });
-            if (!resp.ok) throw new Error(`OpenAI error (${resp.status})`);
-            const data = await resp.json();
-            answer = data?.choices?.[0]?.message?.content || '';
-          }
-          return json({ answer: answer.trim() });
+          return json(await askAboutPaper({ store, ownerId: user.uid, headers: request.headers, env, body }));
         }
 
         // Everything below uses D1 + KV storage
@@ -888,6 +827,18 @@ Answer clearly in 2-5 crisp sentences. Refer to the exact equations, symbols, or
           if (segs.length === 3 && request.method === 'DELETE') {
             await store.deletePaperCascade(user.uid, paperId);
             return json({ deleted: true });
+          }
+
+          if (segs.length === 4 && segs[3] === 'notebook' && request.method === 'GET') {
+            return json(await store.getPaperNotebook(user.uid, paperId));
+          }
+
+          if (segs.length === 5 && segs[3] === 'notes') {
+            if (request.method === 'PUT') {
+              const body = await readJsonBody(request);
+              return json({ note: await store.saveNote(user.uid, paperId, segs[4], body) });
+            }
+            if (request.method === 'DELETE') return json(await store.deleteNote(user.uid, paperId, segs[4]));
           }
 
           if (segs.length === 4 && segs[3] === 'progress' && request.method === 'PATCH') {
@@ -975,6 +926,41 @@ Answer clearly in 2-5 crisp sentences. Refer to the exact equations, symbols, or
             const audioBase64 = await store.getAudioClip(user.uid, paperId, segs[4]);
             if (!audioBase64) return json({ error: 'Audio not found.' }, 404);
             return json({ audioBase64 });
+          }
+        }
+
+        // /api/exchanges/:exchangeId: one question with its answer
+        if (segs.length === 3 && segs[1] === 'exchanges' && request.method === 'DELETE') {
+          return json(await store.deleteExchange(user.uid, segs[2]));
+        }
+
+        // /api/projects...
+        if (segs[1] === 'projects') {
+          const { method } = request;
+          if (segs.length === 2 && method === 'GET') return json({ projects: await store.listProjects(user.uid) });
+          if (segs.length === 2 && method === 'POST') {
+            return json({ project: await store.createProject(user.uid, await readJsonBody(request)) }, 201);
+          }
+          const projectId = segs[2];
+          if (segs.length === 3 && method === 'PATCH') {
+            const body = await readJsonBody(request);
+            return json(await store.renameProject(user.uid, projectId, body?.name));
+          }
+          if (segs.length === 3 && method === 'DELETE') return json(await store.deleteProject(user.uid, projectId));
+          if (segs.length === 4 && segs[3] === 'notebook' && method === 'GET') {
+            return json(await store.getProjectNotebook(user.uid, projectId));
+          }
+          if (segs.length === 4 && segs[3] === 'ask' && method === 'POST') {
+            const body = await readJsonBody(request);
+            return json(
+              await askAcrossProject({ store, ownerId: user.uid, projectId, headers: request.headers, env, body })
+            );
+          }
+          if (segs.length === 5 && segs[3] === 'papers' && method === 'PUT') {
+            return json(await store.addProjectPaper(user.uid, projectId, segs[4]));
+          }
+          if (segs.length === 5 && segs[3] === 'papers' && method === 'DELETE') {
+            return json(await store.removeProjectPaper(user.uid, projectId, segs[4]));
           }
         }
 

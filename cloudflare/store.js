@@ -7,6 +7,10 @@ const MAX_PAPER_BODY_BYTES = 20 * 1024 * 1024;
 const MAX_ASSET_BYTES = 20 * 1024 * 1024;
 const MAX_AUDIO_BASE64_CHARS = 16 * 1024 * 1024;
 const MAX_PAPERS_PER_REQUEST = 20;
+const MAX_PROJECT_NAME = 80;
+const MAX_PROJECT_PAPERS = 200;
+const MAX_QUOTE = 4000;
+const MAX_NOTE = 10_000;
 
 const VALID_SHELVES = new Set(['want', 'reading', 'read', 'dropped']);
 const VALID_RATINGS = new Set([0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]);
@@ -146,6 +150,54 @@ function sanitizeId(value, label) {
   return s;
 }
 
+const isIndex = (n, most) => Number.isInteger(n) && n >= 0 && n <= most;
+const isSpot = (spot) => Array.isArray(spot) && spot.length === 2 && isIndex(spot[0], 10_000) && isIndex(spot[1], 100_000);
+
+/** Where a note belongs in its paper, or null when it is about no part of it. */
+function cleanNotePlace(input) {
+  if (isSpot(input?.from) && isSpot(input?.to)) return { from: input.from, to: input.to };
+  if (typeof input?.block === 'string' && input.block.length <= 128) return { block: input.block };
+  return null;
+}
+
+function cleanProjectName(value) {
+  const name = String(value ?? '').replace(/\s+/g, ' ').trim();
+  if (!name) throw new StoreError(400, 'Give the project a name.');
+  if (name.length > MAX_PROJECT_NAME) {
+    throw new StoreError(400, `A project name can have up to ${MAX_PROJECT_NAME} characters.`);
+  }
+  return name;
+}
+
+function readNote(row) {
+  const place = cleanNotePlace(safeJsonParse(row.place_json, null));
+  return {
+    id: row.id,
+    paperId: row.paper_id,
+    quote: row.quote,
+    note: row.note,
+    ...(place ? { place } : {}),
+    createdAt: Number(row.created_at) || 0,
+    updatedAt: Number(row.updated_at) || 0,
+  };
+}
+
+function readExchange(row) {
+  return {
+    id: row.id,
+    model: row.model,
+    question: row.question,
+    answer: row.answer,
+    ...(row.paper_id ? { paperId: row.paper_id } : {}),
+    ...(row.project_id ? { projectId: row.project_id } : {}),
+    ...(row.segment_index !== null ? { segmentIndex: Number(row.segment_index) } : {}),
+    ...(row.place_label ? { placeLabel: row.place_label } : {}),
+    ...(row.quote ? { quote: row.quote } : {}),
+    ...(row.sources_json ? { sources: safeJsonParse(row.sources_json, []) } : {}),
+    createdAt: Number(row.created_at) || 0,
+  };
+}
+
 // Everything about a paper except its text, which can be megabytes. `rev` says when the text was saved,
 // so that a device can tell whether the copy it keeps is current.
 const SUMMARY_COLUMNS = `id, owner_id, title, authors, venue, abstract, source_type, source_ref, page_count, status,
@@ -225,6 +277,24 @@ export function createCloudflareStore(env) {
     }
     return row;
   }
+
+  async function requireProject(ownerId, projectId) {
+    const row = await db
+      .prepare('SELECT * FROM projects WHERE id = ? AND owner_id = ?')
+      .bind(sanitizeId(projectId, 'project ID'), ownerId)
+      .first();
+    if (!row) throw new StoreError(404, 'This project no longer exists.');
+    return row;
+  }
+
+  const touchProject = (projectId) =>
+    db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').bind(Date.now(), projectId);
+
+  /** For anything saved on a paper: the projects it is in changed too. */
+  const touchProjectsOf = (paperId) =>
+    db
+      .prepare('UPDATE projects SET updated_at = ? WHERE id IN (SELECT project_id FROM project_papers WHERE paper_id = ?)')
+      .bind(Date.now(), paperId);
 
   return {
     /* ----------------------------------------------------------- Papers */
@@ -527,6 +597,9 @@ export function createCloudflareStore(env) {
         db.prepare('DELETE FROM paper_assets WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM paper_audio WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM preview_tokens WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
+        db.prepare('DELETE FROM project_papers WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
+        db.prepare('DELETE FROM paper_notes WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
+        db.prepare('DELETE FROM exchanges WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM papers WHERE id = ? AND owner_id = ?').bind(paperId, ownerId),
       ]);
       return { deleted: true };
@@ -816,6 +889,218 @@ export function createCloudflareStore(env) {
         .bind(ownerId, JSON.stringify(clean), updatedAt)
         .run();
       return { topics: clean, updatedAt };
+    },
+
+    /* ----------------------------------------------------------- Projects */
+
+    async listProjects(ownerId) {
+      const [projects, members] = await Promise.all([
+        db.prepare('SELECT * FROM projects WHERE owner_id = ? ORDER BY updated_at DESC').bind(ownerId).all(),
+        db
+          .prepare('SELECT project_id, paper_id FROM project_papers WHERE owner_id = ? ORDER BY added_at DESC')
+          .bind(ownerId)
+          .all(),
+      ]);
+      return (projects.results || []).map((row) => ({
+        id: row.id,
+        name: row.name,
+        paperIds: (members.results || []).filter((m) => m.project_id === row.id).map((m) => m.paper_id),
+        createdAt: Number(row.created_at) || 0,
+        updatedAt: Number(row.updated_at) || 0,
+      }));
+    },
+
+    async createProject(ownerId, input) {
+      const id = sanitizeId(input?.id, 'project ID');
+      const name = cleanProjectName(input?.name);
+      const now = Date.now();
+      const existing = await db.prepare('SELECT id FROM projects WHERE id = ?').bind(id).first();
+      if (existing) throw new StoreError(409, 'This project already exists.');
+      await db
+        .prepare('INSERT INTO projects (id, owner_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+        .bind(id, ownerId, name, now, now)
+        .run();
+      return { id, name, paperIds: [], createdAt: now, updatedAt: now };
+    },
+
+    async renameProject(ownerId, projectId, input) {
+      const name = cleanProjectName(input);
+      await requireProject(ownerId, projectId);
+      await db
+        .prepare('UPDATE projects SET name = ?, updated_at = ? WHERE id = ?')
+        .bind(name, Date.now(), projectId)
+        .run();
+      return { id: projectId, name };
+    },
+
+    /** Its papers stay in the library, with their notes. */
+    async deleteProject(ownerId, projectId) {
+      await requireProject(ownerId, projectId);
+      await db.batch([
+        db.prepare('DELETE FROM project_papers WHERE project_id = ?').bind(projectId),
+        db.prepare('DELETE FROM exchanges WHERE owner_id = ? AND project_id = ?').bind(ownerId, projectId),
+        db.prepare('DELETE FROM projects WHERE id = ?').bind(projectId),
+      ]);
+      return { deleted: true };
+    },
+
+    async addProjectPaper(ownerId, projectId, paperId) {
+      await requireProject(ownerId, projectId);
+      await requirePaperOwner(ownerId, sanitizeId(paperId, 'paper ID'));
+      const { n } = await db
+        .prepare('SELECT COUNT(*) AS n FROM project_papers WHERE project_id = ?')
+        .bind(projectId)
+        .first();
+      if (Number(n) >= MAX_PROJECT_PAPERS) {
+        throw new StoreError(400, `A project can hold up to ${MAX_PROJECT_PAPERS} papers.`);
+      }
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO project_papers (project_id, paper_id, owner_id, added_at) VALUES (?, ?, ?, ?)
+             ON CONFLICT(project_id, paper_id) DO NOTHING`
+          )
+          .bind(projectId, paperId, ownerId, Date.now()),
+        touchProject(projectId),
+      ]);
+      return { added: true };
+    },
+
+    async removeProjectPaper(ownerId, projectId, paperId) {
+      await requireProject(ownerId, projectId);
+      await db.batch([
+        db.prepare('DELETE FROM project_papers WHERE project_id = ? AND paper_id = ?').bind(projectId, paperId),
+        touchProject(projectId),
+      ]);
+      return { removed: true };
+    },
+
+    /** The project with its questions, and the notes and questions of each of its papers. */
+    async getProjectNotebook(ownerId, projectId) {
+      const project = await requireProject(ownerId, projectId);
+      const inProject = 'paper_id IN (SELECT paper_id FROM project_papers WHERE project_id = ?)';
+      const [members, notes, asked, exchanges] = await Promise.all([
+        db.prepare('SELECT paper_id FROM project_papers WHERE project_id = ? ORDER BY added_at DESC').bind(projectId).all(),
+        db
+          .prepare(`SELECT * FROM paper_notes WHERE owner_id = ? AND ${inProject} ORDER BY created_at`)
+          .bind(ownerId, projectId)
+          .all(),
+        db
+          .prepare(`SELECT * FROM exchanges WHERE owner_id = ? AND ${inProject} ORDER BY created_at`)
+          .bind(ownerId, projectId)
+          .all(),
+        db
+          .prepare('SELECT * FROM exchanges WHERE owner_id = ? AND project_id = ? ORDER BY created_at')
+          .bind(ownerId, projectId)
+          .all(),
+      ]);
+      return {
+        id: project.id,
+        name: project.name,
+        createdAt: Number(project.created_at) || 0,
+        updatedAt: Number(project.updated_at) || 0,
+        paperIds: (members.results || []).map((row) => row.paper_id),
+        notes: (notes.results || []).map(readNote),
+        paperExchanges: (asked.results || []).map(readExchange),
+        exchanges: (exchanges.results || []).map(readExchange),
+      };
+    },
+
+    /* ----------------------------------------------------------- Notes and questions */
+
+    async getPaperNotebook(ownerId, paperId) {
+      await requirePaperOwner(ownerId, sanitizeId(paperId, 'paper ID'));
+      const [notes, exchanges] = await Promise.all([
+        db
+          .prepare('SELECT * FROM paper_notes WHERE owner_id = ? AND paper_id = ? ORDER BY created_at')
+          .bind(ownerId, paperId)
+          .all(),
+        this.listPaperExchanges(ownerId, paperId),
+      ]);
+      return { notes: (notes.results || []).map(readNote), exchanges };
+    },
+
+    async listPaperExchanges(ownerId, paperId) {
+      const { results } = await db
+        .prepare('SELECT * FROM exchanges WHERE owner_id = ? AND paper_id = ? ORDER BY created_at')
+        .bind(ownerId, paperId)
+        .all();
+      return (results || []).map(readExchange);
+    },
+
+    /** Adds a note, or changes what an earlier one says. What it is about stays the same. */
+    async saveNote(ownerId, paperId, noteId, input) {
+      const id = sanitizeId(noteId, 'note ID');
+      await requirePaperOwner(ownerId, sanitizeId(paperId, 'paper ID'));
+      const note = String(input?.note ?? '').trim();
+      if (note.length > MAX_NOTE) throw new StoreError(400, 'This note is too long to save.');
+      const quote = String(input?.quote ?? '').trim().slice(0, MAX_QUOTE);
+      if (!note && !quote) throw new StoreError(400, 'This note is empty.');
+      const place = cleanNotePlace(input?.place);
+      const now = Date.now();
+      await db
+        .prepare(
+          `INSERT INTO paper_notes (id, owner_id, paper_id, quote, note, place_json, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET note = excluded.note, updated_at = excluded.updated_at
+           WHERE owner_id = excluded.owner_id AND paper_id = excluded.paper_id`
+        )
+        .bind(id, ownerId, paperId, quote, note, place ? JSON.stringify(place) : null, now, now)
+        .run();
+      const row = await db
+        .prepare('SELECT * FROM paper_notes WHERE id = ? AND owner_id = ? AND paper_id = ?')
+        .bind(id, ownerId, paperId)
+        .first();
+      if (!row) throw new StoreError(404, 'This note was not found.');
+      await touchProjectsOf(paperId).run();
+      return readNote(row);
+    },
+
+    async deleteNote(ownerId, paperId, noteId) {
+      await db
+        .prepare('DELETE FROM paper_notes WHERE id = ? AND owner_id = ? AND paper_id = ?')
+        .bind(noteId, ownerId, paperId)
+        .run();
+      await touchProjectsOf(paperId).run();
+      return { deleted: true };
+    },
+
+    /** Keeps a question with its answer. The caller has checked that the paper or project is the owner's. */
+    async saveExchange(ownerId, input) {
+      const exchange = {
+        id: crypto.randomUUID(),
+        owner_id: ownerId,
+        paper_id: input.paperId ?? null,
+        project_id: input.projectId ?? null,
+        model: input.model,
+        question: input.question,
+        answer: input.answer,
+        segment_index: isIndex(input.segmentIndex, 10_000) ? input.segmentIndex : null,
+        place_label: input.placeLabel ? String(input.placeLabel).slice(0, 200) : null,
+        quote: String(input.quote ?? '').trim().slice(0, MAX_QUOTE),
+        sources_json: input.sources ? JSON.stringify(input.sources) : null,
+        created_at: Date.now(),
+      };
+      const columns = Object.keys(exchange);
+      await db
+        .prepare(`INSERT INTO exchanges (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`)
+        .bind(...Object.values(exchange))
+        .run();
+      await (input.projectId ? touchProject(input.projectId) : touchProjectsOf(input.paperId)).run();
+      return readExchange(exchange);
+    },
+
+    async deleteExchange(ownerId, exchangeId) {
+      const row = await db
+        .prepare('SELECT paper_id, project_id FROM exchanges WHERE id = ? AND owner_id = ?')
+        .bind(exchangeId, ownerId)
+        .first();
+      if (!row) return { deleted: true };
+      await db.batch([
+        db.prepare('DELETE FROM exchanges WHERE id = ?').bind(exchangeId),
+        row.project_id ? touchProject(row.project_id) : touchProjectsOf(row.paper_id),
+      ]);
+      return { deleted: true };
     },
 
     /* ----------------------------------------------------------- Preview Tokens */

@@ -748,3 +748,119 @@ test('the exact reading place is kept, never goes back in time, and is added to 
   const { position } = await place();
   assert.ok(position.segmentIndex === 7 && position.at <= Date.now() + 86_400_000);
 });
+
+test('projects gather papers with their notes and questions, and answers across them cite their sources', async (t) => {
+  const worker = makeWorker();
+  const env = makeEnv();
+  const as = (email) => async (path, method = 'GET', body, headers = {}) => {
+    const resp = await worker(
+      new Request(`https://smart-paper.pages.dev${path}`, {
+        method,
+        headers: { 'Cf-Access-Jwt-Assertion': signAccessJwt({ email }), 'Content-Type': 'application/json', ...headers },
+        body: body && JSON.stringify(body),
+      }),
+      env
+    );
+    return { status: resp.status, ...(await resp.json()) };
+  };
+  const mine = as(OWNER_A);
+  const other = as(OWNER_B);
+  const prose = (index, chapterTitle, text) => ({ id: `s${index}`, index, type: 'prose', chapterTitle, displayText: text, spokenText: text });
+  const paper = (id, title, segments) => ({ id, title, sourceType: 'pdf', createdAt: 1, segments });
+  await mine('/api/papers', 'POST', {
+    paper: paper('p1', 'Coarse-grained lipids', [
+      prose(0, 'Methods', 'We simulate lipid bilayers with the Martini force field.'),
+      prose(1, 'Results', 'The bilayers stay stable for ten microseconds.'),
+    ]),
+  });
+  await mine('/api/papers', 'POST', { paper: paper('p2', 'Atomistic proteins', [prose(0, 'Methods', 'All atoms are kept.')]) });
+
+  // A note made before the paper joins the project comes along
+  const place = { from: [0, 2], to: [0, 5] };
+  const saved = await mine('/api/papers/p1/notes/n1', 'PUT', { quote: 'lipid bilayers', note: 'Which lipids?', place });
+  assert.deepEqual(saved.note.place, place);
+  assert.equal((await mine('/api/projects', 'POST', { id: 'proj', name: '  My   thesis ' })).project.name, 'My thesis');
+  await mine('/api/projects/proj/papers/p1', 'PUT');
+  await mine('/api/projects/proj/papers/p2', 'PUT');
+  await mine('/api/projects/proj/papers/p2', 'PUT');
+  assert.deepEqual((await mine('/api/projects')).projects[0].paperIds.toSorted(), ['p1', 'p2']);
+
+  // Changing a note keeps what it is about
+  await mine('/api/papers/p1/notes/n1', 'PUT', { quote: 'else', note: 'DPPC?', place: { block: 'x' } });
+  const [note] = (await mine('/api/papers/p1/notebook')).notes;
+  assert.deepEqual([note.quote, note.note, note.place], ['lipid bilayers', 'DPPC?', place]);
+  assert.equal((await mine('/api/papers/p1/notes/n2', 'PUT', { quote: ' ', note: '' })).status, 400);
+
+  // No key, no question
+  assert.equal((await mine('/api/projects/proj/ask', 'POST', { question: 'Which force field?' })).status, 400);
+
+  const sent = [];
+  let reply = 'It costs $E$.';
+  let status = 200;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    sent.push({ url: String(url), headers: init.headers, body: JSON.parse(init.body) });
+    return Response.json({ choices: [{ message: { content: reply } }] }, { status });
+  });
+  const key = { 'x-openrouter-key': 'test-key' };
+  const asked = await mine(
+    '/api/ask',
+    'POST',
+    { question: 'Why Martini?', paperId: 'p1', segmentIndex: 0, paperTitle: 'Coarse-grained lipids', currentSegment: prose(0, 'Methods', 'We simulate.') },
+    key
+  );
+  assert.equal(asked.exchange.placeLabel, 'Methods');
+  assert.equal(asked.exchange.quote, 'We simulate.');
+  assert.equal(sent[0].url, 'https://openrouter.ai/api/v1/chat/completions');
+  assert.equal(sent[0].headers.Authorization, 'Bearer test-key');
+  assert.equal(asked.exchange.model, sent[0].body.model);
+  assert.match(sent[0].body.messages[0].content, /on the passage they are at\) highlighted "lipid bilayers" and wrote "DPPC\?"/);
+
+  reply = 'The lipid paper uses Martini [S1, S3], unlike Figure S2.';
+  const { exchange } = await mine('/api/projects/proj/ask', 'POST', { question: 'Which force field?' }, key);
+  const [instructions] = sent[1].body.messages;
+  for (const part of ['Martini force field', 'All atoms are kept', 'DPPC?', 'Why Martini?']) assert.ok(instructions.content.includes(part), part);
+  assert.deepEqual(exchange.sources.map((s) => s.key), ['S1', 'S3']);
+  assert.ok(exchange.sources.every((s) => s.paperId && s.title && s.quote));
+
+  // A refused question is not kept, and the reason is told without the key
+  status = 401;
+  const refused = await mine('/api/projects/proj/ask', 'POST', { question: 'Again?' }, key);
+  assert.equal(refused.status, 502);
+  assert.match(refused.error, /OpenRouter did not accept your key/);
+
+  const notebook = await mine('/api/projects/proj/notebook');
+  assert.deepEqual([notebook.notes.length, notebook.paperExchanges.length, notebook.exchanges.length], [1, 1, 1]);
+
+  // Nobody else gets to any of it
+  assert.deepEqual((await other('/api/projects')).projects, []);
+  for (const [path, method, body] of [
+    ['/api/projects/proj/notebook'],
+    ['/api/projects/proj', 'PATCH', { name: 'Taken' }],
+    ['/api/projects/proj', 'DELETE'],
+    ['/api/projects/proj/ask', 'POST', { question: 'What?' }],
+    ['/api/projects/proj/papers/p1', 'DELETE'],
+    ['/api/papers/p1/notebook'],
+    ['/api/papers/p1/notes/n1', 'PUT', { note: 'Mine now' }],
+  ]) {
+    const { status: answered } = await other(path, method, body, key);
+    assert.ok(answered === 403 || answered === 404, `${method ?? 'GET'} ${path} answered ${answered}`);
+  }
+  await other(`/api/exchanges/${exchange.id}`, 'DELETE');
+  await other('/api/papers/p1/notes/n1', 'DELETE');
+  assert.equal((await mine('/api/projects/proj/notebook')).exchanges.length, 1);
+  assert.equal((await mine('/api/papers/p1/notebook')).notes.length, 1);
+
+  // Every change to a paper shows in the project's time
+  await env.DB.prepare('UPDATE projects SET updated_at = 5').run();
+  await mine(`/api/exchanges/${asked.exchange.id}`, 'DELETE');
+  assert.ok((await mine('/api/projects')).projects[0].updatedAt > 5);
+
+  // A deleted paper takes its notes along, and a deleted project leaves its papers
+  await mine('/api/papers/p1', 'DELETE');
+  const left = await mine('/api/projects/proj/notebook');
+  assert.deepEqual([left.paperIds, left.notes], [['p2'], []]);
+  await mine('/api/projects/proj', 'DELETE');
+  assert.deepEqual((await mine('/api/projects')).projects, []);
+  assert.equal((await mine('/api/papers?fields=summary')).papers.length, 1);
+  assert.equal(Number((await env.DB.prepare('SELECT COUNT(*) AS n FROM exchanges').first()).n), 0);
+});

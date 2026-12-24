@@ -7,19 +7,24 @@ export type Route =
   | { screen: 'library' }
   | { screen: 'shelf'; shelf: Shelf }
   | { screen: 'tag'; tag: string }
+  | { screen: 'projects' }
+  | { screen: 'project'; projectId: string }
   | { screen: 'challenge' }
   | { screen: 'paper'; paperId: string }
-  | { screen: 'read'; paperId: string };
+  /** `at` is a passage to show first: a segment's number, or the key of a block */
+  | { screen: 'read'; paperId: string; at?: string };
 
 const SHELF_IDS: readonly string[] = ['want', 'reading', 'read', 'dropped'] satisfies Shelf[];
 
 const CHANGE = 'smart-paper-route';
 
 export function parseRoute(hash: string): Route {
-  const [first, id, last] = hash.replace(/^#\/?/, '').split('/');
+  const [first, id, last, at] = hash.replace(/^#\/?/, '').split('/');
   if (first === 'challenge') return { screen: 'challenge' };
   if (first === 'library') {
     if (SHELF_IDS.includes(id)) return { screen: 'shelf', shelf: id as Shelf };
+    if (id === 'projects') return { screen: 'projects' };
+    if (id === 'project' && last) return { screen: 'project', projectId: last };
     if (id === 'tag' && last) {
       try {
         return { screen: 'tag', tag: decodeURIComponent(last) };
@@ -32,7 +37,8 @@ export function parseRoute(hash: string): Route {
   if (first === 'paper' && id) {
     try {
       const paperId = decodeURIComponent(id);
-      return last === 'read' ? { screen: 'read', paperId } : { screen: 'paper', paperId };
+      if (last !== 'read') return { screen: 'paper', paperId };
+      return { screen: 'read', paperId, ...(at ? { at: decodeURIComponent(at) } : {}) };
     } catch {
       return { screen: 'home' };
     }
@@ -44,9 +50,14 @@ export function routeHash(route: Route): string {
   if (route.screen === 'library') return '#/library';
   if (route.screen === 'shelf') return `#/library/${route.shelf}`;
   if (route.screen === 'tag') return `#/library/tag/${encodeURIComponent(route.tag)}`;
+  if (route.screen === 'projects') return '#/library/projects';
+  if (route.screen === 'project') return `#/library/project/${route.projectId}`;
   if (route.screen === 'challenge') return '#/challenge';
   if (route.screen === 'paper') return `#/paper/${encodeURIComponent(route.paperId)}`;
-  if (route.screen === 'read') return `#/paper/${encodeURIComponent(route.paperId)}/read`;
+  if (route.screen === 'read') {
+    const at = route.at ? `/${encodeURIComponent(route.at)}` : '';
+    return `#/paper/${encodeURIComponent(route.paperId)}/read${at}`;
+  }
   return '#/';
 }
 

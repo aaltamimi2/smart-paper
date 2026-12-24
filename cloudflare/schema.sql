@@ -98,3 +98,69 @@ CREATE TABLE IF NOT EXISTS preview_tokens (
 
 CREATE INDEX IF NOT EXISTS idx_preview_tokens_owner_created
   ON preview_tokens (owner_id, created_at DESC);
+
+-- A project groups papers of the library. A paper can be in several.
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_projects_owner
+  ON projects (owner_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS project_papers (
+  project_id TEXT NOT NULL,
+  paper_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  added_at INTEGER NOT NULL,
+  PRIMARY KEY (project_id, paper_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_project_papers_owner_paper
+  ON project_papers (owner_id, paper_id);
+
+-- Highlights and notes. A highlight is a row whose note is empty.
+CREATE TABLE IF NOT EXISTS paper_notes (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  paper_id TEXT NOT NULL,
+  quote TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  -- Where it is: {from: [segment, word], to: [segment, word]} or {block}
+  place_json TEXT,
+  -- How it was made, such as by voice. Empty for a typed one.
+  meta_json TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_paper_notes_owner_paper
+  ON paper_notes (owner_id, paper_id, created_at);
+
+-- Questions and the answers they got, asked about one paper or across one project.
+CREATE TABLE IF NOT EXISTS exchanges (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  -- The language model that answered
+  model TEXT NOT NULL DEFAULT '',
+  paper_id TEXT,
+  project_id TEXT,
+  question TEXT NOT NULL,
+  answer TEXT NOT NULL,
+  -- The passage of the paper that was open, and its text
+  segment_index INTEGER,
+  place_label TEXT,
+  quote TEXT NOT NULL DEFAULT '',
+  -- What the answer cites
+  sources_json TEXT,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_exchanges_owner_paper
+  ON exchanges (owner_id, paper_id, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_exchanges_owner_project
+  ON exchanges (owner_id, project_id, created_at);
