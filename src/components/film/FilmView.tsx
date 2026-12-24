@@ -49,9 +49,10 @@ type StageProps = Omit<React.ComponentProps<typeof FilmStage>, 'beat' | 'word' |
 function Stage({ player, ...stage }: StageProps) {
   const { segmentIndex, wordIndex } = useCurrentWord(player);
   const isPlaying = usePlaying(player);
+  const word = Math.max(0, wordIndex);
   return (
-    <div className="fv-stage">
-      <FilmStage {...stage} beat={segmentIndex} word={Math.max(0, wordIndex)} isPlaying={isPlaying} />
+    <div className="fv-stage" data-beat={segmentIndex} data-word={word}>
+      <FilmStage {...stage} beat={segmentIndex} word={word} isPlaying={isPlaying} />
     </div>
   );
 }
