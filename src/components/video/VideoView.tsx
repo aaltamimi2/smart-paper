@@ -4,7 +4,7 @@ import type { PaperDocument, PaperSegment } from '../../types/paper';
 import { captionText, type PlacedSegment } from '../../lib/reader/document';
 import { textHtml } from '../../lib/reader/render';
 import { mapSpokenToDisplay, spokenWords, tokenizeDisplay } from '../../lib/reader/wordMap';
-import { figuresBeside } from '../../lib/video/figures';
+import { figuresBeside, figureScenes } from '../../lib/video/figures';
 import { subtitleLines } from '../../lib/video/subtitles';
 import { formatListenTime } from '../../lib/paperView';
 import type { PaperPictures } from '../../lib/usePaperPictures';
@@ -13,7 +13,9 @@ import { useCurrentWord, usePlaybackPosition } from '../../lib/playback/usePaper
 import { PaperArticle, useCue, Zoom } from '../reader/ReaderView';
 import type { ReaderLook } from '../reader/ReaderToolbar';
 import { useFollowScroll } from '../reader/useFollowScroll';
+import { FigureScene } from './FigureScene';
 import { createGlide } from './glide';
+import { TheaterControls, type TheaterExtra } from './TheaterControls';
 import { useControls } from './useControls';
 import './video.css';
 
@@ -25,14 +27,19 @@ interface VideoViewProps {
   subtitles: boolean;
   /** Whether the contents are open, which may cover the lower half */
   panelOpen?: boolean;
+  /** Full screen: the page lies on a dark stage, and figures take its place while the text is about them */
+  onStage?: boolean;
+  /** A phone in full screen, with controls of its own instead of the play bar */
+  isTheater?: boolean;
+  extras?: (TheaterExtra | undefined)[];
 }
 
 /**
  * The paper as a film: the whole text glides past with the sentence being read lit, and a figure the
  * text talks about comes up beside it.
  */
-export function VideoView({ paper, pictures, player, look, subtitles, panelOpen = false }: VideoViewProps) {
-  const { segmentIndex } = useCurrentWord(player);
+export function VideoView({ paper, pictures, player, look, subtitles, panelOpen = false, onStage = false, isTheater = false, extras }: VideoViewProps) {
+  const { segmentIndex, wordIndex } = useCurrentWord(player);
   const isPlaying = usePlaying(player);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -71,8 +78,15 @@ export function VideoView({ paper, pictures, player, look, subtitles, panelOpen 
   const [figure, setFigure] = useState<PlacedSegment>();
   useLayoutEffect(() => {
     const next = beside[segmentIndex];
-    setFigure((now) => (next && (now?.index === next.index || !isInView(scrollRef.current, next.index)) ? next : undefined));
-  }, [beside, segmentIndex]);
+    setFigure((now) => (next && !onStage && (now?.index === next.index || !isInView(scrollRef.current, next.index)) ? next : undefined));
+  }, [beside, onStage, segmentIndex]);
+
+  // On the stage the figure comes instead of the text, until the reader wants to see the text
+  const scenes = useMemo(() => (onStage ? figureScenes(paper) : []), [onStage, paper]);
+  const scene = scenes[segmentIndex]?.find(({ from, to }) => Math.max(0, wordIndex) >= from && Math.max(0, wordIndex) < to);
+  const sceneId = scene && `${segmentIndex}:${scene.from}`;
+  const [leftScene, setLeftScene] = useState<string>();
+  const staged = scene && sceneId !== leftScene && !away && pictures.pictures[scene.figure.segment.assetKey!] ? scene.figure : undefined;
 
   // On a phone the figure takes the upper part of the screen, and the contents the lower half
   useEffect(() => {
@@ -85,7 +99,7 @@ export function VideoView({ paper, pictures, player, look, subtitles, panelOpen 
   return (
     <div
       ref={rootRef}
-      className={`vd${figure ? ' has-figure' : ''}${away || !isPlaying ? ' is-browsing' : ''}`}
+      className={`vd${figure ? ' has-figure' : ''}${onStage ? ' on-stage' : ''}${staged ? ' shows-figure' : ''}${away || !isPlaying ? ' is-browsing' : ''}`}
       data-theme={look.theme}
       style={{ '--rd-size': `${look.size}px` } as React.CSSProperties}
     >
@@ -97,10 +111,12 @@ export function VideoView({ paper, pictures, player, look, subtitles, panelOpen 
       </div>
 
       <FigureBeside figure={figure} pictures={pictures} onZoom={setZoomed} />
-      {subtitles && segment && <Subtitles key={segment.id} segment={segment} index={segmentIndex} player={player} />}
+      {onStage && <FigureScene figure={staged} pictures={pictures} onZoom={setZoomed} onLeave={() => setLeftScene(sceneId)} />}
+      {(subtitles || staged) && segment && <Subtitles key={segment.id} segment={segment} index={segmentIndex} player={player} range={staged && scene} />}
       <Whereabouts paper={paper} player={player} />
 
-      {away && (
+      {isTheater && <TheaterControls {...{ player, paper, away, extras }} onReturn={returnToVoice} />}
+      {away && !isTheater && (
         <button type="button" className="rd-return" onClick={returnToVoice}>
           {away === 'below' ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
           Back to the voice
@@ -197,8 +213,8 @@ function FigureBeside({ figure, pictures, onZoom }: { figure?: PlacedSegment; pi
   );
 }
 
-/** What the voice says when it isn't printed on the page: an equation in words, or a remark on a figure. */
-function Subtitles({ segment, index, player }: { segment: PaperSegment; index: number; player: PaperPlayer }) {
+/** What the voice says when it isn't printed on the page, such as an equation in words, and all it says in a `range` of words. */
+function Subtitles({ segment, index, player, range }: { segment: PaperSegment; index: number; player: PaperPlayer; range?: { from: number; to: number } }) {
   const { segmentIndex, wordIndex } = useCurrentWord(player);
   const words = useMemo(() => spokenWords(segment.spokenText), [segment.spokenText]);
   const cue = useCue(segment.equationTerms, segment, index, player);
@@ -208,8 +224,9 @@ function Subtitles({ segment, index, player }: { segment: PaperSegment; index: n
     return !mapSpokenToDisplay(words, tokenizeDisplay(captionText(segment))).isReading;
   }, [segment, words]);
   const [most] = useState(() => (window.matchMedia('(max-width: 720px)').matches ? 9 : 14));
-  const lines = useMemo(() => subtitleLines(words, most), [most, words]);
-  if (!isNeeded || segmentIndex !== index) return null;
+  const { from = 0, to = Infinity } = range ?? {};
+  const lines = useMemo(() => subtitleLines(words.slice(from, to), most).map(([a, b]): [number, number] => [a + from, b + from]), [from, most, to, words]);
+  if ((!isNeeded && !range) || segmentIndex !== index) return null;
   const line = lines.find(([, to]) => wordIndex < to) ?? lines[lines.length - 1];
   if (!line) return null;
   return (

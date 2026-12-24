@@ -2,8 +2,13 @@ import { useEffect, type RefObject } from 'react';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 
 const HIDE_AFTER_MS = 3200;
-/** Something is open, or a key press has put the focus on a control */
-const IN_USE = '[aria-expanded="true"], .companion-panel, .transport-notice, .rd-toolbar :focus-visible, .transport-bar :focus-visible, .timeline-track.dragging, .is-dragged, .pb-live';
+/** Something is open, or a key press has put the focus on a control. The play bar has no say while it is hidden. */
+const IN_USE = [
+  '[aria-expanded="true"]:not(.is-theater .transport-bar *)',
+  '.watch-workspace:not(.is-theater) :is(.transport-notice:not(:has(.btn)), .pb-live)',
+  '.companion-panel, .vd-notice, .timeline-track.dragging, .is-dragged',
+  ':is(.rd-toolbar, .transport-bar, .vd-controls) :focus-visible',
+].join();
 
 /**
  * Fades the buttons and the playback bar out while the paper plays and nobody touches the screen.

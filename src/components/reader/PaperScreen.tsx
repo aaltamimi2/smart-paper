@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
-import { Maximize2, Minimize2, X } from 'lucide-react';
+import { List, Maximize2, Minimize2, X } from 'lucide-react';
 import type { PaperAudioRecord, PaperDocument } from '../../types/paper';
 import { spokenWordAt } from '../../lib/reader/notes';
 import { go } from '../../lib/route';
@@ -9,7 +9,9 @@ import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { CompanionDrawer } from '../CompanionDrawer';
 import { NoteSheet } from '../NoteSheet';
+import type { TheaterExtra } from '../video/TheaterControls';
 import { useDownloads } from '../video/useDownloads';
+import { useTheater } from '../video/useTheater';
 import { VideoView } from '../video/VideoView';
 import { ReaderToolbar, useReaderLook, WIDE_SCREEN, type PaperView } from './ReaderToolbar';
 import { ReaderView } from './ReaderView';
@@ -21,13 +23,15 @@ interface PaperScreenProps {
   player: PaperPlayer;
   panel: Omit<ComponentProps<typeof CompanionDrawer>, 'paper' | 'assets' | 'outline' | 'onClose' | 'notebook' | 'onNote' | 'onShow' | 'spot'>;
   notebook: PaperNotebook;
+  /** What stays at hand in a phone's full screen, such as a call */
+  extras?: (TheaterExtra | undefined)[];
   /** A passage to show first, from a link to it */
   showAt?: string;
   onBack: () => void;
 }
 
 /** An open paper: the full text by default, or the video, with contents and notes beside it. */
-export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook, showAt, onBack }: PaperScreenProps) {
+export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook, extras, showAt, onBack }: PaperScreenProps) {
   const [view, setView] = useState<PaperView>('read');
   // The video starts with the whole screen to itself
   const [panelOpen, setPanelOpen] = useState(() => ({ read: window.matchMedia(WIDE_SCREEN).matches, video: false }));
@@ -38,6 +42,10 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [isFullscreen, toggleFullscreen] = useFullscreen(rootRef);
   const isVideo = view === 'video';
+  const { isPhone, isTheater, toggle: toggleTheater } = useTheater(rootRef, isVideo);
+  const isFull = isTheater || isFullscreen;
+  const toggleFull = isVideo && isPhone ? toggleTheater : toggleFullscreen;
+  const hasPanel = panelOpen[view] && !isTheater;
   const showPanel = (open: boolean) => setPanelOpen((now) => ({ ...now, [view]: open }));
 
   const [draft, setDraft] = useState<NoteDraft | null>(null);
@@ -70,16 +78,16 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook
       const target = e.target as HTMLElement;
       if (e.metaKey || e.ctrlKey || e.altKey || target.closest('input, textarea, select, dialog')) return;
       if (e.key === 'c' && isVideo) setSubtitles((on) => !on);
-      if (e.key === 'f') toggleFullscreen();
+      if (e.key === 'f') toggleFull();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isVideo, toggleFullscreen]);
+  }, [isVideo, toggleFull]);
 
   return (
-    <div ref={rootRef} className={`reader-layout${panelOpen[view] ? ' has-panel' : ''}`}>
+    <div ref={rootRef} className={`reader-layout${hasPanel ? ' has-panel' : ''}`}>
       {isVideo ? (
-        <VideoView {...{ paper, pictures, player, look, subtitles }} panelOpen={panelOpen.video} />
+        <VideoView {...{ paper, pictures, player, look, subtitles, isTheater, extras }} panelOpen={hasPanel} onStage={isFull} />
       ) : (
         <ReaderView {...{ paper, pictures, player, look, notebook, visit }} onNote={setDraft} onHighlight={highlight} />
       )}
@@ -98,20 +106,24 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook
                 Subtitles for equations
                 <input type="checkbox" role="switch" checked={subtitles} onChange={(e) => setSubtitles(e.target.checked)} />
               </label>
+              <button type="button" className="vd-contents" onClick={() => showPanel(true)}>
+                <List size={17} />
+                Contents and notes
+              </button>
               {downloads.rows()}
             </>
           )
         }
         buttons={
-          document.fullscreenEnabled && (
-            <button type="button" className="rd-round vd-fullscreen" aria-label={isFullscreen ? 'Leave full screen' : 'Full screen'} title="Full screen (F)" onClick={toggleFullscreen}>
-              {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+          (document.fullscreenEnabled || (isVideo && isPhone)) && (
+            <button type="button" className="rd-round vd-fullscreen" aria-label={isFull ? 'Leave full screen' : 'Full screen'} title="Full screen (F)" onClick={toggleFull}>
+              {isFull ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
             </button>
           )
         }
       />
       {downloads.status}
-      {panelOpen[view] && (
+      {hasPanel && (
         <CompanionDrawer
           {...panel}
           {...{ paper, notebook }}

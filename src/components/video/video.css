@@ -411,17 +411,397 @@
   }
 }
 
+/* Full screen: a dark stage where the page and the figures take turns */
+.vd.on-stage {
+  --vd-inset: 28px;
+  --vd-sheet: min(41em, 78cqw);
+  --vd-pad: clamp(26px, 5cqw, 72px);
+  --vd-paper: var(--rd-paper);
+  --vd-back: radial-gradient(110% 90% at 50% 40%, #1e2b29, #0b100f 82%);
+}
+.vd.on-stage[data-theme='sepia'] {
+  --vd-back: radial-gradient(110% 90% at 50% 40%, #30281e, #120e0a 82%);
+}
+.vd.on-stage[data-theme='dark'] {
+  --vd-paper: #17201e;
+}
+.on-stage .vd-column {
+  --vd-column: calc(var(--vd-sheet) - 2 * var(--vd-pad));
+}
+.on-stage::before {
+  content: '';
+  position: absolute;
+  inset: var(--vd-inset) calc((100cqw - var(--vd-sheet)) / 2);
+  border-radius: 16px;
+  background: var(--vd-paper);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45);
+}
+.on-stage::before,
+.on-stage .vd-scroll {
+  transition: opacity 420ms ease, transform 700ms cubic-bezier(0.3, 0.1, 0.1, 1);
+}
+.on-stage .vd-scroll {
+  position: relative;
+  box-sizing: border-box;
+  height: calc(100% - 2 * var(--vd-inset));
+  margin-top: var(--vd-inset);
+  scroll-padding-block: max(20px, var(--vd-top) - var(--vd-inset)) max(20px, var(--vd-bottom) - var(--vd-inset));
+  mask-image: linear-gradient(transparent 6px, #000 48px, #000 calc(100% - 48px), transparent calc(100% - 6px));
+}
+.shows-figure::before,
+.shows-figure .vd-scroll {
+  opacity: 0;
+  transform: scale(0.94);
+}
+
+.vd-scene {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  padding: 24px max(24px, env(safe-area-inset-right)) calc(var(--vd-bottom) + 132px) max(24px, env(safe-area-inset-left));
+  opacity: 0;
+  transform: scale(1.05);
+  pointer-events: none;
+  transition: opacity 420ms ease, transform 700ms cubic-bezier(0.3, 0.1, 0.1, 1), padding 400ms ease;
+}
+.is-idle .vd-scene {
+  padding-bottom: 154px;
+}
+.shows-figure .vd-scene {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.vd-frame {
+  container: picture / size;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+.vd-frame button {
+  --edge: clamp(8px, 1.6cqh, 18px);
+  padding: var(--edge);
+  border: 0;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45);
+  cursor: zoom-in;
+  animation: vd-arrive 500ms ease;
+}
+/* As large as fits, but a small picture is not blown up until it blurs */
+.vd-frame img {
+  display: block;
+  width: min(100cqw - 2 * var(--edge), (100cqh - 2 * var(--edge)) * var(--ratio), var(--most));
+  height: auto;
+}
+
+/* What is said stands on the stage itself, under the figure */
+.shows-figure .vd-subtitles {
+  max-width: min(900px, 100cqw - 48px);
+  border-color: transparent;
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  font-size: clamp(1.05rem, 2cqw, 1.6rem);
+}
+.shows-figure .vd-subtitles p {
+  color: rgba(238, 245, 243, 0.5);
+}
+.shows-figure .vd-subtitles .is-said {
+  color: #f4f8f7;
+}
+.shows-figure .vd-subtitles strong {
+  color: #5cc9bd;
+}
+.on-stage .vd-where {
+  color: rgba(238, 245, 243, 0.62);
+}
+.on-stage .vd-where i {
+  background: #45b8ac;
+}
+
+/* A phone in full screen. Its controls lie over the page and go away, so the page keeps its place. */
+.is-theater {
+  position: fixed;
+  z-index: 60;
+  inset: 0;
+  height: 100dvh;
+}
+.is-theater .reader-layout {
+  background: #0b100f;
+}
+.is-theater .vd {
+  --vd-inset: 10px;
+  --vd-pad: 28px;
+  --vd-sheet: min(34em, 100cqw - 2 * max(62px, env(safe-area-inset-left) + 52px, env(safe-area-inset-right) + 52px));
+  --vd-edge: max(4px, env(safe-area-inset-bottom) - 8px);
+  /* The height of the controls, and of a call that is going on */
+  --vd-row: 48px;
+  --vd-live: 0px;
+  --vd-top: 0px;
+  --vd-bottom: calc(var(--vd-row) + var(--vd-live));
+  touch-action: none;
+}
+.is-theater .vd:has(.vd-live) {
+  --vd-live: 56px;
+}
+@media (orientation: portrait) {
+  .is-theater .vd {
+    --vd-pad: 18px;
+    --vd-sheet: calc(100cqw - 16px);
+    --vd-top: 54px;
+    --vd-row: 80px;
+  }
+}
+.is-theater .vd-scroll {
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
+}
+.is-theater .vd .rd-page {
+  padding-top: 8cqh;
+}
+.is-theater .pb-area {
+  display: none;
+}
+
+/* The page behind, which only Safari's bars are there for */
+.vd-tallest {
+  position: absolute;
+  top: 0;
+  width: 1px;
+  height: 100lvh;
+  visibility: hidden;
+}
+.has-theater,
+.has-theater body {
+  background: #0b100f;
+}
+.has-theater body {
+  min-height: calc(100lvh + 900px);
+}
+.is-theater.wants-swipe .vd,
+.is-theater.wants-swipe .vd-scroll {
+  touch-action: pan-y;
+  overscroll-behavior: auto;
+}
+.is-theater.wants-swipe .vd-scroll {
+  overflow: hidden;
+}
+
+.is-theater .rd-toolbar {
+  align-items: flex-start;
+  height: auto;
+  padding: 12px max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
+}
+@media (orientation: landscape) {
+  /* One above the other, beside the page */
+  .is-theater .rd-side:last-child {
+    flex-direction: column-reverse;
+    align-items: flex-end;
+  }
+}
+.is-theater .rd-toolbar .rd-views,
+.is-theater .rd-contents {
+  display: none;
+}
+.is-theater .rd-look-menu {
+  right: 0;
+  max-height: calc(100dvh - 76px);
+  overflow-y: auto;
+}
+.vd-controls {
+  position: absolute;
+  z-index: 3;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 30px max(14px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom) - 8px) max(14px, env(safe-area-inset-left));
+  background: linear-gradient(transparent, rgba(6, 10, 9, 0.78) 44%, rgba(6, 10, 9, 0.92));
+  color: #f4f8f7;
+  transition: opacity 400ms ease;
+}
+.is-idle .vd-controls {
+  opacity: 0;
+  pointer-events: none;
+}
+.vd-control {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+}
+.vd-control:active {
+  background: rgba(255, 255, 255, 0.16);
+}
+.vd-control span {
+  position: absolute;
+  inset: 1px 0 0;
+  display: grid;
+  place-items: center;
+  font-size: 0.58rem;
+  font-weight: 750;
+}
+.vd-controls .timeline {
+  flex: 1;
+  grid-template: 'heard track left' 30px / auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 0 0 10px;
+}
+.vd-controls .timeline-figure {
+  display: none;
+}
+.vd-controls .time-readout {
+  color: rgba(244, 248, 247, 0.8);
+}
+/* Upright, a phone in full screen has the timeline on a row of its own */
+@container video (max-aspect-ratio: 1) {
+  .vd-controls {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0 10px;
+  }
+  .vd-controls .timeline {
+    flex: 1 0 100%;
+    order: -1;
+    padding: 0;
+  }
+}
+.vd-back,
+.vd-notice,
+.vd-swipe {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: max-content;
+  max-width: calc(100% - 140px);
+  margin: 0;
+  padding: 8px 14px;
+  border: 1px solid rgba(235, 245, 242, 0.14);
+  border-radius: 999px;
+  background: rgba(18, 24, 23, 0.9);
+  color: #f4f8f7;
+  font-size: 0.84rem;
+  transform: translateX(-50%);
+}
+.vd-back,
+.vd-notice,
+.vd-swipe {
+  top: max(16px, env(safe-area-inset-top));
+}
+.wants-swipe :is(.vd-back:not(.is-away), .vd-notice) {
+  top: 62px;
+}
+.vd-back.is-away {
+  top: auto;
+  bottom: calc(var(--vd-edge) + var(--vd-bottom) + 8px);
+}
+.vd-back.is-away,
+.vd-live {
+  transition: translate 400ms ease;
+}
+.is-idle :is(.vd-back.is-away, .vd-live) {
+  translate: 0 calc(var(--vd-row) - 8px);
+}
+/* A call stays on the screen when the other controls go */
+.vd-live {
+  position: absolute;
+  z-index: 4;
+  bottom: calc(var(--vd-edge) + var(--vd-row) + 4px);
+  left: 50%;
+  width: min(460px, 100cqw - 24px);
+  transform: translateX(-50%);
+  border: 1px solid var(--border-subtle);
+  border-radius: 22px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+.vd-notice button {
+  display: grid;
+  padding: 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+.vd-swipe {
+  display: none;
+  pointer-events: none;
+}
+.vd-swipe,
+.vd-back:not(.is-away) {
+  transition: opacity 400ms ease;
+}
+.wants-swipe .vd-swipe {
+  display: flex;
+}
+.vd-swipe svg {
+  animation: vd-swipe 1.5s ease-in-out infinite;
+}
+@keyframes vd-swipe {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+.is-idle :is(.vd-swipe, .vd-back:not(.is-away)) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.is-theater .vd-scene {
+  padding: 12px max(64px, env(safe-area-inset-right) + 8px) calc(var(--vd-bottom) + 54px) max(64px, env(safe-area-inset-left) + 8px);
+}
+.is-theater.is-idle .vd-scene {
+  padding-bottom: calc(var(--vd-live) + 64px);
+}
+@media (orientation: portrait) {
+  .is-theater .vd-scene {
+    padding: 70px 10px calc(var(--vd-bottom) + 70px);
+  }
+}
+.is-theater .vd-subtitles {
+  bottom: calc(var(--vd-edge) + var(--vd-bottom) + 2px);
+  padding: 6px 14px;
+  font-size: 1.02rem;
+}
+.is-theater.is-idle .vd-subtitles {
+  transform: translate(-50%, calc(var(--vd-row) - 10px));
+}
+.is-theater .vd-where {
+  padding: 0;
+}
+.is-theater .vd-where span {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .vd *,
+  .vd::before,
   .vd-marker.is-sliding {
     animation: none;
     transition: none;
   }
 }
 
-/* Little room on a phone, where the browser's own bars go away anyway */
+/* Little room on a phone */
 @media (max-width: 480px) {
-  .vd-fullscreen {
+  /* No room for one more button, so the contents move to the menu */
+  .rd-side:has(.vd-fullscreen) > .rd-contents {
     display: none;
   }
   .rd-look-menu:has(.vd-rows) {
@@ -445,6 +825,7 @@
   width: min(340px, 100vw - 28px);
 }
 .vd-switch,
+.rd-look-menu .vd-contents,
 .vd-rows button {
   display: flex;
   align-items: center;
@@ -458,6 +839,14 @@
   color: var(--text-primary);
   font-size: 0.92rem;
   text-align: left;
+}
+@media (min-width: 481px) {
+  .rd-look-menu .vd-contents {
+    display: none;
+  }
+}
+.is-theater .rd-look-menu .vd-contents {
+  display: none;
 }
 .vd-rows {
   border-top: 1px solid var(--border-subtle);
