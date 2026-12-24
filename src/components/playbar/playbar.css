@@ -1,6 +1,7 @@
 /*
  * The play bar: playback and chat in one floating piece that can be dragged anywhere.
- * It has three shapes: a wide row at the middle of an edge, a card elsewhere and on phones, and a pill.
+ * It has three shapes: a wide row at the middle of an edge, a card elsewhere, and a pill.
+ * On phones it is a small line with play, the time left and chat, which unfolds to the card.
  */
 
 /* The room the bar can move in. It leaves out the buttons above the page and a side column. */
@@ -599,6 +600,127 @@
 }
 .pb-ring circle + circle {
   stroke: var(--on-accent);
+}
+
+/* The line on phones */
+[data-shape='line'] {
+  border-radius: 24px;
+}
+.transport-bar[data-shape='line'] {
+  width: max-content;
+  max-width: 100%;
+  /* So small a piece of glass is hard to read with text behind it */
+  background: color-mix(in srgb, var(--bg-surface) 95%, transparent);
+}
+/* As wide as its buttons, whatever the closed chat would need */
+[data-shape='line']:not([data-chat]) .pb-chat {
+  contain: inline-size;
+}
+.pb-landing[data-shape='line'] {
+  width: var(--pb-width);
+}
+.transport-bar[data-shape='line']:is([data-chat], :has(.transport-notice, .pb-live)) {
+  width: min(384px, 100%);
+}
+[data-shape='line'] .pb-deck {
+  display: flex;
+  padding: 1px 4px;
+}
+/* These get a row of their own, and the buttons stay together on theirs */
+[data-shape='line'] .pb-deck:has(.transport-notice, .pb-live) {
+  flex-wrap: wrap;
+}
+[data-shape='line'] .pb-deck:has(.transport-notice, .pb-live) .pb-unfold {
+  flex-basis: 0;
+}
+[data-shape='line'] :is(.timeline, .pb-now, .pb-size),
+[data-shape='line'] .transport-main > :not(.play-btn),
+[data-shape='line'] .pb-deck > .transport-speed,
+[data-shape='line'] .pb-tools > .queue-button {
+  display: none;
+}
+[data-shape='line'] :is(.transport-notice, .pb-live) {
+  width: 100%;
+}
+[data-shape='line'] .transport-main {
+  margin: 0;
+}
+[data-shape='line'] :is(.pb-unfold, .pb-return, .pb-tools) {
+  order: 1;
+}
+/* 36px to look at, 44px to hit */
+.transport-bar[data-shape='line'] .play-btn {
+  width: 36px;
+  height: 36px;
+  margin: 4px 0;
+  box-shadow: none;
+}
+[data-shape='line'] .play-btn::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+[data-shape='line'] .play-btn > svg:not(.pb-ring) {
+  width: 15px;
+}
+[data-shape='line'] .pb-play-icon {
+  margin-left: 2px;
+}
+[data-shape='line'] .pb-ring {
+  position: absolute;
+  inset: 0;
+  display: block;
+  rotate: -90deg;
+}
+[data-shape='line'] .pb-tools {
+  display: flex;
+}
+/* It can be dragged by any part. The grip is there for the keyboard. */
+[data-shape='line'] .pb-grip:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
+.pb-unfold {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 44px;
+  padding: 0 6px 0 10px;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.pb-unfold span {
+  display: block;
+}
+.pb-return {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 12px 0 9px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+  font-size: 0.84rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.pb-return::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+/* The line has its own way back to the voice */
+.watch-workspace:has(.transport-bar[data-shape='line']) .rd-return {
+  display: none;
 }
 
 /* Little room for the row of buttons */

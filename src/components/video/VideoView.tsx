@@ -12,7 +12,7 @@ import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { useCurrentWord, usePlaybackPosition } from '../../lib/playback/usePaperPlayer';
 import { PaperArticle, useCue, Zoom } from '../reader/ReaderView';
 import type { ReaderLook } from '../reader/ReaderToolbar';
-import { useFollowScroll } from '../reader/useFollowScroll';
+import { useFollowScroll, type OnAway } from '../reader/useFollowScroll';
 import { createGlide } from './glide';
 import { useControls } from './useControls';
 import './video.css';
@@ -25,20 +25,21 @@ interface VideoViewProps {
   subtitles: boolean;
   /** Whether the contents are open, which may cover the lower half */
   panelOpen?: boolean;
+  onAway?: OnAway;
 }
 
 /**
  * The paper as a film: the whole text glides past with the sentence being read lit, and a figure the
  * text talks about comes up beside it.
  */
-export function VideoView({ paper, pictures, player, look, subtitles, panelOpen = false }: VideoViewProps) {
+export function VideoView({ paper, pictures, player, look, subtitles, panelOpen = false, onAway }: VideoViewProps) {
   const { segmentIndex } = useCurrentWord(player);
   const isPlaying = usePlaying(player);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [camera] = useState(createGlide);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
-  const { away, returnToVoice, voiceJumped, resume, follow } = useFollowScroll(scrollRef, player, camera);
+  const { away, returnToVoice, voiceJumped, resume, follow } = useFollowScroll(scrollRef, player, { camera, onAway });
   const { markerRef, mark } = useMarker(scrollRef);
   useControls(rootRef, player);
 

@@ -10,7 +10,7 @@ import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { useCurrentWord } from '../../lib/playback/usePaperPlayer';
 import { SelectionBar } from './SelectionBar';
-import { useFollowScroll } from './useFollowScroll';
+import { useFollowScroll, type OnAway } from './useFollowScroll';
 import type { ReaderLook } from './ReaderToolbar';
 import './reader.css';
 
@@ -25,14 +25,15 @@ interface ReaderViewProps {
   onHighlight: (draft: NoteDraft) => void;
   /** A passage to show without moving the voice. A new object shows it again. */
   visit: { at: string } | null;
+  onAway?: OnAway;
 }
 
 /** The whole paper as one page. The part being read is highlighted where it stands. */
-export function ReaderView({ paper, pictures, player, look, notebook, onNote, onHighlight, visit }: ReaderViewProps) {
+export function ReaderView({ paper, pictures, player, look, notebook, onNote, onHighlight, visit, onAway }: ReaderViewProps) {
   const { segmentIndex } = useCurrentWord(player);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
-  const { away, returnToVoice, voiceJumped, resume, follow, visit: goTo } = useFollowScroll(scrollRef, player);
+  const { away, returnToVoice, voiceJumped, resume, follow, visit: goTo } = useFollowScroll(scrollRef, player, { onAway });
 
   const playFrom = useCallback(
     (index: number, word: number, end: number) => {

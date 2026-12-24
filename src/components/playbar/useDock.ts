@@ -174,9 +174,9 @@ const TOP_BUTTONS = 64;
 /**
  * Tells the page which part of it lies behind the bar, so that the line being read never does.
  * In the middle of an edge the bar is a border of the page, which ends there. Elsewhere the page goes on
- * behind the bar, and only the reading line keeps clear of it.
+ * behind the bar, and only the reading line keeps clear of it. It also does behind the small line on phones.
  */
-export function useCover(area: RefObject<HTMLElement | null>, bar: RefObject<HTMLElement | null>, place: BarPlace, isDragging: boolean) {
+export function useCover(area: RefObject<HTMLElement | null>, bar: RefObject<HTMLElement | null>, place: BarPlace, isDragging: boolean, isLine: boolean) {
   const { x, y } = place;
   useLayoutEffect(() => {
     const el = bar.current;
@@ -187,6 +187,7 @@ export function useCover(area: RefObject<HTMLElement | null>, bar: RefObject<HTM
     const measure = () => {
       const layout = workspace.querySelector('.reader-layout')?.getBoundingClientRect();
       if (!layout) return;
+      const isHidden = !el.offsetHeight;
       const box = room.getBoundingClientRect();
       // Where the bar is going, also while it is still on its way
       const left = box.left + x * (box.width - el.offsetWidth);
@@ -195,14 +196,17 @@ export function useCover(area: RefObject<HTMLElement | null>, bar: RefObject<HTM
       const view = { top: layout.top + TOP_BUTTONS, bottom: layout.bottom };
       const { text, figure } = regionsOf(workspace);
 
-      const overText = coverOf(barBox, view, text);
-      const overFigure = coverOf(barBox, view, figure);
+      const overText = coverOf(barBox, view, isHidden ? null : text);
+      const overFigure = coverOf(barBox, view, isHidden ? null : figure);
       const atEdge = isWide(place);
+      const endsPage = atEdge && !(isLine && workspace.querySelector('.rd-page') && !workspace.querySelector('.vd'));
       const values: Record<string, number> = {
         '--transport-height': atEdge ? overText.bottom : 0,
         '--transport-top': atEdge ? overText.top : 0,
-        '--float-bottom': atEdge ? 0 : overText.bottom,
-        '--float-top': atEdge ? 0 : overText.top,
+        '--page-bottom': endsPage ? overText.bottom : 0,
+        '--page-top': endsPage ? overText.top : 0,
+        '--float-bottom': endsPage ? 0 : overText.bottom,
+        '--float-top': endsPage ? 0 : overText.top,
         '--beside-bottom': overFigure.bottom,
         '--beside-top': overFigure.top,
       };
@@ -227,7 +231,7 @@ export function useCover(area: RefObject<HTMLElement | null>, bar: RefObject<HTM
       swapped.disconnect();
     };
     // `place` is a new object whenever it changes
-  }, [area, bar, isDragging, place, x, y]);
+  }, [area, bar, isDragging, isLine, place, x, y]);
 }
 
 /** Sent to the workspace when another part of the page lies behind the bar */

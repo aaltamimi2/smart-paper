@@ -13,6 +13,7 @@ import { useDownloads } from '../video/useDownloads';
 import { VideoView } from '../video/VideoView';
 import { ReaderToolbar, useReaderLook, WIDE_SCREEN, type PaperView } from './ReaderToolbar';
 import { ReaderView } from './ReaderView';
+import type { OnAway } from './useFollowScroll';
 
 interface PaperScreenProps {
   paper: PaperDocument;
@@ -24,10 +25,11 @@ interface PaperScreenProps {
   /** A passage to show first, from a link to it */
   showAt?: string;
   onBack: () => void;
+  onAway: OnAway;
 }
 
 /** An open paper: the full text by default, or the video, with contents and notes beside it. */
-export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook, showAt, onBack }: PaperScreenProps) {
+export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook, showAt, onBack, onAway }: PaperScreenProps) {
   const [view, setView] = useState<PaperView>('read');
   // The video starts with the whole screen to itself
   const [panelOpen, setPanelOpen] = useState(() => ({ read: window.matchMedia(WIDE_SCREEN).matches, video: false }));
@@ -79,9 +81,9 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook
   return (
     <div ref={rootRef} className={`reader-layout${panelOpen[view] ? ' has-panel' : ''}`}>
       {isVideo ? (
-        <VideoView {...{ paper, pictures, player, look, subtitles }} panelOpen={panelOpen.video} />
+        <VideoView {...{ paper, pictures, player, look, subtitles, onAway }} panelOpen={panelOpen.video} />
       ) : (
-        <ReaderView {...{ paper, pictures, player, look, notebook, visit }} onNote={setDraft} onHighlight={highlight} />
+        <ReaderView {...{ paper, pictures, player, look, notebook, visit, onAway }} onNote={setDraft} onHighlight={highlight} />
       )}
       <ReaderToolbar
         onBack={onBack}
