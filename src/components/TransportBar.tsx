@@ -102,7 +102,7 @@ export function TransportBar({
 
       {leftAt && !notice && (
         <div className="transport-notice" role="status">
-          <span>You jumped to another part of the paper.</span>
+          <span>You jumped away.</span>
           <button type="button" className="btn btn-sm" onClick={player.goBack}>
             Back to where I was
           </button>
