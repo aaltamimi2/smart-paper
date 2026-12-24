@@ -936,6 +936,18 @@ export function App() {
   });
 
   const annotations = useAnnotations({ paper: route.screen === 'read' ? activePaper : null, notebook, player, voiceKeys });
+  // Drawn in the play bar, and in the video view's own controls when it fills a phone's screen
+  const callControls = {
+    button: <CallButton className="pb-tool" />,
+    live: call.active || call.problem ? <CallPanel /> : undefined,
+  };
+  // One of the two holds the microphone
+  const voiceNote = annotations.enabled && !call.active
+    ? {
+        button: <VoiceNoteButton annotations={annotations} />,
+        live: annotations.recording && <VoiceNoteStrip annotations={annotations} recording={annotations.recording} />,
+      }
+    : undefined;
 
   const handleAskQuestion = useCallback(
     async (questionText: string, askedAt: number): Promise<Exchange> => {
@@ -1224,6 +1236,7 @@ export function App() {
                 player={player}
                 annotations={annotations}
                 notebook={notebook}
+                extras={[callControls, voiceNote]}
                 showAt={route.at}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
                 onAway={setWayBack}
@@ -1253,19 +1266,8 @@ export function App() {
                   onOpenExchange: (e) => (e.findingId ? call.show(e.findingId) : undefined),
                   onShow: (at) => go({ screen: 'read', paperId: activePaper.id, at }, { replace: true }),
                 }}
-                call={{
-                  button: <CallButton className="pb-tool" />,
-                  live: call.active || call.problem ? <CallPanel /> : undefined,
-                }}
-                voiceNote={
-                  // One of the two holds the microphone
-                  annotations.enabled && !call.active
-                    ? {
-                        button: <VoiceNoteButton annotations={annotations} />,
-                        live: annotations.recording && <VoiceNoteStrip annotations={annotations} recording={annotations.recording} />,
-                      }
-                    : undefined
-                }
+                call={callControls}
+                voiceNote={voiceNote}
               />
             </div>
           )}

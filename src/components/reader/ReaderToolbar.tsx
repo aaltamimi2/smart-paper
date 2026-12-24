@@ -118,7 +118,7 @@ export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, 
           )}
         </div>
         {buttons}
-        <button type="button" className="rd-round" aria-pressed={panelOpen} aria-label="Contents and notes" title="Contents and notes" onClick={onTogglePanel}>
+        <button type="button" className="rd-round rd-contents" aria-pressed={panelOpen} aria-label="Contents and notes" title="Contents and notes" onClick={onTogglePanel}>
           <List size={20} />
         </button>
       </div>
