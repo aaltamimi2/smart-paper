@@ -3,6 +3,7 @@
 
 import { fetchArticleXml, searchLiterature } from '../server/literature.js';
 import { describeRefusal, ModelError, streamChat } from '../server/openrouter.js';
+import { speakWithFish } from './fishVoice.js';
 import { StoreError } from './store.js';
 
 const MAX_AUDIO_BYTES = 6 * 1024 * 1024;
@@ -112,7 +113,10 @@ async function listen(request, keys) {
 
 /* ------------------------------------------------------------ speaking */
 
-/** Answers with an MP3 of one or two sentences. */
+/**
+ * Answers with an MP3 of one or two sentences. `fishVoiceId` asks for Fish, and the `X-Voice` header says whether
+ * it was Fish that spoke.
+ */
 async function speak(request, keys) {
   const body = await readBody(request);
   const text = String(body?.text ?? '').trim().slice(0, MAX_SPOKEN);
@@ -120,6 +124,10 @@ async function speak(request, keys) {
   const signal = AbortSignal.timeout(SPEECH_TIMEOUT_MS);
   const headers = { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' };
 
+  if (body.fishVoiceId) {
+    const sound = await speakWithFish(keys.openrouter, text, body.fishVoiceId);
+    if (sound) return new Response(sound, { headers: { ...headers, 'X-Voice': 'fish' } });
+  }
   if (keys.elevenlabs) {
     const voice = VOICE_ID.test(body?.voiceId) ? body.voiceId : 'EXAVITQu4vr4xnSDxMaL';
     const response = await elevenLabs(keys, `text-to-speech/${voice}/stream?output_format=mp3_44100_64`, {

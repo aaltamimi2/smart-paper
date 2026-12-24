@@ -21,9 +21,16 @@ export function takeSentences(text: string, isDone: boolean): { sentences: strin
   return { sentences, rest };
 }
 
+/** Who speaks for the AI. `fishVoiceId` is left out where Fish may not have the text. */
+export interface CallVoice {
+  /** An ElevenLabs voice */
+  voiceId: string;
+  fishVoiceId?: string;
+}
+
 interface VoiceOptions {
   headers: () => Record<string, string>;
-  voiceId: () => string;
+  voice: () => CallVoice;
   /** A sentence starts to be heard */
   onSentence: (text: string) => void;
 }
@@ -41,6 +48,8 @@ export class Voice {
   private lastText = '';
   /** Set after our voices failed, so that the device's own voice is used from then on */
   private useDevice = false;
+  /** Set after Fish failed, so that the rest of this answer keeps the voice that took over */
+  private withoutFish = false;
   /** Set while the voice waits in the middle of what it says */
   private waiting: { promise: Promise<void>; end: () => void } | null = null;
   /** What has been said in the last sentences, to recognise it in the microphone */
@@ -99,6 +108,7 @@ export class Voice {
     this.waiting?.end();
     this.waiting = null;
     this.lastText = '';
+    this.withoutFish = false;
     this.audio.pause();
     if (this.useDevice) cancelVoice();
   }
@@ -115,14 +125,17 @@ export class Voice {
 
   /** The address of the sentence as sound, or null when it can't be made. */
   private async load(text: string, previousText: string, signal: AbortSignal): Promise<string | null> {
+    const { voiceId, fishVoiceId } = this.options.voice();
+    const wantsFish = Boolean(fishVoiceId) && !this.withoutFish;
     try {
       const response = await fetch('/api/call/speak', {
         method: 'POST',
         signal,
         headers: { 'Content-Type': 'application/json', ...this.options.headers() },
-        body: JSON.stringify({ text, previousText, voiceId: this.options.voiceId() }),
+        body: JSON.stringify({ text, previousText, voiceId, ...(wantsFish ? { fishVoiceId } : {}) }),
       });
       if (!response.ok) return null;
+      if (wantsFish && response.headers.get('X-Voice') !== 'fish' && !signal.aborted) this.withoutFish = true;
       const sound = await response.blob();
       return sound.size ? URL.createObjectURL(sound) : null;
     } catch {
