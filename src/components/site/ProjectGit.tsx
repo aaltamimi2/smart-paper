@@ -4,6 +4,7 @@ import { listRepos, readFolder, readRepo, tokenPageUrl, type GitRepo } from '../
 import { slug } from '../../lib/git/notesFolder';
 import { useGit, type GitActivity, type GitFolder } from '../../lib/git/useGitFolders';
 import { Sheet } from './Sheet';
+import '../../styles/git.css';
 
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : 'That did not work. Try again.');
 
@@ -20,7 +21,7 @@ function statusOf(folder: GitFolder | undefined, token: string, activity: GitAct
   if (!folder) return 'Send notes to a repository';
   if (activity?.busy) return `Sending notes to ${folder.repo}…`;
   if (activity?.error) return `Notes not sent to ${folder.repo}`;
-  if (!token) return `Connected to ${folder.repo}, no token on this device`;
+  if (!token) return 'Add your token to send notes from here';
   return folder.syncedAt ? `Sent to ${folder.repo} ${ago(folder.syncedAt)}` : `Connected to ${folder.repo}`;
 }
 

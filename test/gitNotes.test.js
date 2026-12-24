@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict';
+import { after, beforeEach, test } from 'node:test';
+import { readFolder, readRepo, syncFolder } from '../src/lib/git/github.ts';
+import { nested, notesFolder } from '../src/lib/git/notesFolder.ts';
+import { projectNotes } from '../src/lib/git/projectNotes.ts';
+import { githubOnGit } from './support/githubOnGit.js';
+
+const AT = Date.UTC(2026, 11, 24, 4, 30);
+const segment = (index, extra) => ({
+  id: `s${index}`, index, chapterId: 'c', chapterTitle: '3.2 Scaling', type: 'prose', pageNumber: 4,
+  displayText: `Text ${index}`, spokenText: `Text ${index}`, estimatedDurationMs: 1, ...extra,
+});
+const PAPERS = [
+  {
+    id: 'p1', title: 'Attention Is All You Need', authors: 'A. Vaswani', venue: 'NeurIPS', sourceType: 'arxiv', sourceRef: '1706.03762',
+    segments: [segment(0), segment(1, { type: 'equation', equationLabel: 'Equation (1)' })],
+  },
+  { id: 'p2', title: 'Attention is all you need!', authors: '', venue: '', sourceType: 'pdf', sourceRef: 'copy.pdf', segments: [] },
+];
+const saved = (extra = {}) => ({
+  id: 'project-1', name: 'Martini', updatedAt: AT, paperIds: ['p1', 'p2'],
+  notes: [
+    { id: 'n1', paperId: 'p1', quote: 'divide by $\\sqrt{d_k}$, p < 0.05', note: 'Same in our code', place: { from: [1, 0], to: [1, 2] }, createdAt: AT, updatedAt: AT },
+  ],
+  paperExchanges: [
+    { id: 'e1', model: 'some/model', question: 'Why scale?', answer: 'To keep the variance at 1.', paperId: 'p1', segmentIndex: 1, quote: 'QK^T', createdAt: AT },
+  ],
+  exchanges: [
+    {
+      id: 'e2', model: 'some/model', question: 'Which is best?', answer: 'The first [S2].', projectId: 'project-1', createdAt: AT + 1,
+      sources: [
+        { key: 'S2', kind: 'passage', paperId: 'p1', title: 'Attention', label: 'x', at: '1', quote: 'dot products grow large' },
+        { key: 'S4', kind: 'question', paperId: 'p1', title: 'Attention', label: '', quote: 'Answer then' },
+        { key: 'S5', kind: 'outside', title: 'RoFormer', label: '', url: 'javascript:alert(1)', doi: '10.1/2' },
+      ],
+    },
+  ],
+  ...extra,
+});
+const folderOf = (notebook) => notesFolder(projectNotes(notebook, PAPERS));
+
+test('every note says where it stands in its paper, with the passage word for word', () => {
+  const paper = folderOf(saved())['papers/attention-is-all-you-need.md'];
+  assert.match(paper, /### Note, Equation \(1\), 3\.2 Scaling, p\. 4/);
+  assert.ok(paper.includes('> divide by $\\sqrt{d_k}$, p < 0.05'));
+  assert.ok(paper.includes('Same in our code'));
+  assert.ok(paper.includes('https://arxiv.org/abs/1706.03762'));
+});
+
+test('an answer names its model and what each source is', () => {
+  const files = folderOf(saved());
+  const talk = files['conversations/2026-12-24-project-which-is-best.md'];
+  assert.match(talk, /### AI \(some\/model\), 2026-12-24 04:30 UTC\n\nID `e2`/);
+  assert.match(talk, /- S2: \[Attention Is All You Need\]\(\.\.\/papers\/attention-is-all-you-need\.md\), Equation \(1\), 3\.2 Scaling, p\. 4: “dot products grow large”/);
+  assert.match(talk, /- S4: .*an earlier AI answer, not the paper/);
+  assert.match(talk, /- S5: \[RoFormer\]\(https:\/\/doi\.org\/10\.1\/2\)/);
+  assert.ok(!talk.includes('javascript:'));
+  assert.ok(files['conversations/2026-12-24-chat-why-scale.md'].includes('Sources given: none'));
+});
+
+test('papers with the same name get files of their own, and every link leads to a file', () => {
+  const files = folderOf(saved());
+  assert.ok(files['papers/attention-is-all-you-need-2.md']);
+  for (const [path, text] of Object.entries(files)) {
+    if (!path.endsWith('.md')) continue;
+    for (const [, link] of text.matchAll(/\]\((?!https?:)([^)]+)\)/g)) {
+      const target = new URL(link, `http://x/${path}`).pathname.slice(1);
+      assert.ok(target in files, `${path} links to ${link}`);
+    }
+  }
+});
+
+test('text inside a note cannot take over the file around it', () => {
+  assert.equal(nested('# Title\nline\n---\n<!-- hidden'), '#### Title\nline\n\\---\n&lt;!-- hidden');
+  assert.equal(nested('```py\n# comment'), '```py\n# comment\n```');
+});
+
+test('repositories and folders are read as people write them', () => {
+  assert.equal(readRepo('https://github.com/me/md-tools.git'), 'me/md-tools');
+  assert.equal(readRepo('me/md-tools'), 'me/md-tools');
+  assert.equal(readRepo('md-tools'), null);
+  assert.equal(readFolder('/notes//papers/'), 'notes/papers');
+  assert.equal(readFolder('../up'), null);
+  assert.equal(readFolder('.git/hooks'), null);
+});
+
+/* ----------------------------------------------------------- Commits, on real git */
+
+const REPO = 'me/md-tools';
+const target = { repo: REPO, branch: '', folder: 'smart-paper/martini', allowPublic: false };
+const realFetch = globalThis.fetch;
+let hub;
+const send = (notebook = saved(), extra = {}) =>
+  syncFolder('good-token', { ...target, ...extra }, notebook.id, async () => folderOf(notebook), 'Notes [skip ci]');
+const count = (branch = 'main') => Number(hub.git(REPO, ['rev-list', '--count', branch]));
+
+beforeEach(() => {
+  hub?.remove();
+  hub = githubOnGit({
+    [REPO]: { isPrivate: true, files: { 'README.md': 'Code', 'smart-paper/other/keep.md': 'Mine', 'src/main.py': 'print()' } },
+    'me/open': { isPrivate: false, files: { 'README.md': 'Open' } },
+    'me/new': { isPrivate: true },
+  });
+  globalThis.fetch = async (url, init = {}) => hub.handle(init.method ?? 'GET', String(url), init.headers.Authorization, init.body);
+});
+after(() => {
+  hub.remove();
+  globalThis.fetch = realFetch;
+});
+
+test('the first sync adds the folder in one commit and leaves the code alone', async () => {
+  const result = await send();
+  assert.equal(result.changed, true);
+  assert.equal(count(), 2);
+  const { 'README.md': code, 'smart-paper/other/keep.md': other, 'src/main.py': main, ...notes } = hub.read(REPO);
+  assert.deepEqual([code, other, main], ['Code', 'Mine', 'print()']);
+  const expected = Object.entries(folderOf(saved())).map(([path, text]) => [`smart-paper/martini/${path}`, text]);
+  assert.deepEqual(notes, Object.fromEntries(expected));
+});
+
+test('nothing new means no commit', async () => {
+  await send();
+  assert.equal((await send()).changed, false);
+  assert.equal(count(), 2);
+});
+
+test('a removed paper takes its file along, and the agents’ checks stay', async () => {
+  await send();
+  hub.commitFiles(REPO, { 'smart-paper/martini/checks.md': '- `e1` confirmed', 'smart-paper/martini/papers/mine.md': 'By an agent' });
+  await send(saved({ paperIds: ['p1'] }));
+  const files = hub.read(REPO);
+  assert.equal(files['smart-paper/martini/checks.md'], '- `e1` confirmed');
+  assert.equal(files['smart-paper/martini/papers/mine.md'], 'By an agent');
+  assert.ok(!Object.keys(files).some((f) => f.endsWith('need-2.md')));
+});
+
+test('a push in the meantime is kept, and the notes are loaded again', async () => {
+  let loads = 0;
+  hub.hooks.beforeUpdate = () => {
+    hub.hooks.beforeUpdate = null;
+    hub.commitFiles(REPO, { 'src/main.py': 'print(2)' });
+  };
+  await syncFolder('good-token', target, 'project-1', async () => (loads++, folderOf(saved())), 'Notes');
+  assert.equal(loads, 2);
+  const files = hub.read(REPO);
+  assert.equal(files['src/main.py'], 'print(2)');
+  assert.ok(files['smart-paper/martini/README.md']);
+  assert.equal(count(), 3);
+});
+
+test('a branch of its own starts from the main one', async () => {
+  await send(saved(), { branch: 'notes/reading' });
+  assert.equal(count(), 1);
+  assert.equal(count('notes/reading'), 2);
+  assert.equal((await send(saved(), { branch: 'notes/reading' })).changed, false);
+});
+
+test('notes never go to a public repository, an occupied folder or another project’s folder by accident', async () => {
+  await assert.rejects(send(saved(), { repo: 'me/open' }), { problem: 'public' });
+  assert.equal((await send(saved(), { repo: 'me/open', allowPublic: true })).changed, true);
+  await assert.rejects(send(saved(), { folder: 'src/main.py' }), { problem: 'folder' });
+  hub.commitFiles(REPO, { 'docs/README.md': 'Docs' });
+  await assert.rejects(send(saved(), { folder: 'docs' }), { problem: 'folder' });
+  await send();
+  await assert.rejects(send(saved({ id: 'project-2' })), { problem: 'folder' });
+});
+
+test('what goes wrong is named', async () => {
+  await assert.rejects(send(saved(), { repo: 'me/new' }), { problem: 'empty' });
+  await assert.rejects(send(saved(), { repo: 'me/unknown' }), { problem: 'access' });
+  await assert.rejects(syncFolder('old-token', target, 'project-1', async () => folderOf(saved()), 'Notes'), { problem: 'token' });
+  hub.hooks.protected = true;
+  await assert.rejects(send(), { problem: 'protected' });
+});

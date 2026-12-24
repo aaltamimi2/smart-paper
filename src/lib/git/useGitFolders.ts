@@ -51,8 +51,8 @@ function readToken(): string {
 }
 
 /** One sync at a time, also across this browser's tabs. */
-function alone<T>(work: () => Promise<T>): Promise<T> {
-  return navigator.locks ? navigator.locks.request('smart-paper-git', work) : work();
+async function alone<T>(work: () => Promise<T>): Promise<T> {
+  return navigator.locks ? await navigator.locks.request('smart-paper-git', work) : work();
 }
 
 /** Writes the notes of connected projects to their folders, on request and by itself soon after they change. */

@@ -316,8 +316,9 @@ export function notesFolder(project: ProjectNotes): FolderFiles {
         })
       : ['None yet.']),
     '',
-    `AI messages to check: ${answers.length}, of which ${answers.filter((m) => !m.sources?.length).length} name no source.`,
-    '',
+    ...(answers.length
+      ? [`AI messages: ${answers.length}, of which ${answers.filter((m) => !m.sources?.length).length} without sources.`, '']
+      : []),
   ].join('\n');
 
   const index = {

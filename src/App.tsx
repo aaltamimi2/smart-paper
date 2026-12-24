@@ -30,6 +30,7 @@ import { forgetTopics } from './lib/feed/useTopics';
 import { forgetSuggestions } from './lib/recommend/useRecommendations';
 import { forgetUpNext, useUpNext } from './lib/recommend/useUpNext';
 import { moveToShelf, toDay } from './lib/shelves';
+import { GitFoldersContext, useGitFolders } from './lib/git/useGitFolders';
 import { useProjects } from './lib/useProjects';
 import { useQueueIds } from './lib/useQueueIds';
 import {
@@ -885,6 +886,9 @@ export function App() {
     setErrorMessage('That change to your project could not be saved. Check your connection and try again.')
   );
 
+  // An agent looking at the library never sends the reader's notes anywhere
+  const gitFolders = useGitFolders(user && user.authMode !== 'agent-preview' ? user.uid : null, papers);
+
   const handleAskQuestion = useCallback(
     async (questionText: string): Promise<Exchange> => {
       if (!activePaper) throw new Error('No paper is open.');
@@ -1139,6 +1143,7 @@ export function App() {
   return (
     <ReadingContext.Provider value={reading}>
       <ProjectsContext.Provider value={projects}>
+      <GitFoldersContext.Provider value={gitFolders}>
       <NowPlayingContext.Provider value={nowPlaying}>
         <QueueContext.Provider value={queueValue}>
         <div className="app-shell">
@@ -1313,6 +1318,7 @@ export function App() {
         </div>
         </QueueContext.Provider>
       </NowPlayingContext.Provider>
+      </GitFoldersContext.Provider>
       </ProjectsContext.Provider>
     </ReadingContext.Provider>
   );

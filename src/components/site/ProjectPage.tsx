@@ -10,6 +10,7 @@ import { labelOf, NoteRow } from '../NotesPanel';
 import { Cover } from './Cover';
 import { ErrorNote } from './PageHead';
 import { ProjectAsk, type AskSetup } from './ProjectAsk';
+import { ProjectGit } from './ProjectGit';
 import { ProjectNameForm, useAllProjects } from './projects';
 import { LoadFailed } from './ProjectsPage';
 import { Sheet } from './Sheet';
@@ -80,6 +81,8 @@ function OpenProject({
       {(errorMessage || problem) && (
         <ErrorNote message={errorMessage || problem} onDismiss={() => (onDismissError(), setProblem(''))} />
       )}
+
+      <ProjectGit projectId={project.id} projectName={project.name} />
 
       <div className="pill-switch project-tabs" role="group" aria-label="Part of the project">
         {(['papers', 'notes', 'ask'] as const).map((id) => (

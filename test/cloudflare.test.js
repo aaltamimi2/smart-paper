@@ -748,3 +748,43 @@ test('the exact reading place is kept, never goes back in time, and is added to 
   const { position } = await place();
   assert.ok(position.segmentIndex === 7 && position.at <= Date.now() + 86_400_000);
 });
+
+test('a project keeps where its notes go on GitHub, for its owner only', async () => {
+  const worker = makeWorker();
+  const env = makeEnv();
+  const call = (email) => async (path, method = 'GET', body) => {
+    const resp = await worker(
+      new Request(`https://smart-paper.pages.dev${path}`, {
+        method,
+        headers: { 'Cf-Access-Jwt-Assertion': signAccessJwt({ email }), 'Content-Type': 'application/json' },
+        body: body && JSON.stringify(body),
+      }),
+      env
+    );
+    return { status: resp.status, data: await resp.json() };
+  };
+  const [mine, other] = [call(OWNER_A), call(OWNER_B)];
+  for (const id of ['a', 'b']) await mine('/api/projects', 'POST', { id, name: id });
+  const target = { repo: 'me/md-tools', branch: '', folder: 'smart-paper/a', allowPublic: false };
+
+  assert.equal((await mine('/api/git-folders/a', 'PUT', target)).status, 200);
+  assert.equal((await other('/api/git-folders/a', 'PUT', target)).status, 404);
+  assert.equal((await mine('/api/git-folders/b', 'PUT', { ...target, repo: 'Me/MD-tools' })).status, 409);
+  for (const bad of [{ repo: 'me' }, { folder: '../x' }, { folder: 'a//b' }, { folder: '.git' }, { branch: 'a b' }]) {
+    assert.equal((await mine('/api/git-folders/b', 'PUT', { ...target, folder: 'b', ...bad })).status, 400);
+  }
+
+  await other('/api/git-folders/a', 'PATCH', { syncedChange: 9 });
+  await mine('/api/git-folders/a', 'PATCH', { syncedChange: 5 });
+  const [saved] = (await mine('/api/git-folders')).data.folders;
+  assert.deepEqual({ ...saved, syncedAt: 0 }, { projectId: 'a', ...target, syncedChange: 5, syncedAt: 0 });
+  assert.deepEqual((await other('/api/git-folders')).data.folders, []);
+
+  // A new folder has nothing yet
+  await mine('/api/git-folders/a', 'PUT', { ...target, folder: 'notes' });
+  assert.equal((await mine('/api/git-folders')).data.folders[0].syncedChange, 0);
+  await other('/api/git-folders/a', 'DELETE');
+  assert.equal((await mine('/api/git-folders')).data.folders.length, 1);
+  await mine('/api/projects/a', 'DELETE');
+  assert.deepEqual((await mine('/api/git-folders')).data.folders, []);
+});
