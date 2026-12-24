@@ -5,14 +5,12 @@ import { addTopics, MAX_TOPICS, mergeTopics, rankForYou, type FeedArticle } from
 import { useFeed } from '../../lib/feed/useFeed';
 import { useTopics, type FollowedTopics } from '../../lib/feed/useTopics';
 import { ArticleCard } from './ArticleCard';
-import { ChallengeCard } from './Challenge';
+import { ChallengeBar } from './Challenge';
 import { useReading } from './reading';
 
 type Tab = 'forYou' | 'following';
 
 const PAGE = 12;
-/** On phones the reading challenge sits between the articles, after this many */
-const BEFORE_CHALLENGE = 3;
 const NO_KEYS: string[] = [];
 const HOT = ['hot'];
 
@@ -34,8 +32,8 @@ export function HomeFeed({ ownerId, onAdd }: { ownerId: string; onAdd: () => voi
   };
 
   return (
-    <div className="home-columns">
-      <section className="feed" aria-label="New articles">
+    <section className="feed" aria-label="New articles">
+      <div className="feed-head">
         <div className="pill-switch feed-tabs">
           <button type="button" aria-pressed={tab === 'forYou'} onClick={() => choose('forYou')}>
             For you
@@ -44,16 +42,14 @@ export function HomeFeed({ ownerId, onAdd }: { ownerId: string; onAdd: () => voi
             Following
           </button>
         </div>
-        {tab === 'forYou' ? (
-          <ForYou library={library} onAdd={onAdd} />
-        ) : (
-          <Following library={library} followed={followed} onAdd={onAdd} />
-        )}
-      </section>
-      <aside className="home-aside only-wide">
-        <ChallengeCard />
-      </aside>
-    </div>
+        <ChallengeBar />
+      </div>
+      {tab === 'forYou' ? (
+        <ForYou library={library} onAdd={onAdd} />
+      ) : (
+        <Following library={library} followed={followed} onAdd={onAdd} />
+      )}
+    </section>
   );
 }
 
@@ -192,14 +188,9 @@ function ArticleList({ articles, onAdd }: { articles: FeedArticle[]; onAdd: () =
   return (
     <>
       <ul className="articles">
-        {articles.slice(0, count).map((article, i) => (
+        {articles.slice(0, count).map((article) => (
           <li key={article.ref}>
             <ArticleCard article={article} onAdd={onAdd} />
-            {i === Math.min(BEFORE_CHALLENGE, articles.length) - 1 && (
-              <div className="only-phone feed-between">
-                <ChallengeCard />
-              </div>
-            )}
           </li>
         ))}
       </ul>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Minus, Plus, Target } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
-import { challengeStatus, readInYear } from '../../lib/challenge';
+import { challengeStatus, challengeYear, readInYear } from '../../lib/challenge';
 import { plural } from '../../lib/paperView';
 import { go, goBack } from '../../lib/route';
 import { datesLine } from '../../lib/shelves';
@@ -29,16 +29,54 @@ export function GoalTrack({ read, target, pace }: { read: number; target: number
   );
 }
 
-/** This year's goal at a glance, or an invitation to set one. */
-export function ChallengeCard({ linked = true }: { linked?: boolean }) {
+/** The challenge in one line, for Home. It opens the challenge, or asks for a goal when there is none. */
+export function ChallengeBar() {
   const { papers, goals } = useReading();
   const [editing, setEditing] = useState(false);
   const today = new Date();
-  const year = today.getFullYear();
+  const year = challengeYear(goals, today);
   const target = goals[year];
   const read = readInYear(papers, year).length;
+  const upcoming = year > today.getFullYear();
+  return (
+    <>
+      <button
+        type="button"
+        className="challenge-bar"
+        onClick={() => (target ? go({ screen: 'challenge' }) : setEditing(true))}
+      >
+        <Target size={22} aria-hidden="true" />
+        <span className="challenge-bar-title">
+          {year} <span className="only-wide">reading </span>challenge
+        </span>
+        {!target && <span className="challenge-bar-end">Set a goal</span>}
+        {target && upcoming && <span className="quiet">{plural(target, 'paper')}, starts Jan 1</span>}
+        {target && !upcoming && (
+          <>
+            <GoalTrack read={read} target={target} />
+            <span className="quiet">
+              {read} of {target}
+            </span>
+          </>
+        )}
+      </button>
+      {editing && <GoalSheet year={year} onClose={() => setEditing(false)} />}
+    </>
+  );
+}
 
-  if (!target) {
+/** The goal in full, or an invitation to set one. */
+function ChallengeCard() {
+  const { papers, goals } = useReading();
+  const [editing, setEditing] = useState(false);
+  const today = new Date();
+  const year = challengeYear(goals, today);
+  const target = goals[year];
+  const read = readInYear(papers, year).length;
+  const upcoming = year > today.getFullYear();
+  const sheet = editing && <GoalSheet year={year} onClose={() => setEditing(false)} />;
+
+  if (!target || upcoming) {
     return (
       <section className="card challenge challenge-empty">
         <span className="empty-mark">
@@ -47,36 +85,28 @@ export function ChallengeCard({ linked = true }: { linked?: boolean }) {
         <div className="challenge-text">
           <h2>{year} reading challenge</h2>
           <p className="quiet">
-            Choose how many papers to read this year. {read > 0 && `You have read ${read} so far.`}
+            {target
+              ? `Your goal is ${plural(target, 'paper')}. Counting starts on January 1.`
+              : `Choose how many papers to read ${upcoming ? 'next' : 'this'} year.`}
+            {!upcoming && read > 0 && ` You have read ${read} so far.`}
           </p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => setEditing(true)}>
-          Set a goal
+        <button type="button" className={`btn ${target ? '' : 'btn-primary'}`} onClick={() => setEditing(true)}>
+          {target ? 'Edit goal' : 'Set a goal'}
         </button>
-        {editing && <GoalSheet year={year} onClose={() => setEditing(false)} />}
+        {sheet}
       </section>
     );
   }
 
   const status = challengeStatus(target, read, today);
-  const title = `${year} reading challenge`;
   return (
     <section className="card challenge">
       <div className="challenge-head">
-        <h2>
-          {linked ? (
-            <button type="button" className="cover-link" onClick={() => go({ screen: 'challenge' })}>
-              {title}
-            </button>
-          ) : (
-            title
-          )}
-        </h2>
-        {!linked && (
-          <button type="button" className="text-btn" onClick={() => setEditing(true)}>
-            Edit goal
-          </button>
-        )}
+        <h2>{year} reading challenge</h2>
+        <button type="button" className="text-btn" onClick={() => setEditing(true)}>
+          Edit goal
+        </button>
       </div>
       <div className="challenge-count">
         <strong>{read}</strong>
@@ -90,12 +120,12 @@ export function ChallengeCard({ linked = true }: { linked?: boolean }) {
         </span>
         <span className="quiet">{status.daysLeft === 0 ? 'Last day' : `${plural(status.daysLeft, 'day')} left`}</span>
       </div>
-      {editing && <GoalSheet year={year} onClose={() => setEditing(false)} />}
+      {sheet}
     </section>
   );
 }
 
-export function GoalSheet({ year, onClose }: { year: number; onClose: () => void }) {
+function GoalSheet({ year, onClose }: { year: number; onClose: () => void }) {
   const { goals, onSetGoal } = useReading();
   const [typed, setTyped] = useState(String(goals[year] ?? goals[year - 1] ?? 12));
   const target = Number(typed);
@@ -158,7 +188,8 @@ export function ChallengePage({ ready, errorMessage, onDismissError }: Challenge
   const today = new Date();
   const year = today.getFullYear();
   const read = readInYear(papers, year);
-  const isDecember = today.getMonth() === 11;
+  // Without a goal for this year, the card above is already about the next.
+  const offerNext = today.getMonth() === 11 && challengeYear(goals, today) === year;
   const pastYears = [
     ...new Set([
       ...Object.keys(goals).map(Number),
@@ -176,9 +207,9 @@ export function ChallengePage({ ready, errorMessage, onDismissError }: Challenge
         <div className="card featured skeleton" aria-label="Loading your challenge" />
       ) : (
         <>
-          <ChallengeCard linked={false} />
+          <ChallengeCard />
 
-          {isDecember && (
+          {offerNext && (
             <div className="next-year">
               <span>
                 {goals[year + 1]
