@@ -81,6 +81,10 @@ export async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
       ...(init?.body && typeof init.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
       ...(init?.headers || {}),
     },
+  }).catch((err: unknown) => {
+    // No signal, or a sign-in that has run out. AppBanner finds out which.
+    window.dispatchEvent(new Event('smart-paper-request-failed'));
+    throw err;
   });
   const text = await resp.text();
   let data: Record<string, unknown> = {};
