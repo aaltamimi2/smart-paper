@@ -13,7 +13,8 @@ const watch = (onChange: () => void) => {
 
 /**
  * On a phone the bar is one small line, which unfolds to all controls. It folds again when the page is
- * touched, and by itself when `foldsAlone` and nobody has touched it for a while.
+ * touched, and by itself when `foldsAlone` and nobody has touched it for a while. The tap that folds it
+ * does nothing else, because a tap on a sentence would move the voice there.
  */
 export function useLine(bar: RefObject<HTMLElement | null>, foldsAlone: boolean) {
   const isPhone = useSyncExternalStore(watch, () => query().matches);
@@ -31,8 +32,18 @@ export function useLine(bar: RefObject<HTMLElement | null>, foldsAlone: boolean)
     const onPointer = (e: PointerEvent) => {
       const target = e.target as HTMLElement;
       // The queue and other dialogs opened from the bar lie outside it
-      if (bar.current?.contains(target) || target.closest('dialog')) wait();
-      else fold();
+      if (bar.current?.contains(target) || target.closest('dialog')) return wait();
+      fold();
+      if (!target.closest('.rd-scroll, .vd-scroll')) return;
+      const swallow = (click: MouseEvent) => {
+        click.preventDefault();
+        click.stopPropagation();
+      };
+      window.addEventListener('click', swallow, { capture: true, once: true });
+      // The click comes right after the finger is lifted. After a scroll there is none.
+      const stop = () => window.setTimeout(() => window.removeEventListener('click', swallow, true), 50);
+      window.addEventListener('pointerup', stop, { once: true });
+      window.addEventListener('pointercancel', stop, { once: true });
     };
     wait();
     document.addEventListener('pointerdown', onPointer, true);
