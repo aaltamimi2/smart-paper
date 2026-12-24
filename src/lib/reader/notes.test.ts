@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PaperNote, PaperSegment } from '../../types/paper.ts';
 import type { ReaderBlock } from './document.ts';
-import { inPaperOrder, marksOf, noteHere, notesByBlock, quoteBetween, sentenceAt, shownSentenceAt, spokenWordAt, stackNotes, wordsBetween } from './notes.ts';
+import { inPaperOrder, labNotesOn, marksOf, noteHere, notesByBlock, quoteBetween, sentenceAt, shownSentenceAt, spokenWordAt, stackNotes, wordsBetween } from './notes.ts';
 import { sentencesHtml } from './render.ts';
 import { tokenizeDisplay } from './wordMap.ts';
 
@@ -93,4 +93,22 @@ test('notes in the margin never overlap, and the one being written stays at its 
   assert.deepEqual(stackNotes(boxes, -1, 10), [100, 160, 400]);
   assert.deepEqual(stackNotes(boxes, 1, 10), [60, 120, 400]);
   assert.deepEqual(stackNotes([], -1, 10), []);
+});
+
+test('a tap on words that several labs marked finds all their notes, the tapped one first', () => {
+  const by = (lab: PaperNote['lab'], id: string, place: PaperNote['place'], more = {}): PaperNote => ({ ...note(id, place), by: 'ai', lab, ...more });
+  const notes = [
+    by('dft', 'before', { from: [1, 0], to: [2, 3] }),
+    by('ai', 'over two passages', { from: [2, 6], to: [3, 1] }),
+    by('vanlehn', 'tapped', { from: [2, 4], to: [2, 9] }),
+    by('dft', 'answer', { from: [2, 4], to: [2, 9] }, { replyTo: 'tapped' }),
+    note('own', { from: [2, 4], to: [2, 9] }),
+    by('dft', 'block', { block: 'b1' }),
+    by('ai', 'same block', { block: 'b1' }),
+  ];
+  const found = (id: string) => labNotesOn(notes, id).map((n) => n.id);
+  assert.deepEqual(found('tapped'), ['tapped', 'over two passages']);
+  assert.deepEqual(found('before'), ['before']);
+  assert.deepEqual(found('same block'), ['same block', 'block']);
+  assert.deepEqual(found('gone'), []);
 });
