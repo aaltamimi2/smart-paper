@@ -72,3 +72,29 @@ export function pretendVoice({ reportsWords, slower }) {
     return play.call(this);
   };
 }
+
+/** A microphone in a quiet room, where someone talks for a moment and then says nothing more. */
+export function pretendMicrophone() {
+  const TALK_FROM_S = 0.3;
+  const TALK_UNTIL_S = 1.6;
+  if (!navigator.mediaDevices) return;
+  navigator.mediaDevices.getUserMedia = async () => {
+    const context = new AudioContext();
+    await context.resume();
+    const sound = context.createBuffer(1, context.sampleRate * 60, context.sampleRate);
+    const samples = sound.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) {
+      const at = i / context.sampleRate;
+      const isTalking = at > TALK_FROM_S && at < TALK_UNTIL_S;
+      // Four syllables a second
+      const loudness = isTalking ? 0.25 * (0.6 + 0.4 * Math.sin(at * 8 * Math.PI)) : 0.0008;
+      samples[i] = Math.sin(at * 2 * Math.PI * 180) * (isTalking ? loudness : 0) + (Math.random() - 0.5) * loudness;
+    }
+    const source = context.createBufferSource();
+    source.buffer = sound;
+    const out = context.createMediaStreamDestination();
+    source.connect(out);
+    source.start();
+    return out.stream;
+  };
+}

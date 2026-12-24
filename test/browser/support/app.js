@@ -9,7 +9,7 @@ import { chromium, devices } from 'playwright';
 import { longPaper } from './paper.js';
 import { Screen } from './screen.js';
 import { READER_COOKIE, startServer } from './server.js';
-import { pretendVoice } from './voice.js';
+import { pretendMicrophone, pretendVoice } from './voice.js';
 
 const PICTURES = path.resolve(import.meta.dirname, '../.failures');
 const WEEK_MS = 7 * 86_400_000;
@@ -29,7 +29,7 @@ after(async () => {
 });
 
 function launch() {
-  const options = { args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] };
+  const options = { args: ['--autoplay-policy=no-user-gesture-required'] };
   const own = fs.existsSync(chromium.executablePath());
   return chromium.launch(own || !fs.existsSync(SANDBOX_CHROMIUM) ? options : { ...options, executablePath: SANDBOX_CHROMIUM });
 }
@@ -70,6 +70,7 @@ class Reader {
     /** What the services around the app do for this reader, and what reached them. See server.js. */
     this.services = server.admit(this.id);
     this.papers = 0;
+    this.notes = 0;
     this.contexts = [];
     this.pageErrors = [];
     this.dice = SEED + readers;
@@ -96,6 +97,14 @@ class Reader {
     const paper = make(`${this.id}-paper-${++this.papers}`, more);
     await this.api('papers', { method: 'POST', body: { paper } });
     return paper.id;
+  }
+
+  /** Puts a note on words `from` to `to` of a passage */
+  async addNote(paper, note, { passage, from, to }) {
+    // Note ids are unique in the whole database
+    const id = `${this.id}-note-${++this.notes}`;
+    const body = { quote: 'the model learns', note, place: { from: [passage, from], to: [passage, to] } };
+    await this.api(`papers/${paper}/notes/${id}`, { method: 'PUT', body });
   }
 
   /** The reading spot as the library has it */
@@ -134,6 +143,7 @@ class Reader {
     device.setDefaultTimeout(15_000);
     await device.addCookies([{ name: READER_COOKIE, value: this.id, url: server.origin }]);
     await device.addInitScript(pretendVoice, { reportsWords, slower });
+    await device.addInitScript(pretendMicrophone);
     if (settings) {
       await device.addInitScript((s) => {
         if (location.protocol !== 'about:') localStorage.smart_paper_user_settings_v1 ??= JSON.stringify(s);
@@ -183,6 +193,18 @@ class Device {
     await screen.ready();
     return screen;
   }
+}
+
+/** A small paper as a PDF: a title, an abstract, two sections and a figure */
+export async function makePdf(title = 'A tiny made-up paper') {
+  const page = await browser.newPage();
+  await page.setContent(`<h1>${title}</h1><p>Abstract. We study small papers that are very quick to read aloud.</p>
+    <h2>1 Introduction</h2><p>This is the first paragraph of this paper, and it is short.</p>
+    <svg width="300" height="150"><rect width="200" height="90" fill="red" /></svg><p>Figure 1: A red box.</p>
+    <h2>2 Results</h2><p>This is the last paragraph of this paper, and it is shorter.</p>`);
+  const pdf = await page.pdf();
+  await page.close();
+  return pdf;
 }
 
 /** Asks `look` again and again until it answers something true, and answers that. */

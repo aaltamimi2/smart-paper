@@ -22,4 +22,4 @@ function run(command, args) {
 fs.rmSync(path.join(folder, '.failures'), { recursive: true, force: true });
 run(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'warn']);
 // The tests mostly wait for a voice, so more files run at once than there are cores
-run(process.execPath, ['--disable-warning=ExperimentalWarning', '--test', '--test-reporter=spec', '--test-concurrency=4', ...chosen.map((f) => path.join(folder, f))]);
+run(process.execPath, ['--disable-warning=ExperimentalWarning', '--test', '--test-force-exit', '--test-reporter=spec', '--test-concurrency=4', ...chosen.map((f) => path.join(folder, f))]);

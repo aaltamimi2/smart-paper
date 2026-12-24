@@ -118,6 +118,41 @@ export class Screen {
     await this.page.click('.transport-speed');
   }
 
+  /** Selects letters of a passage, as with a mouse */
+  async select(passage, from, to) {
+    await this.page.evaluate(
+      ([passage, from, to]) => {
+        const run = document.querySelector(`.rd-run[data-segment="${passage}"]`);
+        run.scrollIntoView({ block: 'center' });
+        const walker = document.createTreeWalker(run, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        let before = 0;
+        let hasStart = false;
+        while (walker.nextNode()) {
+          const { length } = walker.currentNode;
+          if (!hasStart && before + length > from) {
+            range.setStart(walker.currentNode, from - before);
+            hasStart = true;
+          }
+          if (before + length >= to) {
+            range.setEnd(walker.currentNode, to - before);
+            break;
+          }
+          before += length;
+        }
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+      },
+      [passage, from, to]
+    );
+    await this.page.waitForSelector('.rd-select');
+    await this.wait(200);
+  }
+
+  button(name) {
+    return this.page.getByRole('button', { name, exact: true });
+  }
+
   /** The button that brings the page back to the voice, in whichever place this screen has it */
   get backToVoice() {
     return this.page.locator('.rd-return:visible, .pb-return[aria-label="Back to the voice"]:visible');

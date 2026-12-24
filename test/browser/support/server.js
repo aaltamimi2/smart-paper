@@ -69,7 +69,7 @@ export async function startServer() {
       return { ok: true, user: { uid: email, email } };
     },
   });
-  const restoreFetch = standInForServices();
+  standInForServices();
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -120,7 +120,6 @@ export async function startServer() {
       sqlite.prepare('DELETE FROM paper_audio WHERE paper_id = ?').run(paperId);
     },
     async close() {
-      restoreFetch();
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
       sqlite.close();
@@ -176,6 +175,7 @@ function kv() {
 
 /* ------------------------------------------------------------ services */
 
+/** For as long as the process lives, since the server may still have searches waiting when the tests are done */
 function standInForServices() {
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (input, options) => {
@@ -199,9 +199,6 @@ function standInForServices() {
       return Response.json({ choices: [{ message: { content: services.answers } }] });
     }
     return (await services.outside(url, options)) ?? nothingFound(url);
-  };
-  return () => {
-    globalThis.fetch = realFetch;
   };
 }
 

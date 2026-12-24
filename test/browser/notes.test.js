@@ -1,0 +1,207 @@
+// Notes in the margin, written and spoken: none is lost, and none moves the reading spot.
+
+import assert from 'node:assert/strict';
+import { browserTest, browserTests, until } from './support/app.js';
+
+const SPOKEN = 'This is the same trick as last year, check the friction.';
+
+const notesOn = async (reader, paper) => (await reader.api(`papers/${paper}/notebook`)).notes;
+const waitForNotes = (reader, paper, count) =>
+  until(async () => {
+    const notes = await notesOn(reader, paper);
+    return notes.length === count && notes;
+  }, `${count} notes are saved`);
+
+browserTests('Notes', () => {
+  for (const desktop of [false, true]) {
+    browserTest(`spoken about selected text on a ${desktop ? 'computer' : 'phone'}, while the paper waits`, async (reader) => {
+      reader.services.hears = SPOKEN;
+      const paper = await reader.addPaper();
+      const screen = await (await reader.device({ desktop })).open(paper);
+      await screen.tapSentence(2);
+      await screen.wait(2500);
+      await screen.select(3, 10, 60);
+      await screen.button('Say it').click();
+      await until(async () => !(await screen.isPlaying()), 'the paper waits');
+      const spot = await screen.spot();
+      assert.equal(await screen.page.locator('.rd-note.is-listening').count(), 1);
+      await until(() => screen.isPlaying(), 'the paper goes on by itself');
+      const after = await screen.spot();
+      assert(after.passage === spot.passage ? after.word >= spot.word && after.word - spot.word < 5 : after.passage === spot.passage + 1);
+      const [note] = await waitForNotes(reader, paper, 1);
+      assert.equal(note.via, 'voice');
+      assert.equal(note.note, SPOKEN);
+      assert.equal(note.place.from[0], 3);
+      await screen.page.locator('.rd-note', { hasText: SPOKEN }).waitFor();
+    });
+
+    browserTest(`spoken from the play bar on a ${desktop ? 'computer' : 'phone'}, at the sentence being read`, async (reader) => {
+      reader.services.hears = SPOKEN;
+      const paper = await reader.addPaper();
+      const screen = await (await reader.device({ desktop })).open(paper);
+      await screen.tapSentence(6);
+      await until(async () => (await screen.spot()).word >= 5, 'it reads');
+      await screen.unfoldBar();
+      await screen.button('Voice note here').click();
+      await until(async () => !(await screen.isPlaying()), 'the paper waits');
+      const spot = await screen.spot();
+      const [note] = await waitForNotes(reader, paper, 1);
+      const { from, to } = note.place;
+      assert(from[0] === spot.passage && from[1] <= spot.word && (to[0] > spot.passage || to[1] >= spot.word), JSON.stringify({ note, spot }));
+      await until(() => screen.isPlaying(), 'the paper goes on by itself');
+    });
+  }
+
+  browserTest('spoken ones wait on the device until they can be written down', async (reader) => {
+    reader.services.hears = new Error('no speech recognition');
+    const paper = await reader.addPaper();
+    const screen = await (await reader.device({ desktop: true })).open(paper);
+    const { page } = screen;
+    await screen.select(3, 10, 60);
+    await screen.button('Say it').click();
+    await screen.wait(2500);
+    await page.locator('.rd-note-stop').click();
+    await page.waitForSelector('.rd-note.is-unsaved');
+    assert.equal((await notesOn(reader, paper)).length, 0);
+    await screen.reload();
+    await page.waitForSelector('.rd-note.is-unsaved');
+    reader.services.hears = SPOKEN;
+    await screen.button('Try again').click();
+    const [note] = await waitForNotes(reader, paper, 1);
+    assert.equal(note.note, SPOKEN);
+    await page.waitForSelector('.rd-note.is-saved');
+  });
+
+  browserTest('without leave to use the microphone', async (reader) => {
+    const screen = await (await reader.device({ desktop: true })).open(await reader.addPaper());
+    await screen.page.evaluate(() => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        throw new DOMException('', 'NotAllowedError');
+      };
+    });
+    await screen.select(3, 10, 60);
+    await screen.button('Say it').click();
+    assert.match(await screen.page.locator('.rd-notice').innerText(), /microphone/);
+    assert.equal(await screen.page.locator('.rd-note').count(), 0);
+  });
+
+  browserTest('typed ones survive a server that is down and a page closed too soon', async (reader) => {
+    const paper = await reader.addPaper();
+    const device = await reader.device({ desktop: true });
+    let screen = await device.open(paper);
+    reader.services.refuses = (req, pathname) => req.method === 'PUT' && pathname.includes('/notes/');
+    await screen.select(3, 10, 60);
+    await screen.button('Comment').click();
+    await screen.page.keyboard.type('keep me');
+    await screen.page.keyboard.press('Enter');
+    await screen.page.waitForSelector('.rd-note.is-unsaved');
+    reader.services.refuses = () => false;
+    await screen.reload();
+    await until(async () => (await notesOn(reader, paper))[0]?.note === 'keep me', 'saved on the next visit');
+
+    await screen.page.locator('.rd-note-words').click();
+    await screen.page.keyboard.type(' too');
+    await screen.wait(600);
+    await screen.close();
+    screen = await device.open(paper);
+    await until(async () => (await notesOn(reader, paper))[0]?.note === 'keep me too', 'saved after closing while typing');
+  });
+
+  browserTest('while one is written the page stays and the voice reads on', async (reader) => {
+    const screen = await (await reader.device({ desktop: true })).open(await reader.addPaper());
+    const { page } = screen;
+    const scrolled = () => page.evaluate(() => document.querySelector('.rd-scroll').scrollTop);
+    await screen.tapSentence(10);
+    await screen.wait(1200);
+    await screen.select(10, 10, 40);
+    await screen.button('Comment').click();
+    await screen.wait(300);
+    const top = await scrolled();
+    const { passage } = await screen.spot();
+    assert(await screen.isPlaying());
+    while ((await screen.spot()).passage === passage) {
+      await page.keyboard.type('word ');
+      await screen.wait(700);
+    }
+    assert(Math.abs((await scrolled()) - top) < 3, 'the page moved under the note');
+    await page.keyboard.press('Enter');
+    await screen.wait(1200);
+    await screen.assertVisible('the page did not go back to the voice');
+    assert.equal(await screen.backToVoice.count(), 0);
+  });
+
+  browserTest('a click beside one saves it, and moves nothing', async (reader) => {
+    const paper = await reader.addPaper();
+    const screen = await (await reader.device({ desktop: true })).open(paper);
+    const { page } = screen;
+    await screen.tapSentence(2);
+    await screen.wait(900);
+    await screen.pause();
+    const spot = await screen.spot();
+    await screen.select(3, 10, 40);
+    await screen.button('Comment').click();
+    await page.keyboard.type('some words');
+    const beside = await page.locator('.rd-run[data-segment="4"]').boundingBox();
+    await page.mouse.click(beside.x + 60, beside.y + 10);
+    await waitForNotes(reader, paper, 1);
+    await screen.assertSpot(spot);
+    assert(!(await screen.isPlaying()));
+
+    await page.locator('.rd-note-words').click();
+    await screen.button('Delete this note').click();
+    await waitForNotes(reader, paper, 0);
+  });
+
+  browserTest('written in the empty margin, beside the line that was clicked', async (reader) => {
+    const paper = await reader.addPaper();
+    const screen = await (await reader.device({ desktop: true, context: { viewport: { width: 1440, height: 900 } } })).open(paper);
+    const { page } = screen;
+    const margin = await page.locator('.rd-margin').boundingBox();
+    // A passage of text, and an equation
+    for (const passage of [2, 5]) {
+      const y = await page.evaluate((passage) => {
+        const line = [...document.querySelectorAll(`[data-segment="${passage}"]`)].at(-1);
+        line.scrollIntoView({ block: 'center' });
+        const { top, height } = line.getBoundingClientRect();
+        return top + height / 2;
+      }, passage);
+      await screen.wait(200);
+      await page.mouse.move(margin.x + 80, y);
+      await page.mouse.click(margin.x + 80, y);
+      await page.keyboard.type(`note ${passage}`);
+      await page.keyboard.press('Enter');
+      await until(async () => (await notesOn(reader, paper)).some((n) => n.note === `note ${passage}`), `the note on passage ${passage} is saved`);
+    }
+    const notes = await notesOn(reader, paper);
+    assert.deepEqual(notes.map((n) => n.place.from[0]).sort(), [2, 5]);
+  });
+
+  browserTest('that arrive late do not move the page or the spot', async (reader) => {
+    const paper = await reader.addPaper();
+    for (let i = 0; i < 20; i++) {
+      await reader.addNote(paper, `A note that takes two or three lines on a phone, number ${i}`, { passage: i * 2 + 1, from: 2, to: 4 });
+    }
+    for (const desktop of [false, true]) {
+      const screen = await (await reader.device({ desktop })).open(paper);
+      await screen.tapSentence(40);
+      await screen.wait(2200);
+      await screen.pause();
+      const spot = await screen.spot();
+      for (let i = 0; i < 3; i++) {
+        await screen.reload();
+        await screen.page.waitForSelector('.rd-note');
+        await screen.wait(500);
+        await screen.assertSpot(spot);
+        await screen.assertVisible('a note pushed the spot off the screen');
+      }
+      await screen.scrollTo(0.3);
+      await screen.wait(1000);
+      const top = await screen.pageTop();
+      await screen.reload();
+      await screen.page.waitForSelector('.rd-note');
+      await screen.wait(2000);
+      const now = await screen.pageTop();
+      assert(top.block === now.block && Math.abs(top.part - now.part) < 0.07, `${JSON.stringify(top)} became ${JSON.stringify(now)}`);
+    }
+  });
+});
