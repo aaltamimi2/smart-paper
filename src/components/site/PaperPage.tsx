@@ -13,6 +13,7 @@ import { CoverImage, FitMath } from './Cover';
 import { usePaperPlayback } from './nowPlaying';
 import { ErrorNote } from './PageHead';
 import { PlayIcon } from './PaperCard';
+import { useAllProjects } from './projects';
 import { QueueToggle } from './queue';
 import { useReading } from './reading';
 import { ReadingSheet } from './ReadingSheet';
@@ -310,11 +311,13 @@ function PaperOverview({
   );
 }
 
-/** The paper's shelf, rating, dates and tags. */
+/** The paper's shelf, rating, dates, projects and tags. */
 function YourReading({ paper }: { paper: PaperDocument }) {
   const { onChange } = useReading();
   const [editing, setEditing] = useState(false);
-  const details = [datesLine(paper), ...(paper.tags ?? [])].filter(Boolean);
+  const { projects } = useAllProjects();
+  const inside = projects.filter((p) => p.paperIds.includes(paper.id)).map((p) => p.name);
+  const details = [datesLine(paper), ...inside, ...(paper.tags ?? [])].filter(Boolean);
   return (
     <div className="your-reading">
       <button type="button" className="btn shelf-btn" onClick={() => setEditing(true)} aria-haspopup="dialog">
