@@ -195,6 +195,11 @@ export interface PaperNote {
   /** The reader's exact words, when `note` is a tidied version of them */
   said?: string;
   callId?: string;
+  /** The reader asked for it to go to their coding agents */
+  forAgents?: boolean;
+  /** The question whose answer left this note, and the project it was asked across */
+  exchangeId?: string;
+  projectId?: string;
   /** What a note by the AI rests on */
   sources?: ExchangeSource[];
   createdAt: number;

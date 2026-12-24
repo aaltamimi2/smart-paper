@@ -173,7 +173,7 @@ function decode(raw: string, font: string): string {
     return named.replace(/[\u0001-\u0008]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 1)).replace(/\(/g, '{').replace(/\)/g, '}');
   }
   // Letters and accents set one after the other: "Gon˜i", "65 A˚"
-  return joinAccents(named, true).replace(/(\p{L})([`ˆ¸])|(A)(˚)/gu, (pair, a: string | undefined, b: string | undefined, ring: string, sign: string) => compose(a ?? ring, b ?? sign) ?? pair).replace(/(?:ffi){2,}/g, ROOT_BAR);
+  return joinAccents(named, true).replace(/(\p{L})([`ˆ¸])/gu, (pair, letter: string, accent: string) => compose(letter, accent) ?? pair).replace(/(?:ffi){2,}/g, ROOT_BAR);
 }
 
 function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record<string, number>, page: { width: number; height: number }, ox: number, oy: number): { graphics: PdfGraphic[]; hidden: [number, number][] } {

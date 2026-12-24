@@ -34,6 +34,7 @@ export interface NoteToSave {
   /** Changes an earlier note of this call */
   id?: string;
   by?: 'ai';
+  forAgents?: boolean;
   sources?: ExchangeSource[];
 }
 
@@ -47,6 +48,8 @@ export interface CallPaper {
   notes: () => string;
   /** Resolves to the note's id, or to null when notes can't be kept here */
   saveNote: (note: NoteToSave, callId: string) => Promise<string | null>;
+  /** Where a note for the coding agents is now, in a sentence */
+  whereIs: (noteId: string) => Promise<string>;
   /** A figure as a data address */
   picture: (assetKey: string) => Promise<string | null>;
   record: Omit<RecordContext, 'paper' | 'onFound'>;
@@ -98,6 +101,8 @@ export class CallSession {
   private reply: AbortController | null = null;
   /** Keeps what the model has written so far, for when it is talked over */
   private keepWritten: () => void = () => {};
+  /** Notes of this call for the coding agents */
+  private readonly agentNotes = new Set<string>();
   private news: CallFinding[] = [];
   private isOver = false;
 
@@ -564,17 +569,24 @@ export class CallSession {
     own: CallRecord
   ): Promise<{ content: string; picture?: string; isSilent?: boolean }> {
     const args = argumentsOf(call);
-    const { paper, picture, saveNote } = this.open;
+    const { paper, picture, saveNote, whereIs } = this.open;
     const passage = Number.isInteger(args.passage) ? paper.segments[args.passage as number] : undefined;
     switch (call.function.name) {
       case 'save_note': {
         const note = String(args.note ?? '').trim() || turn.text;
         const at = passage ? { segmentIndex: args.passage as number, wordIndex: 0 } : spot;
-        const replaces = own.call.turns.find((t) => t.noteId && t.noteId === args.replaces)?.noteId;
+        const forAgents = args.for_agents === true;
+        const earlier = own.call.turns.find((t) => t.noteId && t.noteId === args.replaces)?.noteId;
+        // A thought in the margin stays one
+        const replaces = earlier && this.agentNotes.has(earlier) === forAgents ? earlier : undefined;
         try {
-          const id = await saveNote({ spot: at, note, said: turn.text, id: replaces }, own.call.id);
+          const id = await saveNote({ spot: at, note, said: turn.text, id: replaces, ...(forAgents ? { forAgents, by: 'ai' as const } : {}) }, own.call.id);
           if (!id) return { content: 'Notes can’t be kept for this paper.' };
           own.changeTurn(turn.id, { noteId: id });
+          if (forAgents) {
+            this.agentNotes.add(id);
+            return { content: `Saved as note ${id}. ${await whereIs(id).catch(() => 'Where it went is not known yet.')}` };
+          }
           return { content: `Saved as note ${id}.`, isSilent: true };
         } catch {
           this.update({ notice: 'Your note could not be saved in the paper. It is kept with this call.' });

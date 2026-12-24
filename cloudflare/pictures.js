@@ -6,7 +6,7 @@ import { findStructure } from '../server/structures.js';
 
 const MAX_PICTURES = 3;
 const MAX_NAMES = 4;
-const ASKED = /[ \t]*\[\[\s*(figure|structure)\s*:\s*([^\n]+?)\s*\]\][ \t]*/gi;
+const ASKED = /\[\[\s*(figure|structure)\s*:\s*([^\n]+?)\s*\]\]/gi;
 const SHOWN = /!\[([^\]\n]*)\]\((figure|structure):[^)\s]*\)/g;
 
 export const PICTURES = `Your answer stands in the margin of the page, and it can have pictures there. Ask for one with a line of its own:
@@ -58,6 +58,10 @@ export async function withPictures(answer, segments, drawings) {
   const all = [text, ...shown].filter(Boolean).join('\n\n');
   return all || 'This picture is not in the paper as the app has it.';
 }
+
+/** For a text that has no pictures, such as a note for coding agents: what would have been shown is named instead */
+export const inWords = (text) =>
+  text.replace(ASKED, (_, kind, what) => (kind.toLowerCase() === 'figure' ? `(${what})` : `(structure of ${what.split('|')[0].trim()})`));
 
 /** An earlier answer as the model wrote it, so that it goes on asking for pictures the right way */
 export const asAsked = (answer) => String(answer ?? '').replace(SHOWN, (_, name, kind) => `[[${kind}: ${name}]]`);

@@ -4,8 +4,8 @@ import { BOLD_FONT, type Float, isSentenceEnd, type Line, makeLine, type PdfPage
 /** "Figure 2.", "Fig 2", "TABLE II", "Appendix 3—figure 1.", "Figure 2—figure supplement 1." */
 const CAPTION = /^(?!Appendix \d+\s?[—–-]\s?(?:figure|table)\s*\d+[a-zA-Z](?:\s|$))(Figure|Fig\.?|FIGURE|FIG\.?|Table|TABLE|Tab\.|Algorithm|Scheme|SCHEME|Chart|CHART|Listing|Extended Data (?:Fig\.?|Table)|(?:Supplementary|Supporting|SI|ESI) (?:Figure|Fig\.?|Table)|Appendix \d+\s?[—–-]\s?(?:figure|table)|Author response (?:image|table))\s*((?:S|[A-Z]\.?)?\d+(?:\.\d+)*[a-zA-Z]?|[IVXL]+)((?:\s?[—–-]\s?figure supplement \d+)?)\s*([:.|)]|[–—](?=\s|\p{Lu}\p{Ll}|$)|\s|$)/u;
 
-/** "Figure 1 shows the contour lines …" is a sentence, however its first words are printed */
-const SAYS = /^(?:shows?|is|are|was|were|has|have|and|also|illustrates?|depicts?|presents?|displays?|compares?|plots?|summari[sz]es?|lists?|gives?|demonstrates?|reports?|contains?|provides?|indicates?|reveals?|suggests?)\b/;
+/** "Figure 1 shows the contour lines …" and "Fig. 2 A shows …" are sentences, however their first words are printed */
+const SAYS = /^(?:[A-Z](?:\s?[,–-]\s?[A-Z]|,? and [A-Z])*,? )?(?:shows?|is|are|was|were|has|have|and|also|illustrates?|depicts?|presents?|displays?|compares?|plots?|summari[sz]es?|lists?|gives?|demonstrates?|reports?|contains?|provides?|indicates?|reveals?|suggests?)\b/;
 
 /** The end of a line that a reference to a figure completes */
 const BREAKS_OFF = /(?:^|\s)(?:and|or|in|of|see|from|by|to|with|the|cf\.|see also)$|[,;(]$/;

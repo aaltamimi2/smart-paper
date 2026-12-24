@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { asAsked, withPictures } from '../cloudflare/pictures.js';
+import { asAsked, inWords, withPictures } from '../cloudflare/pictures.js';
 import { chebiMatches, createDrawings, findStructure } from '../server/structures.js';
 
 const realFetch = globalThis.fetch;
@@ -101,4 +101,5 @@ test('a drawing is fetched again after a failure, then kept, and only pictures a
 test('the model sees its earlier pictures as it asked for them', () => {
   assert.equal(asAsked('A.\n\n![fengycin](structure:CHEBI:29583)\n\n![Figure 2](figure:14)'), 'A.\n\n[[structure: fengycin]]\n\n[[figure: Figure 2]]');
   assert.equal(asAsked(undefined), '');
+  assert.equal(inWords('Dock [[structure: fengycin | plipastatin]] as in [[figure: Figure 2]].'), 'Dock (structure of fengycin) as in (Figure 2).');
 });

@@ -64,6 +64,7 @@ import {
   type ReadingPosition,
   type ServerKeyStatus,
   type UserSettings,
+  type PaperNote,
 } from './types/paper';
 import { CallProvider, useCallHost } from './components/call/CallContext';
 import { CallButton } from './components/call/CallButton';
@@ -1158,7 +1159,7 @@ export function App() {
     : undefined;
 
   const handleAskQuestion = useCallback(
-    async (questionText: string, askedAt: number): Promise<Exchange> => {
+    async (questionText: string, askedAt: number): Promise<{ exchange: Exchange; note?: PaperNote }> => {
       if (!activePaper) throw new Error('No paper is open.');
       if (!navigator.onLine) throw new Error(NO_SIGNAL);
       const signedUser = await ensureSignedInUser();
@@ -1196,17 +1197,16 @@ export function App() {
         throw new Error(data.error || 'Could not answer your question.');
       }
       // Without a saved copy, as for the sample, the answer lasts until the paper is closed
-      return (
-        data.exchange ?? {
-          id: crypto.randomUUID(),
-          model: '',
-          paperId: activePaper.id,
-          segmentIndex: askedAt,
-          question: questionText,
-          answer: data.answer,
-          createdAt: Date.now(),
-        }
-      );
+      const unsaved = (): Exchange => ({
+        id: crypto.randomUUID(),
+        model: '',
+        paperId: activePaper.id,
+        segmentIndex: askedAt,
+        question: questionText,
+        answer: data.answer,
+        createdAt: Date.now(),
+      });
+      return { exchange: data.exchange ?? unsaved(), note: data.note };
     },
     [activePaper, askKeys, ensureSignedInUser, settings.llmProvider]
   );
@@ -1519,9 +1519,13 @@ export function App() {
                   figureAt: figuresOf(activePaper, pictures),
                   onKeep: notebook.enabled ? (e) => annotations.highlight(answerNote(activePaper, e)) : undefined,
                   onAsk: async (question, askedAt) => {
-                    if (!call.session) return handleAskQuestion(question, askedAt);
-                    call.session.type(question, askedAt);
-                    return null;
+                    if (call.session) {
+                      call.session.type(question, askedAt);
+                      return null;
+                    }
+                    const { exchange, note } = await handleAskQuestion(question, askedAt);
+                    if (note) notebook.addNote(note);
+                    return exchange;
                   },
                   onOpenExchange: (e) => (e.findingId ? call.show(e.findingId) : undefined),
                   onShow: (at) => go({ screen: 'read', paperId: activePaper.id, at }, { replace: true }),

@@ -4,6 +4,7 @@ import { readAnswer, type AnswerPart, type CitedSource } from '../lib/answer';
 import type { FigureAt } from '../lib/usePaperPictures';
 import { textHtml } from '../lib/reader/render';
 import { AnswerPicture } from './AnswerPicture';
+import '../lib/reader/copyFormulas';
 import 'katex/dist/katex.min.css';
 
 interface AnswerTextProps {

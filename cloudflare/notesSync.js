@@ -18,6 +18,9 @@ const MESSAGE = 'Update reading notes from Smart Paper [skip ci]';
 
 const CHANGES = /^\/api\/(?:papers\/[^/]+\/(?:notes|labs|calls|original)|papers\/[^/]+$|exchanges|projects|ask)/;
 
+/** Only the main site has one, also before it has access */
+export const hasRepository = (env) => Boolean(String(env.NOTES_REPO ?? '').trim());
+
 /** Where notes go, from wrangler.toml, or null when the repository or the access to it is missing. */
 export function notesTarget(env) {
   const repo = String(env.NOTES_REPO ?? '').trim();
@@ -31,6 +34,11 @@ export function notesTarget(env) {
 /** Everything is sent again after one of these changed */
 const keyOf = ({ repo, branch, base, allowPublic }) => `${repo}#${branch}#${base}#${allowPublic ? 'public' : 'private'}`;
 const pathIn = ({ base }, folder) => (base ? `${base}/${folder}` : folder);
+const webAddress = (target, kind, path) => `https://github.com/${target.repo}/${kind}/${encodeURI(target.branch || 'HEAD')}/${encodeURI(path)}`;
+
+export const fileUrl = (target, folder, file) => webAddress(target, 'blob', `${pathIn(target, folder)}/${file}`);
+/** Whether a folder has what was saved at a time */
+export const isUpToDate = (target, folder, savedAt) => folder.target === keyOf(target) && folder.syncedChange >= savedAt;
 
 /** What a notebook's places are looked up in. A whole paper is large, so only papers with something on them load. */
 async function citedPapers(store, ownerId, saved) {
@@ -110,8 +118,7 @@ export async function describeFolders(store, env, ownerId) {
   return {
     folders: folders.map(({ projectId, folder, syncedAt, error }) => {
       const path = pathIn(target, folder);
-      const url = `https://github.com/${target.repo}/tree/${encodeURI(target.branch || 'HEAD')}/${encodeURI(path)}`;
-      return { projectId, repo: target.repo, path, url, syncedAt, isPublic: target.allowPublic, ...(error ? { error } : {}) };
+      return { projectId, repo: target.repo, path, url: webAddress(target, 'tree', path), syncedAt, isPublic: target.allowPublic, ...(error ? { error } : {}) };
     }),
   };
 }

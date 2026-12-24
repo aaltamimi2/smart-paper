@@ -11,6 +11,7 @@ import { textHtml } from '../../lib/reader/render';
 import type { ChatDoor } from '../../lib/useChatDoor';
 import type { FigureAt } from '../../lib/usePaperPictures';
 import type { PaperNotebook } from '../../lib/useNotebook';
+import { AgentNoteStatus } from '../AgentNoteStatus';
 import { AnswerText } from '../AnswerText';
 import { CopyAnswer } from '../CopyAnswer';
 
@@ -162,6 +163,7 @@ export function ChatPanel({ paper, player, notebook, door, figureAt, onAsk, onSh
               <Question text={e.question} isAlone={Boolean(topic)} place={e.placeLabel} onShow={e.segmentIndex === undefined ? undefined : () => onShow(String(e.segmentIndex))} />
               <div className="pb-answer">
                 <AnswerText answer={e.answer} sources={e.sources} figureAt={figureAt} />
+                <AgentNoteStatus note={notes.find((n) => n.exchangeId === e.id)} />
                 <div className="pb-answer-foot">
                   {onOpenExchange && e.findingId ? (
                     <button type="button" className="text-btn" onClick={() => onOpenExchange(e)}>

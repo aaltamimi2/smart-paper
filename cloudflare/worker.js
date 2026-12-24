@@ -8,6 +8,7 @@ import { registerFeedRoutes } from '../server/feed.js';
 import { registerOpenPaperRoute } from '../server/openPaper.js';
 import { createDrawings } from '../server/structures.js';
 import { registerSuggestionRoute } from '../server/suggestions.js';
+import { sendingOf } from './agentNotes.js';
 import { askAboutPaper, askAcrossProject } from './ask.js';
 import { parseCsvSet, verifyAccessRequest } from './auth.js';
 import { handleCall } from './call.js';
@@ -885,6 +886,13 @@ export function createWorkerHandler(options = {}) {
 
           if (segs.length === 4 && segs[3] === 'notebook' && request.method === 'GET') {
             return json(await store.getPaperNotebook(user.uid, paperId));
+          }
+
+          // What became of a note for the coding agents
+          if (segs.length === 6 && segs[3] === 'notes' && segs[5] === 'sending' && request.method === 'GET') {
+            const { notes } = await store.getPaperNotebook(user.uid, paperId);
+            const [sending] = await sendingOf(store, env, user.uid, notes.filter((n) => n.id === segs[4]));
+            return sending ? json(sending) : json({ error: 'This note was not found.' }, 404);
           }
 
           if (segs.length === 5 && segs[3] === 'labs' && request.method === 'POST') {

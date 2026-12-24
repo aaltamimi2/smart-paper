@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { browserTest, browserTests, until } from './support/app.js';
+import { wordNumber } from './support/screen.js';
 
 const SCREENS = {
   'a phone': {},
@@ -65,10 +66,30 @@ browserTests('The speed', () => {
     for (const [i, word] of all.entries()) assert(i === 0 || [0, 1].includes(word - all[i - 1]), 'the voice moved');
   });
 
+  for (const rate of [0.5, 3]) {
+    browserTest(`the device's voice reads at ${rate}, and pauses keep the place`, async (reader) => {
+      const screen = await (await reader.device({ settings: { playbackRate: rate } })).open(await reader.addPaper());
+      await screen.tapSentence(2);
+      await screen.wait(1000);
+      for (let i = 0; i < 6; i++) {
+        await screen.wait(reader.random(200, 1200));
+        await screen.pause();
+        const spot = await screen.spot();
+        await screen.wait(300);
+        await screen.assertSpot(spot, 'the highlight moved while it was paused');
+        const first = await screen.firstWordAfter(() => screen.play(), spot);
+        if (spot.word >= 0) assert.equal(first, wordNumber(spot), 'it went on elsewhere');
+      }
+      assert((await screen.page.evaluate(() => window.testSaid.map((said) => said.rate))).every((said) => said === rate));
+    });
+  }
+
   browserTest('ends at the slowest and the fastest', async (reader) => {
     const screen = await (await reader.device()).open(await reader.addPaper());
     await screen.page.click('.transport-speed');
     await screen.button('2 times').click();
+    for (let i = 0; i < 20; i++) await screen.button('Faster').click();
+    assert.equal(await shown(screen), '3x');
     assert(await screen.button('Faster').isDisabled());
     await screen.button('0.85 times').click();
     for (let i = 0; i < 7; i++) await screen.button('Slower').click();

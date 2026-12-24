@@ -1,0 +1,35 @@
+/* A note for the coding agents, under the answer that left it */
+.agent-note {
+  margin: 10px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+}
+
+.agent-note h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 0.85rem;
+}
+
+.agent-note-state {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0 0;
+  font-size: 0.85rem;
+}
+
+.agent-note-state svg {
+  flex: none;
+  transform: translateY(3px);
+}
+
+.agent-note-state[data-state='sent'] svg {
+  color: var(--accent);
+}
+
+.agent-note-state a {
+  color: var(--accent);
+}

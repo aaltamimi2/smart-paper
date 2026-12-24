@@ -86,7 +86,15 @@ const ORIGINS: Record<ExchangeSource['kind'], NoteSource['kind']> = {
 };
 
 /** Word files are the reader's own writing, and may not be published yet. */
-const isOwnWriting = (paper: CitedPaper) => !hasPages(paper);
+const isOwnWriting = (paper: Pick<CitedPaper, 'sourceType' | 'sourceRef'>) => !hasPages(paper);
+
+/** Whether a note may stand where anyone can read it. A question across a project drew on all its papers. */
+export function isForEveryone(note: PaperNote, project: Pick<SavedNotebook, 'id' | 'paperIds'>, papers: Pick<CitedPaper, 'id' | 'sourceType' | 'sourceRef'>[]): boolean {
+  const own = papers.filter((p) => project.paperIds.includes(p.id));
+  const open = new Set(own.filter((p) => !isOwnWriting(p)).map((p) => p.id));
+  if (note.projectId && (note.projectId !== project.id || open.size !== own.length)) return false;
+  return !note.lab && open.has(note.paperId) && (note.sources ?? []).every((s) => !s.paperId || open.has(s.paperId));
+}
 
 /**
  * The project as anyone may read it: without the reader's own documents, and without what was said about them.
@@ -102,7 +110,7 @@ function publicPart(saved: SavedNotebook, papers: CitedPaper[]): SavedNotebook {
   return {
     ...saved,
     paperIds: [...open],
-    notes: saved.notes.filter((n) => !n.lab && !byLabs.has(n.replyTo ?? '') && open.has(n.paperId) && citesOpen(n.sources)),
+    notes: saved.notes.filter((n) => !byLabs.has(n.replyTo ?? '') && isForEveryone(n, saved, papers)),
     paperExchanges: saved.paperExchanges.filter((e) => open.has(e.paperId ?? '') && citesOpen(e.sources)),
     exchanges: own.length === open.size ? saved.exchanges.filter((e) => citesOpen(e.sources)) : [],
     calls: saved.calls?.filter((c) => open.has(c.paperId) && [...c.turns, ...c.findings].every((t) => citesOpen(t.sources))),
@@ -123,6 +131,8 @@ export function projectNotes(notebook: SavedNotebook, papers: CitedPaper[], isPu
     return { key, kind: ORIGINS[kind], paperId, title, quote, url, doi, ...place, section: place.section || label || undefined };
   };
 
+  const leftBy = new Map(saved.notes.map((n) => [n.exchangeId, n.id]));
+
   const turns = (exchange: Exchange): NoteMessage[] => {
     const { id, question, answer, model, createdAt, quote = '', segmentIndex, placeLabel, sources } = exchange;
     const place = placeIn(byId.get(exchange.paperId ?? ''), segmentIndex);
@@ -134,7 +144,15 @@ export function projectNotes(notebook: SavedNotebook, papers: CitedPaper[], isPu
         at: createdAt,
         ...(quote ? { place: { quote, ...place, section: place.section || placeLabel } } : {}),
       },
-      { id, by: 'ai', text: forFolder(answer), at: createdAt, model: model || undefined, sources: sources?.map(source) },
+      {
+        id,
+        by: 'ai',
+        text: forFolder(answer),
+        at: createdAt,
+        model: model || undefined,
+        label: leftBy.has(id) ? `Left note ${leftBy.get(id)} for the coding agents` : undefined,
+        sources: sources?.map(source),
+      },
     ];
   };
 
@@ -215,6 +233,7 @@ export function projectNotes(notebook: SavedNotebook, papers: CitedPaper[], isPu
         replyTo: n.replyTo,
         via: n.via,
         said: n.said,
+        forAgents: n.forAgents,
         sources: n.sources?.map(source),
         at: n.updatedAt,
       }))

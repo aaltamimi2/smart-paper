@@ -40,7 +40,7 @@ export function PaperNotes({ notes, page }: { notes?: PageNote[]; page?: NotesOn
 
 const listed = new Intl.ListFormat('en-GB');
 
-const nameOf = (note: PageNote) => (note.lab ? labName(note.lab) : note.by === 'ai' ? 'AI note' : 'You');
+const nameOf = (note: PageNote) => (note.forAgents ? 'For your coding agents' : note.lab ? labName(note.lab) : note.by === 'ai' ? 'AI note' : 'You');
 
 function PaperNote({ note, page }: { note: PageNote; page: NotesOnPage }) {
   const isByAi = note.by === 'ai';
@@ -48,7 +48,7 @@ function PaperNote({ note, page }: { note: PageNote; page: NotesOnPage }) {
     <aside className={`rd-note is-${note.state}${isByAi ? ' is-by-ai' : ''}`} data-note-id={note.id} aria-label={isByAi ? 'Note by the AI' : 'Your note'}>
       {isByAi && (
         <span className="rd-note-by">
-          <Sparkles size={13} aria-hidden="true" /> AI note
+          <Sparkles size={13} aria-hidden="true" /> {nameOf(note)}
         </span>
       )}
       <NoteBody note={note} page={page} />

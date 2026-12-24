@@ -4,7 +4,8 @@
 
 import { captionOf, isTable, tableForModel, tablePassages } from '../server/tableText.js';
 import { labName } from '../src/lib/readers/roster.ts';
-import { asAsked, PICTURES, withPictures } from './pictures.js';
+import { asAsked, inWords, PICTURES, withPictures } from './pictures.js';
+import { agentNoteRules, saveAgentNote, sendingForModel, splitAnswer, withUnsavedNote } from './agentNotes.js';
 import { StoreError } from './store.js';
 
 /** In the order they are used when the reader's choice has no key */
@@ -180,11 +181,19 @@ ${callsFor(calls, question, earlier.at(-1)?.question) || '(none yet)'}
 
 Answer in 2 to 5 crisp sentences. Refer to the exact equations, symbols or figures on screen, without filler. Where the answer comes from another part of the paper, name its section. If the paper's text here doesn't give the answer, say so, and never fill in numbers or results from memory. ${PLAINLY} ${TABLES} ${FORMAT}
 
-${PICTURES}`;
+${PICTURES}${
+    paper ? `\n\n${agentNoteRules(await sendingForModel(store, env, ownerId, notes))}` : ''
+  }`;
   const written = await askModel(model, instructions, [...earlierTurns(earlier), { role: 'reader', text: question }]);
-  const answer = await withPictures(written, segments, drawings);
-  if (!paperId) return { answer };
+  if (!paper) return { answer: await withPictures(written, segments, drawings) };
+  const id = crypto.randomUUID();
+  const { answer: said, note: left } = splitAnswer(written);
+  const forAgents = inWords(left);
+  const note = forAgents && (await saveAgentNote(store, ownerId, paper, { question, segmentIndex: body.segmentIndex, exchangeId: id }, forAgents));
+  const pictured = await withPictures(said, segments, drawings);
+  const answer = forAgents && !note ? withUnsavedNote(pictured, forAgents) : pictured;
   const exchange = await store.saveExchange(ownerId, {
+    id,
     model: model.name,
     paperId,
     question,
@@ -193,7 +202,7 @@ ${PICTURES}`;
     segmentIndex: body.segmentIndex,
     placeLabel: currentSegment?.equationLabel || currentSegment?.figureLabel || currentSegment?.chapterTitle,
   });
-  return { answer, exchange };
+  return { answer, exchange, ...(note ? { note } : {}) };
 }
 
 /** The open table, the one the open passage mentions, and those named in the question. */
@@ -423,7 +432,8 @@ export function layOutSources(papers, question, previousQuestion = '') {
 /** The place of a note as the reading page knows it: a passage's number, or the key of a block. */
 const placeOf = (place) => place?.from?.[0] ?? place?.block;
 
-function describeNote({ quote, note, via, by, lab }) {
+function describeNote({ quote, note, via, by, lab, forAgents }) {
+  if (forAgents) return `the reader left this for their coding agents: "${note}"${quote ? ` on "${quote}"` : ''}`;
   if (by === 'ai') return `${lab ? `an AI in the role of the ${labName(lab)}` : 'the AI'} noted "${asAsked(note)}"${quote ? ` on "${quote}"` : ''}`;
   return [quote && `highlighted "${quote}"`, note && `${via ? 'said' : 'wrote'} "${note}"`].filter(Boolean).join(' and ');
 }
@@ -509,20 +519,39 @@ Answer from the sources below: passages of the papers, the reader's own highligh
 - If the sources don't answer the question, say so, and say what they do cover. Only passages that seemed to fit may be here, so don't claim that a paper never mentions something.
 Be as short as the question allows. ${PLAINLY} ${FORMAT}
 
+${agentNoteRules(await sendingForModel(store, env, ownerId, notebook.notes))}
+- Cite the sources in the note as well.
+
 SOURCES
 
 ${text}`;
-  const answer = await askModel(model, instructions, [
+  const written = await askModel(model, instructions, [
     ...earlierTurns(notebook.exchanges),
     { role: 'reader', text: question },
   ]);
-  const cited = new Set((answer.match(/\[S\d+(?:\s*,\s*S\d+)*\]/g) ?? []).join().match(/S\d+/g));
+  const citedIn = (text) => {
+    const cited = new Set((text.match(/\[S\d+(?:\s*,\s*S\d+)*\]/g) ?? []).join().match(/S\d+/g));
+    return sources.filter((s) => cited.has(s.key));
+  };
+  const id = crypto.randomUUID();
+  const { answer: said, note: forAgents } = splitAnswer(written);
+  const note = forAgents && (await saveProjectNote(store, ownerId, notebook, { question, sources: citedIn(forAgents), exchangeId: id }, forAgents));
+  const answer = forAgents && !note ? withUnsavedNote(said, forAgents) : said;
   const exchange = await store.saveExchange(ownerId, {
+    id,
     model: model.name,
     projectId,
     question,
     answer,
-    sources: sources.filter((s) => cited.has(s.key)),
+    sources: citedIn(answer),
   });
-  return { exchange };
+  return { exchange, ...(note ? { note } : {}) };
+}
+
+/** Every note stands in a paper: here in the first one that it cites, at that passage. */
+async function saveProjectNote(store, ownerId, notebook, asked, note) {
+  const source = asked.sources.find((s) => s.paperId);
+  const [paper] = await store.getPapersById(ownerId, [source?.paperId ?? notebook.paperIds[0]]);
+  const at = Number(source?.at ?? NaN);
+  return saveAgentNote(store, ownerId, paper, { ...asked, projectId: notebook.id, ...(Number.isInteger(at) ? { segmentIndex: at } : {}) }, note);
 }

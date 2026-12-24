@@ -23,6 +23,7 @@ import { useMargin } from './useMargin';
 import { useAskedLines, useMarginChat } from './useMarginChat';
 import { Zoom } from './Zoom';
 import type { ReaderLook } from './ReaderToolbar';
+import '../../lib/reader/copyFormulas';
 import 'katex/dist/katex.min.css';
 import './reader.css';
 import '../annotate/notes.css';
