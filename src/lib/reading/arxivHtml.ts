@@ -1,4 +1,7 @@
 import type { ReadingBlock, ReadingDocument } from './blocks.ts';
+import { attr, classes, ELEMENT, find, has, isInvisible, isMath, kids, leaves, tag, TEXT } from './dom.ts';
+import { pairFloats } from './floatPairs.ts';
+import { cellText, isGrid, plainCell, readHtmlTable } from './htmlTable.ts';
 import type { PdfPageText } from './pdfLayout.ts';
 
 /**
@@ -10,9 +13,6 @@ import type { PdfPageText } from './pdfLayout.ts';
  * the page is ever inserted into the app's own document.
  */
 
-const TEXT = 3;
-const ELEMENT = 1;
-
 const READ = 'read';
 const FLOATS = 'inside figures and tables';
 const EQUATIONS = 'displayed equations';
@@ -21,45 +21,6 @@ const MARKS = 'footnote marks';
 const CODE = 'code listings';
 
 const countWords = (s: string) => (s.match(/\S+/g) || []).length;
-
-/* ------------------------------------------------------------------ DOM helpers */
-
-const classCache = new WeakMap<Node, Set<string>>();
-
-function classes(n: Node): Set<string> {
-  let c = classCache.get(n);
-  if (!c) {
-    const raw = n.nodeType === ELEMENT ? (n as Element).getAttribute('class') || '' : '';
-    c = new Set(raw.split(/\s+/).filter(Boolean));
-    classCache.set(n, c);
-  }
-  return c;
-}
-
-const has = (n: Node, ...names: string[]) => names.some((c) => classes(n).has(c));
-const tag = (n: Node) => (n.nodeType === ELEMENT ? (n as Element).tagName.toLowerCase() : '');
-const kids = (n: Node): Node[] => Array.from(n.childNodes);
-const attr = (n: Node, name: string) => (n as Element).getAttribute(name) || '';
-
-/** All descendants that pass, in page order. Does not look inside a match or inside mathematics. */
-function find(root: Node, test: (n: Node) => boolean, inside = false, out: Node[] = []): Node[] {
-  for (const k of kids(root)) {
-    if (k.nodeType !== ELEMENT) continue;
-    const hit = test(k);
-    if (hit) out.push(k);
-    if ((!hit || inside) && !isMath(k)) find(k, test, inside, out);
-  }
-  return out;
-}
-
-const isMath = (n: Node) => tag(n) === 'math';
-const isInvisible = (n: Node) => ['script', 'style', 'template', 'noscript', 'link', 'meta'].includes(tag(n));
-
-/** Visits every text node and every formula (as one unit) */
-function leaves(n: Node, visit: (leaf: Node) => void): void {
-  if (n.nodeType === TEXT || isMath(n)) visit(n);
-  else if (n.nodeType === ELEMENT && !isInvisible(n)) for (const k of kids(n)) leaves(k, visit);
-}
 
 /* ------------------------------------------------------------------ TeX */
 
@@ -286,6 +247,11 @@ class PageReader {
     if (has(n, 'ltx_rule', 'ltx_pagination')) {
       this.mark(n, 'page decoration');
       return ' ';
+    }
+    if (has(n, 'ltx_phantom')) {
+      // Keeps a space free and is not printed
+      this.mark(n, 'page decoration');
+      return '';
     }
     if (tag(n) === 'a' && attr(n, 'href').includes('#')) refs.push(attr(n, 'href').replace(/^.*#/, ''));
     let inner = '';
@@ -599,15 +565,18 @@ class PageReader {
       while (owner && owner !== n && !isFloat(owner)) owner = parentOf(owner);
       return { text, owner: owner || n, number: text.match(NUMBERED_FLOAT) };
     });
+    // The cells are read before their words are marked, and a note inside one stays there
+    const textOf = (cell: Node) => plainCell(PageReader.tidy(cellText(cell, (k) => this.inline(k, [], [], FLOATS))));
+    const grids = find(n, isTabular).filter(isGrid);
     this.mark(n, FLOATS);
     const mains = read.filter((c) => c.number);
     if (!mains.length) mains.push(read.find((c) => c.owner === n) ?? read[read.length - 1]);
+    const within = (k: Node, owner: Node) => {
+      for (let e: Node | null = k; e; e = parentOf(e)) if (e === owner) return true;
+      return false;
+    };
     for (const main of mains) {
-      const inside = (c: (typeof read)[number]) => {
-        if (mains.length === 1) return true;
-        for (let e: Node | null = c.owner; e; e = parentOf(e)) if (e === main.owner) return true;
-        return false;
-      };
+      const inside = (c: (typeof read)[number]) => mains.length === 1 || within(c.owner, main.owner);
       const parts = read.filter((c) => !mains.includes(c) && c.text && inside(c)).map((c) => c.text);
       const word = main.number?.[1].replace(/^fig\.?$/i, 'Figure').replace(/^tab\.?$/i, 'Table').replace(/^./, (c) => c.toUpperCase()) ?? '';
       const isTable = word ? /table/i.test(word) : has(main.owner, 'ltx_table');
@@ -615,6 +584,15 @@ class PageReader {
       if (!text) continue;
       const block: ReadingBlock = { kind: isTable ? 'table' : 'figure', page: 1, text };
       if (main.number) block.label = `${/^[A-Z]+$/.test(word) ? word[0] + word.slice(1).toLowerCase() : word} ${main.number[2]}`;
+      // Some tables are printed under the name of a figure
+      if (isTable || !find(main.owner, isPicture).length) {
+        const near = grids.filter((g) => within(g, main.owner));
+        const sharing = mains.filter((m) => m.owner === main.owner);
+        // Two captions in one float: the grids belong to them in turn, or nobody knows to which
+        const own = mains.length === 1 ? grids : sharing.length === 1 ? near : near.length === sharing.length ? [near[sharing.indexOf(main)]] : [];
+        const nameOf = (g: Node) => read.find((c) => c !== main && c.owner !== n && within(g, c.owner))?.text ?? '';
+        block.htmlTable = readHtmlTable(own.map((grid) => ({ grid, name: nameOf(grid) })), textOf);
+      }
       if (ctx.back) block.isBackMatter = true;
       this.floats.push({ block, id: attr(main.owner, 'id') || attr(n, 'id'), at });
     }
@@ -958,19 +936,23 @@ export function assignPages(html: ReadingDocument, pdf: ReadingDocument): Readin
   };
   for (const [h, p] of first) place(blocks[h], h, pdf.blocks[p], false);
 
-  // Figures and tables by label, equations by number
-  const key = (b: ReadingBlock) => `${b.kind === 'equation' ? 'eq' : 'float'} ${(b.label || '').replace(/^Fig\.?\s/, 'Figure ').toLowerCase()}`;
+  const taken = new Set<number>();
+  for (const [h, p] of pairFloats(blocks, pdf.blocks)) {
+    place(blocks[h], h, pdf.blocks[p]);
+    taken.add(p);
+  }
+
+  // Equations by number
   const labelled = new Map<string, number>();
   pdf.blocks.forEach((b, i) => {
-    if (!['equation', 'figure', 'table'].includes(b.kind) || !/\d|[IVX]+$/.test(b.label || '')) return;
-    labelled.set(key(b), labelled.has(key(b)) ? -1 : i);
+    if (b.kind !== 'equation' || !/\d|[IVX]+$/.test(b.label || '')) return;
+    labelled.set(b.label as string, labelled.has(b.label as string) ? -1 : i);
   });
-  const taken = new Set<number>();
   const seen = new Map<string, number>();
-  blocks.forEach((b) => b.label && seen.set(key(b), (seen.get(key(b)) || 0) + 1));
+  blocks.forEach((b) => b.kind === 'equation' && b.label && seen.set(b.label, (seen.get(b.label) || 0) + 1));
   blocks.forEach((b, i) => {
-    if (!['equation', 'figure', 'table'].includes(b.kind) || !b.label || seen.get(key(b)) !== 1) return;
-    const p = labelled.get(key(b));
+    if (b.kind !== 'equation' || !b.label || seen.get(b.label) !== 1) return;
+    const p = labelled.get(b.label);
     if (p === undefined || p < 0) return;
     place(b, i, pdf.blocks[p]);
     taken.add(p);

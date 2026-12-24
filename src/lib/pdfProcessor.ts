@@ -4,6 +4,7 @@ import type { CompileProgress, MathMode, PaperAssetRecord, PaperDocument } from 
 import { MAX_STORED_PAGES } from './pictureKeys';
 import { assignPages, findArxivId, htmlLooksComplete, parseArxivHtml } from './reading/arxivHtml';
 import type { ReadingDocument } from './reading/blocks';
+import { checkTables } from './reading/htmlTable';
 import { readPageItems } from './reading/pdfItems';
 import { readPdfLayout, type PdfPageText } from './reading/pdfLayout';
 import { buildScript, planCrops, type Crop } from './reading/script';
@@ -52,7 +53,7 @@ export async function compilePdfIntoPaper(params: CompileParams): Promise<{ pape
   const arxivId = findArxivId(pages) ?? (params.sourceType === 'arxiv' ? arxivIdFrom(params.sourceRef) : null);
   if (arxivId) {
     report('compiling', 'Getting exact equations from arXiv', `arXiv:${arxivId}`, 46);
-    doc = (await readFromArxiv(arxivId, doc, params.idToken)) ?? doc;
+    doc = (await readFromArxiv(arxivId, doc, pages, params.idToken)) ?? doc;
   }
   const script = buildScript(doc, { skipBackMatter: params.skipBoilerplate });
   if (!script.segments.length) throw new Error('No readable text was found in this PDF.');
@@ -115,7 +116,7 @@ function arxivIdFrom(ref: string): string | null {
 }
 
 /** The paper as arXiv's HTML gives it, or null when there is none or it doesn't match the PDF. */
-async function readFromArxiv(id: string, fromPdf: ReadingDocument, idToken: string): Promise<ReadingDocument | null> {
+async function readFromArxiv(id: string, fromPdf: ReadingDocument, pages: PdfPageText[], idToken: string): Promise<ReadingDocument | null> {
   try {
     const resp = await fetch(`/api/arxiv-html?id=${encodeURIComponent(id)}`, {
       headers: { Authorization: `Bearer ${idToken}` },
@@ -124,7 +125,7 @@ async function readFromArxiv(id: string, fromPdf: ReadingDocument, idToken: stri
     if (!resp.ok) return null;
     const html = parseArxivHtml(await resp.text());
     if (!htmlLooksComplete(html, fromPdf).ok) return null;
-    const doc = assignPages(html, fromPdf);
+    const doc = checkTables(assignPages(html, fromPdf), fromPdf, pages);
     return {
       ...doc,
       title: doc.title || fromPdf.title,
