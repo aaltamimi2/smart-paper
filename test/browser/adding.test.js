@@ -60,6 +60,21 @@ browserTests('Adding a paper', () => {
     await assertListens(reader, page, 'first paragraph of this paper');
   });
 
+  browserTest('from several arXiv numbers in the search, one of which does not exist', async (reader) => {
+    const arxiv = madeUpArxiv(await makePdf());
+    reader.services.outside = (url) => (/2501\.99999/.test(url) ? new Response('', { status: 404 }) : arxiv(url));
+    const page = await (await reader.device()).visit();
+    await page.fill('.search-field input', '2501.10000, 2501.99999 https://arxiv.org/abs/2501.10002');
+    await page.getByRole('button', { name: 'Add 3 papers' }).click();
+    await page.getByText('Adding paper 1 of 3').waitFor();
+    await page.getByText('2 papers added').waitFor({ timeout: 60_000 });
+    assert.match(await page.locator('.notice-error').innerText(), /^2501\.99999 could not be added/);
+    const { papers } = await reader.api('papers');
+    assert.deepEqual(papers.map((p) => p.sourceRef.slice(0, 10)).sort(), ['2501.10000', '2501.10002']);
+    await page.getByRole('button', { name: 'Show', exact: true }).click();
+    await page.waitForFunction(() => location.hash === '#/library/want');
+  });
+
   browserTest('from a journal, whose link says what to do instead', async (reader) => {
     const page = await (await reader.device()).visit();
     await openAddSheet(page);
