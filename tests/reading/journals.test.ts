@@ -260,3 +260,61 @@ test('a picture right under the authors leaves them their names', () => {
   assert.equal(doc.authors, 'Ada Example, Bo C. Sample, Cy de Test, Di Van Specimen');
   assert.equal(Math.round((1 - of(doc, 'figure')[0].box![1]) * 792), 694);
 });
+
+const front = [item('How drops of honey settle in warm water', 60, 740, 18, 'Body-Bold'), item('Ada Example, Bo C. Sample', 60, 712), item('Abstract', 60, 690, 10, 'Body-Bold'), ...body(6, 60, 676)];
+const half = (lines: number, last = long.slice(0, 51)) => Array.from({ length: lines }, (_, i) => (i === lines - 1 ? last : long.slice(0, 51)));
+const small = (lines: number) => Array.from({ length: lines }, () => long.slice(0, 63));
+
+test('the dates, address, editor and licence under the first column stay out of its last sentence', () => {
+  const notes = column(['Submitted May 2, 2025, and accepted for publication June 5, 2025.', '*Correspondence: ada@glass.example', 'Editor: Di Specimen.', 'https://doi.org/10.1000/slow.2025.04.006', 'Ó 2025 Slow Water Society.', 'This is an open access article under a free', 'licence (http://licence.example/4.0/).'], 60, 150, 8);
+  // Far more words in the small print of the references than in the text
+  const listed = (x: number) => column(Array.from({ length: 60 }, (_, i) => `${i + 1}. Example, A., and B. Sample. 2001. Slow drops. J. Slow Water.`), x, 740, 8);
+  const doc = readPdfLayout([
+    page([...front, ...column(half(30, 'and in time these drops, along with the other surfac-'), 60, 570), ...notes, ...column(['tins, came to rest at the foot of the glass.', ...half(35)], 310, 570)]),
+    page([...column(half(10), 60, 740), item('REFERENCES', 60, 600, 10, 'Body-Bold')], 2),
+    page([...listed(60), ...listed(310)], 3),
+  ]);
+  const text = doc.blocks.map((b) => b.text).join('\n');
+  assert.match(text, /along with the other surfactins, came to rest/);
+  assert.doesNotMatch(text, /Submitted|Correspondence|Editor|doi\.org|Slow Water Society|licence/);
+});
+
+test('small print on the first page that is no notice is still read', () => {
+  const doc = readPdfLayout([page([...front, ...column(half(30), 60, 570), ...column(['* The glass was lent by the', 'town museum for a day.'], 60, 150, 8), ...column(half(36), 310, 570)]), page(body(40), 2)]);
+  assert.match(doc.blocks.map((b) => b.text).join('\n'), /The glass was lent by the town museum/);
+});
+
+test('the side column of the first page can go on beside the text of the second', () => {
+  const aside = (y: number, text: string[]) => column(text, 40, y, 8);
+  const main = (lines: number, y: number) => column(Array.from({ length: lines }, () => long.slice(0, 80)), 200, y);
+  const doc = readPdfLayout([
+    page([
+      item('How drops of honey settle in warm water', 200, 700, 18, 'Body-Bold'), item('Ada Example, Bo C. Sample', 200, 670), item('Abstract', 200, 640, 12, 'Body-Bold'), ...main(30, 620),
+      ...aside(600, ['Citation: Example A (2025)', 'How drops of honey settle.', 'Received: May 2, 2025', 'Copyright: the authors']),
+    ]),
+    page([...main(40, 730), ...aside(725, ['Funding: A.E. was paid by', 'the Museum of Glass, which', 'had no say in the study.', 'Competing interests: none.'])], 2),
+    page(body(40), 3),
+  ]);
+  assert.doesNotMatch(doc.blocks.map((b) => b.text).join('\n'), /Funding|Museum of Glass|had no say|Competing/);
+});
+
+test('methods as small as the captions are read, not taken for a part of the figure under them', () => {
+  const doc = readPdfLayout([page([...front, ...column(half(38), 60, 570), ...column(half(38), 310, 570)]), page([
+    ...column(half(55), 60, 740),
+    ...column([...small(20), 'and that was the end of the first day.'], 310, 740, 8),
+    ...column(['Figure 1. Slow drops on glass, as seen from above, and the', 'lamp beside them.'], 310, 120, 8),
+    ...['lamp', 'glass', 'drop'].map((t, i) => item(t, 340 + i * 60, 300 - i * 40, 8, 'Label-Regular')),
+  ], 2), page([...column(half(55), 60, 740), ...column(half(55), 310, 740)], 3)]);
+  assert.match(of(doc, 'figure')[0].text, /^Figure 1\. Slow drops on glass.*beside them\.$/);
+  assert.ok(of(doc, 'prose').some((b) => /the end of the first day\.$/.test(b.text)));
+});
+
+test('the charge of an ion is one with its number, and a note after a word stays a note', () => {
+  const doc = readPdfLayout([page([
+    ...body(12, 60, 700), item('It was lost when Ca', 60, 540), item('2', 146.5, 544, 6), item('+', 149.7, 544, 6), item('left the glass.', 158, 540),
+    item('So was the drop', 60, 528), item('9', 128.5, 532, 6), item('–', 131.5, 532, 6), item('11', 134.5, 532, 6), item('that followed.', 146, 528), ...body(12, 60, 516),
+  ])]);
+  const text = doc.blocks.map((b) => b.text).join('\n');
+  assert.match(text, /when \$\\text\{Ca\}\^\{2\+\}\$ left the glass/);
+  assert.match(text, /the drop\^9–11 that followed/);
+});

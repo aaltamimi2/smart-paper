@@ -4,7 +4,7 @@ import { mergeEquations } from './pdfEquations.ts';
 import { findFloats } from './pdfFloats.ts';
 import { markAffiliations, markFrontMatter } from './pdfFront.ts';
 import { headingStyle, markContentsRuns, markHeadings } from './pdfHeadings.ts';
-import { markJournalFurniture, openingPage } from './pdfJournal.ts';
+import { markJournalFurniture, markSecondPage, openingPage } from './pdfJournal.ts';
 import { BACK_MATTER, buildLines, countWords, EQ_NUMBER, extent, type Float, type Line, makeLine, NAMED_HEADING, NUMBERED_HEADING, type PdfGraphic, type PdfPageText, type PdfTextItem, type Rect, type Role, startsWithMark, toBox, union } from './pdfLines.ts';
 import { markReferences, readReferences } from './pdfReferences.ts';
 import { splitRunIns } from './pdfRunIn.ts';
@@ -55,8 +55,12 @@ function* analyse(pages: PdfPageText[]) {
   }
   const all = pageLines.flat();
   const sizes = new Map<number, number>();
-  for (const l of all) sizes.set(l.size, (sizes.get(l.size) || 0) + l.text.length * (l.words > 2 ? 1 : 0.1));
-  const bodySize = [...sizes].sort((a, b) => b[1] - a[1])[0]?.[0] || 10;
+  // The list of references is in small print, and can hold more words than the text itself
+  const list = all.map((l) => /^(?:references|bibliography|literature cited|supporting citations)$/i.test(l.text.trim())).lastIndexOf(true);
+  for (const l of list > all.length * 0.3 ? all.slice(0, list) : all) sizes.set(l.size, (sizes.get(l.size) || 0) + l.text.length * (l.words > 2 ? 1 : 0.1));
+  // So can the captions and the methods
+  const most = Math.max(0, ...sizes.values());
+  const bodySize = Math.max(0, ...[...sizes].filter(([, n]) => n > most * 0.4).map(([size]) => size)) || 10;
 
   const fonts = new Map<string, number>();
   for (const l of all) if (Math.abs(l.size - bodySize) < 0.6 && l.words > 2) fonts.set(l.font, (fonts.get(l.font) || 0) + l.text.length);
@@ -65,7 +69,8 @@ function* analyse(pages: PdfPageText[]) {
 
   markRunningHeaders(pages, pageLines);
   const opening = openingPage(pages, pageLines);
-  if (pages[opening]) markJournalFurniture(pages[opening], pageLines[opening], bodySize);
+  const hasSideColumn = pages[opening] ? markJournalFurniture(pages[opening], pageLines[opening], bodySize) : false;
+  if (pages[opening + 1]) markSecondPage(pages[opening + 1], pageLines[opening + 1], bodySize, hasSideColumn);
   markContentsRuns(pageLines);
 
   const votes = pages.map((p, i) => findColumns(pageLines[i], p, bodySize, null));
@@ -77,11 +82,12 @@ function* analyse(pages: PdfPageText[]) {
   const pageColumns: Column[][] = [];
   for (const [i, page] of pages.entries()) {
     const live = pageLines[i].filter((l) => l.role === 'body');
-    const cols = findColumns(live, page, bodySize, prior);
+    const notices = pageLines[i].filter((l) => l.isNotice);
+    const cols = findColumns([...live, ...notices], page, bodySize, prior);
     const columns = assignColumns(live, page, cols, bodySize);
     pageColumns.push(columns);
     const leading = lineLeading(live, bodySize);
-    floats.push(...findFloats(live, page, columns, bodySize, leading, i === 0 ? null : floats));
+    floats.push(...findFloats(live, page, columns, bodySize, leading, i === 0 ? null : floats, notices));
     const merged = mergeEquations(live, columns, bodySize, leading);
     markFootnotes(merged, bodySize, columns);
     const inOrder = readingOrder(merged);
@@ -157,6 +163,8 @@ function markRunningHeaders(pages: PdfPageText[], pageLines: Line[][]): void {
       if (l.y < h * 0.1 && /^(?:\d{4}-\d{3}[\dX](?:\/|=|\b.*[©(])|published by the (?:american|royal|institute|aip)[\p{L} ]*$)/iu.test(l.text)) l.role = 'header';
       const outermost = l.y <= lowest + 2 || l.y >= highest - 2;
       if (outermost && /^(?:page\s*)?[-–—]?\s*(?:\d{1,4}|[ivxl]{1,6})\s*[-–—]?(?:\s*(?:of|\/)\s*\d+)?$/i.test(l.text)) l.role = 'header';
+      // "2 of 3 https://doi.org/…", in papers too short for it to repeat
+      else if (outermost && (/^(\d+) of (\d+)\b|\b(\d+) of (\d+)$/.exec(l.text)?.slice(1).filter(Boolean).join() === `${i + 1},${pages.length}` || /^PNAS (?:19|20)\d\d Vol\. \d/.test(l.text))) l.role = 'header';
       else if (repeats(l) >= Math.min(3, Math.max(2, pages.length)) && l.text.length < 160) l.role = 'header';
       else if (/^(arXiv:\d|preprint\b|under review\b|published as\b|copyright\b|©|\d+(?:st|nd|rd|th) conference\b)/i.test(l.text) && (i === 0 || outermost)) l.role = 'header';
       else if (i === 0 && lines.some((o) => /^(?:copyright\b|©)/i.test(o.text) && o.y > l.y && o.y - l.y < l.size * 1.6 && Math.abs(o.size - l.size) < 0.6 && o.x0 < l.x1 && o.x1 > l.x0)) l.role = 'header';

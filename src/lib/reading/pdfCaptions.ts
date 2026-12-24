@@ -144,11 +144,14 @@ export function findCaptions(lines: Line[], page: PdfPageText, columns: Column[]
       taken.add(byTop[top++]);
     }
     if (top < 0 || !byTop[top] || !isSame(byTop[top]) || byTop[top].y < page.height * 0.8 || CAPTION.test(byTop[top].text) || FURNITURE.test(byTop[top].text)) return;
-    // Manuscripts set captions like their text: only one that breaks off goes on
+    const isShort = last.x1 < Math.max(...f.caption.map((l) => l.x1)) - last.size * 4;
+    // Manuscripts set captions like their text: only one that breaks off goes on. Some journals set their methods like captions
     const isLikeText = isRunningText(last);
-    if (isLikeText && !isNamed && (isSentenceEnd(last.text) || last.x1 < Math.max(...f.caption.map((l) => l.x1)) - last.size * 4)) return;
+    if (!isNamed && (isLikeText ? isSentenceEnd(last.text) || isShort : isSentenceEnd(last.text) && isShort)) return;
+    const { col } = byTop[top];
     let previous: Line | null = null;
     for (const l of byTop.slice(top)) {
+      if (col !== 0 && l.col !== col) continue;
       if (previous && (previous.y - l.y > last.size * (isLikeText ? 1.75 : 1.6) || !isSame(l) || FURNITURE.test(l.text) || CAPTION.test(l.text))) break;
       f.caption.push(l);
       taken.add(l);
