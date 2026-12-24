@@ -1,0 +1,450 @@
+// The explainer film in the Video view: how it is made, that it and the text each keep their own place, and what a
+// reader can do meanwhile.
+
+import assert from 'node:assert/strict';
+import { browserTest, browserTests, until } from './support/app.js';
+import { FILM, filmWord, LAST_BEAT, LOOKED_UP, placeInFilm } from './support/film.js';
+import { longPaper, shortPaper } from './support/paper.js';
+import { Screen } from './support/screen.js';
+
+const SIDEWAYS = { width: 750, height: 340 };
+/** Long enough for anything the app sends when it is left */
+const SETTLE_MS = 1800;
+const ANSWERED_MS = 25_000;
+
+/** An open paper whose Video view is its film */
+class FilmScreen extends Screen {
+  async ready() {
+    await this.page.waitForSelector('.rd-run, .fv');
+    await this.wait(600);
+  }
+
+  get stage() {
+    return this.page.locator('.fv-stage');
+  }
+  card(text) {
+    return this.page.locator('.fv-card', { hasText: text });
+  }
+
+  /** The buttons fade out while the film plays, and may do so just before the tap */
+  async tap(button) {
+    for (let tries = 0; ; tries++) {
+      await this.page.mouse.move(300, 90 + (tries % 2) * 8);
+      await this.page.mouse.move(310, 95);
+      if (await this.page.locator('.watch-workspace.is-idle').count()) await this.wait(300);
+      try {
+        return await button.click({ timeout: 2500 });
+      } catch (err) {
+        if (tries >= 4) throw err;
+      }
+    }
+  }
+  press(name) {
+    return this.tap(this.page.getByRole('button', { name, exact: true }).and(this.page.locator(':visible')).first());
+  }
+
+  async toVideo() {
+    await this.press('Video');
+    await this.page.locator('.fv').waitFor();
+  }
+  async toFilm() {
+    await this.toVideo();
+    await this.stage.waitFor();
+    await this.wait(300);
+  }
+  async toRead() {
+    await this.press('Read');
+    await this.page.locator('.rd-scroll').waitFor();
+    await this.wait(700);
+  }
+
+  async place() {
+    const { beat, word } = await this.stage.evaluate((el) => ({ ...el.dataset }));
+    return { beat: Number(beat), word: Number(word) };
+  }
+  async assertPlace(expected, message) {
+    assert.deepEqual(await this.place(), expected, message);
+  }
+  /** The first word of the film that is said after an action, counted from the film's beginning */
+  async firstFilmWordAfter(act) {
+    const skip = await this.wordsSaid();
+    await act();
+    return until(async () => {
+      const said = await this.page.evaluate((skip) => window.testSaid.slice(skip), skip);
+      const place = said.map(placeInFilm).find(Boolean);
+      return place && { number: filmWord(place) };
+    }, 'the film is heard').then(({ number }) => number);
+  }
+}
+
+async function openFilm(reader, options, { film = FILM, make, more, isWatching = true } = {}) {
+  const paper = await reader.addPaper(make, more);
+  if (film) await reader.addFilm(paper, film);
+  const device = await reader.device({ films: true, ...options });
+  const open = async () => {
+    const screen = new FilmScreen(await device.visit(`paper/${paper}/read`), device);
+    await screen.ready();
+    return screen;
+  };
+  const screen = await open();
+  if (isWatching) await screen.toFilm();
+  return { paper, device, screen, open };
+}
+
+const savedSpot = (reader, paper) => reader.savedSpot(paper).spot;
+
+browserTests('An explainer film', () => {
+  browserTest('is made when it is asked for, while the paper is read on', async (reader) => {
+    const { screen } = await openFilm(reader, {}, { film: null, isWatching: false });
+    reader.services.film = FILM;
+    reader.services.filmDelay = 1500;
+    await screen.toVideo();
+    await screen.card('checks each statement').waitFor();
+    assert.equal(reader.services.filmRequests.length, 0, 'it was made without asking');
+    await screen.press('Make the film');
+    await screen.card('Looking at Figure 1').waitFor();
+
+    await screen.toRead();
+    await screen.tapSentence(6);
+    await screen.wait(1200);
+    assert(await screen.isPlaying());
+    await screen.toVideo();
+    // It doesn't cut the voice off when it is ready
+    await screen.card('The film is ready').waitFor();
+    assert(await screen.isPlaying(), 'the reading was cut off');
+    assert.equal(reader.services.filmRequests.length, 4);
+    const first = await screen.firstFilmWordAfter(() => screen.press('Watch the film'));
+    assert.equal(first, 0);
+    await screen.stage.waitFor();
+    await until(() => screen.isPlaying(), 'the film plays');
+  });
+
+  browserTest('goes on being made after a reload, and without a signal in between', async (reader) => {
+    const { screen } = await openFilm(reader, {}, { film: null, isWatching: false });
+    reader.services.film = FILM;
+    reader.services.filmDelay = 1200;
+    await screen.toVideo();
+    await screen.press('Make the film');
+    await screen.card('Looking at Figure 1').waitFor();
+    await screen.device.context.setOffline(true);
+    await screen.card('There is no connection').waitFor();
+    await screen.device.context.setOffline(false);
+    // The library says that it was begun
+    await screen.page.route('**/film', (route) =>
+      route.request().method() === 'GET' ? route.fulfill({ json: { film: null, progress: { done: 0.5, doing: 'Writing' } } }) : route.continue()
+    );
+    await screen.reload();
+    await screen.card('Writing').waitFor();
+    await screen.page.getByRole('button', { name: 'Play the film' }).waitFor();
+  });
+
+  browserTest('says why it could not be made, and tries again', async (reader) => {
+    const { screen } = await openFilm(reader, { desktop: true }, { film: null, isWatching: false });
+    reader.services.film = FILM;
+    reader.services.filmRefuses = 'Your OpenRouter credit is used up. Add some and try again.';
+    await screen.toVideo();
+    await screen.press('Make the film');
+    await screen.card('credit is used up').waitFor();
+    reader.services.filmRefuses = '';
+    await screen.press('Try again');
+    await screen.page.getByRole('button', { name: 'Play the film' }).waitFor();
+  });
+
+  browserTest('says where a key goes when there is none, and leads to the text instead', async (reader) => {
+    reader.services.settings = { OPENROUTER_API_KEY: '' };
+    const { screen } = await openFilm(reader, {}, { film: null, isWatching: false });
+    await screen.toVideo();
+    await screen.card('needs an OpenRouter key').waitFor();
+    assert.equal(await screen.button('Make the film').count(), 0);
+    await screen.press('Open Settings');
+    await screen.page.getByRole('dialog').first().waitFor();
+    await screen.page.keyboard.press('Escape');
+    await screen.press('Follow the text instead');
+    await screen.page.locator('.vd-scroll').waitFor();
+    // It is remembered
+    await screen.page.reload();
+    await screen.page.locator('.vd-scroll').waitFor();
+    await screen.press('Video options');
+    await screen.press('Watch the film instead');
+    await screen.card('The film of this paper').waitFor();
+  });
+
+  for (const desktop of [false, true]) {
+    browserTest(`and the text each keep their place to the word, on a ${desktop ? 'computer' : 'phone'}`, async (reader) => {
+      const { paper, screen: first, open } = await openFilm(reader, { desktop }, { isWatching: false });
+      let screen = first;
+      await screen.tapSentence(12);
+      let film = { beat: 0, word: 0 };
+      for (let i = 0; i < 5; i++) {
+        await screen.wait(reader.random(700, 2200));
+        await screen.pause();
+        const spot = await screen.spot();
+        await reader.waitUntilSaved(paper, spot);
+
+        await screen.toFilm();
+        await screen.assertPlace(film, 'the film was somewhere else');
+        const went = await screen.firstFilmWordAfter(() => screen.press(film.beat || film.word ? 'Play' : 'Play the film'));
+        assert.equal(went, filmWord(film), 'the film went on somewhere else');
+        await screen.wait(reader.random(900, 3200));
+        await screen.press('Pause');
+        await screen.wait(150);
+        film = await screen.place();
+        if (!desktop) {
+          await screen.page.setViewportSize(SIDEWAYS);
+          await screen.wait(500);
+          await screen.assertPlace(film, 'turning the phone moved the film');
+          await screen.page.setViewportSize({ width: 390, height: 664 });
+          await screen.wait(300);
+        }
+        if (i % 2) {
+          await screen.reload();
+          await screen.stage.waitFor();
+          await screen.assertPlace(film, 'after a reload');
+        }
+        if (i === 2) {
+          await screen.close();
+          screen = await open();
+          await screen.stage.waitFor();
+          await screen.assertPlace(film, 'after it was closed');
+        }
+
+        await screen.wait(SETTLE_MS);
+        assert.deepEqual(savedSpot(reader, paper), { ...savedSpot(reader, paper), segmentIndex: spot.passage, word: spot.word }, 'watching moved the reading spot');
+        await screen.toRead();
+        await screen.assertSpot(spot, 'watching moved the reading spot on the screen');
+        await screen.assertVisible('the reading spot is off the screen');
+        await screen.play();
+      }
+    });
+  }
+
+  browserTest('is where it was a week later, and the text on another device too', async (reader) => {
+    const { paper, screen, device } = await openFilm(reader, {}, { isWatching: false });
+    await screen.tapSentence(20);
+    await screen.wait(1500);
+    await screen.pause();
+    const spot = await screen.spot();
+    await screen.toFilm();
+    await screen.press('Play the film');
+    await screen.wait(8000);
+    await screen.press('Pause');
+    const film = await screen.place();
+    assert(film.beat > 0);
+    await screen.wait(SETTLE_MS);
+    await screen.close();
+    await device.context.clock.install({ time: Date.now() + 7 * 86_400_000 });
+    const later = new FilmScreen(await device.visit(`paper/${paper}/read`), device);
+    await later.stage.waitFor();
+    await later.assertPlace(film, 'a week later');
+
+    const other = await reader.device({ films: true, desktop: true });
+    const elsewhere = await other.open(paper);
+    await elsewhere.assertSpot(spot, 'the text on another device');
+  });
+
+  browserTest('takes over from the voice in the same tap, and only one of them speaks', async (reader) => {
+    const { screen } = await openFilm(reader, { onSilent: true }, { isWatching: false });
+    await screen.tapSentence(6);
+    await screen.wait(1500);
+    // An iPhone on silent only lets a voice start in the tap itself
+    await screen.press('Video');
+    await screen.stage.waitFor();
+    await screen.wait(2500);
+    const said = (await screen.page.evaluate(() => window.testSaid)).map(placeInFilm);
+    const film = said.slice(said.findIndex(Boolean));
+    assert(film.length > 3 && film.every(Boolean), 'the paper was read on');
+    // Read is quiet, and exactly where it was
+    await screen.toRead();
+    assert(!(await screen.isPlaying()), 'something still plays');
+  });
+
+  browserTest('shows the passage a sentence rests on, and goes on afterwards', async (reader) => {
+    const { paper, screen } = await openFilm(reader, {}, { isWatching: false });
+    await screen.tapSentence(6);
+    await screen.wait(1200);
+    await screen.pause();
+    const spot = await screen.spot();
+    await reader.waitUntilSaved(paper, spot);
+    await screen.toFilm();
+    await screen.press('Play the film');
+    await until(async () => (await screen.place()).beat === 1, 'the second beat', 20_000);
+    await screen.wait(1500);
+    await screen.tap(screen.page.getByRole('button', { name: /^Open the source/ }));
+
+    const marked = screen.page.locator('[data-note="film-source"]');
+    await marked.first().waitFor();
+    const letters = (text) => text.replace(/\s+/g, '');
+    assert.equal(letters((await marked.allTextContents()).join('')), letters(LOOKED_UP.quote));
+    await screen.wait(900);
+    const box = await marked.first().boundingBox();
+    assert(box.y > 50 && box.y < 600, 'the words are not on the screen');
+    const said = await screen.wordsSaid();
+    await screen.wait(1200);
+    assert.equal(await screen.wordsSaid(), said, 'the film played on');
+    await screen.assertSpot(spot, 'looking something up moved the reading spot');
+    assert.equal(await screen.backToVoice.count(), 0, 'two ways back');
+
+    await screen.press('Back to the film');
+    await screen.stage.waitFor();
+    await until(() => screen.isPlaying(), 'the film goes on');
+    await screen.press('Pause');
+    assert.equal((await screen.place()).beat, 1);
+    assert.equal(savedSpot(reader, paper).segmentIndex, spot.passage);
+
+    // Or stay
+    await screen.tap(screen.page.getByRole('button', { name: /^Open the source/ }));
+    await marked.first().waitFor();
+    await screen.press('Stay in the text');
+    await until(async () => (await marked.count()) === 0, 'the mark is gone');
+    assert.equal(await screen.button('Back to the film').count(), 0);
+    await screen.assertSpot(spot, 'staying moved the reading spot');
+    const went = await screen.firstWordAfter(() => screen.play(), spot);
+    assert(went > 0);
+  });
+
+  for (const desktop of [false, true]) {
+    browserTest(`waits for a call in the whole window, and goes on from its word, on a ${desktop ? 'computer' : 'phone'}`, async (reader) => {
+      const { paper, screen } = await openFilm(reader, { desktop });
+      const { page } = screen;
+      reader.services.answers = 'It is trained on short runs only.';
+      if (desktop) await screen.press('Full screen');
+      await screen.press('Play the film');
+      await until(async () => (await screen.place()).beat === 1, 'the second beat', 20_000);
+      await screen.tap(page.locator('.call-button:visible').first());
+      const words = async () => (await page.locator('.call-words').first().textContent({ timeout: 1000 }).catch(() => '')) ?? '';
+      await until(async () => /Listening/.test(await words()), 'the call listens', ANSWERED_MS);
+      assert(await screen.isPlaying(), 'the film stopped when the call began');
+
+      reader.services.hears = 'What does this mean?';
+      await screen.talk();
+      await until(async () => !(await screen.isPlaying()), 'the film waits');
+      const waitsAt = await screen.place();
+      await until(async () => /short runs/.test(await words()), 'the answer is shown');
+      await screen.assertPlace(waitsAt, 'the film moved during the answer');
+      assert(await page.locator(desktop ? '.fv' : '.is-theater .fv').count(), 'the call left the film');
+      await until(() => screen.isPlaying(), 'the film goes on', ANSWERED_MS);
+      const after = await screen.place();
+      const moved = filmWord(after) - filmWord(waitsAt);
+      assert(moved >= 0 && moved <= 3, JSON.stringify({ waitsAt, after }));
+
+      const told = String(reader.services.asked.find((m) => /What does this mean/.test(m.at(-1).content))?.at(-1).content);
+      assert.match(told, /explainer film/);
+      assert(told.includes(FILM.scenes[1].text) && told.includes(FILM.scenes[1].beats[0].say) && told.includes(LOOKED_UP.quote), told);
+      const { calls } = await reader.api(`papers/${paper}/notebook`);
+      assert.equal(calls[0].turns[0].place.segmentIndex, LOOKED_UP.segment, 'the question has no place in the paper');
+
+      // The same call goes along to the text, which then waits in the same way
+      await screen.toRead();
+      assert(!(await screen.isPlaying()));
+      assert.match(await words(), /Listening/);
+      await screen.play();
+      await screen.talk();
+      await until(async () => !(await screen.isPlaying()), 'the reading waits');
+      const last = await until(() => reader.services.asked.length > 1 && String(reader.services.asked.at(-1).at(-1).content), 'the second question');
+      assert.match(last, /The reading is at passage/);
+      await until(() => screen.isPlaying(), 'the reading goes on', ANSWERED_MS);
+
+      await screen.tap(page.locator('.call-button:visible, .call-end:visible').first());
+      await screen.toFilm();
+      await screen.wait(500);
+      assert.equal((await reader.api(`papers/${paper}/notebook`)).calls.length, 1, 'a second call was written down');
+    });
+  }
+
+  browserTest('is what the chat knows about', async (reader) => {
+    const { screen } = await openFilm(reader, { desktop: true });
+    await screen.press('Play the film');
+    await until(async () => (await screen.place()).beat === 1, 'the second beat', 20_000);
+    await screen.press('Pause');
+    const place = await screen.place();
+    await screen.press('Chat about this paper');
+    await screen.page.locator('textarea:visible').fill('Why does this matter?');
+    await screen.page.keyboard.press('Enter');
+    const asked = await until(() => reader.services.asked.length && JSON.stringify(reader.services.asked[0]), 'the question arrives');
+    assert(asked.includes(FILM.scenes[1].beats[0].say), 'the AI does not know what is on the stage');
+    await screen.assertPlace(place, 'the chat moved the film');
+  });
+
+  browserTest('waits for a voice note, which stands at the passage that the sentence rests on', async (reader) => {
+    const { paper, screen } = await openFilm(reader);
+    reader.services.hears = 'Compare this with our own runs.';
+    await screen.press('Play the film');
+    await until(async () => (await screen.place()).beat === 1, 'the second beat', 20_000);
+    await screen.press('Voice note here');
+    await until(async () => !(await screen.isPlaying()), 'the film waits');
+    const waitsAt = filmWord(await screen.place());
+    await screen.talk();
+    const { place, note } = await until(async () => (await reader.api(`papers/${paper}/notebook`)).notes[0], 'the note is saved');
+    assert.match(note, /our own runs/);
+    assert.equal(place.from[0], LOOKED_UP.segment);
+    await until(() => screen.isPlaying(), 'the film goes on', ANSWERED_MS);
+    const moved = filmWord(await screen.place()) - waitsAt;
+    assert(moved >= 0 && moved <= 3, `it went on ${moved} words further`);
+  });
+
+  browserTest('ends with a choice, and neither finishes the paper nor goes on to the next', async (reader) => {
+    const { paper, screen } = await openFilm(reader, {}, { isWatching: false });
+    const next = await reader.addPaper(shortPaper, { title: 'The next one' });
+    await reader.api('queue', { method: 'PUT', body: { paperIds: [next] } });
+    await screen.tapSentence(9);
+    await screen.wait(1000);
+    await screen.pause();
+    const spot = await screen.spot();
+    await screen.toFilm();
+    // The timeline goes near the end
+    const track = await screen.page.locator('.timeline-track:visible').boundingBox();
+    await screen.page.mouse.click(track.x + track.width * 0.93, track.y + track.height / 2);
+    await screen.wait(300);
+    assert.equal((await screen.place()).beat, LAST_BEAT);
+    if (!(await screen.isPlaying())) await screen.press('Play');
+    await screen.page.getByText('That was the film.').waitFor({ timeout: 20_000 });
+    await screen.wait(1000);
+    const { papers } = await reader.api('papers');
+    assert.notEqual(papers.find((p) => p.id === paper).shelf, 'read');
+    assert(screen.page.url().includes(paper), 'another paper opened');
+
+    await screen.reload();
+    await screen.stage.waitFor();
+    const again = await screen.firstFilmWordAfter(() => screen.press('Watch again'));
+    assert.equal(again, 0);
+    await screen.page.locator('.timeline-track:visible').first().waitFor();
+    await screen.toRead();
+    await screen.assertSpot(spot, 'the film moved the reading spot');
+  });
+
+  browserTest('can be watched while the paper is marked as finished', async (reader) => {
+    const { paper, screen } = await openFilm(reader, { desktop: true });
+    await screen.press('Play the film');
+    await screen.wait(800);
+    await screen.press('Mark as finished');
+    await screen.page.getByRole('dialog', { name: 'You finished this paper' }).getByRole('button', { name: 'Done', exact: true }).click();
+    await until(async () => (await reader.api('papers')).papers.find((p) => p.id === paper).shelf === 'read', 'the library has it');
+    assert(await screen.isPlaying(), 'the film stopped');
+  });
+
+  browserTest('has its voice recorded once, a little ahead', async (reader) => {
+    reader.services.studio = true;
+    // Long beats, so that not all of them are near
+    const long = { ...FILM, scenes: Array.from({ length: 4 }, (_, n) => FILM.scenes.map((s) => ({ ...s, id: `${s.id}-${n}`, beats: s.beats.map((b) => ({ ...b, say: `Round ${n}. ${b.say}` })) }))).flat() };
+    const { screen, paper } = await openFilm(reader, {}, { film: long });
+    await screen.press('Play the film');
+    await until(async () => (await screen.sound()).time > 0.5, 'the recording plays');
+    await screen.wait(1500);
+    const texts = () => reader.services.recorded.map(([, text]) => text);
+    const made = texts().length;
+    assert(made >= 2 && made < 24, `${made} recordings were made ahead`);
+    assert.equal(new Set(texts()).size, made, 'something was recorded twice');
+    await screen.press('Pause');
+    await screen.wait(SETTLE_MS);
+    const before = [...texts()];
+
+    // Another device has the same recordings
+    const other = await reader.device({ films: true });
+    const there = new FilmScreen(await other.visit(`paper/${paper}/read`), other);
+    await there.ready();
+    await there.toFilm();
+    await there.press('Play the film');
+    await until(async () => (await there.sound()).time > 0.5, 'it plays there');
+    assert.equal(texts().filter((t) => t === before[0]).length, 1, 'it was recorded again');
+  });
+});

@@ -1,6 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
-import type { Exchange, PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
+import type { Exchange, PaperAssetRecord, PaperDocument, PaperNote, PaperSegment } from '../../types/paper';
 import { buildReaderBlocks, captionText, type PlacedSegment, type ReaderBlock } from '../../lib/reader/document';
 import { marksOf, notesByBlock, type Mark, type Marks } from '../../lib/reader/notes';
 import { equationHtml, sentencesHtml, textHtml } from '../../lib/reader/render';
@@ -39,6 +39,8 @@ interface ReaderViewProps {
   page: NotesOnPage;
   /** A passage to show without moving the voice. A new object shows it again. */
   visit: { at: string } | null;
+  /** Set while the visit is only to look something up, from the film: the words to mark. The page keeps no trace of it. */
+  lookedUp?: PaperNote | null;
   chat: ChatDoor;
   /** Typed questions and what was said in calls */
   conversation: Exchange[];
@@ -48,16 +50,18 @@ interface ReaderViewProps {
   onLabNote: (id: string) => void;
 }
 
+/** Marks the words that were looked up, in place of a note's id */
+export const LOOKED_UP = 'film-source';
 const NOTE = 'note:';
 /** A place to visit: a note's own card, which stands below its paragraph where there is no margin */
 export const noteLink = (id: string) => NOTE + id;
 
 /** The whole paper as one page. The part being read is highlighted where it stands. */
-export function ReaderView({ paper, pictures, player, look, annotations, page: notesPage, visit, chat, conversation, onAsk, onLabNote }: ReaderViewProps) {
+export function ReaderView({ paper, pictures, player, look, annotations, page: notesPage, visit, lookedUp = null, chat, conversation, onAsk, onLabNote }: ReaderViewProps) {
   const { segmentIndex } = useCurrentWord(player);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
-  const { away, returnToVoice, voiceJumped, resume, follow, visit: goTo, hold } = useFollowScroll(scrollRef, player);
+  const { away, returnToVoice, voiceJumped, resume, follow, visit: goTo, hold } = useFollowScroll(scrollRef, player, { isVisit: lookedUp !== null });
 
   const playFrom = useCallback(
     (index: number, word: number, end: number) => {
@@ -83,9 +87,13 @@ export function ReaderView({ paper, pictures, player, look, annotations, page: n
     const passage = visit.at.startsWith(NOTE)
       ? box.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(visit.at.slice(NOTE.length))}"]`)
       : box.querySelector<HTMLElement>(/^\d+$/.test(visit.at) ? `[data-segment="${at}"]` : `[data-block="${at}"]`);
-    if (!passage) return;
-    goTo(passage);
-    pointOut(passage);
+    const words = box.querySelector<HTMLElement>(`[data-note="${LOOKED_UP}"]`);
+    // A figure is shown with its picture, and a long paragraph at the words themselves
+    const target = words?.closest<HTMLElement>('figure') ?? words ?? passage;
+    if (!target) return;
+    goTo(target);
+    // The words have a colour of their own
+    if (!words) pointOut(target);
   }, [goTo, visit]);
 
   const { enabled: canNote, notes, write } = annotations;
@@ -178,13 +186,13 @@ export function ReaderView({ paper, pictures, player, look, annotations, page: n
         <div className="rd-chat-rail">
           <div ref={setMarginPlace} className="rd-chat" />
         </div>
-        <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} notes={notes} page={page} onOpenNote={openNote} under={under} end={<FinishButton paper={paper} />}>
+        <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} notes={notes} lookedUp={lookedUp} page={page} onOpenNote={openNote} under={under} end={<FinishButton paper={paper} />}>
           {hasMargin && cardsOf(threads)}
         </PaperArticle>
         {canNote && <MarginPen scroller={scrollRef} paper={paper} onWrite={write} />}
       </div>
 
-      {away && (
+      {away && !lookedUp && (
         <button type="button" className="rd-return" onClick={returnToVoice}>
           {away === 'below' ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
           Back to the voice
@@ -221,6 +229,7 @@ interface PaperArticleProps extends Pick<BlockProps, 'player' | 'onPlayFrom' | '
   /** The passage being read */
   segmentIndex: number;
   notes?: PageNote[];
+  lookedUp?: PaperNote | null;
   page?: NotesOnPage;
   onOpenNote?: (id: string) => void;
   /** Stands below a block, before its notes */
@@ -232,9 +241,9 @@ interface PaperArticleProps extends Pick<BlockProps, 'player' | 'onPlayFrom' | '
 }
 
 /** The paper's title, text, equations and figures in order, with the passage being read marked. */
-export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, page, under, end, children, ...shared }: PaperArticleProps) {
+export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, lookedUp, page, under, end, children, ...shared }: PaperArticleProps) {
   const blocks = useMemo(() => buildReaderBlocks(paper), [paper]);
-  const marks = useMemo(() => marksOf(notes), [notes]);
+  const marks = useMemo(() => marksOf(lookedUp ? [...notes, lookedUp] : notes), [lookedUp, notes]);
   const written = useMemo(() => notesByBlock(notes.filter((n) => n.note || n.state !== 'saved'), blocks), [blocks, notes]);
   const lastRead = end ? blocks.filter((b) => b.kind !== 'unread').at(-1)?.key : undefined;
   const title = blocks.find((b) => b.kind === 'heading' && b.isTitle);

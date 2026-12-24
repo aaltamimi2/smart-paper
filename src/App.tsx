@@ -45,7 +45,7 @@ import { go, goBack, useRoute } from './lib/route';
 import { NoFileError } from './lib/oldTables';
 import { useOldTables } from './lib/useOldTables';
 import { isWordFile } from './lib/wordFile';
-import { fetchLaterParts, importTools, PaperScreen, PlayBar, ProjectPage, ReadingWorkspace } from './parts';
+import { fetchLaterParts, importTools, ProjectPage, ReadingScreen, ReadingWorkspace } from './parts';
 import { forgetKeptNotes } from './lib/annotate/keptNotes';
 import { useAnnotations } from './lib/annotate/useAnnotations';
 import { forgetPaperTexts } from './lib/paperTexts';
@@ -100,6 +100,7 @@ import { ShelfPage } from './components/site/ShelfPage';
 import { SiteNav } from './components/site/SiteNav';
 import { AudioUnavailableError, unlockVoice } from './lib/playback/PaperPlayer';
 import { loadSampleAudio } from './lib/playback/sampleAudio';
+import type { FilmGuide } from './lib/film/FilmGuide';
 import { usePaperPlayer } from './lib/playback/usePaperPlayer';
 import { readingVoiceFor } from './lib/readingVoice';
 import { latestPosition } from './lib/position';
@@ -958,22 +959,28 @@ export function App() {
     const [paperId, voiceId] = [activePaper?.id, activePaper?.isSample ? 'sample' : activeVoice?.voiceId];
     return Object.fromEntries(Object.entries(activeAudioMap).filter(([, r]) => r.paperId === paperId && r.voiceId === voiceId));
   }, [activeAudioMap, activePaper?.id, activePaper?.isSample, activeVoice?.voiceId]);
+  /** The explainer film, while it is on the screen instead of the paper */
+  const [stage, setStage] = useState<FilmGuide | null>(null);
+  const film = stage && stage.paperId === activePaper?.id ? stage : null;
+  const canRecordHere = Boolean(activePaper?.isSample || canRecord);
+  const voiceKey = activePaper?.isSample
+    ? 'sample'
+    : isPreview
+      ? 'preview-speech'
+      : activeVoice
+        ? `${activeVoice.voiceId}|${activeVoice.modelId}|${activeVoice.service === 'fish' ? settings.openrouterApiKey : settings.elevenLabsApiKey}`
+        : 'device';
   const player = usePaperPlayer({
     paper: activePaper,
     start: activeStart,
     audioMap,
     rate: settings.playbackRate,
-    recorded: Boolean(activePaper?.isSample || canRecord),
-    voiceKey: activePaper?.isSample
-      ? 'sample'
-      : isPreview
-        ? 'preview-speech'
-        : activeVoice
-          ? `${activeVoice.voiceId}|${activeVoice.modelId}|${activeVoice.service === 'fish' ? settings.openrouterApiKey : settings.elevenLabsApiKey}`
-          : 'device',
+    recorded: canRecordHere,
+    voiceKey,
     loadAudio: handleLoadAudio,
     onSegmentChange: setActiveIndex,
     onFinish: handleFinished,
+    isCurrent: !film,
   });
   const libraryArrived = useKeptSpot(player, activePaper, Boolean(user));
   onLibraryArrived.current = libraryArrived;
@@ -1100,6 +1107,7 @@ export function App() {
     return id;
   };
   const call = useCallHost({
+    film,
     paper: activePaper,
     player,
     notebook,
@@ -1121,7 +1129,7 @@ export function App() {
     paper: route.screen === 'read' ? activePaper : null,
     library: user && libraryReady ? papers : null,
     notebook,
-    player,
+    player: film ?? player,
     voiceKeys,
   });
   // One microphone at a time: a call ends the voice note that is being spoken, and that is saved
@@ -1175,7 +1183,8 @@ export function App() {
         Math.max(0, askedAt - 2),
         Math.min(activePaper.segments.length, askedAt + 3)
       );
-      const surroundingContext = windowSegs.map((s) => `[${s.chapterTitle}] ${s.displayText}`).join('\n');
+      const passages = windowSegs.map((s) => `[${s.chapterTitle}] ${s.displayText}`).join('\n');
+      const surroundingContext = film ? `${film.describe()}\n\n${passages}` : passages;
 
       const resp = await fetch('/api/ask', {
         method: 'POST',
@@ -1208,7 +1217,7 @@ export function App() {
       });
       return { exchange: data.exchange ?? unsaved(), note: data.note };
     },
-    [activePaper, askKeys, ensureSignedInUser, settings.llmProvider]
+    [activePaper, askKeys, ensureSignedInUser, film, settings.llmProvider]
   );
 
   const handleDeletePaper = useCallback(
@@ -1484,7 +1493,7 @@ export function App() {
               call.active ||
               // The AI is still checking something from a call
               notebook.calls.some((c) => c.findings.some((f) => f.status === 'working')) ||
-              Boolean(player?.getSnapshot().isPlaying) ||
+              Boolean((film ?? player)?.getSnapshot().isPlaying) ||
               // Still on its way to the library
               Boolean(user && activePaper && !activePaper.isSample && !papers.some((p) => p.id === activePaper.id))
             }
@@ -1493,7 +1502,7 @@ export function App() {
 
           {isReading && activePaper && activePaper.id === route.paperId && player && (
             <ReadingWorkspace title={activePaper.title}>
-              <PaperScreen
+              <ReadingScreen
                 paper={activePaper}
                 pictures={pictures}
                 player={player}
@@ -1509,38 +1518,42 @@ export function App() {
                 view={readingView}
                 onChangeView={setReadingView}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
+                film={{
+                  isPossible: Boolean(user) && !activePaper.isSample && !isPreview,
+                  isSaved: notebook.enabled,
+                  hasKey: canAsk,
+                  provider: settings.llmProvider,
+                  keys: askKeys,
+                  voice: { audioMap, rate: settings.playbackRate, recorded: canRecordHere, voiceKey, load: loadPassageAudio },
+                  onStage: setStage,
+                }}
                 audioMap={audioMap}
                 activeIndex={activeIndex}
                 onJump={(index) => {
                   player.seekTo(index);
                   player.play();
                 }}
-              />
-              <PlayBar
-                player={player}
-                paper={activePaper}
-                playbackRate={settings.playbackRate}
-                onChangePlaybackRate={(rate) => updateSettings({ playbackRate: rate })}
-                onOpenSettings={() => setSettingsOpen(true)}
-                chat={{
-                  door: chatDoor,
-                  notebook: conversation,
-                  figureAt: figuresOf(activePaper, pictures),
-                  onKeep: notebook.enabled ? (e) => annotations.highlight(answerNote(activePaper, e)) : undefined,
-                  onAsk: async (question, askedAt) => {
-                    if (call.session) {
-                      call.session.type(question, askedAt);
-                      return null;
-                    }
-                    const { exchange, note } = await handleAskQuestion(question, askedAt);
-                    if (note) notebook.addNote(note);
-                    return exchange;
+                bar={{
+                  chat: {
+                    door: chatDoor,
+                    notebook: conversation,
+                    figureAt: figuresOf(activePaper, pictures),
+                    onKeep: notebook.enabled ? (e) => annotations.highlight(answerNote(activePaper, e)) : undefined,
+                    onAsk: async (question, askedAt) => {
+                      if (call.session) {
+                        call.session.type(question, askedAt);
+                        return null;
+                      }
+                      const { exchange, note } = await handleAskQuestion(question, askedAt);
+                      if (note) notebook.addNote(note);
+                      return exchange;
+                    },
+                    onOpenExchange: (e) => (e.findingId ? call.show(e.findingId) : undefined),
+                    onShow: (at) => go({ screen: 'read', paperId: activePaper.id, at }, { replace: true }),
                   },
-                  onOpenExchange: (e) => (e.findingId ? call.show(e.findingId) : undefined),
-                  onShow: (at) => go({ screen: 'read', paperId: activePaper.id, at }, { replace: true }),
+                  call: callControls,
+                  voiceNote,
                 }}
-                call={callControls}
-                voiceNote={voiceNote}
               />
             </ReadingWorkspace>
           )}

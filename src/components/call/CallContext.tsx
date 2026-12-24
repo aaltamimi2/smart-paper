@@ -3,6 +3,7 @@ import type { PaperDocument, PaperNote } from '../../types/paper';
 import type { PaperCall } from '../../types/call';
 import type { PaperNotebook } from '../../lib/useNotebook';
 import type { PaperPictures } from '../../lib/usePaperPictures';
+import type { FilmGuide } from '../../lib/film/FilmGuide';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { CallRecord } from '../../lib/call/CallRecord';
 import { CallSession, type CallPaper, type CallSnapshot, type NoteToSave } from '../../lib/call/CallSession';
@@ -51,6 +52,8 @@ export function useCallState(session: CallSession | null): CallSnapshot | null {
 interface CallHostOptions {
   paper: PaperDocument | null;
   player: PaperPlayer | null;
+  /** The explainer film, while it is on the screen instead of the paper */
+  film: FilmGuide | null;
   notebook: PaperNotebook;
   papers: PaperDocument[];
   pictures: PaperPictures;
@@ -67,16 +70,18 @@ interface CallHostOptions {
 export function useCallHost(options: CallHostOptions): CallValue {
   const latest = useRef(options);
   latest.current = options;
-  const { paper, player, notebook } = options;
+  const { paper, film, notebook } = options;
+  const player = film ?? options.player;
   const [session, setSession] = useState<CallSession | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [shown, show] = useState<string | null>(null);
 
-  const openPaper = useCallback((of: PaperDocument, with_: PaperPlayer): CallPaper => {
+  const openPaper = useCallback((of: PaperDocument, with_: PaperPlayer | FilmGuide): CallPaper => {
     const isSaved = () => latest.current.notebook.enabled && !of.isSample;
     return {
       paper: of,
       player: with_,
+      film: 'describe' in with_ ? with_ : undefined,
       earlier: latest.current.paper?.id === of.id ? latest.current.notebook.calls : [],
       notes: () => (latest.current.paper?.id === of.id ? notesText(latest.current.notebook.notes as PaperNote[]) : ''),
       // Once another paper is open, its notebook is the one at hand
@@ -98,13 +103,14 @@ export function useCallHost(options: CallHostOptions): CallValue {
       return;
     }
     const now = latest.current;
-    if (!now.paper || !now.player) return;
+    const speaker = now.film ?? now.player;
+    if (!now.paper || !speaker) return;
     if (!now.isReady) {
       setProblem('Calls need an OpenRouter key. You can add one in Settings.');
       return;
     }
     setProblem(null);
-    const next = new CallSession(openPaper(now.paper, now.player));
+    const next = new CallSession(openPaper(now.paper, speaker));
     next.speaksWith = () => latest.current.voice;
     setSession(next);
     next.start().catch((err: Error) => {
@@ -113,16 +119,15 @@ export function useCallHost(options: CallHostOptions): CallValue {
     });
   }, [openPaper, session]);
 
-  // The queue goes on to the next paper, and the call goes along
-  const talkingAbout = useRef<PaperPlayer | null>(null);
+  // The call goes along when the queue goes on to the next paper, and between a paper and its film
+  const talkingAbout = useRef<{ player: PaperPlayer | FilmGuide | null; paperId?: string }>({ player: null });
   useEffect(() => {
-    if (!session) {
-      talkingAbout.current = player;
-      return;
-    }
-    if (!paper || !player || talkingAbout.current === player) return;
-    talkingAbout.current = player;
-    session.moveTo(openPaper(paper, player));
+    const before = talkingAbout.current;
+    if (session && (!paper || !player || before.player === player)) return;
+    talkingAbout.current = { player, paperId: paper?.id };
+    if (!session || !paper || !player) return;
+    if (before.paperId === paper.id) session.follow(openPaper(paper, player));
+    else session.moveTo(openPaper(paper, player));
   }, [openPaper, paper, player, session]);
 
   // Closing the paper hangs up

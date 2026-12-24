@@ -1,2 +1,1 @@
-export { PlayBar } from '../playbar/PlayBar';
-export { PaperScreen } from './PaperScreen';
+export { ReadingScreen } from './ReadingScreen';

@@ -92,7 +92,7 @@ function showPlace(box: HTMLElement, { block, offset }: PagePlace): boolean {
 export function useFollowScroll(
   scroller: RefObject<HTMLDivElement | null>,
   player: PaperPlayer,
-  { camera = pageTurner }: { camera?: Camera } = {}
+  { camera = pageTurner, isVisit = false }: { camera?: Camera; /** The page only looks something up, so where it is put is not kept */ isVisit?: boolean } = {}
 ) {
   const following = useRef(true);
   const spoken = useRef<{ line: HTMLElement; block?: HTMLElement | null } | null>(null);
@@ -101,6 +101,8 @@ export function useFollowScroll(
   const held = useRef<PagePlace | null>(null);
   /** The page was put back there by itself, and the reader has not touched it since */
   const isRestored = useRef(false);
+  const keepsNothing = useRef(isVisit);
+  keepsNothing.current = isVisit;
   /** How many things on the page want it to stay where it is */
   const holding = useRef(0);
   /** The player's page when last looked at, so that only a new one moves the page */
@@ -273,13 +275,13 @@ export function useFollowScroll(
       if (!isRestored.current && box.scrollTop !== putAt) held.current = readPlace(box);
       reading ||= window.setTimeout(() => {
         reading = 0;
-        if (following.current || isRestored.current) return;
+        if (following.current || isRestored.current || keepsNothing.current) return;
         player.lookAt(held.current);
       }, 100);
       // A small nudge that leaves the voice on screen isn't leaving
       window.clearTimeout(settled);
       settled = window.setTimeout(() => {
-        if (!isRestored.current && !holding.current && isVoiceInView()) resume();
+        if (!isRestored.current && !holding.current && !keepsNothing.current && isVoiceInView()) resume();
       }, 1500);
     };
     // Turning the phone, changing the text size and pictures that arrive late move every line

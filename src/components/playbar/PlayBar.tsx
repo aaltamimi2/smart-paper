@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Loader2, MessageCircle, SkipBack, SkipForward, X } from 'lucide-react';
 import type { LeftPlace, PaperDocument } from '../../types/paper';
 import { SKIP_MS } from '../../lib/playback/mediaSession';
-import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
+import type { PaperPlayer, Reading } from '../../lib/playback/PaperPlayer';
 import { passageInView, usePlaybackPosition } from '../../lib/playback/usePaperPlayer';
 import type { AskedTopic } from '../../lib/reader/asked';
 import { Cover } from '../site/Cover';
@@ -24,6 +24,8 @@ export interface PlayBarProps {
   chat: Pick<ChatPanelProps, 'notebook' | 'figureAt' | 'onAsk' | 'onShow' | 'onOpenExchange' | 'onKeep' | 'door'>;
   call?: BarExtra;
   voiceNote?: BarExtra;
+  /** The explainer film, while it is on the screen: its voice, its beats as a paper, and where they are in the real one */
+  film?: { player: PaperPlayer; text: PaperDocument; guide: Reading };
 }
 
 /** Something else to do while listening: a button beside the chat's, and a strip that stays in the bar while it goes on */
@@ -35,7 +37,11 @@ interface BarExtra {
 const LOCK_TIP_KEY = 'smart_paper_lock_tip_dismissed';
 
 /** Playback and chat for the open paper, in one low bar along the bottom of the screen. The page ends above it. */
-export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onOpenSettings, chat, call, voiceNote }: PlayBarProps) {
+export function PlayBar({ player: ownPlayer, paper, playbackRate, onChangePlaybackRate, onOpenSettings, chat, call, voiceNote, film }: PlayBarProps) {
+  const player = film?.player ?? ownPlayer;
+  const text = film?.text ?? paper;
+  /** Questions are about the paper, also while the film plays */
+  const reading = film?.guide ?? ownPlayer;
   const areaRef = useRef<HTMLDivElement | null>(null);
   const barRef = useRef<HTMLDivElement | null>(null);
   useBarHeight(barRef);
@@ -51,7 +57,7 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
   const chatButton = useRef<HTMLButtonElement | null>(null);
   const openChat = (open: boolean) => {
     if (!open) door.close();
-    else if (door.isOnPage) door.openAt(news ?? { segmentIndex: passageInView(player) });
+    else if (door.isOnPage) door.openAt(news ?? { segmentIndex: passageInView(reading) });
     else door.open();
     if (!open) chatButton.current?.focus({ preventScroll: true });
   };
@@ -62,10 +68,10 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
   const needsTopic = chatOpen && door.isOnPage && !door.topic;
   const { openAt } = door;
   useEffect(() => {
-    if (needsTopic) openAt({ segmentIndex: passageInView(player) });
-  }, [needsTopic, openAt, player]);
+    if (needsTopic) openAt({ segmentIndex: passageInView(reading) });
+  }, [needsTopic, openAt, reading]);
 
-  const section = paper.segments[segmentIndex]?.chapterTitle || paper.title;
+  const section = text.segments[segmentIndex]?.chapterTitle || paper.title;
   const voice = source === 'browser' ? 'Device voice' : paper.isSample ? 'Sample voice' : 'Studio voice';
   const live = call?.live ?? voiceNote?.live;
 
@@ -76,7 +82,7 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
           key={paper.id}
           {...chat}
           paper={paper}
-          player={player}
+          player={reading}
           onOpenSettings={onOpenSettings}
           onNews={setNews}
           onClose={() => openChat(false)}
@@ -94,7 +100,7 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
             </div>
           </div>
 
-          <Timeline player={player} paper={paper} section={section} rate={playbackRate} isBuffering={isBuffering} />
+          <Timeline player={player} paper={text} section={section} rate={playbackRate} isBuffering={isBuffering} />
 
           <div className="transport-main">
             <button
@@ -120,7 +126,7 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
               type="button"
               className="pb-tool pb-passage"
               onClick={() => player.seekTo(segmentIndex + 1)}
-              disabled={segmentIndex >= paper.segments.length - 1}
+              disabled={segmentIndex >= text.segments.length - 1}
               aria-label="Next passage"
               title="Next passage (→)"
             >

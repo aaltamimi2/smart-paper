@@ -4,6 +4,9 @@ import type { PaperPlayer } from './PaperPlayer';
 
 export const SKIP_MS = 15_000;
 
+/** Whose the lock screen is. The one that lets go of it must not take it from the one that came after. */
+let holder: PaperPlayer | null = null;
+
 /** Connects the player to the lock screen, headphone buttons and car controls. */
 export function bindMediaSession(
   player: PaperPlayer,
@@ -12,6 +15,7 @@ export function bindMediaSession(
 ): () => void {
   if (!('mediaSession' in navigator)) return () => {};
   const session = navigator.mediaSession;
+  holder = player;
 
   const handle = (action: MediaSessionAction, fn: MediaSessionActionHandler | null) => {
     try {
@@ -79,6 +83,8 @@ export function bindMediaSession(
   return () => {
     unsubscribe();
     audio.removeEventListener('playing', register);
+    if (holder !== player) return;
+    holder = null;
     const actions: MediaSessionAction[] = [
       'play', 'pause', 'seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack',
     ];
