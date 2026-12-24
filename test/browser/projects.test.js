@@ -64,6 +64,35 @@ browserTests('Projects', () => {
     });
   }
 
+  for (const desktop of [false, true]) {
+    browserTest(`bring the reader back from a source to the answer they left, on a ${desktop ? 'computer' : 'phone'}`, async (reader) => {
+      const device = await reader.device({ desktop });
+      const page = await device.visit('library');
+      await createProject(reader, page);
+      if (!desktop) await page.locator('.tab-ask').click();
+      const question = page.getByPlaceholder('Ask about these papers');
+      for (const n of [1, 2, 3, 4]) {
+        reader.services.answers = `Answer ${n} says this [S1].\n\n${'It goes on for a while, line after line. '.repeat(25)}`;
+        await question.fill(`Question ${n}?`);
+        await question.press('Enter');
+        await page.locator('.exchange', { hasText: `Answer ${n}` }).waitFor();
+      }
+      const source = page.locator('.exchange', { hasText: 'Question 2?' }).locator('p .cite').first();
+      await source.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      const top = async () => (await source.boundingBox()).y;
+      const before = await top();
+      await source.click();
+      await page.waitForSelector('.rd-run');
+      await page.goBack();
+      await source.waitFor();
+      await until(async () => Math.abs((await top()) - before) < 3, 'the answer is where it was').catch(async (err) => {
+        throw new Error(`${err.message}: from ${before} to ${await top()}`);
+      });
+      await page.waitForTimeout(700);
+      assert(Math.abs((await top()) - before) < 3, 'it moved again');
+    });
+  }
+
   browserTest('are renamed and deleted, and their papers stay', async (reader) => {
     const page = await (await reader.device()).visit('library');
     page.on('dialog', (dialog) => dialog.accept());

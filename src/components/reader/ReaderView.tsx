@@ -6,6 +6,7 @@ import { marksOf, notesByBlock, type Mark, type Marks } from '../../lib/reader/n
 import { equationHtml, sentencesHtml, textHtml } from '../../lib/reader/render';
 import { activeCue, mapSpokenToDisplay, spokenWords, tokenizeDisplay } from '../../lib/reader/wordMap';
 import type { Annotations, PageNote } from '../../lib/annotate/useAnnotations';
+import type { NoteDraft } from '../../lib/useNotebook';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { useCurrentWord } from '../../lib/playback/usePaperPlayer';
@@ -28,10 +29,12 @@ interface ReaderViewProps {
   page: NotesOnPage;
   /** A passage to show without moving the voice. A new object shows it again. */
   visit: { at: string } | null;
+  /** Opens the chat about words of the paper */
+  onAsk: (about: NoteDraft) => void;
 }
 
 /** The whole paper as one page. The part being read is highlighted where it stands. */
-export function ReaderView({ paper, pictures, player, look, annotations, page, visit }: ReaderViewProps) {
+export function ReaderView({ paper, pictures, player, look, annotations, page, visit, onAsk }: ReaderViewProps) {
   const { segmentIndex } = useCurrentWord(player);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
@@ -102,7 +105,7 @@ export function ReaderView({ paper, pictures, player, look, annotations, page, v
         </button>
       )}
       {canNote && (
-        <SelectionBar page={scrollRef} paper={paper} annotations={annotations} chosen={notes.find((n) => n.id === chosen)} onLeave={leaveChosen} />
+        <SelectionBar page={scrollRef} paper={paper} annotations={annotations} chosen={notes.find((n) => n.id === chosen)} onAsk={onAsk} onLeave={leaveChosen} />
       )}
       {zoomed && <Zoom {...zoomed} onClose={() => setZoomed(null)} />}
     </div>

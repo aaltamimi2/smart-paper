@@ -1,4 +1,4 @@
-import type { ExchangeSource } from '../types/paper';
+import type { ExchangeSource, PaperDocument } from '../types/paper';
 
 /** A stretch of an answer: words (with `$math$`), bold words, code, or the sources that back what comes before */
 export type AnswerPart = { kind: 'text' | 'bold' | 'code'; text: string } | { kind: 'cite'; sources: CitedSource[] };
@@ -100,4 +100,20 @@ export function readAnswer(answer: string, sources: ExchangeSource[] = []): { bl
     blocks.push({ kind: 'paragraph', parts: heading ? [{ kind: 'bold', text: heading[1].replace(/\*\*/g, '') }] : partsOf(line) });
   }
   return { blocks, cited };
+}
+
+/** An answer to paste elsewhere: its formulas as TeX, its sources numbered as on the page and listed with their links. */
+export function answerAsText(answer: string, sources: ExchangeSource[] = [], papers: Pick<PaperDocument, 'id' | 'sourceType' | 'sourceRef'>[] = []): string {
+  const { cited } = readAnswer(answer, sources);
+  const numberOf = (key: string) => cited.find((s) => s.key === key)?.number;
+  const text = answer.replace(/\s*\[(S\d+(?:\s*[,;]\s*S\d+)*)\]/g, (_, keys: string) => {
+    const numbers = keys.split(/\s*[,;]\s*/).flatMap((key) => numberOf(key) ?? []);
+    return numbers.length ? ` [${numbers.join(', ')}]` : '';
+  });
+  const list = cited.map((s) => {
+    const paper = papers.find((p) => p.id === s.paperId);
+    const link = s.url ?? (paper?.sourceType === 'arxiv' ? `https://arxiv.org/abs/${paper.sourceRef}` : '');
+    return [`[${s.number}] ${s.title}`, s.label.replace(/\.$/, ''), link].filter(Boolean).join(', ');
+  });
+  return [text.trim(), ...(list.length ? [`Sources:\n${list.join('\n')}`] : [])].join('\n\n');
 }

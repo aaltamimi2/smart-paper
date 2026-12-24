@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ExchangeSource } from '../types/paper.ts';
-import { readAnswer } from './answer.ts';
+import { answerAsText, readAnswer } from './answer.ts';
 
 const source = (key: string): ExchangeSource => ({ key, kind: 'passage', paperId: 'p', title: key, label: '' });
 
@@ -35,4 +35,19 @@ test('tables and code are read, and a bar in a formula or in code does not end a
   assert.deepEqual(table.rows[0][0], [{ kind: 'code', text: 'a|b' }]);
   assert.deepEqual(table.rows[0][1].map((p) => p.kind), ['text', 'cite']);
   assert.deepEqual(table.rows[1], [[{ kind: 'text', text: 'Recurrent' }], []]);
+});
+
+test('an answer to paste elsewhere has its formulas, and its sources with links that work for everyone', () => {
+  const text = answerAsText('It **falls** as $n^2$ [S7]. Others agree [S2, S7]. Nobody knows [S99].', [
+    source('S2'),
+    { ...source('S7'), title: 'On errors', label: 'Results.' },
+  ], [{ id: 'p', sourceType: 'arxiv', sourceRef: '2607.26056' }]);
+  assert.equal(text, [
+    'It **falls** as $n^2$ [1]. Others agree [2, 1]. Nobody knows.',
+    '',
+    'Sources:',
+    '[1] On errors, Results, https://arxiv.org/abs/2607.26056',
+    '[2] S2, https://arxiv.org/abs/2607.26056',
+  ].join('\n'));
+  assert.equal(answerAsText('Plain.'), 'Plain.');
 });

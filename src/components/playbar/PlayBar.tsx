@@ -19,7 +19,7 @@ export interface PlayBarProps {
   playbackRate: number;
   onChangePlaybackRate: (rate: number) => void;
   onOpenSettings: () => void;
-  chat: Pick<ChatPanelProps, 'notebook' | 'onAsk' | 'onShow' | 'onOpenExchange'>;
+  chat: Pick<ChatPanelProps, 'notebook' | 'onAsk' | 'onShow' | 'onOpenExchange' | 'onKeep' | 'door'>;
   call?: BarExtra;
   voiceNote?: BarExtra;
 }
@@ -42,14 +42,18 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
   useShortcuts(player);
 
   const { segmentIndex, isPlaying, isBuffering, source, notice, leftAt } = usePlaybackPosition(player);
-  const [chatOpen, setChatOpen] = useState(false);
+  const { door } = chat;
+  const chatOpen = door.isOpen;
   const [hasNews, setHasNews] = useState(false);
   const chatButton = useRef<HTMLButtonElement | null>(null);
   const openChat = (open: boolean) => {
-    setChatOpen(open);
-    setHasNews(false);
+    if (open) door.open();
+    else door.close();
     if (!open) chatButton.current?.focus({ preventScroll: true });
   };
+  useEffect(() => {
+    if (chatOpen) setHasNews(false);
+  }, [chatOpen]);
 
   const section = paper.segments[segmentIndex]?.chapterTitle || paper.title;
   const voice = source === 'browser' ? 'Device voice' : paper.isSample ? 'Sample voice' : 'Studio voice';
@@ -63,7 +67,6 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
           {...chat}
           paper={paper}
           player={player}
-          isOpen={chatOpen}
           onOpenSettings={onOpenSettings}
           onNews={() => setHasNews(true)}
           onClose={() => openChat(false)}

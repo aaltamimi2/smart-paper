@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Send, Trash2 } from 'lucide-react';
 import type { Exchange, ExchangeSource, PaperDocument, Project } from '../../types/paper';
+import { describeFailure } from '../../lib/noSignal';
 import { deleteExchange } from '../../lib/useNotebook';
 import { askProject, type useProjectNotebook } from '../../lib/useProjects';
 import { AnswerText } from '../AnswerText';
+import { CopyAnswer } from '../CopyAnswer';
 
 export interface AskSetup {
   provider: string;
@@ -20,6 +22,10 @@ interface ProjectAskProps {
   notebook: ReturnType<typeof useProjectNotebook>;
   setup: AskSetup;
   onOpenSource: (source: ExchangeSource) => void;
+  /** The conversation, which scrolls by itself on a wide screen */
+  list: RefObject<HTMLDivElement | null>;
+  /** The reader comes back to an answer, which the page puts in view itself */
+  isBack: boolean;
 }
 
 const PROMPTS = [
@@ -29,24 +35,28 @@ const PROMPTS = [
 ];
 
 /** The conversation about a whole project. */
-export function ProjectAsk({ project, papers, notebook, setup, onOpenSource }: ProjectAskProps) {
+export function ProjectAsk({ project, papers, notebook, setup, onOpenSource, list, isBack }: ProjectAskProps) {
   const [question, setQuestion] = useState('');
   const [asking, setAsking] = useState<string | null>(null);
   const [problem, setProblem] = useState('');
   const { exchanges, changeExchanges } = notebook;
-  const list = useRef<HTMLDivElement | null>(null);
 
   // The latest question is in view when the page opens and when an answer arrives.
   // On a phone the whole page scrolls instead, and only follows a question that was just asked.
   const wasAsking = useRef(false);
+  const count = exchanges.length;
+  const seen = useRef(0);
   useEffect(() => {
     const box = list.current;
     const last = box?.lastElementChild as HTMLElement | null | undefined;
-    if (!box || !last) return;
-    box.scrollTop = last.offsetTop - box.offsetTop;
-    if (asking || wasAsking.current) last.scrollIntoView({ block: 'nearest' });
+    const wasJustAsked = asking !== null || wasAsking.current;
+    const isNew = count > seen.current && !(seen.current === 0 && isBack);
+    seen.current = count;
     wasAsking.current = asking !== null;
-  }, [asking, exchanges]);
+    if (!box || !last || !(isNew || wasJustAsked)) return;
+    box.scrollTop = last.offsetTop - box.offsetTop;
+    if (wasJustAsked) last.scrollIntoView({ block: 'nearest' });
+  }, [asking, count, isBack, list]);
 
   const ask = async (typed: string) => {
     const q = typed.trim();
@@ -59,7 +69,7 @@ export function ProjectAsk({ project, papers, notebook, setup, onOpenSource }: P
       changeExchanges((now) => (now.some((e) => e.id === exchange.id) ? now : [...now, exchange]));
     } catch (err) {
       setQuestion((now) => now || q);
-      setProblem(err instanceof Error ? err.message : 'Your question could not be sent. Check your connection.');
+      setProblem(describeFailure(err, 'Your question could not be sent. Check your connection.'));
     } finally {
       setAsking(null);
     }
@@ -109,6 +119,7 @@ export function ProjectAsk({ project, papers, notebook, setup, onOpenSource }: P
                 </button>
               </div>
               <AnswerText answer={e.answer} sources={e.sources} onOpenSource={onOpenSource} />
+              <CopyAnswer {...e} papers={papers} />
             </article>
           ))}
           {asking && (

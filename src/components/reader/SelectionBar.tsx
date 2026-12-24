@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { Highlighter, Mic, NotebookPen, Trash2 } from 'lucide-react';
+import { Highlighter, MessageCircle, Mic, NotebookPen, Trash2 } from 'lucide-react';
 import type { NoteSpot, PaperDocument } from '../../types/paper';
 import { MAX_QUOTE, quoteBetween, shownText, wordsBetween } from '../../lib/reader/notes';
 import { sentencesHtml } from '../../lib/reader/render';
@@ -63,6 +63,7 @@ interface SelectionBarProps {
   annotations: Pick<Annotations, 'highlight' | 'write' | 'speak' | 'remove'>;
   /** A highlight that was tapped. The buttons are then about it. */
   chosen?: PageNote;
+  onAsk: (about: NoteDraft) => void;
   onLeave: () => void;
 }
 
@@ -75,11 +76,11 @@ function spotFor(frame: DOMRect, text: DOMRect): React.CSSProperties | undefined
   return { left, top: above > TOP_BUTTONS ? above : text.bottom - frame.top + 8, bottom: 'auto' };
 }
 const BAR_HEIGHT = 48;
-const BAR_WIDTH = 330;
+const BAR_WIDTH = 420;
 const TOP_BUTTONS = 64;
 
 /** What can be done with selected text, or with a highlight. */
-export function SelectionBar({ page, paper, annotations, chosen, onLeave }: SelectionBarProps) {
+export function SelectionBar({ page, paper, annotations, chosen, onAsk, onLeave }: SelectionBarProps) {
   const [selected, setSelected] = useState<{ draft: NoteDraft; spot?: React.CSSProperties } | null>(null);
   const [chosenSpot, setChosenSpot] = useState<React.CSSProperties>();
   const isPressed = useRef(false);
@@ -161,6 +162,10 @@ export function SelectionBar({ page, paper, annotations, chosen, onLeave }: Sele
       style={selected ? selected.spot : chosenSpot}
       onMouseDown={(e) => e.preventDefault()}
     >
+      <button type="button" onClick={use(onAsk)}>
+        <MessageCircle size={17} />
+        Ask
+      </button>
       <button type="button" onClick={use(annotations.write)}>
         <NotebookPen size={17} />
         Comment
