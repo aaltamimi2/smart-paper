@@ -35,8 +35,10 @@ const current = new AsyncLocalStorage();
  * What the stand-in services do for one test, which changes these while it runs:
  * - `studio`: whether there is a recorded voice, `studioDelay`: how long it takes to answer, and
  *   `studioRefuses`: whether it turns the key down
- * - `hears`: what speech recognition hears, null for no recognition, or an Error for one that fails
- * - `answers`: what the AI answers, or null for a refused key
+ * - `hears`: what speech recognition hears, or null when it fails
+ * - `answers`: what the AI answers, or a function that gets the messages and gives a text or `{ text, tools }`, the
+ *   tools being pairs of a name and its arguments
+ * - `aiRefuses`: the status the AI refuses with, 0 for none, `aiSpeaks`: whether the AI has a voice
  * - `outside(url, options)`: answers any other address, or nothing for an archive without papers
  * - `refuses(request, pathname)`: true makes the app's own server fail that request
  *
@@ -47,8 +49,10 @@ function createServices() {
     studio: false,
     studioDelay: 0,
     studioRefuses: false,
-    hears: null,
+    hears: '',
     answers: 'An answer.',
+    aiRefuses: 0,
+    aiSpeaks: true,
     outside: () => undefined,
     refuses: () => false,
     savedSpots: 0,
@@ -86,7 +90,7 @@ export async function startServer() {
       if (req.method === 'PATCH' && url.pathname.endsWith('/progress')) services.savedSpots++;
       const env = {
         ...storage,
-        ELEVENLABS_API_KEY: services.studio || services.hears !== null ? 'stand-in' : '',
+        ELEVENLABS_API_KEY: services.studio ? 'stand-in' : '',
         OPENROUTER_API_KEY: 'stand-in',
       };
       const request = new Request(url, { method: req.method, headers: req.headers, body: body.length ? Buffer.concat(body) : undefined });
@@ -187,22 +191,58 @@ function standInForServices() {
     if (!services) return new Response('', { status: 503 });
     if (/\/speech-to-text|\/audio\/transcriptions/.test(url)) {
       await wait(300);
-      if (services.hears instanceof Error) return new Response('', { status: 500 });
-      return Response.json({ text: services.hears ?? '' });
+      if (services.hears === null) return new Response('', { status: 500 });
+      return Response.json({ text: services.hears });
     }
     if (/elevenlabs\.io\/.*\/with-timestamps/.test(url)) {
       await wait(services.studioDelay);
       if (services.studioRefuses) return Response.json({}, { status: 401 });
       return record(JSON.parse(options.body).text);
     }
+    if (/openrouter\.ai\/.*\/audio\/speech/.test(url)) {
+      await wait(100);
+      if (!services.aiSpeaks) return new Response('', { status: 500 });
+      return new Response(SHORT_SPEECH, { headers: { 'content-type': 'audio/mpeg' } });
+    }
     if (/openrouter\.ai\/.*\/chat\/completions/.test(url)) {
-      services.asked.push(JSON.parse(options.body).messages);
-      await wait(300);
-      if (services.answers === null) return Response.json({}, { status: 401 });
-      return Response.json({ choices: [{ message: { content: services.answers } }] });
+      const { messages, stream } = JSON.parse(options.body);
+      services.asked.push(messages);
+      await wait(stream ? 50 : 300);
+      if (services.aiRefuses) return Response.json({}, { status: services.aiRefuses });
+      const answer = typeof services.answers === 'function' ? services.answers(messages) : services.answers;
+      const { text = '', tools = [] } = typeof answer === 'string' ? { text: answer } : answer;
+      return stream ? streamed(text, tools) : Response.json({ choices: [{ message: { content: text } }] });
     }
     return (await services.outside(url, options)) ?? nothingFound(url);
   };
+}
+
+/** About two seconds of the sample recording */
+const SHORT_SPEECH = fs.readFileSync(path.join(SAMPLE_AUDIO, 'seg_1.mp3')).subarray(0, 16_000);
+
+/** An answer that comes in pieces, as OpenRouter sends it */
+function streamed(text, tools) {
+  const id = crypto.randomUUID();
+  const pieces = [
+    ...(text.match(/[^]{1,9}/g) ?? []).map((content) => ({ content })),
+    ...tools.map(([name, args], index) => ({
+      tool_calls: [{ index, id: `${id}-${index}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }],
+    })),
+  ];
+  const events = [
+    ...pieces.map((delta) => JSON.stringify({ choices: [{ index: 0, delta }] })),
+    JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: tools.length ? 'tool_calls' : 'stop' }] }),
+    '[DONE]',
+  ];
+  const body = new ReadableStream({
+    async pull(controller) {
+      const event = events.shift();
+      if (!event) return controller.close();
+      await wait(8);
+      controller.enqueue(new TextEncoder().encode(`data: ${event}\n\n`));
+    },
+  });
+  return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
 }
 
 /** An archive that has no papers on the subject. Anything else is not there. */

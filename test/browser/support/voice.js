@@ -92,28 +92,37 @@ export function pretendVoice({ reportsWords, slower, onSilent }) {
   };
 }
 
-/** A microphone in a quiet room, where someone talks for a moment and then says nothing more. */
+/** A microphone in a quiet room. `window.testTalk(ms)` talks into it. */
 export function pretendMicrophone() {
-  const TALK_FROM_S = 0.3;
-  const TALK_UNTIL_S = 1.6;
   if (!navigator.mediaDevices) return;
-  navigator.mediaDevices.getUserMedia = async () => {
-    const context = new AudioContext();
-    await context.resume();
-    const sound = context.createBuffer(1, context.sampleRate * 60, context.sampleRate);
+  /** Every time the app asked for the microphone, what it got */
+  window.testMicrophones = [];
+  let context = null;
+  let out = null;
+
+  /** Sound that is as loud as `loudness` says at each second */
+  const play = (seconds, loudness, loop) => {
+    const sound = context.createBuffer(1, context.sampleRate * seconds, context.sampleRate);
     const samples = sound.getChannelData(0);
     for (let i = 0; i < samples.length; i++) {
       const at = i / context.sampleRate;
-      const isTalking = at > TALK_FROM_S && at < TALK_UNTIL_S;
-      // Four syllables a second
-      const loudness = isTalking ? 0.25 * (0.6 + 0.4 * Math.sin(at * 8 * Math.PI)) : 0.0008;
-      samples[i] = Math.sin(at * 2 * Math.PI * 180) * (isTalking ? loudness : 0) + (Math.random() - 0.5) * loudness;
+      samples[i] = loudness(at) * (0.8 * Math.sin(at * 2 * Math.PI * 180) + 0.4 * (Math.random() - 0.5));
     }
     const source = context.createBufferSource();
     source.buffer = sound;
-    const out = context.createMediaStreamDestination();
+    source.loop = loop;
     source.connect(out);
     source.start();
+  };
+
+  navigator.mediaDevices.getUserMedia = async () => {
+    context = new AudioContext();
+    await context.resume();
+    out = context.createMediaStreamDestination();
+    play(2, () => 0.002, true);
+    window.testMicrophones.push(out.stream);
     return out.stream;
   };
+  // Four syllables a second
+  window.testTalk = (ms) => play(ms / 1000, (at) => 0.25 * (0.6 + 0.4 * Math.sin(at * 8 * Math.PI)), false);
 }

@@ -46,7 +46,7 @@ browserTests('Projects', () => {
       for (const text of ['Is this per bead?', ...TITLES]) assert(asked.includes(text), `the AI was not told: ${text}`);
 
       // A question that fails is not lost
-      reader.services.answers = null;
+      reader.services.aiRefuses = 401;
       await question.fill('And now?');
       await question.press('Enter');
       await page.waitForSelector('.project-ask .qa-problem');

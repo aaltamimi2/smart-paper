@@ -374,7 +374,9 @@ export class CallSession {
       this.update({ caption: { by: 'user', text } });
       this.stopAnswer();
       this.goesOn = command === 'continue';
-      return this.settle();
+      // A voice that was cut off takes a moment to end, and nothing goes on before it has
+      void this.voice.finished().then(() => this.settle());
+      return;
     }
     this.takeTurn(text, 'voice', spot ?? { segmentIndex: 0, wordIndex: 0 });
   }

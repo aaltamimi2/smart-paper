@@ -124,6 +124,13 @@ export class Screen {
     await this.page.click('.transport-speed');
   }
 
+  /** Talks into the microphone, once it is open */
+  async talk(ms = 1300) {
+    await this.page.waitForFunction(() => window.testMicrophones.length > 0);
+    await this.wait(400);
+    await this.page.evaluate((ms) => window.testTalk(ms), ms);
+  }
+
   /** Selects letters of a passage, as with a mouse */
   async select(passage, from, to) {
     await this.page.evaluate(
