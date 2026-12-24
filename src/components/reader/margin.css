@@ -29,18 +29,27 @@
     --on-accent: var(--rd-paper);
     --pb-press: color-mix(in srgb, var(--rd-ink) 8%, transparent);
     position: absolute;
-    top: var(--rd-chat-top, 72px);
+    top: 72px;
     left: calc(var(--rd-notes-left) - 13px);
-    display: block;
+    display: flex;
+    flex-direction: column;
     width: calc(var(--rd-note) + 26px);
+    /* Down to the button that leads back to the voice */
+    height: calc(100cqh - 72px - 68px);
+    pointer-events: none;
+  }
+  /* Holds the chat down at the line it is about, and gives way as the answer needs room */
+  .can-note .rd-chat::before {
+    content: '';
+    flex: 0 100000 var(--rd-chat-down, 0px);
   }
 }
 
 .mc {
   display: flex;
+  flex: 0 1 auto;
   flex-direction: column;
-  /* Down to the button that leads back to the voice */
-  max-height: calc(100cqh - var(--rd-chat-top, 72px) - 68px);
+  min-height: 0;
   padding: 4px 12px 12px;
   border: 1px solid var(--accent-line);
   border-radius: 16px;
@@ -48,6 +57,7 @@
   box-shadow: 0 6px 22px color-mix(in srgb, #000 11%, transparent);
   color: var(--rd-ink);
   font: 400 14.5px / 1.5 var(--font-sans);
+  pointer-events: auto;
 }
 .mc header {
   display: flex;
@@ -180,9 +190,12 @@
   text-decoration: underline;
 }
 .rd-asked-words {
-  max-height: 4.35em;
+  max-height: 4.5em;
+  margin-bottom: 4px;
   overflow: hidden;
   color: var(--rd-soft);
+  font-size: 13.5px;
+  line-height: 1.5;
   mask-image: linear-gradient(#000 55%, transparent);
 }
 .rd-asked-more {

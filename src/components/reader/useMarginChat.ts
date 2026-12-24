@@ -5,10 +5,8 @@ import { topicKey, wordsOf, type AskedThread, type AskedTopic } from '../../lib/
 import { rangeOfWords } from '../../lib/reader/wordRange';
 import type { ChatDoor } from '../../lib/useChatDoor';
 
-/** The floating buttons above the page (--rd-bar), and a little air */
+/** Where the margin's room for a chat begins, below the floating buttons, as in margin.css */
 const TOP = 72;
-/** The chat starts no lower than this share of the page, so that an answer has room under it */
-const LOWEST = 0.42;
 
 /** The first line of what a topic is about, as it stands on the page now */
 function lineOf(page: HTMLElement, segments: PaperSegment[], topic: AskedTopic, words: AskedThread['words']): DOMRect | undefined {
@@ -44,8 +42,7 @@ export function useMarginChat(scroller: RefObject<HTMLElement | null>, segments:
     // Of a passage that began above the page, the sentence that is being read
     const spoken = topic.text ? undefined : page.querySelector(`[data-segment="${topic.segmentIndex}"] .is-now`)?.getClientRects()[0];
     const line = inView(spoken) ?? inView(lineOf(page, segments, topic, wordsOf(topic, segments)));
-    const wanted = line ? line.top - view.top - 14 : TOP;
-    margin.style.setProperty('--rd-chat-top', `${Math.round(Math.max(TOP, Math.min(wanted, view.height * LOWEST)))}px`);
+    margin.style.setProperty('--rd-chat-down', `${Math.round(Math.max(0, line ? line.top - view.top - 14 - TOP : 0))}px`);
     // Only a new topic moves it, not the page that scrolls under it
   }, [isOpen, key, margin]);
 

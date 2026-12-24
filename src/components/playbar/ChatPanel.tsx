@@ -246,7 +246,7 @@ export function ChatPanel({ paper, player, notebook, door, figureAt, onAsk, onSh
             ref={input}
             rows={1}
             aria-label="Your question"
-            placeholder={quote ? 'Ask about these words' : `Ask about ${inSentence(placeName(segment))}`}
+            placeholder={topic?.text && !isEmpty ? 'Ask more' : quote || topic?.text ? 'Ask about these words' : `Ask about ${inSentence(placeName(segment))}`}
             value={draft}
             onChange={(e) => {
               if (!draft.trim()) setAboutIndex(e.target.value.trim() ? segmentIndex : null);
