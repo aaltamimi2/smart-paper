@@ -61,6 +61,12 @@ export function routeHash(route: Route): string {
   return '#/';
 }
 
+/** The address of the paper being read, without the passage a link named. Null on every other screen. */
+export function readingScreen(hash: string): string | null {
+  const route = parseRoute(hash);
+  return route.screen === 'read' ? routeHash({ screen: 'read', paperId: route.paperId }) : null;
+}
+
 function depth(): number {
   return Number(history.state?.depth) || 0;
 }
@@ -80,13 +86,13 @@ export function goBack(fallback: Route): void {
   else go(fallback, { replace: true });
 }
 
-function subscribe(onChange: () => void): () => void {
+export function onRouteChange(onChange: () => void): () => void {
   const events = ['popstate', 'hashchange', CHANGE];
   events.forEach((name) => window.addEventListener(name, onChange));
   return () => events.forEach((name) => window.removeEventListener(name, onChange));
 }
 
 export function useRoute(): Route {
-  const hash = useSyncExternalStore(subscribe, () => location.hash);
+  const hash = useSyncExternalStore(onRouteChange, () => location.hash);
   return parseRoute(hash);
 }

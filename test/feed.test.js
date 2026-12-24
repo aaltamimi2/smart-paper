@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { after, afterEach, before, test } from 'node:test';
 import express from 'express';
+import { gatherSoon } from '../server/archives.js';
 import { readPmcFiles } from '../server/openPaper.js';
 import { firstFigure, onTopic, readArticles, readChemrxiv, readTopic, registerFeedRoutes, topicTerms, venueName } from '../server/feed.js';
 
@@ -111,8 +112,10 @@ test('words apart count only when few articles hold them side by side', () => {
   assert.equal(onTopic([apart, ...many], ['martini', 'simulations']).length, 25);
 });
 
+const isDue = (response) => response.headers.get('X-Feed-Due') === '1';
+
 test('an article with a public PDF opens here and shows its first figure', async () => {
-  const { papers, complete, searchedAs } = await (await post('topic', { topic: 'martini simulations' })).json();
+  const { papers, complete, searchedAs } = await (await post('topic', { topic: 'martini simulations', wait: true })).json();
   assert.equal(complete, true);
   assert.equal(searchedAs, 'martini simulations');
   const open = papers.find((p) => p.title === 'Open to all');
@@ -122,15 +125,51 @@ test('an article with a public PDF opens here and shows its first figure', async
   assert.equal(papers.find((p) => p.title === 'Closed Sr2Ru').source, 'doi');
   assert.ok(papers.some((p) => p.venue === 'ChemRxiv'));
   asked = [];
-  await post('topic', { topic: 'Martini simulations' });
-  assert.deepEqual(asked, [], 'the second answer comes from memory');
+  for (const wait of [false, true]) {
+    const again = await post('topic', { topic: 'Martini simulations', wait });
+    assert.equal(isDue(again), false);
+    assert.equal((await again.json()).papers.length, papers.length);
+  }
+  assert.deepEqual(asked, [], 'later answers come from what was kept');
+});
+
+test('a first look doesn’t wait for ChemRxiv, and says that more is due', async () => {
+  const response = await post('topic', { topic: 'lipid membranes' });
+  assert.equal(isDue(response), true);
+  const { papers, complete } = await response.json();
+  assert.equal(complete, false);
+  assert.ok(papers.length > 0 && papers.every((p) => p.venue !== 'ChemRxiv'));
+  assert.ok(!asked.some((a) => a.startsWith('api.crossref.org')));
+});
+
+test('a first look leaves slow archives out, unless nothing else has come', async () => {
+  const later = (ms, papers) => new Promise((resolve) => setTimeout(resolve, ms, papers));
+  const a = { ref: 'a' };
+  const b = { ref: 'b' };
+  assert.deepEqual(await gatherSoon([later(5, [a]), later(200, [b])], 50), [a]);
+  assert.deepEqual(await gatherSoon([later(100, [b]), later(5, []), later(400, [a])], 20), [b]);
+  assert.deepEqual(await gatherSoon([Promise.reject(new Error('down')), later(5, [])], 1000), []);
+});
+
+test('a first look with nothing in it waits for every archive', async () => {
+  down = new Set(['www.ebi.ac.uk', 'export.arxiv.org']);
+  const response = await post('topic', { topic: 'martini' });
+  assert.equal(isDue(response), false);
+  assert.deepEqual((await response.json()).papers.map((p) => p.venue), ['ChemRxiv']);
 });
 
 test('the hot list survives one archive being down', async () => {
   down.add('api.crossref.org');
-  const { papers, complete } = await (await post('hot')).json();
+  const { papers, complete } = await (await post('hot', { wait: true })).json();
   assert.equal(complete, false);
   assert.equal(papers.length, 2);
+});
+
+test('with every archive down there is no answer, and nothing is kept', async () => {
+  down = new Set(['www.ebi.ac.uk', 'export.arxiv.org', 'api.crossref.org']);
+  assert.equal((await post('topic', { topic: 'polymers' })).status, 502);
+  down = new Set();
+  assert.equal((await post('topic', { topic: 'polymers' })).status, 200);
 });
 
 test('a figure is found on the arXiv page, and logos are passed over', async () => {

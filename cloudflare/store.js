@@ -5,6 +5,8 @@
 const D1_BODY_THRESHOLD_BYTES = 450_000;
 const MAX_PAPER_BODY_BYTES = 20 * 1024 * 1024;
 const MAX_ASSET_BYTES = 20 * 1024 * 1024;
+// A value in KV can have 25 MiB
+const MAX_ORIGINAL_BYTES = 24 * 1024 * 1024;
 const MAX_AUDIO_BASE64_CHARS = 16 * 1024 * 1024;
 const MAX_PAPERS_PER_REQUEST = 20;
 const MAX_PROJECT_NAME = 80;
@@ -62,6 +64,10 @@ function paperBodyKvKey(ownerId, paperId) {
 
 function assetKvKey(ownerId, paperId, assetKey) {
   return `asset:${ownerId}:${paperId}:${assetKey}`;
+}
+
+function originalKvKey(ownerId, paperId) {
+  return `original:${ownerId}:${paperId}`;
 }
 
 function audioKvKey(ownerId, audioId) {
@@ -625,10 +631,12 @@ export function createCloudflareStore(env) {
         ...(paperRow.body_in_kv ? [paperBodyKvKey(ownerId, paperId)] : []),
         ...(assetRows || []).map((r) => r.kv_key),
         ...(audioRows || []).map((r) => r.kv_key),
+        originalKvKey(ownerId, paperId),
       ];
       await Promise.allSettled(kvKeys.map((k) => blobs.remove(k)));
 
       await db.batch([
+        touchProjectsOf(paperId),
         db.prepare('DELETE FROM paper_assets WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM paper_audio WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM preview_tokens WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
@@ -636,6 +644,7 @@ export function createCloudflareStore(env) {
         db.prepare('DELETE FROM paper_notes WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM exchanges WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM calls WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
+        db.prepare('DELETE FROM paper_files WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM papers WHERE id = ? AND owner_id = ?').bind(paperId, ownerId),
       ]);
       return { deleted: true };
@@ -975,6 +984,8 @@ export function createCloudflareStore(env) {
       await db.batch([
         db.prepare('DELETE FROM project_papers WHERE project_id = ?').bind(projectId),
         db.prepare('DELETE FROM exchanges WHERE owner_id = ? AND project_id = ?').bind(ownerId, projectId),
+        // The notes are taken out of the repository next, so its row stays until then
+        db.prepare("UPDATE git_folders SET error = '', tried_at = 0 WHERE project_id = ?").bind(projectId),
         db.prepare('DELETE FROM projects WHERE id = ?').bind(projectId),
       ]);
       return { deleted: true };
@@ -1045,6 +1056,125 @@ export function createCloudflareStore(env) {
         exchanges: (exchanges.results || []).map(readExchange),
         calls: (calls.results || []).map(readCall),
       };
+    },
+
+    /* ----------------------------------------------------------- Folders in the notes repository */
+
+    async listGitFolders(ownerId) {
+      const { results } = await db.prepare('SELECT * FROM git_folders WHERE owner_id = ?').bind(ownerId).all();
+      return (results || []).map((row) => ({
+        projectId: row.project_id,
+        folder: row.folder,
+        syncedAt: Number(row.synced_at) || 0,
+        error: row.error,
+      }));
+    },
+
+    /**
+     * Projects whose folder is behind, and that nobody changed since `quietSince`. One that was tried after
+     * `triedBefore` waits. `target` names where notes go now, so all are behind after it changed.
+     * A few at a time, since one request can only ask so much of GitHub.
+     */
+    async listBehindProjects(target, quietSince, triedBefore) {
+      const { results } = await db
+        .prepare(
+          `SELECT p.id, p.owner_id, p.name, p.updated_at, f.folder FROM projects p LEFT JOIN git_folders f ON f.project_id = p.id
+           WHERE p.updated_at <= ? AND (f.project_id IS NULL OR
+             ((p.updated_at > f.synced_change OR f.target != ?) AND (f.error = '' OR f.tried_at < ?)))
+           ORDER BY p.updated_at LIMIT 2`
+        )
+        .bind(quietSince, target, triedBefore)
+        .all();
+      return (results || []).map((row) => ({
+        id: row.id,
+        ownerId: row.owner_id,
+        name: row.name,
+        updatedAt: Number(row.updated_at),
+        folder: row.folder,
+      }));
+    },
+
+    /** Gives a project its folder: the first of these names that is free. */
+    async claimGitFolder(ownerId, projectId, names) {
+      for (const folder of names) {
+        await db
+          .prepare('INSERT INTO git_folders (project_id, owner_id, folder) VALUES (?, ?, ?) ON CONFLICT DO NOTHING')
+          .bind(projectId, ownerId, folder)
+          .run();
+        const row = await db.prepare('SELECT folder FROM git_folders WHERE project_id = ?').bind(projectId).first();
+        if (row) return row.folder;
+      }
+      throw new StoreError(409, 'No folder name is free for this project.');
+    },
+
+    /** False when another request began sending this project a moment ago. */
+    async beginGitSend(projectId, now, busySince) {
+      const row = await db
+        .prepare('UPDATE git_folders SET tried_at = ? WHERE project_id = ? AND (tried_at < ? OR synced_at >= tried_at) RETURNING project_id')
+        .bind(now, projectId, busySince)
+        .first();
+      return Boolean(row);
+    },
+
+    /** Deleted projects whose notes are still in the repository. */
+    async listGoneProjects(triedBefore) {
+      const { results } = await db
+        .prepare(
+          `SELECT f.* FROM git_folders f LEFT JOIN projects p ON p.id = f.project_id
+           WHERE p.id IS NULL AND f.tried_at < ? LIMIT 2`
+        )
+        .bind(triedBefore)
+        .all();
+      return (results || []).map((row) => ({ id: row.project_id, ownerId: row.owner_id, name: '', folder: row.folder, isGone: true }));
+    },
+
+    async forgetGitFolder(projectId) {
+      await db.prepare('DELETE FROM git_folders WHERE project_id = ?').bind(projectId).run();
+    },
+
+    async endGitSend(projectId, { target, change, error }) {
+      if (error) {
+        await db.prepare('UPDATE git_folders SET error = ? WHERE project_id = ?').bind(error.slice(0, 300), projectId).run();
+        return;
+      }
+      await db
+        .prepare("UPDATE git_folders SET synced_change = ?, synced_at = ?, target = ?, error = '' WHERE project_id = ?")
+        .bind(change, Date.now(), target, projectId)
+        .run();
+    },
+
+    /* ----------------------------------------------------------- Uploaded files */
+
+    async saveOriginal(ownerId, paperId, mimeType, bytes) {
+      await requirePaperOwner(ownerId, sanitizeId(paperId, 'paper ID'));
+      if (bytes.byteLength === 0 || bytes.byteLength > MAX_ORIGINAL_BYTES) {
+        throw new StoreError(413, 'This file is too large to keep.');
+      }
+      await blobs.putBytes(originalKvKey(ownerId, paperId), bytes, mimeType);
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO paper_files (paper_id, owner_id, mime_type, size, created_at) VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(paper_id) DO UPDATE SET mime_type = excluded.mime_type, size = excluded.size`
+          )
+          .bind(paperId, ownerId, mimeType, bytes.byteLength, Date.now()),
+        touchProjectsOf(paperId),
+      ]);
+      return { saved: true };
+    },
+
+    async getOriginal(ownerId, paperId) {
+      const row = await db
+        .prepare('SELECT mime_type FROM paper_files WHERE paper_id = ? AND owner_id = ?')
+        .bind(sanitizeId(paperId, 'paper ID'), ownerId)
+        .first();
+      const bytes = row && (await blobs.getBytes(originalKvKey(ownerId, paperId)));
+      return bytes ? { mimeType: row.mime_type, bytes } : null;
+    },
+
+    async listOriginals(ownerId) {
+      const { results } = await db.prepare('SELECT paper_id FROM paper_files WHERE owner_id = ?').bind(ownerId).all();
+      return new Set((results || []).map((row) => row.paper_id));
     },
 
     /* ----------------------------------------------------------- Notes and questions */

@@ -60,7 +60,7 @@ export function forgetFeed(): void {
   }
 }
 
-async function post<T>(path: string, body: object): Promise<T> {
+async function request(path: string, body: object): Promise<Response> {
   const user = auth.currentUser;
   if (!user) throw new Error('Sign in to see new articles.');
   const resp = await fetch(`/api/feed/${path}`, {
@@ -70,7 +70,7 @@ async function post<T>(path: string, body: object): Promise<T> {
   });
   if (!resp.ok) throw new Error(`New articles could not be loaded (${resp.status}).`);
   if (auth.currentUser?.uid !== user.uid) throw new Error('The account changed.');
-  return resp.json() as Promise<T>;
+  return resp;
 }
 
 interface Found {
@@ -79,27 +79,62 @@ interface Found {
   searchedAs?: string;
 }
 
-async function fetchArticles(key: Key): Promise<Answer> {
-  const found = await (key === 'hot'
-    ? post<Found>('hot', {})
-    : post<Found>('topic', { topic: key.slice('topic '.length) }));
+/**
+ * Without `wait` the server answers at once with what it has, and says whether newer articles are due.
+ * With it, the answer has the newest articles, which can take several seconds.
+ */
+async function ask(key: Key, wait: boolean): Promise<{ answer: Answer; due: boolean }> {
+  const resp = await (key === 'hot'
+    ? request('hot', { wait })
+    : request('topic', { topic: key.slice('topic '.length), wait }));
+  const found = (await resp.json()) as Found;
+  const due = resp.headers.get('X-Feed-Due') === '1';
   // When an archive was down, what it gave last time still counts
   const before = found.complete ? [] : (readKept()[key]?.articles ?? []);
   const refs = new Set(found.papers.map((p) => p.ref));
   const answer: Answer = {
-    at: Date.now(),
+    // Kept as one that is over its time already, so that a later visit shows it and asks for newer ones
+    at: Date.now() - (due ? FRESH_MS : 0),
     articles: [...found.papers, ...before.filter((a) => !refs.has(a.ref))],
     searchedAs: found.searchedAs,
   };
   keep(key, answer);
-  return answer;
+  return { answer, due };
 }
 
-const loading = new Map<Key, Promise<Answer>>();
-function load(key: Key): Promise<Answer> {
-  const running = loading.get(key) ?? fetchArticles(key).finally(() => loading.delete(key));
-  loading.set(key, running);
-  return running;
+/** ChemRxiv's list takes one request at a time, and nobody is waiting for these with an empty page */
+let lastWait: Promise<unknown> = Promise.resolve();
+function askNewest(key: Key): Promise<Answer> {
+  const asked = lastWait.then(() => ask(key, true)).then(({ answer }) => answer);
+  lastWait = asked.catch(() => {});
+  return asked;
+}
+
+interface Load {
+  /** What can be shown at once. With an earlier visit's articles on the page, the same as `newest`. */
+  first: Promise<Answer>;
+  newest: Promise<Answer>;
+}
+
+const loading = new Map<Key, Load>();
+function load(key: Key): Load {
+  const running = loading.get(key);
+  if (running) return running;
+  let started: Load;
+  if (readKept()[key]) {
+    const newest = askNewest(key);
+    started = { first: newest, newest };
+  } else {
+    const asked = ask(key, false);
+    started = {
+      first: asked.then(({ answer }) => answer),
+      newest: asked.then(({ answer, due }) => (due ? askNewest(key) : answer)),
+    };
+  }
+  loading.set(key, started);
+  const done = () => loading.delete(key);
+  started.newest.then(done, done);
+  return started;
 }
 
 export interface Feed {
@@ -130,10 +165,16 @@ export function useFeed(keys: Key[]): Feed {
       const stored = readKept()[key];
       if (stored && !shown.current[key]) setAnswers((a) => ({ ...a, [key]: stored }));
       if (stored && Date.now() - stored.at < FRESH_MS) continue;
-      load(key).then(
+      const show = (answer: Answer) => {
+        // Replacing the list under a reader who has scrolled into it would lose their place
+        if (current && (!shown.current[key] || window.scrollY < 200)) setAnswers((a) => ({ ...a, [key]: answer }));
+      };
+      const { first, newest } = load(key);
+      first.then(
         (answer) => {
-          // Replacing the list under a reader who has scrolled into it would lose their place
-          if (current && (!shown.current[key] || window.scrollY < 200)) setAnswers((a) => ({ ...a, [key]: answer }));
+          show(answer);
+          // Without the newest ones, the first ones stay on the page
+          newest.then((latest) => latest !== answer && show(latest), () => {});
         },
         () => current && !shown.current[key] && setFailed((f) => [...f, key])
       );
@@ -161,7 +202,9 @@ const figures = new Map<string, Promise<string | null>>();
 export function findFigure(ref: string): Promise<string | null> {
   const known = figures.get(ref);
   if (known) return known;
-  const asked = post<{ figure: string | null }>('figure', { ref }).then((r) => r.figure);
+  const asked = request('figure', { ref })
+    .then((resp) => resp.json() as Promise<{ figure: string | null }>)
+    .then((r) => r.figure);
   figures.set(ref, asked);
   asked.catch(() => figures.delete(ref));
   return asked;

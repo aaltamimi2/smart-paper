@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   Loader2,
   Maximize2,
   MessageCircle,
@@ -10,10 +12,11 @@ import {
   RotateCw,
   SkipBack,
   SkipForward,
+  Undo2,
   X,
 } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
-import { isWide } from '../../lib/barPlace';
+import { isWide, type Spot } from '../../lib/barPlace';
 import { formatListenTime } from '../../lib/paperView';
 import { SKIP_MS } from '../../lib/playback/mediaSession';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
@@ -23,6 +26,7 @@ import { QueueButton } from '../site/queue';
 import { ChatPanel, type ChatPanelProps } from './ChatPanel';
 import { Timeline } from './Timeline';
 import { useCover, useDock } from './useDock';
+import { useLine } from './useLine';
 import { useKeyboardInset } from './useKeyboardInset';
 import './playbar.css';
 
@@ -35,6 +39,14 @@ export interface PlayBarProps {
   chat: Pick<ChatPanelProps, 'notebook' | 'onAsk' | 'onShow' | 'onOpenExchange'>;
   call?: BarExtra;
   voiceNote?: BarExtra;
+  /** Set while the page shows another part than the voice is reading */
+  wayBack?: WayBack | null;
+}
+
+/** The way back to the voice from another part of the page */
+export interface WayBack {
+  away: 'above' | 'below';
+  returnToVoice: () => void;
 }
 
 /** Something else to do while listening: a button beside the chat's, and a strip that stays in the bar while it goes on */
@@ -47,16 +59,17 @@ const SPEEDS = [0.85, 1, 1.25, 1.5, 1.75, 2];
 const LOCK_TIP_KEY = 'smart_paper_lock_tip_dismissed';
 
 /** Playback and chat for the open paper, in one bar that can be dragged anywhere on the screen. */
-export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onOpenSettings, chat, call, voiceNote }: PlayBarProps) {
+export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onOpenSettings, chat, call, voiceNote, wayBack }: PlayBarProps) {
   const areaRef = useRef<HTMLDivElement | null>(null);
   const barRef = useRef<HTMLDivElement | null>(null);
   const { place, isDragging, landing, setSmall, nudge, onPointerDown } = useDock(areaRef, barRef);
-  useCover(areaRef, barRef, place, isDragging);
   useKeyboardInset(areaRef);
   useShortcuts(player);
 
   const { segmentIndex, isPlaying, isBuffering, source, notice, leftAt } = usePlaybackPosition(player);
   const [chatOpen, setChatOpen] = useState(false);
+  const { isLine, unfold, fold } = useLine(barRef, isPlaying && !chatOpen);
+  useCover(areaRef, barRef, place, isDragging, isLine);
   const [hasNews, setHasNews] = useState(false);
   const chatButton = useRef<HTMLButtonElement | null>(null);
   const openChat = (open: boolean) => {
@@ -65,8 +78,12 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
     if (!open) chatButton.current?.focus({ preventScroll: true });
   };
 
-  const isSmall = place.small;
-  const shape = isSmall ? 'pill' : !isDragging && isWide(place) ? 'wide' : 'card';
+  // On a phone the bar is a line or, for a while, everything. The pill is for larger screens.
+  const isPhone = isLine || Boolean(fold);
+  const isSmall = isLine || (place.small && !isPhone);
+  const shapeAt = (at: Spot) => (isLine ? 'line' : isSmall ? 'pill' : isWide(at) ? 'wide' : 'card');
+  const shape = isDragging && !isSmall ? 'card' : shapeAt(place);
+  const resize = isLine ? unfold : (fold ?? (() => setSmall(!isSmall)));
   const { currentMs, totalMs } = player.getTimeline();
   const section = paper.segments[segmentIndex]?.chapterTitle || paper.title;
   const left = `${formatListenTime((totalMs - currentMs) / playbackRate)} left`;
@@ -89,7 +106,7 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
 
   return (
     <div ref={areaRef} className="pb-area">
-      {landing && <div className="pb-landing" data-shape={isSmall ? 'pill' : isWide(landing) ? 'wide' : 'card'} style={spotStyle(landing, barRef.current?.offsetHeight)} />}
+      {landing && <div className="pb-landing" data-shape={shapeAt(landing)} style={spotStyle(landing, barRef.current)} />}
       <div
         ref={barRef}
         className="transport-bar"
@@ -106,7 +123,7 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
           className="pb-grip"
           aria-label={`Move the play bar with the arrow keys, or make it ${isSmall ? 'larger' : 'smaller'}`}
           title={`Drag to move. Tap to make it ${isSmall ? 'larger' : 'smaller'}.`}
-          onClick={() => setSmall(!isSmall)}
+          onClick={resize}
           onKeyDown={onGripKey}
         />
 
@@ -122,7 +139,7 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
         />
 
         <div className="pb-deck">
-          <Notices {...{ player, notice, isJump: Boolean(leftAt), source, isPlaying, onOpenSettings }} />
+          <Notices {...{ player, notice, isJump: Boolean(leftAt), isLine, source, isPlaying, onOpenSettings }} />
           {live && <div className="pb-live">{live}</div>}
 
           <div className="pb-now">
@@ -135,6 +152,15 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
               </span>
             </div>
           </div>
+
+          {isLine && (
+            <>
+              <button type="button" className="pb-unfold" onClick={unfold} aria-label={`${left}. Show all controls`}>
+                <span className="one-line">{isBuffering ? voice : left}</span>
+              </button>
+              <Return player={player} hasJumped={Boolean(leftAt)} wayBack={wayBack} />
+            </>
+          )}
 
           <Timeline player={player} paper={paper} section={section} />
 
@@ -208,7 +234,7 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
             </button>
             {call && <span className="pb-slot-call">{call.button}</span>}
             <QueueButton className="pb-tool" />
-            <button type="button" className="pb-tool pb-size" onClick={() => setSmall(!isSmall)} aria-label={isSmall ? 'Larger play bar' : 'Smaller play bar'} title={isSmall ? 'Larger' : 'Smaller'}>
+            <button type="button" className="pb-tool pb-size" onClick={resize} aria-label={isSmall ? 'Larger play bar' : 'Smaller play bar'} title={isSmall ? 'Larger' : 'Smaller'}>
               {isSmall ? <Maximize2 size={17} /> : <Minimize2 size={17} />}
             </button>
           </div>
@@ -218,13 +244,35 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
   );
 }
 
-const spotStyle = ({ x, y }: { x: number; y: number }, height?: number) => ({ '--x': x, '--y': y, height }) as React.CSSProperties;
+const spotStyle = ({ x, y }: Spot, like?: HTMLElement | null) =>
+  ({ '--x': x, '--y': y, '--pb-width': like && `${like.offsetWidth}px`, height: like?.offsetHeight }) as React.CSSProperties;
+
+/** The one way back in the line: first to the voice, then to where the voice was before a jump. */
+function Return({ player, hasJumped, wayBack }: { player: PaperPlayer; hasJumped: boolean; wayBack?: WayBack | null }) {
+  if (wayBack) {
+    const Arrow = wayBack.away === 'below' ? ArrowDown : ArrowUp;
+    return (
+      <button type="button" className="pb-return" onClick={wayBack.returnToVoice} aria-label="Back to the voice">
+        <Arrow size={15} />
+        Voice
+      </button>
+    );
+  }
+  if (!hasJumped) return null;
+  return (
+    <button type="button" className="pb-return" onClick={player.goBack} aria-label="Back to where I was">
+      <Undo2 size={15} />
+      Go back
+    </button>
+  );
+}
 
 /** What the player has to say, one thing at a time. */
 function Notices({
   player,
   notice,
   isJump,
+  isLine,
   source,
   isPlaying,
   onOpenSettings,
@@ -232,6 +280,7 @@ function Notices({
   player: PaperPlayer;
   notice: string | null;
   isJump: boolean;
+  isLine: boolean;
   source: string;
   isPlaying: boolean;
   onOpenSettings: () => void;
@@ -251,6 +300,8 @@ function Notices({
       </div>
     );
   }
+  // The line has its own way back, and is too small for tips
+  if (isLine) return null;
   if (isJump) {
     return (
       <div className="transport-notice" role="status">
