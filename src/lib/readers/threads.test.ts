@@ -54,9 +54,20 @@ test('even labs that answer everything stop, and go on when the reader speaks', 
   const first = argue([says('a', 'dft'), says('b', 'ai')], labs);
   assert.deepEqual(threadsOf(first.notes).map((t) => t.replies.length), [3, 3]);
   const second = argue([...first.notes, says('mine', null, 'a')], labs);
-  assert.deepEqual(threadsOf(second.notes).map((t) => t.replies.length), [3 + 1 + 5, 3]);
+  assert.deepEqual(threadsOf(second.notes).map((t) => t.replies.length), [3 + 1 + 4, 3]);
   assert(second.turns <= 6, `${second.turns} turns for one note`);
   assert.equal(argue([says('alone', null)], ['ai']).notes.length, 2);
+});
+
+test('the lab whose note the reader answers goes first', () => {
+  const notes = [says('a', 'dft'), says('b', 'ai')];
+  const heardAt = notes[1].updatedAt;
+  const states = [{ lab: 'ai' as const, readAt: 1, heardAt }, { lab: 'dft' as const, readAt: 1, heardAt: heardAt + 0.5 }];
+  notes.push(says('mine', null, 'a'));
+  assert.deepEqual(tasksFor(['ai', 'dft'], states, notes), [{ lab: 'dft', does: 'answer' }]);
+  notes.push(says('dft again', 'dft', 'a'));
+  states[1].heardAt = notes[3].updatedAt;
+  assert.deepEqual(tasksFor(['ai', 'dft'], states, notes), [{ lab: 'ai', does: 'answer' }]);
 });
 
 test('all labs read first, and then answer one at a time, the one that waited longest first', () => {

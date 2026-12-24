@@ -83,7 +83,7 @@ browserTests('AI labs', () => {
       const mine = answers.findIndex((n) => !n.by);
       assert.equal(answers[mine].note, 'Is the functional really the problem?');
       const after = answers.length - mine - 1;
-      assert(after >= 2 && after <= 5, `${after} answers to the reader`);
+      assert(after >= 2 && after <= 4, `${after} answers to the reader`);
       assert(labs.seen.at(-1).includes('The researcher: Is the functional'));
 
       // A visit later costs nothing, and shows the same

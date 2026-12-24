@@ -100,7 +100,7 @@ export function LabsMenu({ labs, notes, onOpenSettings }: LabsMenuProps) {
               </button>
             </p>
           )}
-          <p className="labs-fine quiet">AIs playing a lab, not real people. They can be wrong. A paper costs about COST of your AI credit.</p>
+          <p className="labs-fine quiet">AIs playing a lab, not real people. They can be wrong. A paper costs about 1 cent of your AI credit.</p>
         </div>
       )}
     </div>

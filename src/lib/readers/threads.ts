@@ -9,7 +9,7 @@ export interface NoteThread<T extends PaperNote = PaperNote> {
 
 /** How often the labs may answer in a row before the reader says something: among themselves, and where the reader takes part */
 const AMONG_LABS = 3;
-const WITH_READER = 5;
+const WITH_READER = 4;
 /** Of these, how many can be from the same lab */
 const PER_LAB = 2;
 
@@ -59,16 +59,20 @@ export type LabTask = { lab: LabId; does: 'read' | 'answer' };
 
 /**
  * What the chosen labs have to do now. All of them read the paper at the same time. After that they answer one
- * at a time, so that each sees what the one before said, and the one that has waited longest goes first.
+ * at a time, so that each sees what the one before said. A lab whose note the reader answered goes first, and
+ * after it the one that has waited longest.
  */
 export function tasksFor(labs: readonly LabId[], states: LabState[], notes: PaperNote[]): LabTask[] {
   const stateOf = (lab: LabId) => states.find((s) => s.lab === lab);
   const unread = labs.filter((lab) => !stateOf(lab)?.readAt);
   if (unread.length) return unread.map((lab) => ({ lab, does: 'read' }));
   const heardAt = (lab: LabId) => stateOf(lab)?.heardAt ?? 0;
-  return labs
-    .filter((lab) => openThreads(lab, notes, heardAt(lab)).length > 0)
-    .sort((a, b) => heardAt(a) - heardAt(b))
-    .slice(0, 1)
-    .map((lab) => ({ lab, does: 'answer' }));
+  const waiting = labs
+    .map((lab) => ({ lab, open: openThreads(lab, notes, heardAt(lab)) }))
+    .filter(({ open }) => open.length > 0)
+    .sort((a, b) => heardAt(a.lab) - heardAt(b.lab));
+  const isSpokenTo = ({ lab, open }: (typeof waiting)[number]) =>
+    open.some(({ root, replies }) => root.lab === lab && replies.some((n) => isOwn(n) && n.updatedAt > heardAt(lab)));
+  const next = waiting.find(isSpokenTo) ?? waiting[0];
+  return next ? [{ lab: next.lab, does: 'answer' }] : [];
 }

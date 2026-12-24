@@ -62,10 +62,6 @@
   padding-left: 10px;
   border-left: 2px solid color-mix(in srgb, var(--rd-pen) 40%, transparent);
 }
-.rd-thread .rd-note-writing textarea {
-  /* The buttons under it come into view along with it */
-  scroll-margin-bottom: 60px;
-}
 .rd-thread-foot {
   display: flex;
   flex-wrap: wrap;
