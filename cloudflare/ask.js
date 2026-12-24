@@ -103,6 +103,22 @@ const earlierTurns = (exchanges) =>
     { role: 'model', text: e.answer.replace(/\s*\[S\d+(?:\s*,\s*S\d+)*\]/g, '') },
   ]);
 
+/** A paper's notes in its order, those on the open passage marked. The newest go along if not all fit. */
+function ownNotes(notes, openSegment) {
+  const items = notes.map((n) => {
+    const { from, to } = n.place ?? {};
+    const isHere = from && from[0] <= openSegment && openSegment <= to[0];
+    return { at: from?.[0] ?? Infinity, text: `- ${isHere ? '(on the passage they are at) ' : ''}${describeNote(n)}` };
+  });
+  const taken = new Set();
+  fitting([...items].reverse(), NOTES_BUDGET, taken);
+  return items
+    .filter((item) => taken.has(item))
+    .sort((a, b) => (a.at === b.at ? 0 : a.at - b.at))
+    .map((item) => item.text)
+    .join('\n');
+}
+
 const FORMAT =
   'Write plain sentences. Where a list helps, start its lines with "- ". Use **bold** sparingly and no headings or tables. Put mathematics between single dollar signs, as in $E = mc^2$.';
 
@@ -114,7 +130,9 @@ export async function askAboutPaper({ store, ownerId, headers, env, body }) {
   const model = requireModel(headers, env, body?.provider);
   const { paperTitle = '', currentSegment = null, symbolRegistry = [], surroundingContext = '' } = body;
   const paperId = body.paperId && (await store.ownsPaper(ownerId, String(body.paperId))) ? String(body.paperId) : null;
-  const earlier = paperId ? await store.listPaperExchanges(ownerId, paperId) : [];
+  const { notes, exchanges: earlier } = paperId
+    ? await store.getPaperNotebook(ownerId, paperId)
+    : { notes: [], exchanges: [] };
 
   const instructions = `You are a sharp, concise research professor answering a reader who paused in the middle of the paper "${paperTitle}".
 The passage they are at:
@@ -125,6 +143,9 @@ ${JSON.stringify(Array.isArray(symbolRegistry) ? symbolRegistry.slice(0, 35) : [
 
 The text around it, word for word:
 ${String(surroundingContext).slice(0, 3500)}
+
+The reader's own highlights and notes on this paper, for when the question is about them:
+${ownNotes(notes, body.segmentIndex) || '(none yet)'}
 
 Answer in 2 to 5 crisp sentences. Refer to the exact equations, symbols or figures on screen, without filler. ${FORMAT}`;
   const answer = await askModel(model, instructions, [...earlierTurns(earlier), { role: 'reader', text: question }]);
@@ -310,11 +331,13 @@ export function layOutSources(papers, question, previousQuestion = '') {
 /** The place of a note as the reading page knows it: a passage's number, or the key of a block. */
 const placeOf = (place) => place?.from?.[0] ?? place?.block;
 
+function describeNote({ quote, note }) {
+  return [quote && `highlighted "${quote}"`, note && `wrote "${note}"`].filter(Boolean).join(' and ');
+}
+
 function noteSource(note, segments) {
   const at = placeOf(note.place);
-  const quoted = note.quote ? `highlighted "${note.quote}"` : '';
-  const said = note.note ? `wrote "${note.note}"` : '';
-  return { at, label: segments[at]?.chapterTitle || '', text: [quoted, said].filter(Boolean).join(' and ') };
+  return { at, label: segments[at]?.chapterTitle || '', text: describeNote(note) };
 }
 
 const exchangeSource = (e) => ({
