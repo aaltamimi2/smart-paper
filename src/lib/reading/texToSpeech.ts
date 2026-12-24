@@ -608,6 +608,11 @@ function rootLetter(n: Node | null | undefined): Node | undefined {
   return n;
 }
 
+/** Where T also marks a subscript, as in u_i^T = R_T^{-1} R_S u_i, it names a frame and does not transpose. */
+const SUB_T = /_(?:T|\{T\})/;
+const TRANSPOSED = /_(?:T|\{T\})\s*\^\s*(?:T|\{T\})|\\top\b/;
+let labelT = false;
+
 function speakSup(items: Node[], base: Node | null, hasSub = false): string {
   if (items.length === 1 && items[0].t === 'group') return speakSup(items[0].items, base, hasSub);
   const one = items.length === 1 ? items[0] : undefined;
@@ -624,7 +629,7 @@ function speakSup(items: Node[], base: Node | null, hasSub = false): string {
   if (/^(top|⊤|intercal|⊺)$/.test(v)) return 'transpose';
   // Capitals and matrices are transposed; numbers, Greek scalars and roots are raised to a power
   const isPower = root?.t === 'num' || root?.t === 'sqrt' || root?.t === 'frac' || (root?.t === 'cmd' && /^(bbR|[a-z]+)$/.test(root.v) && !FUNCTIONS[root.v]);
-  if (v === 'T' && !isPower) return 'transpose';
+  if (v === 'T' && !isPower) return hasSub && labelT ? 'superscript T' : 'transpose';
   if (/^(∗|\*|ast|star|⋆)$/.test(v)) return 'star';
   if (/^(dagger|†)$/.test(v)) return 'dagger';
   if (/^(circ|∘|°)$/.test(v)) return root?.t === 'num' ? 'degrees' : 'circle';
@@ -1226,6 +1231,7 @@ export function texToSpeech(tex: string): string {
   if (alone !== undefined) return alone;
   // Three single dots written by hand mean an ellipsis
   const tokens = tokenize(src.replace(/(?:\.\s*){3}|(?:\\cdot\s*){3}/g, '\\ldots '));
+  labelT = SUB_T.test(src) && !TRANSPOSED.test(src);
   try {
     return speakList(new Parser(tokens).list(() => false));
   } catch {

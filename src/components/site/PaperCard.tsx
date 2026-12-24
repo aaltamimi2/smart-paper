@@ -34,7 +34,6 @@ function TitleLink({ paper }: { paper: PaperDocument }) {
 function PaperCard({ paper }: { paper: PaperDocument }) {
   const playback = usePaperPlayback(paper);
   const counts = countKinds(paper);
-  const visuals = counts.figures + counts.tables;
   return (
     <article className="card paper-tile">
       <Cover paper={paper} />
@@ -54,10 +53,13 @@ function PaperCard({ paper }: { paper: PaperDocument }) {
             <PlayIcon playing={playback.isPlaying} size={16} />
             {timeLabel(paper, playback)}
           </button>
-          <span className="quiet one-line">
-            {[counts.equations && plural(counts.equations, 'equation'), visuals && plural(visuals, 'figure')]
-              .filter(Boolean)
-              .join(', ')}
+          <span className="quiet tile-counts">
+            {counts.equations > 0 && <span>{plural(counts.equations, 'equation')}</span>}
+            {counts.figures > 0 ? (
+              <span>{plural(counts.figures, 'figure')}</span>
+            ) : (
+              counts.tables > 0 && <span>{plural(counts.tables, 'table')}</span>
+            )}
           </span>
           <QueueToggle paper={paper} />
         </div>

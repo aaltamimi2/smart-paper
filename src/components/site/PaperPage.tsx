@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bookmark, Check, ChevronLeft, ExternalLink, Share2, Trash2 } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
 import { auth } from '../../lib/firebase';
@@ -85,6 +85,14 @@ function PaperOverview({
     () => paper.segments.filter((s) => s.type === 'figure' || s.type === 'table'),
     [paper]
   );
+
+  // The list scrolls by itself on a wide screen, so it opens where the reader is
+  const contents = useRef<HTMLOListElement | null>(null);
+  useEffect(() => {
+    const list = contents.current;
+    const here = list?.querySelector<HTMLElement>('[aria-current]');
+    if (list && here) list.scrollTop = here.offsetTop - list.clientHeight / 3;
+  }, []);
 
   const read = () => go({ screen: 'read', paperId: paper.id });
   const listen = () => {
@@ -263,7 +271,7 @@ function PaperOverview({
 
         <section className="contents">
           <h2>Contents</h2>
-          <ol>
+          <ol ref={contents}>
             {paper.chapters.map((chapter) => {
               const inside = paper.segments.slice(chapter.startSegmentIndex, chapter.endSegmentIndex + 1);
               const here =
@@ -277,7 +285,7 @@ function PaperOverview({
                     aria-current={here ? 'true' : undefined}
                     onClick={() => listenFrom(chapter.startSegmentIndex)}
                   >
-                    <span className="contents-title">{chapter.title}</span>
+                    <span className="contents-title">{chapter.title.replace(/\.$/, '')}</span>
                     <span className="contents-marks" aria-hidden="true">
                       {inside
                         .filter((s) => s.type === 'equation' || s.type === 'figure' || s.type === 'table')
