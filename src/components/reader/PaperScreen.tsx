@@ -16,6 +16,7 @@ import { useTheater } from '../video/useTheater';
 import { VideoView } from '../video/VideoView';
 import { ReaderToolbar, useReaderLook, WIDE_SCREEN, type PaperView } from './ReaderToolbar';
 import { ReaderView } from './ReaderView';
+import type { OnAway } from './useFollowScroll';
 
 interface PaperScreenProps {
   paper: PaperDocument;
@@ -30,10 +31,11 @@ interface PaperScreenProps {
   /** A passage to show first, from a link to it */
   showAt?: string;
   onBack: () => void;
+  onAway: OnAway;
 }
 
 /** An open paper: the full text by default, or the video, with contents and notes beside it. */
-export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook, annotations, extras, showAt, onBack }: PaperScreenProps) {
+export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook, annotations, extras, showAt, onBack, onAway }: PaperScreenProps) {
   const [view, setView] = useState<PaperView>('read');
   // The video starts with the whole screen to itself
   const [panelOpen, setPanelOpen] = useState(() => ({ read: window.matchMedia(WIDE_SCREEN).matches, video: false }));
@@ -108,13 +110,13 @@ export function PaperScreen({ paper, pictures, audioMap, player, panel, notebook
     <div ref={rootRef} className={`reader-layout${hasPanel ? ' has-panel' : ''}`}>
       {isVideo ? (
         <VideoView
-          {...{ paper, pictures, player, look, subtitles, notes, isTheater, extras }}
+          {...{ paper, pictures, player, look, subtitles, notes, isTheater, extras, onAway }}
           page={{ ...page, write: writeAt }}
           panelOpen={hasPanel}
           onStage={isFull}
         />
       ) : (
-        <ReaderView {...{ paper, pictures, player, look, annotations, page, visit }} />
+        <ReaderView {...{ paper, pictures, player, look, annotations, page, visit, onAway }} />
       )}
       <ReaderToolbar
         onBack={onBack}

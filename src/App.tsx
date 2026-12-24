@@ -61,7 +61,7 @@ import {
   type UserSettings,
 } from './types/paper';
 import { VoiceNoteButton, VoiceNoteStrip } from './components/annotate/VoiceNote';
-import { PlayBar } from './components/playbar/PlayBar';
+import { PlayBar, type WayBack } from './components/playbar/PlayBar';
 import { PaperScreen } from './components/reader/PaperScreen';
 import { SettingsModal } from './components/SettingsModal';
 import { AddSheet } from './components/site/AddSheet';
@@ -897,6 +897,7 @@ export function App() {
   );
 
   // Kept here, above the reading screen, because the play bar and the page both show it
+  const [wayBack, setWayBack] = useState<WayBack | null>(null);
   const notebook = useNotebook(
     activePaper?.id ?? '',
     Boolean(user) && papers.some((p) => p.id === activePaper?.id)
@@ -1197,6 +1198,7 @@ export function App() {
                 extras={[voiceNote]}
                 showAt={route.at}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
+                onAway={setWayBack}
                 audioMap={activeAudioMap}
                 panel={{
                   activeIndex,
@@ -1208,6 +1210,7 @@ export function App() {
               />
               <PlayBar
                 player={player}
+                wayBack={wayBack}
                 paper={activePaper}
                 playbackRate={settings.playbackRate}
                 onChangePlaybackRate={(rate) => updateSettings({ playbackRate: rate })}
