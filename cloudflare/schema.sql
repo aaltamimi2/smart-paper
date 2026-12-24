@@ -165,6 +165,31 @@ CREATE INDEX IF NOT EXISTS idx_exchanges_owner_paper
 CREATE INDEX IF NOT EXISTS idx_exchanges_owner_project
   ON exchanges (owner_id, project_id, created_at);
 
+-- The folder of each project in the notes repository, which wrangler.toml names. It keeps its name when the
+-- project gets another, since coding agents look for it there.
+CREATE TABLE IF NOT EXISTS git_folders (
+  project_id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  folder TEXT NOT NULL UNIQUE,
+  -- The repository, branch and place that the last send went to
+  target TEXT NOT NULL DEFAULT '',
+  -- The project's updated_at that the folder has, and when it got it
+  synced_change INTEGER NOT NULL DEFAULT 0,
+  synced_at INTEGER NOT NULL DEFAULT 0,
+  -- When the last try began, and what went wrong
+  tried_at INTEGER NOT NULL DEFAULT 0,
+  error TEXT NOT NULL DEFAULT ''
+);
+
+-- Files uploaded by hand, as they were. The bytes are in KV.
+CREATE TABLE IF NOT EXISTS paper_files (
+  paper_id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
 -- Voice calls about a paper. body_json holds the turns, the background findings and the summary.
 CREATE TABLE IF NOT EXISTS calls (
   id TEXT PRIMARY KEY,
