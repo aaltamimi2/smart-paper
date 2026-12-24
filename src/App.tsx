@@ -11,9 +11,10 @@ import {
 import {
   deletePaperCascade,
   getCachedAudioLocal,
-  loadPaperAssets,
   loadPaperAudioMap,
+  PicturesUnsavedError,
   saveCompiledPaper,
+  saveHeldPictures,
   savePaperAudioChunk,
   setCachedAudioLocal,
   saveReadingGoal,
@@ -31,14 +32,16 @@ import { moveToShelf, toDay } from './lib/shelves';
 import { useQueueIds } from './lib/useQueueIds';
 import {
   clearPreviewToken,
-  fetchPreviewPaperAssets,
   fetchPreviewPapers,
   getActivePreviewToken,
 } from './lib/previewClient';
 import { go, goBack, useRoute } from './lib/route';
 import { compilePdfIntoPaper } from './lib/pdfProcessor';
 import { compileWordIntoPaper, isWordFile } from './lib/wordProcessor';
-import { SAMPLE_PAPER, SAMPLE_PAPER_ASSETS } from './lib/samplePaper';
+import { picturesThatFit } from './lib/pictureKeys';
+import { SAMPLE_PAPER } from './lib/samplePaper';
+import { forgetHeldPictures } from './lib/unsavedPictures';
+import { setFreshPictures, usePaperPictures } from './lib/usePaperPictures';
 import {
   DEFAULT_SETTINGS,
   type CompileProgress,
@@ -124,6 +127,13 @@ async function downloadPaper(user: User, ref: string): Promise<DownloadedPaper> 
   return { pdfBytes, filename: `arXiv-${arxivId}.pdf`, sourceType: 'arxiv', sourceRef: arxivId };
 }
 
+function describeSaveFailure(err: unknown): string {
+  if (err instanceof PicturesUnsavedError) {
+    return 'This paper is saved, but some of its pictures are only on this device so far. Smart Paper will save the rest the next time you open it here.';
+  }
+  return 'This paper is open, but it could not be saved to your library. You can keep listening; import it again later to find it on your other devices.';
+}
+
 const audioCacheKey = (paperId: string, segmentId: string, voiceId: string) =>
   `${paperId}__${segmentId}__${voiceId}`;
 
@@ -145,7 +155,6 @@ export function App() {
   const [goals, setGoals] = useState<Record<number, number>>({});
   const [finishedId, setFinishedId] = useState<string | null>(null);
   const [activePaper, setActivePaper] = useState<PaperDocument | null>(null);
-  const [activeAssets, setActiveAssets] = useState<Record<string, PaperAssetRecord>>({});
   const [activeAudioMap, setActiveAudioMap] = useState<Record<string, PaperAudioRecord>>({});
   const [activeIndex, setActiveIndex] = useState(0);
   const [highlightedSymbol, setHighlightedSymbol] = useState<string | null>(null);
@@ -327,51 +336,26 @@ export function App() {
     return null;
   }, [verifyOwnerAccess]);
 
-  // The paper whose figures are loading, so a slower earlier one can't replace them.
+  // The paper whose audio is loading, so a slower earlier one can't replace it.
   const openRequest = useRef('');
   const handleOpenPaper = useCallback(
     async (paper: PaperDocument, startIndex = paper.progressSegmentIndex || 0) => {
+      openRequest.current = paper.id;
       setErrorMessage(null);
       setActivePaper(paper);
       setActiveIndex(Math.min(Math.max(0, startIndex), Math.max(0, paper.segments.length - 1)));
       setHighlightedSymbol(null);
-
       setActiveAudioMap({});
-      if (paper.isSample) {
-        openRequest.current = paper.id;
-        setActiveAssets(SAMPLE_PAPER_ASSETS);
-        return;
-      }
-      setActiveAssets({});
-
-      if (auth.currentUser) {
-        try {
-          openRequest.current = paper.id;
-          const [assetsMap, audioMap] = await Promise.all([
-            loadPaperAssets(auth.currentUser.uid, paper.id),
-            loadPaperAudioMap(auth.currentUser.uid, paper.id, settings.elevenLabsVoiceId),
-          ]);
-          if (openRequest.current !== paper.id) return;
-          setActiveAssets(assetsMap);
-          setActiveAudioMap(audioMap);
-        } catch (err) {
-          setErrorMessage(err instanceof Error ? err.message : 'Failed to load paper assets.');
-        }
-        return;
-      }
-
-      if (previewToken) {
-        try {
-          openRequest.current = paper.id;
-          const assetsMap = await fetchPreviewPaperAssets(previewToken, paper.id);
-          if (openRequest.current !== paper.id) return;
-          setActiveAssets(assetsMap);
-        } catch (err) {
-          setErrorMessage(err instanceof Error ? err.message : 'Failed to load preview assets.');
-        }
+      if (paper.isSample || !auth.currentUser) return;
+      try {
+        const audioMap = await loadPaperAudioMap(auth.currentUser.uid, paper.id, settings.elevenLabsVoiceId);
+        if (openRequest.current === paper.id) setActiveAudioMap(audioMap);
+      } catch (err) {
+        // Passages without stored audio are made again when they are played
+        console.warn('Stored audio could not be loaded', err);
       }
     },
-    [previewToken, settings.elevenLabsVoiceId]
+    [settings.elevenLabsVoiceId]
   );
 
   const papersRef = useRef(papers);
@@ -480,9 +464,6 @@ export function App() {
             })
           : await compilePaper(signedUser, { pdfBytes: bytes, filename, sourceType, sourceRef }, setCompileProgress);
 
-        const assetMap: Record<string, PaperAssetRecord> = {};
-        for (const a of assets) assetMap[a.assetKey] = a;
-
         setCompileProgress({
           stage: 'done',
           label: 'Paper ready',
@@ -490,8 +471,8 @@ export function App() {
           percent: 100,
         });
 
+        setFreshPictures(paper.id, assets);
         setActivePaper(paper);
-        setActiveAssets(assetMap);
         setActiveAudioMap({});
         setActiveIndex(0);
         go({ screen: 'paper', paperId: paper.id });
@@ -503,9 +484,7 @@ export function App() {
         // The paper is already open; a failed save must never take it away
         void saveCompiledPaper(paper, assets).catch((err) => {
           console.error('Saving the paper failed', err);
-          setErrorMessage(
-            'This paper is open, but it could not be saved to your library. You can keep listening; import it again later to find it on your other devices.'
-          );
+          setErrorMessage(describeSaveFailure(err));
         });
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'This file could not be read.';
@@ -575,7 +554,9 @@ export function App() {
             (progress) => show(progress.label)
           );
           show('Saving to your library');
-          await saveCompiledPaper(paper, assets);
+          await saveCompiledPaper(paper, assets).catch((err) => {
+            if (!(err instanceof PicturesUnsavedError)) throw err;
+          });
           changeQueue((q) => enqueue(q, paper.id));
           leave();
         } catch (err) {
@@ -672,6 +653,33 @@ export function App() {
   );
 
   const isPreview = Boolean(previewToken && !user);
+
+  // arXiv and PubMed Central papers can be downloaded again, so their pictures are never lost for good.
+  const restorePictures = useCallback(
+    async (paper: PaperDocument): Promise<PaperAssetRecord[]> => {
+      const signedUser = auth.currentUser;
+      const downloadable = paper.sourceType === 'arxiv' || /^PMC\d+$/i.test(paper.sourceRef);
+      if (!signedUser || !downloadable) return [];
+      const again = await compilePaper(signedUser, await downloadPaper(signedUser, paper.sourceRef), () => {});
+      return picturesThatFit(paper, again.paper, again.assets);
+    },
+    [compilePaper]
+  );
+  const pictures = usePaperPictures(activePaper, {
+    userId: user?.uid ?? null,
+    previewToken,
+    restore: user ? restorePictures : undefined,
+  });
+
+  // Pictures whose saving was cut short are saved as soon as that works again.
+  const userId = user?.uid;
+  useEffect(() => {
+    if (!userId) return;
+    const save = () => void saveHeldPictures(userId).catch((err) => console.warn('Some pictures are not saved yet', err));
+    save();
+    window.addEventListener('online', save);
+    return () => window.removeEventListener('online', save);
+  }, [userId]);
 
   const hasStudioVoice = !isPreview && Boolean(settings.elevenLabsApiKey || serverKeys.elevenlabs);
   const player = usePaperPlayer({
@@ -871,7 +879,7 @@ export function App() {
     forgetFeed();
     forgetTopics();
     go({ screen: 'home' });
-    void signOutUser();
+    void forgetHeldPictures().then(signOutUser);
   }, []);
 
   const importArxiv = useCallback(
@@ -899,7 +907,6 @@ export function App() {
     clearPreviewToken();
     setPreviewToken(null);
     setActivePaper(null);
-    setActiveAssets({});
     setPapers([]);
     forgetAllCovers();
     go({ screen: 'home' }, { replace: true });
@@ -933,14 +940,14 @@ export function App() {
             <div className="watch-workspace">
               <PaperScreen
                 paper={activePaper}
-                assets={activeAssets}
+                pictures={pictures}
                 player={player}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
                 renderVideo={() => (
                   <CinemaPlayer
                     paper={activePaper}
                     player={player}
-                    assets={activeAssets}
+                    assets={pictures.pictures}
                     audioMap={activeAudioMap}
                     onSelectSymbol={(sym) => setHighlightedSymbol(sym)}
                   />
@@ -1016,7 +1023,8 @@ export function App() {
             <PaperPage
               paper={routePaper}
               ready={libraryReady}
-              assets={routePaper?.id === activePaper?.id ? activeAssets : null}
+              userId={user?.uid ?? null}
+              pictures={routePaper?.id === activePaper?.id ? pictures : null}
               previewToken={previewToken}
               isPreview={isPreview}
               onDelete={handleDeletePaper}

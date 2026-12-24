@@ -8,6 +8,8 @@ import type {
   PaperDocument,
   ReadingPatch,
 } from '../types/paper';
+import { figuresFirst } from './pictureKeys';
+import { forgetHeldPictures, heldPictures, holdPictures, releasePicture } from './unsavedPictures';
 
 export type Unsubscribe = () => void;
 
@@ -227,45 +229,72 @@ export async function saveCompiledPaper(
     : [];
   emitPapers(paper.ownerId, [savedDoc, ...remaining]);
 
-  const uploadAsset = async (asset: PaperAssetRecord) => {
-    if (!asset.dataUrl) return;
-    const decoded = dataUrlToBinary(asset.dataUrl);
-    const url = `/api/papers/${encodeURIComponent(paper.id)}/assets/${encodeURIComponent(asset.assetKey)}`;
-    if (decoded) {
-      const resp = await fetch(url, {
-        method: 'PUT',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': decoded.mimeType,
-          'X-Asset-Kind': asset.kind,
-          'X-Asset-Page': String(asset.pageNumber || 1),
-          'X-Asset-Width': String(Math.min(8192, Math.max(1, Math.round(asset.width || 1)))),
-          'X-Asset-Height': String(Math.min(8192, Math.max(1, Math.round(asset.height || 1)))),
-          'X-Asset-Created': String(asset.createdAt || Date.now()),
-        },
-        body: decoded.bytes,
-      });
-      if (!resp.ok) {
-        const err = await resp.json().catch(() => ({}));
-        throw new Error(err.error || `Asset upload failed (${resp.status}).`);
-      }
-      return;
-    }
-    await apiJson(url, {
-      method: 'PUT',
-      body: JSON.stringify(withoutUndefined(asset)),
-    });
-  };
+  await savePictures(assets);
+}
 
-  // Upload up to 5 figure/page crops concurrently
-  const pending = [...assets];
+async function uploadPicture(asset: PaperAssetRecord): Promise<void> {
+  const decoded = dataUrlToBinary(asset.dataUrl);
+  if (!decoded) return;
+  const resp = await fetch(
+    `/api/papers/${encodeURIComponent(asset.paperId)}/assets/${encodeURIComponent(asset.assetKey)}`,
+    {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': decoded.mimeType,
+        'X-Asset-Kind': asset.kind,
+        'X-Asset-Page': String(asset.pageNumber || 1),
+        'X-Asset-Width': String(Math.min(8192, Math.max(1, Math.round(asset.width || 1)))),
+        'X-Asset-Height': String(Math.min(8192, Math.max(1, Math.round(asset.height || 1)))),
+        'X-Asset-Created': String(asset.createdAt || Date.now()),
+      },
+      body: decoded.bytes,
+    }
+  );
+  // The paper was deleted in the meantime, so its pictures aren't needed
+  if (resp.status === 404) return;
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    throw new Error(err.error || `Picture upload failed (${resp.status}).`);
+  }
+}
+
+/** Uploads five at a time and stops at the first failure. */
+async function uploadPictures(pictures: PaperAssetRecord[]): Promise<void> {
+  const waiting = [...pictures].sort(figuresFirst);
+  let failure: unknown = null;
   await Promise.all(
     Array.from({ length: 5 }, async () => {
-      for (let next = pending.shift(); next; next = pending.shift()) {
-        await uploadAsset(next);
+      for (let next = waiting.shift(); next && !failure; next = waiting.shift()) {
+        try {
+          await uploadPicture(next);
+          await releasePicture(next);
+        } catch (err) {
+          failure ??= err;
+        }
       }
     })
   );
+  if (failure) throw failure;
+}
+
+/** The paper is saved. The rest of its pictures wait on this device. */
+export class PicturesUnsavedError extends Error {}
+
+/** Saves pictures to the library. Those that fail stay on this device until `saveHeldPictures`. */
+export async function savePictures(pictures: PaperAssetRecord[]): Promise<void> {
+  const held = await holdPictures(pictures);
+  try {
+    await uploadPictures(pictures);
+  } catch (err) {
+    if (held) throw new PicturesUnsavedError('Some pictures are not saved yet', { cause: err });
+    throw err;
+  }
+}
+
+/** Saves what an earlier import could not. */
+export async function saveHeldPictures(ownerId: string): Promise<void> {
+  await uploadPictures((await heldPictures()).filter((p) => p.ownerId === ownerId));
 }
 
 export async function loadPaperAssets(
@@ -463,6 +492,7 @@ export async function deletePaperCascade(ownerId: string, paperId: string): Prom
   await apiJson(`/api/papers/${encodeURIComponent(paperId)}`, {
     method: 'DELETE',
   });
+  void forgetHeldPictures(paperId);
   if (cachedPapersOwner === ownerId) {
     emitPapers(
       ownerId,

@@ -1,9 +1,10 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
 import { buildReaderBlocks, captionText, type PlacedSegment, type ReaderBlock } from '../../lib/reader/document';
 import { equationHtml, sentencesHtml, textHtml } from '../../lib/reader/render';
 import { activeCue, mapSpokenToDisplay, spokenWords, tokenizeDisplay } from '../../lib/reader/wordMap';
+import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { useCurrentWord } from '../../lib/playback/usePaperPlayer';
 import { useFollowScroll } from './useFollowScroll';
@@ -12,13 +13,13 @@ import './reader.css';
 
 interface ReaderViewProps {
   paper: PaperDocument;
-  assets: Record<string, PaperAssetRecord>;
+  pictures: PaperPictures;
   player: PaperPlayer;
   look: ReaderLook;
 }
 
 /** The whole paper as one page. The part being read is highlighted where it stands. */
-export function ReaderView({ paper, assets, player, look }: ReaderViewProps) {
+export function ReaderView({ paper, pictures, player, look }: ReaderViewProps) {
   const { segmentIndex } = useCurrentWord(player);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
@@ -46,7 +47,16 @@ export function ReaderView({ paper, assets, player, look }: ReaderViewProps) {
     if (jumped) returnToVoice();
   }, [returnToVoice, segmentIndex]);
 
-  const shared = { assets, player, onPlayFrom: playFrom, onZoom: setZoomed, onMove: follow };
+  const shared = { player, onPlayFrom: playFrom, onZoom: setZoomed, onMove: follow };
+  const { status, retry } = pictures;
+  const missing = useMemo(() => <MissingPicture {...{ status, retry }} />, [retry, status]);
+  // A block is given only its own picture, so it isn't drawn again when others arrive
+  const pictureOf = (b: ReaderBlock) => {
+    const key = b.kind === 'figure' || b.kind === 'table' || b.kind === 'equation' ? b.placed.segment.assetKey : undefined;
+    if (!key) return {};
+    const image = pictures.pictures[key];
+    return image ? { image } : { missing };
+  };
 
   return (
     <div className="rd-frame" data-theme={look.theme} style={{ '--rd-size': `${look.size}px` } as React.CSSProperties}>
@@ -67,7 +77,7 @@ export function ReaderView({ paper, assets, player, look }: ReaderViewProps) {
           )}
           {blocks.map((b) =>
             b.kind === 'heading' && b.isTitle ? null : (
-              <Block key={b.key} block={b} active={holds(b, segmentIndex) ? segmentIndex : -1} {...shared} />
+              <Block key={b.key} block={b} active={holds(b, segmentIndex) ? segmentIndex : -1} {...pictureOf(b)} {...shared} />
             )
           )}
         </article>
@@ -94,7 +104,9 @@ interface BlockProps {
   block: ReaderBlock;
   /** The segment being read if it is in this block, else -1 */
   active: number;
-  assets: Record<string, PaperAssetRecord>;
+  image?: PaperAssetRecord;
+  /** Stands where the picture belongs while there is none */
+  missing?: ReactNode;
   player: PaperPlayer;
   onPlayFrom: (index: number, word: number) => void;
   onZoom: (image: { src: string; alt: string }) => void;
@@ -102,7 +114,7 @@ interface BlockProps {
 }
 
 /** Only the blocks the voice enters or leaves are drawn again. */
-const Block = memo(function Block({ block, active, assets, player, onPlayFrom, onZoom, onMove }: BlockProps) {
+const Block = memo(function Block({ block, active, image, missing, player, onPlayFrom, onZoom, onMove }: BlockProps) {
   const run = (placed: PlacedSegment, text: string) => (
     <Run
       key={placed.segment.id}
@@ -139,24 +151,57 @@ const Block = memo(function Block({ block, active, assets, player, onPlayFrom, o
     return <p className={`rd-p rd-${kind}`} dangerouslySetInnerHTML={html} />;
   }
   if (block.kind === 'equation') {
-    return <Equation placed={block.placed} {...{ active, assets, player, onPlayFrom, onMove }} />;
+    return <Equation placed={block.placed} {...{ active, image, missing, player, onPlayFrom, onMove }} />;
   }
 
   const { segment, index } = block.placed;
-  const image = segment.assetKey ? assets[segment.assetKey] : undefined;
   const label = segment.figureLabel || (block.kind === 'table' ? 'Table' : 'Figure');
   return (
     <figure className={`rd-figure rd-${block.kind}${active === index ? ' is-active' : ''}`} data-segment={index}>
       {image && (
-        <button type="button" className="rd-image" onClick={() => onZoom({ src: image.dataUrl, alt: label })} aria-label={`Enlarge ${label}`}>
-          <img src={image.dataUrl} alt={label} width={image.width || undefined} height={image.height || undefined} />
-          {active === index && <Callout segment={segment} index={index} player={player} />}
-        </button>
+        <Picture image={image} alt={label}>
+          {(img) => (
+            <button type="button" className="rd-image" onClick={() => onZoom({ src: image.dataUrl, alt: label })} aria-label={`Enlarge ${label}`}>
+              {img}
+              {active === index && <Callout segment={segment} index={index} player={player} />}
+            </button>
+          )}
+        </Picture>
       )}
+      {missing}
       <figcaption>{run(block.placed, captionText(segment))}</figcaption>
     </figure>
   );
 });
+
+/** A picture that is fetched when it comes near. One that fails says so and can be asked for again. */
+function Picture({ image, alt, children = (img) => img }: { image: PaperAssetRecord; alt: string; children?: (img: ReactNode) => ReactNode }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <MissingPicture status="incomplete" retry={() => setFailed(false)} />;
+  return children(
+    <img
+      src={image.dataUrl}
+      alt={alt}
+      width={image.width || undefined}
+      height={image.height || undefined}
+      loading="lazy"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+function MissingPicture({ status, retry }: Pick<PaperPictures, 'status' | 'retry'>) {
+  if (status === 'loading') return <div className="rd-missing">Loading the picture…</div>;
+  if (status === 'restoring') return <div className="rd-missing">Getting this picture from the original paper…</div>;
+  return (
+    <div className="rd-missing">
+      This picture could not be loaded.
+      <button type="button" onClick={(e) => (e.stopPropagation(), retry())}>
+        Try again
+      </button>
+    </div>
+  );
+}
 
 interface RunProps {
   text: string;
@@ -226,12 +271,11 @@ function Highlight(props: {
 
 type EquationProps = Omit<BlockProps, 'block' | 'onZoom'> & { placed: PlacedSegment };
 
-function Equation({ placed, active, assets, player, onPlayFrom, onMove }: EquationProps) {
+function Equation({ placed, active, image, missing, player, onPlayFrom, onMove }: EquationProps) {
   const { segment, index } = placed;
   const ref = useRef<HTMLDivElement | null>(null);
   const isActive = active === index;
   const number = /\(([^)]+)\)\s*$/.exec(segment.equationLabel ?? '')?.[1];
-  const image = segment.assetKey ? assets[segment.assetKey] : undefined;
 
   useLayoutEffect(() => {
     if (isActive && ref.current) onMove(ref.current);
@@ -243,9 +287,9 @@ function Equation({ placed, active, assets, player, onPlayFrom, onMove }: Equati
         {segment.latex ? (
           <EquationTex segment={segment} index={index} isActive={isActive} player={player} />
         ) : image ? (
-          <img src={image.dataUrl} alt={segment.spokenText} />
+          <Picture image={image} alt={segment.spokenText} />
         ) : (
-          <span>{segment.displayText}</span>
+          (missing ?? <span>{segment.displayText}</span>)
         )}
       </div>
       {number && <span className="rd-number">({number})</span>}

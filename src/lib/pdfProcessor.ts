@@ -1,6 +1,7 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { CompileProgress, MathMode, PaperAssetRecord, PaperDocument } from '../types/paper';
+import { MAX_STORED_PAGES } from './pictureKeys';
 import { assignPages, findArxivId, htmlLooksComplete, parseArxivHtml } from './reading/arxivHtml';
 import type { ReadingDocument } from './reading/blocks';
 import { readPageItems } from './reading/pdfItems';
@@ -11,8 +12,6 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 /** firestore.rules refuses larger images */
 const MAX_IMAGE_CHARS = 740000;
-/** Page previews kept with the paper; figures are always kept */
-const MAX_STORED_PAGES = 60;
 
 export interface CompileParams {
   pdfBytes: ArrayBuffer;
