@@ -388,6 +388,19 @@ test('full D1 + KV paper lifecycle, large body spill, binary assets, shelves/que
   assert.equal('rating' in afterReading[0], false);
   assert.deepEqual(afterReading[0].tags, ['physics']);
 
+  // The library list has everything but the texts, without a KV read, and names the text a device should have
+  env.BLOBS.resetCounts();
+  const [summary] = (await (await call('/api/papers?fields=summary')).json()).papers;
+  assert.equal(env.BLOBS.stats.getCount, 0);
+  const { segments, chapters, symbolRegistry, pronunciationGlossary, unread, ...rest } = afterReading[0];
+  assert.deepEqual(summary, rest);
+  assert.ok(summary.textRev > 0);
+  const byId = (await (await call('/api/papers?ids=paper_large_1,paper_unknown')).json()).papers;
+  assert.deepEqual(byId, afterReading);
+  assert.equal(env.BLOBS.stats.getCount, 1);
+  assert.equal((await call(`/api/papers?ids=${Array.from({ length: 21 }, (_, i) => `p${i}`)}`)).status, 400);
+  assert.deepEqual((await (await call('/api/papers?ids=paper_large_1', { jwt: jwtB })).json()).papers, []);
+
   // 7. Reading goals, queue, followed topics (topics returns null before first save)
   assert.equal((await (await call('/api/topics')).json()).topics, null);
   assert.equal(
@@ -433,6 +446,9 @@ test('full D1 + KV paper lifecycle, large body spill, binary assets, shelves/que
   assert.equal('shelf' in latest.paper, false);
   assert.equal('tags' in latest.paper, false);
   assert.deepEqual(latest.assetKeys, ['fig_1']);
+  const sharedAssets = await call(`/preview-api/${tok}/papers/paper_large_1/assets`, { jwt: null });
+  assert.deepEqual(Object.keys((await sharedAssets.json()).assets), ['fig_1']);
+  assert.equal((await call(`/preview-api/${tok}/papers/paper_unknown/assets`, { jwt: null })).status, 404);
 
   env.BLOBS.resetCounts();
   assert.equal((await call(`/preview-api/${tok}/papers/paper_large_1/assets/fig_1`, { method: 'HEAD', jwt: null })).status, 200);
@@ -680,10 +696,12 @@ test('the exact reading place is kept, never goes back in time, and is added to 
     assert.ok(resp.ok, `${method} ${path} answered ${resp.status}`);
     return resp.json();
   };
-  const place = async () => (await call('/api/papers')).papers[0];
+  const place = async () => (await call('/api/papers?fields=summary')).papers[0];
   const paper = { id: 'p1', title: 'A paper', sourceType: 'pdf', createdAt: 1, segments: [] };
 
   // A database made before the exact place was kept
+  await env.DB.prepare('ALTER TABLE papers DROP COLUMN position_json').run();
+  assert.deepEqual((await call('/api/papers?fields=summary')).papers, []);
   await env.DB.prepare('ALTER TABLE papers DROP COLUMN position_json').run();
   await call('/api/papers', 'POST', { paper });
   assert.equal((await place()).position, undefined);

@@ -9,6 +9,7 @@ import type {
   ReadingPatch,
   ReadingPosition,
 } from '../types/paper';
+import { forgetPaperTexts, keepPaperTexts, keptPaperTexts, textOf, type PaperSummary, type PaperText } from './paperTexts';
 import { figuresFirst } from './pictureKeys';
 import { devicePosition, forgetOnDevice, readPosition, withLatestPosition } from './position';
 import { forgetHeldPictures, heldPictures, holdPictures, releasePicture } from './unsavedPictures';
@@ -169,6 +170,36 @@ function emitTopics(ownerId: string, next: string[] | null): void {
 
 /* ----------------------------------------------------- Papers */
 
+const PAPERS_PER_REQUEST = 20;
+
+/** The library. A paper's text is downloaded once, then comes from this device until it changes. */
+async function loadLibrary(ownerId: string): Promise<PaperDocument[]> {
+  const { papers: summaries } = await apiJson<{ papers: PaperSummary[] }>('/api/papers?fields=summary');
+  const isCurrent = (summary: PaperSummary, text?: PaperText): text is PaperText =>
+    text !== undefined && text.textRev === summary.textRev;
+
+  const texts = new Map<string, PaperText>();
+  if (cachedPapersOwner === ownerId) for (const p of cachedPapers) texts.set(p.id, textOf(p));
+  let missing = summaries.filter((s) => !isCurrent(s, texts.get(s.id)));
+  for (const [id, text] of await keptPaperTexts(missing.map((s) => s.id))) texts.set(id, text);
+  missing = missing.filter((s) => !isCurrent(s, texts.get(s.id)));
+
+  const requests = [];
+  for (let i = 0; i < missing.length; i += PAPERS_PER_REQUEST) {
+    const ids = missing.slice(i, i + PAPERS_PER_REQUEST).map((s) => encodeURIComponent(s.id));
+    requests.push(apiJson<{ papers: PaperDocument[] }>(`/api/papers?ids=${ids.join(',')}`));
+  }
+  const downloaded = (await Promise.all(requests)).flatMap(({ papers }) => papers);
+  for (const paper of downloaded) texts.set(paper.id, textOf(paper));
+  void keepPaperTexts(downloaded, summaries.map((s) => s.id));
+
+  // One without a text was deleted on another device just now
+  return summaries.flatMap((summary) => {
+    const text = texts.get(summary.id);
+    return text ? [{ ...summary, ...text }] : [];
+  });
+}
+
 export function subscribeUserPapers(
   ownerId: string,
   onChange: (papers: PaperDocument[]) => void,
@@ -182,13 +213,12 @@ export function subscribeUserPapers(
 
   const refresh = () => {
     lastFetch = Date.now();
-    apiJson<{ papers: PaperDocument[] }>('/api/papers').then(
-      ({ papers }) => {
+    loadLibrary(ownerId).then(
+      (papers) => {
         if (!active) return;
-        const list = Array.isArray(papers) ? papers : [];
-        onArrived?.(list);
-        emitPapers(ownerId, list);
-        void sendUnsavedPositions(list);
+        onArrived?.(papers);
+        emitPapers(ownerId, papers);
+        void sendUnsavedPositions(papers);
       },
       (err) => {
         if (!active) return;
@@ -227,12 +257,13 @@ export async function saveCompiledPaper(
   assets: PaperAssetRecord[]
 ): Promise<void> {
   const { isSample: _skip, ...docBody } = withoutUndefined(paper);
-  const { paper: saved } = await apiJson<{ paper: PaperDocument }>('/api/papers', {
+  const { paper: saved } = await apiJson<{ paper: PaperSummary }>('/api/papers?fields=summary', {
     method: 'POST',
     body: JSON.stringify({ paper: docBody }),
   });
 
-  const savedDoc = saved || docBody;
+  const savedDoc: PaperDocument = { ...docBody, ...saved };
+  void keepPaperTexts([savedDoc]);
   const remaining = cachedPapersOwner === paper.ownerId
     ? cachedPapers.filter((p) => p.id !== savedDoc.id)
     : [];
@@ -517,6 +548,7 @@ export async function deletePaperCascade(ownerId: string, paperId: string): Prom
   });
   void forgetHeldPictures(paperId);
   forgetOnDevice(paperId);
+  void forgetPaperTexts(paperId);
   if (cachedPapersOwner === ownerId) {
     emitPapers(
       ownerId,

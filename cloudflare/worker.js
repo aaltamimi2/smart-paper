@@ -8,7 +8,7 @@ import { registerFeedRoutes } from '../server/feed.js';
 import { registerOpenPaperRoute } from '../server/openPaper.js';
 import { registerSuggestionRoute } from '../server/suggestions.js';
 import { parseCsvSet, verifyAccessRequest } from './auth.js';
-import { createCloudflareStore, StoreError } from './store.js';
+import { createCloudflareStore, StoreError, withoutText } from './store.js';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{24,96}$/;
 const MAX_ARXIV_PDF_BYTES = 35 * 1024 * 1024;
@@ -433,8 +433,7 @@ async function handlePreviewRoute(request, url, store, env) {
       const p = await store.getPaper(tok.paperId);
       if (p && p.ownerId === tok.ownerId) paper = p;
     } else {
-      const papers = await store.listPapersForOwner(tok.ownerId);
-      paper = papers[0] || null;
+      paper = await store.getLatestPaper(tok.ownerId);
     }
     if (!paper) return json({ error: 'No uploaded papers found yet.' }, 404);
     const assets = await store.listAssetsForPaper(
@@ -487,14 +486,12 @@ async function handlePreviewRoute(request, url, store, env) {
       });
     }
 
-    const paper = await store.getPaper(paperId);
-    if (!paper || paper.ownerId !== tok.ownerId) {
-      return json({ error: 'Paper not found.' }, 404);
-    }
-
     if (sub.length === 2) {
+      const paper = await store.getPaper(paperId);
+      if (!paper || paper.ownerId !== tok.ownerId) return json({ error: 'Paper not found.' }, 404);
       return json({ paper: sanitizePaperForPreview(paper) });
     }
+    if (!(await store.ownsPaper(tok.ownerId, paperId))) return json({ error: 'Paper not found.' }, 404);
 
     if (sub.length === 3 && sub[2] === 'assets') {
       const rawAssets = await store.listAssetsForPaper(
@@ -864,16 +861,23 @@ Answer clearly in 2-5 crisp sentences. Refer to the exact equations, symbols, or
         // Everything below uses D1 + KV storage
         const segs = pathname.split('/').filter(Boolean).map((s) => decodeURIComponent(s)); // ['api', ...]
 
-        // /api/papers
+        // /api/papers: whole papers, or with ?fields=summary everything but their text, or with ?ids=a,b only those
         if (segs.length === 2 && segs[1] === 'papers') {
+          const summary = url.searchParams.get('fields') === 'summary';
           if (request.method === 'GET') {
-            const papers = await store.listPapersForOwner(user.uid);
+            const ids = url.searchParams.get('ids');
+            const papers =
+              ids !== null
+                ? await store.getPapersById(user.uid, ids.split(',').filter(Boolean))
+                : summary
+                  ? await store.listPaperSummaries(user.uid)
+                  : await store.listPapersForOwner(user.uid);
             return json({ papers });
           }
           if (request.method === 'POST') {
             const body = await readJsonBody(request);
             const paper = await store.savePaper(user.uid, body?.paper || body);
-            return json({ paper }, 201);
+            return json({ paper: summary ? withoutText(paper) : paper }, 201);
           }
         }
 

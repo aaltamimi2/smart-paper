@@ -6,6 +6,7 @@ const D1_BODY_THRESHOLD_BYTES = 450_000;
 const MAX_PAPER_BODY_BYTES = 20 * 1024 * 1024;
 const MAX_ASSET_BYTES = 20 * 1024 * 1024;
 const MAX_AUDIO_BASE64_CHARS = 16 * 1024 * 1024;
+const MAX_PAPERS_PER_REQUEST = 20;
 
 const VALID_SHELVES = new Set(['want', 'reading', 'read', 'dropped']);
 const VALID_RATINGS = new Set([0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]);
@@ -145,12 +146,13 @@ function sanitizeId(value, label) {
   return s;
 }
 
-async function hydratePaperRow(row, blobs) {
-  let bodyRaw = row.body_json;
-  if (row.body_in_kv) {
-    bodyRaw = await blobs.getText(paperBodyKvKey(row.owner_id, row.id));
-  }
-  const body = safeJsonParse(bodyRaw, {});
+// Everything about a paper except its text, which can be megabytes. `rev` says when the text was saved,
+// so that a device can tell whether the copy it keeps is current.
+const SUMMARY_COLUMNS = `id, owner_id, title, authors, venue, abstract, source_type, source_ref, page_count, status,
+  math_mode, figure_interludes, estimated_duration_ms, progress_segment_index, position_json, shelf, rating,
+  started_on, finished_on, tags_json, created_at, updated_at, json_extract(body_json, '$.rev') AS rev`;
+
+function paperSummary(row) {
   const paper = {
     id: row.id,
     ownerId: row.owner_id,
@@ -164,16 +166,12 @@ async function hydratePaperRow(row, blobs) {
     status: row.status,
     mathMode: row.math_mode,
     figureInterludes: Boolean(row.figure_interludes),
-    chapters: Array.isArray(body.chapters) ? body.chapters : [],
-    symbolRegistry: Array.isArray(body.symbolRegistry) ? body.symbolRegistry : [],
-    pronunciationGlossary: Array.isArray(body.pronunciationGlossary) ? body.pronunciationGlossary : [],
-    segments: Array.isArray(body.segments) ? body.segments : [],
     estimatedDurationMs: Number(row.estimated_duration_ms) || 0,
     progressSegmentIndex: Number(row.progress_segment_index) || 0,
     createdAt: Number(row.created_at) || 0,
     updatedAt: Number(row.updated_at) || 0,
+    textRev: Number(row.rev) || 0,
   };
-  if (Array.isArray(body.unread)) paper.unread = body.unread;
   const position = cleanPosition(safeJsonParse(row.position_json, null));
   if (position) paper.position = position;
   if (row.shelf) paper.shelf = row.shelf;
@@ -185,6 +183,29 @@ async function hydratePaperRow(row, blobs) {
     if (Array.isArray(tags)) paper.tags = tags;
   }
   return paper;
+}
+
+export function withoutText(paper) {
+  const { chapters, symbolRegistry, pronunciationGlossary, segments, unread, ...summary } = paper;
+  return summary;
+}
+
+async function hydratePaperRow(row, blobs) {
+  let bodyRaw = row.body_json;
+  if (row.body_in_kv) {
+    bodyRaw = await blobs.getText(paperBodyKvKey(row.owner_id, row.id));
+  }
+  const body = safeJsonParse(bodyRaw, {});
+  const list = (value) => (Array.isArray(value) ? value : []);
+  return {
+    // KV can answer with an older text for a minute, so `rev` comes from the text itself
+    ...paperSummary({ ...row, rev: body.rev }),
+    chapters: list(body.chapters),
+    symbolRegistry: list(body.symbolRegistry),
+    pronunciationGlossary: list(body.pronunciationGlossary),
+    segments: list(body.segments),
+    ...(Array.isArray(body.unread) ? { unread: body.unread } : {}),
+  };
 }
 
 export function createCloudflareStore(env) {
@@ -214,6 +235,43 @@ export function createCloudflareStore(env) {
         .bind(ownerId)
         .all();
       return Promise.all((results || []).map((row) => hydratePaperRow(row, blobs)));
+    },
+
+    /** The library without the papers' texts: one D1 query and no KV reads. */
+    async listPaperSummaries(ownerId) {
+      const { results } = await withPositionColumn(db, () =>
+        db
+          .prepare(`SELECT ${SUMMARY_COLUMNS} FROM papers WHERE owner_id = ? ORDER BY updated_at DESC, created_at DESC`)
+          .bind(ownerId)
+          .all()
+      );
+      return (results || []).map(paperSummary);
+    },
+
+    async getPapersById(ownerId, paperIds) {
+      if (paperIds.length > MAX_PAPERS_PER_REQUEST) {
+        throw new StoreError(400, `Ask for up to ${MAX_PAPERS_PER_REQUEST} papers at a time.`);
+      }
+      const ids = paperIds.map((id) => sanitizeId(id, 'paper ID'));
+      if (ids.length === 0) return [];
+      const { results } = await db
+        .prepare(`SELECT * FROM papers WHERE owner_id = ? AND id IN (${ids.map(() => '?').join(', ')})`)
+        .bind(ownerId, ...ids)
+        .all();
+      return Promise.all((results || []).map((row) => hydratePaperRow(row, blobs)));
+    },
+
+    async getLatestPaper(ownerId) {
+      const row = await db
+        .prepare('SELECT * FROM papers WHERE owner_id = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1')
+        .bind(ownerId)
+        .first();
+      return row ? hydratePaperRow(row, blobs) : null;
+    },
+
+    async ownsPaper(ownerId, paperId) {
+      const row = await db.prepare('SELECT owner_id FROM papers WHERE id = ?').bind(paperId).first();
+      return row?.owner_id === ownerId;
     },
 
     async getPaper(paperId) {
@@ -260,6 +318,7 @@ export function createCloudflareStore(env) {
       }
 
       const bodyPayload = {
+        rev: now,
         chapters: Array.isArray(input.chapters) ? input.chapters : [],
         symbolRegistry: Array.isArray(input.symbolRegistry) ? input.symbolRegistry : [],
         pronunciationGlossary: Array.isArray(input.pronunciationGlossary) ? input.pronunciationGlossary : [],
@@ -276,7 +335,7 @@ export function createCloudflareStore(env) {
       let d1BodyJson = bodyStr;
       if (bodyByteLength > D1_BODY_THRESHOLD_BYTES) {
         bodyInKv = 1;
-        d1BodyJson = null;
+        d1BodyJson = JSON.stringify({ rev: now });
         await blobs.putText(paperBodyKvKey(ownerId, id), bodyStr);
       }
 
@@ -335,7 +394,11 @@ export function createCloudflareStore(env) {
         )
         .run();
 
-      return this.getPaper(id);
+      const row = await withPositionColumn(db, () =>
+        db.prepare(`SELECT ${SUMMARY_COLUMNS} FROM papers WHERE id = ?`).bind(id).first()
+      );
+      const { rev: _rev, ...text } = bodyPayload;
+      return { ...paperSummary(row), ...text };
     },
 
     /**
