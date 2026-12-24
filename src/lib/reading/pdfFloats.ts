@@ -18,8 +18,10 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
     && lines.filter((o) => o.words >= 5 && Math.abs(o.size - l.size) < 0.2 && l.x0 - o.x0 < l.size * 2.5 && l.x0 - o.x0 > -2 && Math.abs(o.x1 - l.x1) < 3 && Math.abs(o.y - l.y) < l.size * 5).length >= 4;
   const isBoundary = (l: Line) => l.role !== 'body' || isAbstract(l) || isProseLine(l, columns, bodySize) || (looksLikeHeading(l, columns, bodySize) && !isCell(l));
   // The last short line of a paragraph sits right under full lines
-  const isParagraphTail = (l: Line) => l.role === 'body' && l.words >= 1 && l.math < 0.6 && Math.abs(l.size - bodySize) < 0.6 && Math.abs(l.x0 - columns[l.col].x0) < 3
-    && lines.some((o) => o.role === 'body' && isProseLine(o, columns, bodySize) && o.col === l.col && o.y > l.y && o.y - l.y < leading * 1.3);
+  const isParagraphTail = (l: Line) => l.role === 'body' && l.words >= 1 && l.math < 0.6 && ((Math.abs(l.size - bodySize) < 0.6 && Math.abs(l.x0 - columns[l.col].x0) < 3
+    && lines.some((o) => o.role === 'body' && isProseLine(o, columns, bodySize) && o.col === l.col && o.y > l.y && o.y - l.y < leading * 1.3))
+    // An abstract is often indented, and in its own size
+    || lines.some((o) => o.role === 'body' && isAbstract(o) && o.font === l.font && Math.abs(o.size - l.size) < 0.2 && Math.abs(o.x0 - l.x0) < 1.5 && o.y > l.y && o.y - l.y < l.size * 1.4));
   const neighbours = (f: Float, up: boolean): Line[] => {
     const cap = f.caption;
     const x0 = Math.min(...cap.map((l) => l.x0));

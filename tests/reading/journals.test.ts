@@ -143,3 +143,17 @@ test('letters and their accents are put together', () => {
   assert.equal(joinAccents('J¨ulicher, Mart´ınez, Gr¨uneis, Bucˇar'), 'Jülicher, Martínez, Grüneis, Bučar');
   assert.equal(joinAccents('the authors´ work at t´'), 'the authors´ work at t´');
 });
+
+test('marks after an author\'s name are no equation, and an indented abstract keeps its first and last line', () => {
+  const doc = readPdfLayout([page([
+    item('How Drops of Honey Settle in Warm Water', 90, 690, 17, 'Body-Bold'),
+    item('Ada Example', 110, 650, 12), item('1', 175, 654, 8), item('Bo Sample', 220, 650, 12), item('1', 270, 654, 8), item(',', 274, 654, 8, 'Math-Italic8'), item('†', 277, 654, 8, 'MathSymbols8'), item(',', 281, 654, 8, 'Math-Italic8'), item('‡', 284, 654, 8, 'MathSymbols8'),
+    item('Abstract', 270, 625, 10, 'Body-Bold'),
+    item(`The drops of honey are new, and ${long.slice(0, 50)}`, 115, 611), ...column([...Array.from({ length: 12 }, () => long.slice(0, 85)), 'as the glass was taken away.'], 100, 599),
+    item('(a) Drops', 90, 430, 9, 'Label-Bold'),
+    ...column(['Figure 1: Slow drops on glass, as seen from above, in the light of a lamp that was set beside it for a day.', 'The bar is one meter long.'], 72, 240),
+  ], 1, [image(75, 260, 500, 460)]), page(column(Array.from({ length: 40 }, () => long.slice(0, 88)), 72, 700, 11), 2), page(column(Array.from({ length: 40 }, () => long.slice(0, 88)), 72, 700, 11), 3)]);
+  assert.equal(doc.authors, 'Ada Example, Bo Sample');
+  assert.equal(of(doc, 'heading')[0]?.text, 'Abstract');
+  assert.match(of(doc, 'prose')[0].text, /^The drops of honey are new.*as the glass was taken away\.$/);
+});

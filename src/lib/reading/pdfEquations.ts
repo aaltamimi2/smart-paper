@@ -1,7 +1,10 @@
 import type { Column } from './pdfColumns.ts';
-import { EQ_NUMBER, type Line, makeLine, MATH_CHAR, NUMBERED_HEADING } from './pdfLines.ts';
+import { EQ_NUMBER, type Line, makeLine, MATH_CHAR, NAMED_HEADING, NUMBERED_HEADING } from './pdfLines.ts';
 
 /* -------------------------------------------------------------- equations */
+
+/** "Ada Example1,†,‡" on a title page: the marks point to addresses and notes */
+const AUTHOR_WITH_MARKS = /^\p{Lu}[\p{L}.’'-]*(?:\s\p{Lu}[\p{L}.’'-]*)+\s?(?:[\d,∗*§¶\s]*[†‡§¶∗*][\d,†‡§¶∗*\s]*)$/u;
 
 /**
  * Groups the scattered pieces of a displayed equation (numerator, root, limits, number) into one
@@ -16,7 +19,7 @@ export function mergeEquations(lines: Line[], columns: Column[], bodySize: numbe
     const indented = l.x0 > c.x0 + bodySize * 1.2;
     const strongMath = l.math > 0.28 || (/[=≤≥≈∼∝∈→←<>]/.test(l.text) && l.words <= 3);
     if (l.size < bodySize * 0.85 && l.words > 0) return false;
-    if (/^[•\-–*◦▪]/.test(l.text)) return false;
+    if (/^[•\-–*◦▪]/.test(l.text) || AUTHOR_WITH_MARKS.test(l.text)) return false;
     if (EQ_NUMBER.test(l.text) && l.x1 > c.x1 - bodySize * 2 && l.text.length < 9) return true;
     if (!indented) {
       // Full-width equations touch the margin; accept only when nearly all of the line is mathematics
@@ -60,7 +63,7 @@ export function mergeEquations(lines: Line[], columns: Column[], bodySize: numbe
       const bottom = Math.min(...g.map((l) => l.bottom));
       const c = columns[g[0].col];
       for (const l of rest) {
-        if (l.col !== g[0].col || l.words > 4) continue;
+        if (l.col !== g[0].col || l.words > 4 || NAMED_HEADING.test(l.text)) continue;
         const relation = /[=≈≡≤≥]/.test(l.text) && l.words <= 2 && l.math > 0 && l.x1 - l.x0 < (c.x1 - c.x0) * 0.6;
         // The part of an equation left of a tall bracket, and what stands over or under a fraction bar
         const beside = relation && l.y < top && l.y > bottom && g.some((o) => o.x0 > l.x0 && o.x1 > l.x1);
@@ -84,7 +87,7 @@ export function mergeEquations(lines: Line[], columns: Column[], bodySize: numbe
     }
     // Letters and signs left alone between this equation and the text around it are parts of it
     for (const l of [...rest]) {
-      if (l.col !== g[0].col || l.role !== 'body' || l.words > 0 || l.text.length > 8 || l.x0 < columns[l.col].x0 + bodySize) continue;
+      if (l.col !== g[0].col || l.role !== 'body' || l.words > 0 || l.text.length > 8 || NAMED_HEADING.test(l.text) || l.x0 < columns[l.col].x0 + bodySize) continue;
       const from = g.reduce((a, o) => (Math.abs(o.y - l.y) < Math.abs(a.y - l.y) ? o : a));
       if (Math.abs(from.y - l.y) > leading * 2.6) continue;
       const between = [...rest].some((r) => r !== l && r.col === l.col && r.words > 2 && r.y < Math.max(from.y, l.y) && r.y > Math.min(from.y, l.y));
