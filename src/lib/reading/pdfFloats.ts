@@ -68,7 +68,12 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
     return got;
   };
 
-  const drawings = findDrawings(page, lines, isBoundary);
+  // The tint behind a caption is not its figure
+  const isTint = (d: Rect) => floats.some((f) => {
+    const cap = extent(f.caption);
+    return d.x0 < cap.x0 + 2 && d.x1 > cap.x1 - 2 && Math.abs(d.y0 - cap.y0) < cap.y1 - cap.y0 && d.y0 < cap.y1 && d.y1 - d.y0 < cap.y1 - cap.y0 + f.caption[0].size * 5 && !lines.some((l) => !f.caption.includes(l) && l.y > d.y0 && l.y < d.y1 && l.x1 > d.x0 && l.x0 < d.x1);
+  });
+  const drawings = findDrawings(page, lines, isBoundary).filter((d) => !isTint(d));
   const claimed = assignDrawings(floats, drawings, lines, columns, isBoundary, earlier || []);
 
   for (const f of floats) {
@@ -314,7 +319,9 @@ function findDrawings(page: PdfPageText, lines: Line[], isBoundary: (l: Line) =>
   const highlighted = (g: PdfGraphic) => !g.image && highlights.some((h) => h === g || (Math.abs(h.x0 - g.x0) < 1 && Math.abs(h.x1 - g.x1) < 1));
   // The coloured bar of a running header
   const inMargin = (g: PdfGraphic) => !g.image && (g.y0 > page.height * 0.925 || g.y1 < page.height * 0.07);
-  const shapes = page.graphics.filter((g) => !inTable(g) && !tint(g) && !highlighted(g) && !inMargin(g)).filter((g) => g.image || Math.max(g.x1 - g.x0, g.y1 - g.y0) > 4).filter((g) => !(flat(g) && g.x1 - g.x0 < page.width * 0.35 && page.graphics.length < 12 && !framed.length));
+  // The line across the page that parts two figures, each with its caption beside it
+  const isDivider = (g: PdfGraphic) => flat(g) && g.x1 - g.x0 > page.width * 0.8;
+  const shapes = page.graphics.filter((g) => !inTable(g) && !tint(g) && !isDivider(g) && !highlighted(g) && !inMargin(g)).filter((g) => g.image || Math.max(g.x1 - g.x0, g.y1 - g.y0) > 4).filter((g) => !(flat(g) && g.x1 - g.x0 < page.width * 0.35 && page.graphics.length < 12 && !framed.length));
   for (const g of shapes.sort((a, b) => (b.x1 - b.x0) * (b.y1 - b.y0) - (a.x1 - a.x0) * (a.y1 - a.y0))) {
     const c = clusters.find((q) => g.x0 < q.x1 + 10 && g.x1 > q.x0 - 10 && g.y0 < q.y1 + 10 && g.y1 > q.y0 - 10 && !barrier(q, g));
     if (c) Object.assign(c, union(c, g));
@@ -355,7 +362,9 @@ function withDrawnLabels(art: Rect, page: PdfPageText, lines: Line[], isBoundary
   const isDot = (g: Rect) => g.y1 - g.y0 < 0.5 && g.x1 - g.x0 > 4 && g.x1 - g.x0 < 10;
   const hasDots = page.graphics.filter(isDot).length > 8;
   const marks = !hasDots ? page.graphics : page.graphics.map((g) => (isDot(g) ? { ...g, y0: g.y0 - (g.x1 - g.x0) / 2, y1: g.y1 + (g.x1 - g.x0) / 2 } : g));
-  const small = marks.filter((g) => !g.image && Math.max(g.x1 - g.x0, g.y1 - g.y0) < 14 && Math.min(g.x1 - g.x0, g.y1 - g.y0) > 0.5
+  // Or word by word: "Reaction variable"
+  const isWord = (g: Rect) => g.y1 - g.y0 > 4 && g.y1 - g.y0 < 10 && g.x1 - g.x0 < 120;
+  const small = marks.filter((g) => !g.image && (Math.max(g.x1 - g.x0, g.y1 - g.y0) < 14 || isWord(g)) && Math.min(g.x1 - g.x0, g.y1 - g.y0) > 0.5
     && !text.some((l) => within(g, extent([l]))) && !others.some((d) => within(g, d)));
   for (let again = true; again; ) {
     again = false;
@@ -383,7 +392,8 @@ function panelsBeside(f: Float, cap: Rect, isIndented: boolean, drawings: Rect[]
       if (!own.includes(d) && Math.max(d.y0 - art.y1, art.y0 - d.y1) < 30 && Math.max(d.x0 - art.x1, art.x0 - d.x1) < 40 && isClear(union(art, d))) own.push(d);
     }
     const art = own.reduce(union);
-    if (Math.max(art.x0 - cap.x1, cap.x0 - art.x1) < 36 && Math.min(cap.y1, art.y1) - Math.max(cap.y0, art.y0) > Math.min(cap.y1 - cap.y0, art.y1 - art.y0) * 0.8 && isClear(art)) return own;
+    // The names of the axes can stand between a caption that keeps to its part of the column and the drawing
+    if (Math.max(art.x0 - cap.x1, cap.x0 - art.x1) < (isIndented ? 90 : 36) && Math.min(cap.y1, art.y1) - Math.max(cap.y0, art.y0) > Math.min(cap.y1 - cap.y0, art.y1 - art.y0) * 0.8 && isClear(art)) return own;
   }
   return [];
 }

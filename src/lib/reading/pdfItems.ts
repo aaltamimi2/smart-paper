@@ -119,7 +119,9 @@ export async function readPageItems(page: PdfPageLike, OPS: Record<string, numbe
       const [a, b, c, d, e, f] = it.transform as Matrix;
       // A dash that the font names but doesn't map to a character
       const font = fontName(it.fontName);
-      return { str: decode([...(it.str as string)].map((c) => signs(it.fontName, c) ?? c).join(''), font), x: e - ox, y: f - oy, width: it.width as number, size: Math.hypot(c, d), font: BIG_ALIAS.test(font) ? 'CMEX10' : font, rotated: Math.abs(b) > Math.abs(a) };
+      // Wiley's journals set "F I G U R E 1" and "T A B L E 1" with wide letters
+      const str = (it.str as string).replace(/^(?:F I G U R E|T A B L E|S C H E M E)(?=\s|$)/, (label) => label.replace(/ /g, ''));
+      return { str: decode([...str].map((c) => signs(it.fontName, c) ?? c).join(''), font), x: e - ox, y: f - oy, width: it.width as number, size: Math.hypot(c, d), font: BIG_ALIAS.test(font) ? 'CMEX10' : font, rotated: Math.abs(b) > Math.abs(a) };
     });
   // A raised dot between digits is a decimal point: "0·68", but not "4·10⁵"
   items.forEach((it, i) => {

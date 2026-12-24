@@ -1,4 +1,4 @@
-import { type Line, NAMED_HEADING, type PdfPageText } from './pdfLines.ts';
+import { type Line, NAMED_HEADING, type PdfGraphic, type PdfPageText } from './pdfLines.ts';
 
 /**
  * What a journal prints around a paper: a cover, its own name above the title, and a narrow column
@@ -19,6 +19,18 @@ export function openingPage(pages: PdfPageText[], pageLines: Line[][]): number {
   if (!isNotice && !isCover) return 0;
   pageLines[0].forEach((l) => (l.role = 'front'));
   return 1;
+}
+
+/** Takes out what is drawn on page after page at the same spot of the margin, such as the journal's logo. */
+export function withoutMastheads(pages: PdfPageText[]): PdfPageText[] {
+  const inMargin = (g: PdfGraphic, page: PdfPageText) => g.y1 - g.y0 < page.height * 0.06 && (g.y0 > page.height * 0.92 || g.y1 < page.height * 0.08);
+  const spot = (g: PdfGraphic, by: number) => [g.x0, g.y0, g.x1, g.y1].map((v) => Math.round((v + by) / 3)).join();
+  // Two grids, so that a spot on the edge of one stays inside the other
+  const drawn = new Map<string, Set<number>>();
+  const keys = (g: PdfGraphic) => [0, 1.5].map((by) => `${by}:${spot(g, by)}`);
+  for (const page of pages) for (const g of page.graphics) if (inMargin(g, page)) for (const key of keys(g)) drawn.set(key, (drawn.get(key) ?? new Set()).add(page.pageNumber));
+  const isRepeated = (g: PdfGraphic) => keys(g).some((key) => (drawn.get(key)?.size ?? 0) >= Math.max(3, pages.length * 0.3));
+  return pages.map((page) => ({ ...page, graphics: page.graphics.filter((g) => !inMargin(g, page) || !isRepeated(g)) }));
 }
 
 const MARK = '[\\s*∗†‡§¶#✉⁎]*(?:[a-z\\d](?=\\s?\\p{Lu}))?\\s*';
