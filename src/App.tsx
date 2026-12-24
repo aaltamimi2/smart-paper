@@ -15,6 +15,7 @@ import {
   loadSavedAudio,
   PicturesUnsavedError,
   saveCompiledPaper,
+  saveOriginal,
   saveHeldPictures,
   savePaperAudioChunk,
   setCachedAudioLocal,
@@ -61,6 +62,7 @@ import {
   type UserSettings,
 } from './types/paper';
 import { VoiceNoteButton, VoiceNoteStrip } from './components/annotate/VoiceNote';
+import type { WayBack } from './components/playbar/PlayBar';
 import { SettingsModal } from './components/SettingsModal';
 import { AddSheet } from './components/site/AddSheet';
 import { AuthNotice, DropAnywhere } from './components/site/Overlays';
@@ -519,13 +521,13 @@ export function App() {
   );
 
   const runCompilationPipeline = useCallback(
-    async (bytes: ArrayBuffer, filename: string, sourceType: 'pdf' | 'arxiv', sourceRef: string, isWord = false) => {
+    async (bytes: ArrayBuffer, filename: string, sourceType: 'pdf' | 'arxiv', sourceRef: string, upload?: File) => {
       setErrorMessage(null);
       const signedUser = await ensureSignedInUser();
       if (!signedUser) return;
 
       try {
-        const { paper, assets } = isWord
+        const { paper, assets } = upload && isWordFile(upload)
           ? await (await importTools()).compileWordIntoPaper({
               bytes,
               filename,
@@ -556,10 +558,13 @@ export function App() {
         );
 
         // The paper is already open; a failed save must never take it away
-        void saveCompiledPaper(paper, assets).catch((err) => {
-          console.error('Saving the paper failed', err);
-          setErrorMessage(describeSaveFailure(err));
-        });
+        void saveCompiledPaper(paper, assets).then(
+          () => (upload && paper.sourceType !== 'arxiv' ? saveOriginal(paper.id, upload) : undefined),
+          (err) => {
+            console.error('Saving the paper failed', err);
+            setErrorMessage(describeSaveFailure(err));
+          }
+        );
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'This file could not be read.';
         setErrorMessage(msg);
@@ -572,7 +577,7 @@ export function App() {
   const handleUploadFile = useCallback(
     async (file: File) => {
       const buffer = await file.arrayBuffer();
-      await runCompilationPipeline(buffer, file.name, 'pdf', file.name, isWordFile(file));
+      await runCompilationPipeline(buffer, file.name, 'pdf', file.name, file);
     },
     [runCompilationPipeline]
   );
@@ -905,11 +910,18 @@ export function App() {
   );
 
   // Kept here, above the reading screen, because the play bar and the page both show it
+  const [wayBack, setWayBack] = useState<WayBack | null>(null);
   const notebook = useNotebook(
     activePaper?.id ?? '',
     Boolean(user) && papers.some((p) => p.id === activePaper?.id)
   );
   const annotations = useAnnotations({ paper: route.screen === 'read' ? activePaper : null, notebook, player, voiceKeys });
+  const voiceNote = annotations.enabled
+    ? {
+        button: <VoiceNoteButton annotations={annotations} />,
+        live: annotations.recording && <VoiceNoteStrip annotations={annotations} recording={annotations.recording} />,
+      }
+    : undefined;
 
   const handleAskQuestion = useCallback(
     async (questionText: string, askedAt: number): Promise<Exchange> => {
@@ -1196,8 +1208,10 @@ export function App() {
                 player={player}
                 annotations={annotations}
                 notebook={notebook}
+                extras={[voiceNote]}
                 showAt={route.at}
                 onBack={() => goBack({ screen: 'paper', paperId: activePaper.id })}
+                onAway={setWayBack}
                 audioMap={activeAudioMap}
                 panel={{
                   activeIndex,
@@ -1209,6 +1223,7 @@ export function App() {
               />
               <PlayBar
                 player={player}
+                wayBack={wayBack}
                 paper={activePaper}
                 playbackRate={settings.playbackRate}
                 onChangePlaybackRate={(rate) => updateSettings({ playbackRate: rate })}
@@ -1218,14 +1233,7 @@ export function App() {
                   onAsk: handleAskQuestion,
                   onShow: (at) => go({ screen: 'read', paperId: activePaper.id, at }, { replace: true }),
                 }}
-                voiceNote={
-                  annotations.enabled
-                    ? {
-                        button: <VoiceNoteButton annotations={annotations} />,
-                        live: annotations.recording && <VoiceNoteStrip annotations={annotations} recording={annotations.recording} />,
-                      }
-                    : undefined
-                }
+                voiceNote={voiceNote}
               />
             </ReadingWorkspace>
           )}

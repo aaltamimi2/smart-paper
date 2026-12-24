@@ -155,7 +155,7 @@
 .rd-frame {
   position: relative;
   min-height: 0;
-  padding: var(--transport-top, 0px) 0 var(--transport-height, 0px);
+  padding: var(--page-top, 0px) 0 var(--page-bottom, 0px);
   background: var(--rd-paper);
   color: var(--rd-ink);
 }
@@ -165,7 +165,7 @@
   position: absolute;
   z-index: 1;
   inset: 0 0 auto;
-  height: calc(var(--rd-bar) + var(--transport-top, 0px) + 12px);
+  height: calc(var(--rd-bar) + var(--page-top, 0px) + 12px);
   background: linear-gradient(var(--rd-paper) 78%, transparent);
   pointer-events: none;
 }
@@ -450,8 +450,10 @@
   .reader-layout > .companion-panel {
     position: absolute;
     z-index: 26;
-    inset: auto 0 var(--transport-height, 0px);
+    inset: auto 0 var(--page-bottom, 0px);
     height: 58dvh;
+    /* The small bar on phones lies over the sheet */
+    padding-bottom: calc(var(--transport-height, 0px) - var(--page-bottom, 0px));
     margin: 0;
     border-width: 1px 0 0;
     border-radius: 28px 28px 0 0;
@@ -521,6 +523,6 @@
 @media (max-width: 1080px) {
   .has-panel .rd-select {
     left: 50%;
-    bottom: calc(58dvh + var(--transport-height, 0px) + 12px);
+    bottom: calc(58dvh + var(--page-bottom, 0px) + 12px);
   }
 }

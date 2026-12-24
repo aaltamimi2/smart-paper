@@ -9,6 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { before, test } from 'node:test';
 import { clearJwksCache, verifyAccessRequest } from '../cloudflare/auth.js';
 import { createWorkerHandler } from '../cloudflare/worker.js';
+import { githubOnGit } from './support/githubOnGit.js';
 
 const SCHEMA_SQL = fs.readFileSync(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8');
 const TEAM_DOMAIN = 'wispy-cloud-1792.cloudflareaccess.com';
@@ -154,10 +155,11 @@ function mockJwksFetch() {
   };
 }
 
-function makeWorker() {
+function makeWorker(options = {}) {
   clearJwksCache();
   return createWorkerHandler({
     verifyAuth: (req, env) => verifyAccessRequest(req, env, { fetchImpl: mockJwksFetch() }),
+    ...options,
   });
 }
 
@@ -903,4 +905,120 @@ test('files of the app are kept by the browser, and a missing one is never answe
   assert.equal(gone.headers.get('Cache-Control'), 'no-store');
 
   assert.doesNotMatch((await get('/')).headers.get('Cache-Control'), /immutable/);
+});
+
+test('notes go to a folder per project by themselves, and a deleted project is taken out', async () => {
+  const REPO = 'me/library';
+  const hub = githubOnGit({ [REPO]: { isPrivate: false, files: { 'README.md': 'Code' } } });
+  const realFetch = globalThis.fetch;
+  const realNow = Date.now;
+  globalThis.fetch = async (url, init = {}) => {
+    assert.equal(new URL(url).hostname, 'api.github.com');
+    return hub.handle(init.method ?? 'GET', String(url), init.headers.Authorization, init.body);
+  };
+  try {
+    let clock = realNow();
+    Date.now = () => clock;
+    const worker = makeWorker({ notesWait: 0 });
+    const env = makeEnv({ PREVIEW_ORIGIN: 'https://preview.example' });
+    const settings = { NOTES_REPO: REPO, NOTES_FOLDER: 'projects', NOTES_PUBLIC: 'true', GITHUB_NOTES_TOKEN: 'good-token' };
+    const call = async (path, method = 'GET', body, email = OWNER_A) => {
+      const jobs = [];
+      const isRaw = body instanceof Uint8Array;
+      const resp = await worker(
+        new Request(`https://smart-paper.pages.dev${path}`, {
+          method,
+          headers: { 'Cf-Access-Jwt-Assertion': signAccessJwt({ email }), 'Content-Type': isRaw ? 'application/pdf' : 'application/json' },
+          body: isRaw ? body : body && JSON.stringify(body),
+        }),
+        env,
+        { waitUntil: (job) => jobs.push(job) }
+      );
+      const data = await resp.json();
+      await Promise.all(jobs);
+      return { status: resp.status, data };
+    };
+    /** A while later the app asks for anything, which sends what is behind */
+    const later = async (minutes = 2) => {
+      clock += minutes * 60_000;
+      await call('/api/papers?fields=summary');
+    };
+    const commits = () => Number(hub.git(REPO, ['rev-list', '--count', 'main']));
+
+    const paper = { id: 'p1', title: 'A paper', sourceType: 'pdf', sourceRef: 'a.pdf', createdAt: 1, segments: [] };
+    await call('/api/papers', 'POST', { paper });
+    await call('/api/projects', 'POST', { id: 'a', name: 'MD tools' });
+    await call(`/api/projects/a/papers/${paper.id}`, 'PUT');
+    const note = { quote: 'Attention', note: 'Mail me at me@example.org', place: { from: [0, 0], to: [0, 1] } };
+    assert.equal((await call(`/api/papers/${paper.id}/notes/n1`, 'PUT', note)).status, 200);
+
+    await later();
+    assert.equal(hub.calls.length, 0, 'nothing is sent without access');
+    assert.deepEqual((await call('/api/git-folders')).data, { folders: [] });
+
+    Object.assign(env, settings);
+    await later();
+    const files = hub.read(REPO);
+    assert.equal(files['README.md'], 'Code');
+    const index = JSON.parse(files['projects/md-tools/index.json']);
+    assert.equal(index.marks[0].note, 'Mail me at [email address removed]');
+    assert.equal(index.site, 'https://preview.example');
+    assert.equal(hub.git(REPO, ['log', '-1', '--format=%s', 'main']), 'Update reading notes from Smart Paper [skip ci]');
+    const [folder] = (await call('/api/git-folders')).data.folders;
+    assert.deepEqual({ ...folder, syncedAt: 0 }, {
+      projectId: 'a', repo: REPO, path: 'projects/md-tools', url: `https://github.com/${REPO}/tree/HEAD/projects/md-tools`, syncedAt: 0, isPublic: true,
+    });
+    assert.ok(!JSON.stringify(folder).includes('good-token'));
+    assert.deepEqual((await call('/api/git-folders', 'GET', undefined, OWNER_B)).data.folders, []);
+
+    const asked = hub.calls.length;
+    await later();
+    assert.equal(hub.calls.length, asked, 'nothing new asks GitHub nothing');
+
+    // A renamed project stays where agents look for it, and another of its old name gets its own folder
+    await call('/api/projects/a', 'PATCH', { name: 'Lipids' });
+    await call('/api/projects', 'POST', { id: 'b', name: 'MD tools' }, OWNER_B);
+    await later();
+    assert.match(hub.read(REPO)['projects/md-tools/README.md'], /^# Reading notes: Lipids/);
+    assert.ok(hub.read(REPO)['projects/md-tools-2/README.md']);
+
+    // The uploaded file, for whoever has the library link
+    const pdf = new TextEncoder().encode('%PDF-1.7 mine');
+    assert.equal((await call(`/api/papers/${paper.id}/original`, 'PUT', pdf, OWNER_B)).status, 404);
+    assert.equal((await call(`/api/papers/${paper.id}/original`, 'PUT', pdf)).status, 200);
+    const { token } = (await call('/api/preview-links', 'POST', { scope: 'library' })).data.link;
+    const original = (key) => worker(new Request(`https://smart-paper-preview.pages.dev/preview-api/${key}/papers/${paper.id}/original`), env);
+    assert.equal(await (await original(token)).text(), '%PDF-1.7 mine');
+    assert.notEqual((await original('x'.repeat(token.length))).status, 200);
+
+    // What fails is shown, and tried again later
+    hub.hooks.protected = true;
+    await call('/api/projects/a', 'PATCH', { name: 'Lipids 2' });
+    await later();
+    assert.match((await call('/api/git-folders')).data.folders[0].error, /only takes pull requests/);
+    hub.hooks.protected = false;
+    const before = commits();
+    await later(2);
+    assert.equal(commits(), before);
+    await later(11);
+    assert.match(hub.read(REPO)['projects/md-tools/README.md'], /^# Reading notes: Lipids 2/);
+    assert.equal((await call('/api/git-folders')).data.folders[0].error, undefined);
+
+    // A setting that says private refuses a repository that isn't
+    env.NOTES_PUBLIC = 'false';
+    await later(11);
+    assert.match((await call('/api/git-folders')).data.folders[0].error, /is public/);
+    env.NOTES_PUBLIC = 'true';
+
+    hub.commitFiles(REPO, { 'projects/md-tools/checks.md': '- `n1` confirmed' });
+    await call('/api/projects/a', 'DELETE');
+    await later(11);
+    const left = Object.keys(hub.read(REPO)).filter((f) => f.startsWith('projects/md-tools/'));
+    assert.deepEqual(left, ['projects/md-tools/checks.md']);
+    assert.deepEqual((await call('/api/git-folders')).data.folders, []);
+  } finally {
+    globalThis.fetch = realFetch;
+    Date.now = realNow;
+    hub.remove();
+  }
 });
