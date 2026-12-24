@@ -54,6 +54,8 @@ export interface Line {
   styled?: boolean;
   /** An abstract without a title starts here */
   opensAbstract?: boolean;
+  /** Small print at the foot of the first page, which still tells where a column runs */
+  isNotice?: boolean;
   /** A section title cut off the paragraph that follows it on the same line */
   runIn?: boolean;
   /** Text in a frame of its own, beside or between the columns */
