@@ -34,6 +34,7 @@ import { forgetSuggestions } from './lib/recommend/useRecommendations';
 import { forgetUpNext, useUpNext } from './lib/recommend/useUpNext';
 import { moveToShelf, shelfOf, toDay } from './lib/shelves';
 import { useProjects } from './lib/useProjects';
+import { useHeldPapers, type HeldPaper } from './lib/useHeldPapers';
 import { usePublished } from './lib/usePublished';
 import { useQueueIds } from './lib/useQueueIds';
 import {
@@ -189,8 +190,10 @@ const PREPARE_NEXT_MS = 4 * 60_000;
 const PREPARE_LENGTH_MS = 60_000;
 /** A recommended paper is downloaded when it is next and this much of the current one is left. */
 const DOWNLOAD_NEXT_MS = 15 * 60_000;
-/** After this many failed downloads something else is wrong, so no more are tried. */
+/** After this many failed downloads something else is wrong, so no more are tried for a while. */
 const MAX_FAILED_DOWNLOADS = 3;
+const DOWNLOAD_AGAIN_MS = 2 * 60_000;
+const PREPARE_AGAIN_MS = 10_000;
 /** ElevenLabs voices that the AI speaks with in calls: Sarah, or George where Sarah reads the papers */
 const CALL_VOICE = 'EXAVITQu4vr4xnSDxMaL';
 const OTHER_CALL_VOICE = 'JBFqnCBsd6RMkjVDRZzb';
@@ -439,6 +442,9 @@ export function App() {
     frozen: queueOpen || adding.some((p) => !p.failed),
   });
 
+  // Recommendations downloaded ahead of their turn. They are not in the library until they are played.
+  const waiting = useHeldPapers(() => setErrorMessage('This paper could not be added to your library.'));
+
   const own = useMemo(() => {
     const byId = new Map(papers.map((p) => [p.id, p]));
     return queue.flatMap((entry): QueueItem[] => {
@@ -456,11 +462,12 @@ export function App() {
         .filter((p) => !p.paperId || p.paperId !== activePaper?.id)
         .map((pick): QueueItem => {
           const now = adding.find((p) => p.ref === pick.ref);
+          const held = waiting.held.find((h) => h.paper.id === pick.paperId);
           // Its pictures are still being saved while it is being added.
-          const paper = now && !now.failed ? undefined : papers.find((p) => p.id === pick.paperId);
-          return { key: refEntry(pick.ref), paper, pick, adding: paper ? undefined : now };
+          const paper = now && !now.failed ? undefined : (papers.find((p) => p.id === pick.paperId) ?? held?.paper);
+          return { key: refEntry(pick.ref), paper, pick, adding: paper ? undefined : now, isHeld: Boolean(held) };
         }),
-    [activePaper?.id, adding, papers, queue, upNext.picks]
+    [activePaper?.id, adding, papers, queue, upNext.picks, waiting.held]
   );
   const gaveUp = recommended.filter((item) => item.adding?.failed).length >= MAX_FAILED_DOWNLOADS;
   const nextItem = [...own, ...recommended].find((item) =>
@@ -478,10 +485,12 @@ export function App() {
       unlockVoice();
       wantedRef.current = null;
       setAwaited(null);
+      const held = waiting.find(paper.id);
+      if (held) setFreshPictures(paper.id, held.assets);
       setPlayWhenReady({ from: segmentIndex });
       handleOpenPaper(paper);
     },
-    [handleOpenPaper]
+    [handleOpenPaper, waiting.find]
   );
   /** Starts a paper from the queue. The reading screen follows along when it shows the current one. */
   const readingId = route.screen === 'read' ? route.paperId : null;
@@ -533,6 +542,7 @@ export function App() {
     if (!auth.currentUser) return;
     changeQueue((q) => dequeue(q, paperId));
     startedNext(paperId);
+    void waiting.start(paperId, toDay(new Date()));
     // Recommendations that could not be downloaded get another chance.
     setAdding((list) => {
       const left = list.filter((p) => !p.failed || queueRef.current.includes(refEntry(p.ref)));
@@ -541,7 +551,7 @@ export function App() {
     const paper = papersRef.current.find((p) => p.id === paperId);
     if (!paper || (paper.shelf && paper.shelf !== 'want')) return;
     void updatePaperReading(paperId, moveToShelf(paper, 'reading', toDay(new Date()))).catch(() => {});
-  }, [changeQueue, startedNext]);
+  }, [changeQueue, startedNext, waiting.start]);
 
   /** The finished paper that is followed by one still being looked for or downloaded */
   const waitingAfter = useRef<string | null>(null);
@@ -554,6 +564,7 @@ export function App() {
       handleChangeReading(paper, moveToShelf(paper, 'read', toDay(new Date())));
       setFinished({ id: paper.id });
     }
+    if (!paper && finishedPaperId) waiting.finish(finishedPaperId, toDay(new Date()));
     if (nextItem?.paper) {
       switchTo(nextItem.paper);
       return true;
@@ -562,7 +573,7 @@ export function App() {
     // The player keeps the phone's audio session open in the meantime.
     waitingAfter.current = finishedPaperId;
     return true;
-  }, [activePaper?.id, handleChangeReading, isLooking, nextItem, switchTo]);
+  }, [activePaper?.id, handleChangeReading, isLooking, nextItem, switchTo, waiting.finish]);
 
   const compilePaper = useCallback(
     async (
@@ -658,19 +669,83 @@ export function App() {
     [runCompilationPipeline]
   );
 
+  // Downloads one paper at a time, leaving the open paper and what is playing alone.
+  const lastDownload = useRef<Promise<unknown>>(Promise.resolve());
+  const downloads = useRef(new Map<string, Promise<PaperDocument>>());
+  /** Downloads for later use alone, by reference. Asking for the paper takes it off this list, and then it is saved. */
+  const aheadOfTurn = useRef(new Set<string>());
+  const { hold, save: saveHeld, now: heldNow } = waiting;
+  const heldAs = useCallback((id: string) => heldNow().find((h) => withoutVersion(h.ref) === id), [heldNow]);
+  /** Brings a paper into the library, or with `ahead` only onto this device, for when its turn comes. */
+  const importPaper = useCallback(
+    ({ ref, title }: { ref: string; title: string }, { ahead = false } = {}): Promise<PaperDocument> => {
+      const id = withoutVersion(ref);
+      if (!ahead) aheadOfTurn.current.delete(id);
+      const owned = papersRef.current.find((p) => withoutVersion(p.sourceRef) === id);
+      const known = downloads.current.get(id) ?? (owned && Promise.resolve(owned));
+      if (known) return known;
+      const signedUser = auth.currentUser;
+      if (!signedUser) return Promise.reject(new Error('Sign in to add papers.'));
+      const held = heldAs(id);
+      if (held && ahead) return Promise.resolve(held.paper);
+      if (ahead) aheadOfTurn.current.add(id);
+      const show = (label: string) =>
+        setAdding((list) => list.map((p) => (p.ref === ref ? { ...p, label } : p)));
+      const isHere = () => setAdding((list) => list.filter((p) => p.ref !== ref));
+      const download = async (): Promise<HeldPaper> => {
+        show('Downloading');
+        const { paper, assets } = await compilePaper(
+          signedUser,
+          await downloadPaper(signedUser, ref),
+          (progress) => show(progress.label)
+        );
+        nextArrived(ref, paper.id);
+        return hold(ref, paper, assets);
+      };
+      setAdding((list) => [...list.filter((p) => p.ref !== ref), { ref, title, label: 'Waiting to be added' }]);
+      const task = (held ? Promise.resolve() : lastDownload.current).then(async () => {
+        try {
+          const entry = held ?? (await download());
+          if (aheadOfTurn.current.has(id)) {
+            isHere();
+            return entry.paper;
+          }
+          show('Saving to your library');
+          const paper = await saveHeld(entry);
+          changeQueue((q) => arrived(q, ref, paper.id));
+          isHere();
+          return paper;
+        } catch (err) {
+          console.error('Downloading a paper for the queue failed', err);
+          setAdding((list) =>
+            list.map((p) => (p.ref === ref ? { ...p, label: 'Could not be added', failed: true } : p))
+          );
+          throw err;
+        } finally {
+          aheadOfTurn.current.delete(id);
+          downloads.current.delete(id);
+        }
+      });
+      downloads.current.set(id, task);
+      lastDownload.current = task.catch(() => {});
+      return task;
+    },
+    [changeQueue, compilePaper, heldAs, hold, nextArrived, saveHeld]
+  );
   const handleSubmitArxiv = useCallback(
     async (input: string) => {
       setErrorMessage(null);
       const signedUser = await ensureSignedInUser();
       if (!signedUser) return;
       try {
-        const forQueue = downloads.current.get(withoutVersion(readArxivId(input) ?? input));
-        if (forQueue) {
+        const arxivId = readArxivId(input) ?? input;
+        const id = withoutVersion(arxivId);
+        if (downloads.current.has(id) || heldAs(id)) {
           setCompileProgress({ stage: 'reading', label: 'Adding this paper', detail: 'It is on its way to your queue already.', percent: 30 });
-          const { id } = await forQueue;
+          const { id: paperId } = await importPaper({ ref: arxivId, title: `arXiv ${arxivId}` });
           setCompileProgress({ stage: 'idle', label: '', detail: '', percent: 0 });
-          putInProject.current(id);
-          go({ screen: 'paper', paperId: id });
+          putInProject.current(paperId);
+          go({ screen: 'paper', paperId });
           return;
         }
         setCompileProgress({
@@ -687,55 +762,9 @@ export function App() {
         setCompileProgress({ stage: 'error', label: 'Import failed', detail: msg, percent: 0 });
       }
     },
-    [ensureSignedInUser, runCompilationPipeline]
+    [ensureSignedInUser, heldAs, importPaper, runCompilationPipeline]
   );
 
-  // Downloads one paper at a time, leaving the open paper and what is playing alone.
-  const lastDownload = useRef<Promise<unknown>>(Promise.resolve());
-  const downloads = useRef(new Map<string, Promise<PaperDocument>>());
-  const importPaper = useCallback(
-    ({ ref, title }: { ref: string; title: string }): Promise<PaperDocument> => {
-      const id = withoutVersion(ref);
-      const owned = papersRef.current.find((p) => withoutVersion(p.sourceRef) === id);
-      const known = downloads.current.get(id) ?? (owned && Promise.resolve(owned));
-      if (known) return known;
-      const signedUser = auth.currentUser;
-      if (!signedUser) return Promise.reject(new Error('Sign in to add papers.'));
-      const show = (label: string) =>
-        setAdding((list) => list.map((p) => (p.ref === ref ? { ...p, label } : p)));
-      setAdding((list) => [...list.filter((p) => p.ref !== ref), { ref, title, label: 'Waiting to be added' }]);
-      const download = lastDownload.current.then(async () => {
-        try {
-          show('Downloading');
-          const { paper, assets } = await compilePaper(
-            signedUser,
-            await downloadPaper(signedUser, ref),
-            (progress) => show(progress.label)
-          );
-          show('Saving to your library');
-          nextArrived(ref, paper.id);
-          await saveCompiledPaper(paper, assets).catch((err) => {
-            if (!(err instanceof PicturesUnsavedError)) throw err;
-          });
-          changeQueue((q) => arrived(q, ref, paper.id));
-          setAdding((list) => list.filter((p) => p.ref !== ref));
-          return paper;
-        } catch (err) {
-          console.error('Downloading a paper for the queue failed', err);
-          setAdding((list) =>
-            list.map((p) => (p.ref === ref ? { ...p, label: 'Could not be added', failed: true } : p))
-          );
-          throw err;
-        } finally {
-          downloads.current.delete(id);
-        }
-      });
-      downloads.current.set(id, download);
-      lastDownload.current = download.catch(() => {});
-      return download;
-    },
-    [changeQueue, compilePaper, nextArrived]
-  );
   /** For papers the reader asked for. A recommendation that fails on its own is passed over quietly. */
   const importRequested = useCallback(
     (wanted: { ref: string; title: string }): Promise<PaperDocument | null> =>
@@ -816,7 +845,8 @@ export function App() {
   );
 
   // Recorded audio for one passage: the sample's own files, this browser's cache, the library, or the studio voice
-  const loadPassageAudio = useCallback(
+  const { find: findHeld } = waiting;
+  const fetchPassageAudio = useCallback(
     async (paper: PaperDocument, segmentIndex: number): Promise<PaperAudioRecord> => {
       const seg = paper.segments[segmentIndex];
       if (!seg) throw new AudioUnavailableError('This passage does not exist.', false);
@@ -832,7 +862,8 @@ export function App() {
       if (localCached?.audioBase64) return localCached;
 
       try {
-        const saved = (await loadSavedAudio(paper.id, voice.voiceId))[seg.id];
+        // The library has nothing of a paper that isn't in it
+        const saved = findHeld(paper.id) ? undefined : (await loadSavedAudio(paper.id, voice.voiceId))[seg.id];
         const complete = saved && (await withSound(saved));
         if (complete) return complete;
       } catch {
@@ -884,10 +915,25 @@ export function App() {
         createdAt: Date.now(),
       };
       void setCachedAudioLocal(key, record);
-      void savePaperAudioChunk(record).catch(() => {});
+      const held = findHeld(paper.id);
+      if (held) held.audio.push(record);
+      else void savePaperAudioChunk(record).catch(() => {});
       return record;
     },
-    [serverKeys, settings]
+    [findHeld, serverKeys, settings]
+  );
+  // A paper can start while its opening is still being prepared, and must not ask for the same passage twice.
+  const passagesUnderWay = useRef(new Map<string, Promise<PaperAudioRecord>>());
+  const loadPassageAudio = useCallback(
+    (paper: PaperDocument, segmentIndex: number): Promise<PaperAudioRecord> => {
+      const key = `${paper.id}|${segmentIndex}|${readingVoiceFor(paper, settings, serverKeys)?.voiceId}`;
+      const known = passagesUnderWay.current.get(key);
+      if (known) return known;
+      const passage = fetchPassageAudio(paper, segmentIndex).finally(() => passagesUnderWay.current.delete(key));
+      passagesUnderWay.current.set(key, passage);
+      return passage;
+    },
+    [fetchPassageAudio, serverKeys, settings]
   );
 
   const activePaperId = useRef<string | null>(null);
@@ -1029,16 +1075,28 @@ export function App() {
     if (!player || !toDownload?.ref) return;
     let done = false;
     const check = () => {
-      if (done || !latestDownload.current || !player.getSnapshot().isPlaying) return;
+      if (done || !latestDownload.current || !player.getSnapshot().isPlaying || !navigator.onLine) return;
       const { currentMs, totalMs } = player.getTimeline();
       if (totalMs - currentMs > DOWNLOAD_NEXT_MS) return;
       done = true;
       // When this fails, the recommendation after it becomes the next one.
-      importPaper(latestDownload.current).catch(() => {});
+      importPaper(latestDownload.current, { ahead: true }).catch(() => {});
     };
     check();
     return player.subscribe(check);
   }, [importPaper, player, toDownload?.ref]);
+
+  // A tunnel can make several downloads fail in a row, and the queue must not stop for that.
+  useEffect(() => {
+    if (!gaveUp) return;
+    const again = () => setAdding((list) => list.filter((p) => !p.failed || queueRef.current.includes(refEntry(p.ref))));
+    const timer = window.setTimeout(again, DOWNLOAD_AGAIN_MS);
+    window.addEventListener('online', again);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('online', again);
+    };
+  }, [gaveUp]);
 
   // The last paper ended before the next one was ready.
   useEffect(() => {
@@ -1061,6 +1119,7 @@ export function App() {
     if (!player || !nextPaper?.id || !canRecordNext) return;
     let done = false;
     let cancelled = false;
+    let timer = 0;
     const prepare = async (paper: PaperDocument) => {
       let ready = 0;
       for (let i = nextStart; i < paper.segments.length && ready < PREPARE_LENGTH_MS && !cancelled; i++) {
@@ -1072,13 +1131,21 @@ export function App() {
       const { currentMs, totalMs } = player.getTimeline();
       if (totalMs - currentMs > PREPARE_NEXT_MS) return;
       done = true;
-      // When this fails, the passages are fetched again once their turn comes.
-      prepare(latestNext.current).catch(() => {});
+      prepare(latestNext.current).catch((err) => {
+        // Passages that are missing when their turn comes are fetched then, which is heard as a pause.
+        if (!cancelled && err instanceof AudioUnavailableError && err.temporary) {
+          timer = window.setTimeout(() => {
+            done = false;
+            check();
+          }, PREPARE_AGAIN_MS);
+        }
+      });
     };
     check();
     const unsubscribe = player.subscribe(check);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
       unsubscribe();
     };
   }, [canRecordNext, loadPassageAudio, nextPaper?.id, nextStart, player]);
@@ -1348,9 +1415,12 @@ export function App() {
     (item: QueueItem) => {
       changeQueue((q) => dequeue(q, item.key));
       const ref = refOf(item.key);
-      if (ref !== null) dismissNext(ref);
+      if (ref !== null) {
+        dismissNext(ref);
+        waiting.drop(ref);
+      }
     },
-    [changeQueue, dismissNext]
+    [changeQueue, dismissNext, waiting.drop]
   );
   const moveItem = useCallback(
     (key: string, to: number) => {
@@ -1358,12 +1428,13 @@ export function App() {
       const from = [...before.own, null, ...before.recommended].indexOf(key);
       const after = rearrange(before, from, to);
       const picked = recommended.filter((item) => after.own.includes(item.key));
+      const inLibraryAs = (item?: QueueItem) => (item?.isHeld ? undefined : item?.paper?.id);
       // Rows are counted without deleted papers, so the queue is saved without them too.
-      changeQueue(() => after.own.map((entry) => picked.find((item) => item.key === entry)?.paper?.id ?? entry));
+      changeQueue(() => after.own.map((entry) => inLibraryAs(picked.find((item) => item.key === entry)) ?? entry));
       if (after.recommended.join() !== before.recommended.join() && !picked.length) {
         arrangeNext(after.recommended.flatMap((entry) => refOf(entry) ?? []));
       }
-      for (const { paper, pick } of picked) if (!paper && pick) void importRequested(pick);
+      for (const { paper, pick, isHeld } of picked) if (pick && (!paper || isHeld)) void importRequested(pick);
     },
     [arrangeNext, changeQueue, importRequested, own, recommended]
   );
@@ -1420,6 +1491,7 @@ export function App() {
   const handleSignOut = useCallback(() => {
     setSettingsOpen(false);
     setActivePaper(null);
+    waiting.clear();
     forgetSuggestions();
     forgetUpNext();
     forgetFeed();
@@ -1429,7 +1501,7 @@ export function App() {
     forgetLeftInVideo();
     go({ screen: 'home' });
     void Promise.all([forgetHeldPictures(), forgetKeptNotes(), forgetPaperTexts()]).then(signOutUser);
-  }, []);
+  }, [waiting.clear]);
 
   const importArxiv = useCallback(
     (input: string, projectId: string | null = null) => {
