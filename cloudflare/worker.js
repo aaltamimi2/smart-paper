@@ -882,6 +882,10 @@ export function createWorkerHandler(options = {}) {
             if (request.method === 'DELETE') return json(await store.deleteNote(user.uid, paperId, segs[4]));
           }
 
+          if (segs.length === 4 && segs[3] === 'progress' && request.method === 'GET') {
+            return json({ position: await store.getPosition(user.uid, paperId) });
+          }
+
           if (segs.length === 4 && segs[3] === 'progress' && request.method === 'PATCH') {
             const body = await readJsonBody(request);
             const updated = await store.updatePaperProgress(

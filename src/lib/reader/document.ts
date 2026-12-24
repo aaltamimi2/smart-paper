@@ -1,4 +1,4 @@
-import type { PaperDocument, PaperSegment, UnreadText } from '../../types/paper';
+import type { PagePlace, PaperDocument, PaperSegment, UnreadText } from '../../types/paper';
 
 /** A segment and its place in the script */
 export interface PlacedSegment {
@@ -61,6 +61,22 @@ export function buildReaderBlocks(paper: PaperDocument): ReaderBlock[] {
   });
   addUnread(Infinity);
   return blocks;
+}
+
+/** The passage at a place on the page: what is read aloud there, or else what comes after it. */
+export function passageAt(paper: PaperDocument, page: PagePlace): number | null {
+  const blocks = buildReaderBlocks(paper);
+  let at = blocks.findIndex((b) => b.key === page.block);
+  if (at === -1) return null;
+  // Between two blocks, the lower one is at the top of the view
+  if (page.offset >= 1 && at < blocks.length - 1) at += 1;
+  const block = blocks[at];
+  if (block.kind === 'unread') return Math.min(paper.segments.length - 1, block.block.afterSegmentIndex + 1);
+  if (block.kind !== 'paragraph') return block.placed.index;
+  const lengths = block.segments.map((s) => s.segment.displayText.length);
+  let left = Math.max(0, blocks[at].key === page.block ? page.offset : 0) * lengths.reduce((a, b) => a + b, 0);
+  const within = lengths.findIndex((length) => (left -= length) < 0);
+  return block.segments[Math.max(0, within)].index;
 }
 
 /** Uses the section number when the script doesn't give a level: "3.2.1 ..." is level 3. */

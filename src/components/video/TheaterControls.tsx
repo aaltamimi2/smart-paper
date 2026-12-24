@@ -24,24 +24,23 @@ interface TheaterControlsProps {
 /** The controls of a phone in full screen: along the lower edge, as in a video app. */
 export function TheaterControls({ player, paper, away, onReturn, extras = [] }: TheaterControlsProps) {
   const { segmentIndex, isPlaying, isBuffering, notice, leftAt } = usePlaybackPosition(player);
+  const isStart = leftAt?.segmentIndex === 0 && leftAt.word === 0;
   const live = extras.find((extra) => extra?.live)?.live;
   return (
     <>
-      {notice ? (
+      {notice && (
         <p className="vd-notice" role="status">
           {notice}
           <button type="button" onClick={player.dismissNotice} aria-label="Dismiss message">
             <X size={16} />
           </button>
         </p>
-      ) : (
-        leftAt &&
-        !away && (
-          <button type="button" className="vd-back" onClick={player.goBack}>
-            <Undo2 size={15} />
-            Back to where I was
-          </button>
-        )
+      )}
+      {leftAt && !away && (
+        <button type="button" className="vd-back" onClick={player.goBack}>
+          <Undo2 size={15} />
+          {leftAt.elsewhere ? 'My spot on another device' : isStart ? 'Start from the beginning' : 'Back to where I was'}
+        </button>
       )}
       <div className="vd-controls" role="group" aria-label="Playback">
         <button type="button" className="vd-control" onClick={() => player.skipBy(-SKIP_MS)} aria-label="Back 15 seconds">

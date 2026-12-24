@@ -747,6 +747,9 @@
 .vd-notice {
   top: calc(var(--vd-head) + 8px);
 }
+.vd-notice + .vd-back:not(.is-away) {
+  top: calc(var(--vd-head) + 56px);
+}
 .vd-back.is-away {
   top: auto;
   bottom: calc(var(--vd-edge) + var(--vd-bottom) + 8px);

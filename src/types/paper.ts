@@ -102,6 +102,14 @@ export interface PagePlace {
   offset: number;
 }
 
+/** A distant place in a paper that the reader can still go to */
+export interface LeftPlace {
+  segmentIndex: number;
+  word: number;
+  /** It was reached on another device, which this one didn't know when it read on */
+  elsewhere?: true;
+}
+
 /** Where a reader is in a paper */
 export interface ReadingPosition {
   segmentIndex: number;
@@ -110,6 +118,8 @@ export interface ReadingPosition {
   /** When the reader was there, as a time stamp of their device */
   at: number;
   page?: PagePlace;
+  /** Where the reader was before a jump, until they go back or stay */
+  leftAt?: LeftPlace;
 }
 
 export type Shelf = 'want' | 'reading' | 'read' | 'dropped';

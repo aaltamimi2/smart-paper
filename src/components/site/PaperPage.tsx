@@ -24,6 +24,8 @@ import { PaperTrack } from './PaperTrack';
 interface PaperPageProps {
   paper: PaperDocument | null;
   ready: boolean;
+  /** It is about to open for reading */
+  isOpening?: boolean;
   userId: string | null;
   /** The pictures of this paper if it is the one that is open for reading */
   pictures: PaperPictures | null;
@@ -41,7 +43,7 @@ function sourceLine(paper: PaperDocument): string {
 
 const back = () => goBack({ screen: 'home' });
 
-export function PaperPage({ paper, ready, ...rest }: PaperPageProps) {
+export function PaperPage({ paper, ready, isOpening, ...rest }: PaperPageProps) {
   if (paper) return <PaperOverview key={paper.id} paper={paper} {...rest} />;
   return (
     <main className="page">
@@ -59,7 +61,9 @@ export function PaperPage({ paper, ready, ...rest }: PaperPageProps) {
           </button>
         </div>
       ) : (
-        <div className="card featured skeleton" aria-label="Loading the paper" />
+        <div className="card featured skeleton" role="status">
+          {isOpening ? 'Going to where you stopped…' : 'Opening the paper…'}
+        </div>
       )}
     </main>
   );
