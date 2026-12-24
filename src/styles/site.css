@@ -150,7 +150,7 @@
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 16px;
-  padding: 12px 32px;
+  padding: 12px var(--gutter);
   background: var(--bg-glass);
   backdrop-filter: blur(18px) saturate(1.4);
   -webkit-backdrop-filter: blur(18px) saturate(1.4);
@@ -189,9 +189,7 @@
 /* Pages */
 .page {
   width: 100%;
-  max-width: 1160px;
-  margin: 0 auto;
-  padding: 24px 32px 140px;
+  padding: 24px var(--gutter) 140px;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -236,7 +234,7 @@
 .search-row {
   display: flex;
   gap: 10px;
-  flex: 0 1 480px;
+  flex: 0 1 clamp(480px, 34vw, 720px);
 }
 
 .search-field {
@@ -303,13 +301,16 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  width: 100%;
-  max-width: 1096px;
+  width: calc(100% - 2 * var(--gutter));
   margin: 0 auto;
   padding: 8px 8px 8px 20px;
   border-radius: var(--radius-lg);
   background: var(--accent-soft);
   line-height: 1.4;
+}
+
+.page .notice {
+  width: 100%;
 }
 
 .notice > span {
@@ -481,7 +482,7 @@
 .featured {
   display: grid;
   grid-template-columns: 1.1fr 1fr;
-  min-height: 380px;
+  min-height: clamp(380px, 27vw, 560px);
   overflow: hidden;
 }
 
@@ -520,7 +521,7 @@
 
 .featured h2 {
   margin: 0;
-  font-size: 1.9rem;
+  font-size: clamp(1.9rem, 2.2vw, 2.8rem);
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -0.018em;
@@ -769,7 +770,7 @@
 }
 
 .paper-hero > .cover {
-  height: 420px;
+  height: clamp(420px, 30vw, 620px);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
 }
@@ -791,7 +792,7 @@
 
 .paper-hero h1 {
   margin: 0;
-  font-size: 2.5rem;
+  font-size: clamp(2.5rem, 2.8vw, 3.6rem);
   font-weight: 700;
   line-height: 1.1;
   letter-spacing: -0.02em;
@@ -851,10 +852,16 @@
   gap: 14px;
   overflow-x: auto;
   scroll-snap-type: x proximity;
-  margin: 0 -32px;
-  padding: 4px 32px 24px;
-  scroll-padding: 32px;
+  margin: 0 calc(-1 * var(--gutter));
+  padding: 4px var(--gutter) 24px;
+  scroll-padding: var(--gutter);
   scrollbar-width: none;
+}
+
+/* Beside the contents, the strip ends before the next column */
+.paper-main .strip {
+  margin-right: -16px;
+  padding-right: 16px;
 }
 
 .strip-card {
@@ -1150,6 +1157,9 @@
 }
 
 .shelf-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr));
+  column-gap: 48px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2230,8 +2240,8 @@
 }
 
 .rail-card {
-  flex: none;
-  width: 380px;
+  flex: 1 0 380px;
+  max-width: 520px;
   display: grid;
   grid-template-columns: 92px minmax(0, 1fr) auto;
   align-items: center;
@@ -2291,7 +2301,7 @@
 
 .home-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-columns: minmax(0, 1fr) clamp(320px, 22vw, 420px);
   align-items: start;
   gap: 32px;
 }
@@ -2502,6 +2512,57 @@
   gap: 10px;
 }
 
+/* With room to spare, articles sit side by side. In a narrow column the figure goes on top. */
+@media (min-width: 761px) {
+  .articles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 430px), 1fr));
+  }
+
+  .articles > li {
+    display: grid;
+    container-type: inline-size;
+  }
+
+  @container (max-width: 560px) {
+    .article,
+    .article.has-figure {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .article-text {
+      flex: 1;
+    }
+
+    .article-figure {
+      order: -1;
+      align-self: stretch;
+      height: 200px;
+    }
+
+    .article:not(.has-figure) .clamped > span {
+      -webkit-line-clamp: 8;
+    }
+  }
+}
+
+/* The whole abstract fits beside the contents, in columns that stay easy to read */
+@media (min-width: 1500px) {
+  .abstract,
+  .abstract.clamped {
+    display: block;
+    max-width: none;
+    columns: 2 26em;
+    column-gap: 40px;
+    overflow: visible;
+  }
+
+  .abstract + .text-btn {
+    display: none;
+  }
+}
+
 @media (max-width: 1000px) {
   .home-columns {
     grid-template-columns: minmax(0, 1fr);
@@ -2515,6 +2576,7 @@
 
 @media (max-width: 760px) {
   .rail-card {
+    flex: none;
     width: min(330px, 86vw);
   }
 
