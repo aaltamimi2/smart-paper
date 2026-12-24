@@ -115,6 +115,8 @@ export interface PaperDocument extends PaperReading {
   pronunciationGlossary: PronunciationEntry[];
   segments: PaperSegment[];
   unread?: UnreadText[];
+  /** When the library saved this text, which tells whether a kept copy is current */
+  textRev?: number;
   estimatedDurationMs: number;
   progressSegmentIndex: number;
   createdAt: number;
