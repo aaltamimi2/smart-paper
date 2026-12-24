@@ -492,6 +492,9 @@
 .shows-figure .vd-scroll {
   /* Not quite 0, which iPhones hand down to every word of the paper: some 300 ms of styling at each change */
   opacity: 0.001;
+}
+/* Not the text, where the voice's place is measured */
+.shows-figure::before {
   transform: scale(0.94);
 }
 
