@@ -23,7 +23,7 @@ export function Numbers({ scene, shown, layout }: { scene: NumbersScene; shown: 
         const isHere = shown.items.includes(i);
         const from = (Math.min(0, item.value) - low) / span;
         return (
-          <div key={i} className={`fs-value${isHere ? ' is-here' : ''}${shown.now === i ? ' is-now' : shown.now !== null ? ' is-back' : ''}`} aria-hidden={!isHere}>
+          <div key={i} className={`fs-value${isHere ? ' is-here' : ''}${shown.now === i ? ' is-now' : isHere && shown.now !== null ? ' is-back' : ''}`} aria-hidden={!isHere}>
             <Rolling text={item.text} isHere={isHere} />
             <p>{item.label}</p>
             {hasBars && (

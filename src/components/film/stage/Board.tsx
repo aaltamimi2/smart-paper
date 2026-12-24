@@ -43,7 +43,7 @@ export function Board({ scene, shown, layout, isDocked }: BoardProps) {
             const verdict = shown.verdicts[i];
             const isHere = shown.items.includes(i);
             return (
-              <li key={i} className={`${isHere ? 'is-here' : ''}${shown.now === i ? ' is-now' : shown.now !== null ? ' is-back' : ''}${verdict ? ` has-verdict is-${verdict}` : ''}`} aria-hidden={!isHere}>
+              <li key={i} className={`${isHere ? 'is-here' : ''}${shown.now === i ? ' is-now' : isHere && shown.now !== null ? ' is-back' : ''}${verdict ? ` has-verdict is-${verdict}` : ''}`} aria-hidden={!isHere}>
                 <div className="fs-card">
                   <span className="fs-number">{style === 'points' ? null : i + 1}</span>
                   <div>

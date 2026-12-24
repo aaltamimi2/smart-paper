@@ -69,6 +69,11 @@ export function Figure({ scene, shown, segment, picture, layout, isDocked, word,
   }, [shown.points, view.scale, view.x, view.y, room.w, room.h, em, ink]);
 
   const isDim = lit.length > 0 && !isDocked;
+  // A new figure is seen whole for a moment before the camera goes in, so its first spots wait
+  const [firstSpots] = useState(() => shown.points.length);
+  const [firstPanels] = useState(() => shown.panels.join());
+  const start = lookAt([0, 0, 1, 1], sheet, room, most);
+  const across = (v: { x: number; y: number; scale: number }) => `translate(${v.x.toFixed(2)}px, ${v.y.toFixed(2)}px) scale(${((v.scale * sheet.w) / laidOut).toFixed(5)})`;
   const cover: React.CSSProperties = { left: `${(pad / sheet.w) * 100}%`, top: `${(pad / sheet.h) * 100}%`, width: `${(size.w / sheet.w) * 100}%`, height: `${(size.h / sheet.h) * 100}%` };
   // In the sheet's own size, which the camera shrinks or enlarges
   const matWidth = ((close ? mat / close.scale : 0) * laidOut) / sheet.w;
@@ -80,7 +85,7 @@ export function Figure({ scene, shown, segment, picture, layout, isDocked, word,
           <div className="fs-drift">
             <div
               className={`fs-sheet${isDim ? ' is-dim' : ''}${picture ? '' : ' is-empty'}`}
-              style={{ width: laidOut, height: (laidOut * sheet.h) / sheet.w, transform: `translate(${view.x.toFixed(2)}px, ${view.y.toFixed(2)}px) scale(${((view.scale * sheet.w) / laidOut).toFixed(5)})` }}
+              style={{ width: laidOut, height: (laidOut * sheet.h) / sheet.w, transform: across(view), '--whole': across(start) } as React.CSSProperties}
             >
               {picture ? (
                 <>
@@ -103,7 +108,7 @@ export function Figure({ scene, shown, segment, picture, layout, isDocked, word,
             </div>
             {!isDocked &&
               spots.map(({ ring, label: text, box }, i) => (
-                <Spot key={`${shown.panels.join()}:${i}:${text}`} ring={ring} text={text} box={box} em={em} />
+                <Spot key={`${shown.panels.join()}:${i}:${text}`} ring={ring} text={text} box={box} em={em} isEarly={i < firstSpots && shown.panels.join() === firstPanels} />
               ))}
           </div>
         </div>
@@ -122,10 +127,10 @@ function Panel({ box, src, isLit }: { box: Box; src: string; isLit: boolean }) {
   );
 }
 
-function Spot({ ring, text, box, em }: { ring: Rect; text?: string; box?: Rect; em: number }) {
+function Spot({ ring, text, box, em, isEarly }: { ring: Rect; text?: string; box?: Rect; em: number; isEarly: boolean }) {
   const isRound = Math.max(ring.w, ring.h) < Math.min(ring.w, ring.h) * 2.2;
   return (
-    <>
+    <div className="fs-spot" style={isEarly ? ({ '--fs-wait': '1700ms' } as React.CSSProperties) : undefined}>
       <div className="fs-ring" style={{ ...boxStyle(ring), borderRadius: isRound ? '50%' : Math.min(ring.w, ring.h) / 2 }}>
         <i />
       </div>
@@ -135,7 +140,7 @@ function Spot({ ring, text, box, em }: { ring: Rect; text?: string; box?: Rect; 
           <span>{text}</span>
         </div>
       )}
-    </>
+    </div>
   );
 }
 

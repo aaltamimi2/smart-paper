@@ -89,10 +89,10 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  animation: fs-come 800ms 120ms var(--fs-land) backwards;
+  animation: fs-come 800ms 220ms var(--fs-land) backwards;
 }
 .fs-actor.is-leaving {
-  animation: fs-go 420ms ease-in forwards;
+  animation: fs-go 340ms ease-in forwards;
 }
 @keyframes fs-come {
   from {
@@ -399,6 +399,18 @@
   transform-origin: 0 0;
   transition: transform 1150ms var(--fs-move);
   will-change: transform;
+  animation: fs-go-in 1250ms 850ms var(--fs-move) backwards;
+}
+/* A new figure is seen whole before the camera goes in */
+@keyframes fs-go-in {
+  from {
+    transform: var(--whole);
+  }
+}
+@keyframes fs-bright {
+  from {
+    opacity: 1;
+  }
 }
 .fs-picture,
 .fs-panels,
@@ -410,6 +422,7 @@
   background: #0b100f;
   opacity: 0;
   transition: opacity 800ms ease;
+  animation: fs-appear 900ms 950ms ease backwards;
 }
 .is-dim .fs-shade {
   opacity: 0.84;
@@ -422,12 +435,14 @@
 }
 .fs-panel {
   overflow: hidden;
+  animation: fs-bright 800ms 950ms ease backwards;
 }
 /* White around a panel in focus, so that nothing touches the dark */
 .fs-mat {
   box-sizing: content-box;
   border-radius: 0.6em;
   background: #fff;
+  animation: fs-appear 700ms 950ms ease backwards;
 }
 :is(.fs-panel, .fs-mat).is-lit {
   opacity: 1;
@@ -445,7 +460,7 @@
   position: absolute;
   border: 0.2em solid var(--fs-gold);
   box-shadow: 0 0 0 0.1em rgba(10, 16, 15, 0.8), inset 0 0 0 0.1em rgba(10, 16, 15, 0.8), 0 0 1.4em rgba(255, 180, 40, 0.5);
-  animation: fs-ring 650ms 420ms var(--fs-land) backwards;
+  animation: fs-ring 650ms calc(420ms + var(--fs-wait, 0ms)) var(--fs-land) backwards;
 }
 .fs-ring i {
   position: absolute;
@@ -453,7 +468,7 @@
   border: 0.16em solid var(--fs-gold);
   border-radius: inherit;
   opacity: 0;
-  animation: fs-pulse 1100ms 900ms ease-out;
+  animation: fs-pulse 1100ms calc(900ms + var(--fs-wait, 0ms)) ease-out;
 }
 @keyframes fs-ring {
   from {
@@ -477,13 +492,13 @@
   background: var(--fs-gold);
   box-shadow: 0 0 0 0.09em rgba(10, 16, 15, 0.75);
   transform-origin: 0 50%;
-  animation: fs-appear 400ms 850ms ease backwards;
+  animation: fs-appear 400ms calc(850ms + var(--fs-wait, 0ms)) ease backwards;
 }
 .fs-label {
   position: absolute;
   display: grid;
   place-items: center;
-  animation: fs-rise 500ms 850ms var(--fs-land) backwards;
+  animation: fs-rise 500ms calc(850ms + var(--fs-wait, 0ms)) var(--fs-land) backwards;
 }
 .fs-label span {
   padding: 0.4em 0.8em;
@@ -502,7 +517,7 @@
   transition: transform 900ms var(--fs-move), opacity 450ms 300ms ease;
 }
 .fs-board.is-away {
-  transition: transform 900ms var(--fs-move), opacity 380ms ease;
+  transition: transform 900ms var(--fs-move), opacity 420ms 230ms ease;
 }
 .fs-board .fs-heading {
   margin-bottom: 0.85em;
@@ -1225,8 +1240,8 @@
   .fs .fs-actor.is-leaving {
     animation-name: fs-fade;
   }
-  .fs-ring i {
-    display: none;
+  .fs :is(.fs-sheet, .fs-shade, .fs-panel, .fs-mat, .fs-ring i) {
+    animation: none;
   }
   .fs :is(.fs-place, .fs-sheet, .fs-formula, .fs-marker, .fs-card, .fs-value, .fs-rolling i, .fs-bar i, .fs-side li) {
     transition-duration: 1ms !important;
