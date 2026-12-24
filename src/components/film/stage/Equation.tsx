@@ -49,6 +49,12 @@ export function Equation({ scene, shown, layout, isDocked }: EquationProps) {
     return () => resized.disconnect();
   }, [html, scene.parts, em]);
 
+  // KaTeX draws the parts, so the lit one is marked in what it drew
+  useLayoutEffect(() => {
+    const el = formula.current;
+    el?.querySelectorAll('.fs-p').forEach((part) => part.classList.toggle('is-lit', shown.part !== null && part.classList.contains(`fs-p${shown.part}`)));
+  }, [html, shown.part]);
+
   const headingHeight = (shape === 'low' ? 2.6 : 5) * em;
   const meaningHeight = (shape === 'low' ? 3.4 : 6.5) * em;
   const room: Rect = { x: main.x, y: main.y + headingHeight, w: main.w, h: main.h - headingHeight - meaningHeight };
@@ -70,7 +76,6 @@ export function Equation({ scene, shown, layout, isDocked }: EquationProps) {
       <section className={`fs-place fs-equation${isDocked ? ' is-docked' : ''}`} style={{ left: main.x, top: main.y, width: main.w, height: main.h }}>
         <h2 className="fs-heading">{scene.heading}</h2>
         <div ref={formula} className={`fs-formula${lit && !isDocked ? ' has-lit' : ''}`} style={{ transform: isDocked ? moveTo(home, inDock, home, true) : at, opacity: size ? 1 : 0 }}>
-          {shown.part !== null && <style>{`.fs-formula.has-lit .fs-p${shown.part}{color:var(--fs-ink)}`}</style>}
           {/* One pixel, stretched to the part that is lit */}
           <i className={`fs-marker${box ? ' is-on' : ''}`} style={marker && { transform: `translate(${marker.x - 0.35 * em}px, ${marker.y - 0.3 * em}px) scale(${(marker.w + 0.7 * em) / 100}, ${(marker.h + 0.6 * em) / 100})` }} />
           {html ? <div dangerouslySetInnerHTML={{ __html: html }} /> : <code>{scene.parts.map((p) => p.latex).join(' ')}</code>}

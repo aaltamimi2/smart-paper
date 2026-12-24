@@ -33,7 +33,7 @@ export interface FilmStageProps {
 
 /**
  * Draws a film at one word of it. It fills its parent and has no controls; the parent keeps room for its own
- * with --film-head and --film-foot. All of it follows from the props, so any jump lands in the right picture.
+ * with --film-head, --film-foot and --film-side. All of it follows from the props, so any jump lands in the right picture.
  */
 export function FilmStage({ film, paper, pictures, beat, word, isPlaying, captions, onOpenSource }: FilmStageProps) {
   const [free, size] = useSize();

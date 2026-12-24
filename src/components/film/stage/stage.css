@@ -38,7 +38,7 @@
 /* What the parent's controls leave free, and the camera of a phone held sideways */
 .fs-free {
   position: absolute;
-  inset: var(--film-head, 0px) env(safe-area-inset-right, 0px) var(--film-foot, 0px) env(safe-area-inset-left, 0px);
+  inset: var(--film-head, 0px) var(--film-side, env(safe-area-inset-right, 0px)) var(--film-foot, 0px) var(--film-side, env(safe-area-inset-left, 0px));
 }
 
 /* The dark, and the paper's mathematics drifting in it */
@@ -359,7 +359,7 @@
 }
 
 /* A figure, and the camera that moves over it. The window's edges are soft, so a close view has no frame. */
-.fs-place:has(> .fs-clip-x) {
+.fs-figure {
   transition: transform 1100ms var(--fs-move);
 }
 .fs-clip-x,
@@ -403,18 +403,12 @@
   transform-origin: 0 0;
   transition: transform 1150ms var(--fs-move);
   will-change: transform;
-  animation: fs-go-in 1250ms 850ms var(--fs-move) backwards;
 }
-/* A new figure is seen whole before the camera goes in */
-@keyframes fs-go-in {
-  from {
-    transform: var(--whole);
-  }
-}
-@keyframes fs-bright {
-  from {
-    opacity: 1;
-  }
+/* Nothing but a clock: when its animation ends, the camera goes in */
+.fs-wait {
+  position: absolute;
+  opacity: 0;
+  animation: fs-appear 900ms;
 }
 .fs-picture,
 .fs-panels,
@@ -426,7 +420,6 @@
   background: #0b100f;
   opacity: 0;
   transition: opacity 800ms ease;
-  animation: fs-appear 900ms 950ms ease backwards;
 }
 .is-dim .fs-shade {
   opacity: 0.84;
@@ -439,14 +432,12 @@
 }
 .fs-panel {
   overflow: hidden;
-  animation: fs-bright 800ms 950ms ease backwards;
 }
 /* White around a panel in focus, so that nothing touches the dark */
 .fs-mat {
   box-sizing: content-box;
   border-radius: 0.6em;
   background: #fff;
-  animation: fs-appear 700ms 950ms ease backwards;
 }
 :is(.fs-panel, .fs-mat).is-lit {
   opacity: 1;
@@ -521,7 +512,7 @@
   transition: transform 900ms var(--fs-move), opacity 450ms 300ms ease;
 }
 .fs-board.is-away {
-  transition: transform 900ms var(--fs-move), opacity 420ms 230ms ease;
+  transition: transform 900ms var(--fs-move), opacity 350ms 150ms ease;
 }
 .fs-board .fs-heading {
   margin-bottom: 0.85em;
@@ -886,6 +877,9 @@
 .fs-formula.has-lit {
   color: rgba(242, 246, 245, 0.42);
 }
+.fs-formula.has-lit .is-lit {
+  color: var(--fs-ink);
+}
 .fs-marker {
   position: absolute;
   top: 0;
@@ -1246,8 +1240,11 @@
   .fs .fs-actor.is-leaving {
     animation-name: fs-fade;
   }
-  .fs :is(.fs-sheet, .fs-shade, .fs-panel, .fs-mat, .fs-ring i) {
-    animation: none;
+  .fs-ring i {
+    display: none;
+  }
+  .fs-wait {
+    animation-duration: 1ms;
   }
   .fs :is(.fs-place, .fs-sheet, .fs-formula, .fs-marker, .fs-card, .fs-value, .fs-rolling i, .fs-bar i, .fs-side li) {
     transition-duration: 1ms !important;
