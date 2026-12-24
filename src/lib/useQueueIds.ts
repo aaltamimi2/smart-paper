@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { saveQueue, subscribeQueue } from './paperStore';
-import { savedQueue, type Queue } from './queue';
+import { refOf, savedQueue, type Queue } from './queue';
 
 type Change = (queue: Queue) => Queue;
 
@@ -33,7 +33,13 @@ export function useQueueIds(ownerId: string | null, onSaveFailed: () => void): [
       const saved = savedQueue(next);
       const unsaved = !same(saved, savedQueue(current.current));
       show(next);
-      if (unsaved) saveQueue(ownerId, saved).catch(() => failed.current());
+      if (unsaved) {
+        // Without a signal it is kept and sent later
+        saveQueue(ownerId, saved).then(
+          (isSaved) => !isSaved && navigator.onLine && failed.current(),
+          () => failed.current()
+        );
+      }
     },
     [ownerId, show]
   );
@@ -48,7 +54,7 @@ export function useQueueIds(ownerId: string | null, onSaveFailed: () => void): [
       ownerId,
       (saved) => {
         // Papers still being downloaded are missing from what is saved, so they aren't taken out here.
-        if (!same(saved, savedQueue(current.current))) show(saved);
+        if (!same(saved, savedQueue(current.current))) show([...saved, ...current.current.filter((entry) => refOf(entry) !== null)]);
         arrived();
       },
       arrived

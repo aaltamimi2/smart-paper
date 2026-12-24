@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Loader2, Plus, X } from 'lucide-react';
+import { Loader2, Plus, Search, X } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
 import { addTopics, MAX_TOPICS, mergeTopics, rankForYou, type FeedArticle } from '../../lib/feed/articles';
 import { useFeed } from '../../lib/feed/useFeed';
@@ -127,23 +127,112 @@ function Following({ library, followed, onAdd }: { library: PaperDocument[]; fol
           </button>
         </div>
       )}
-      {isLoading && shown.length > 0 && (
+      <TopicArticles
+        key={chosen ?? ''}
+        articles={shown}
+        isLoading={isLoading}
+        isSearching={isSearching}
+        hasFailed={hasFailed}
+        onRetry={retry}
+        onAdd={onAdd}
+      />
+    </>
+  );
+}
+
+interface TopicArticlesProps {
+  articles: FeedArticle[];
+  isLoading: boolean;
+  isSearching: boolean;
+  hasFailed: boolean;
+  onRetry: () => void;
+  onAdd: () => void;
+}
+
+/** The articles on a topic, and how far the search for them is */
+function TopicArticles({ articles, isLoading, isSearching, hasFailed, onRetry, onAdd }: TopicArticlesProps) {
+  const isEmpty = articles.length === 0;
+  return (
+    <>
+      {isLoading && !isEmpty && (
         <p className="quiet feed-status" role="status">
           <Loader2 size={18} className="spin" /> Looking for more…
         </p>
       )}
-      {isLoading && shown.length === 0 && <Waiting />}
-      {hasFailed && <LoadFailed onRetry={retry} />}
-      {!isLoading && !hasFailed && isSearching && shown.length === 0 && (
+      {isLoading && isEmpty && <Waiting />}
+      {hasFailed && <LoadFailed onRetry={onRetry} />}
+      {!isLoading && !hasFailed && isSearching && isEmpty && (
         <p className="quiet feed-status" role="status">
           <Loader2 size={18} className="spin" /> Nothing so far. The slower archives are still answering.
         </p>
       )}
-      {!isLoading && !hasFailed && !isSearching && shown.length === 0 && (
+      {!isLoading && !hasFailed && !isSearching && isEmpty && (
         <p className="empty-line quiet">Nothing new here in the last three months. Fewer or broader words find more.</p>
       )}
-      {shown.length > 0 && <ArticleList key={chosen ?? ''} articles={shown} onAdd={onAdd} />}
+      {!isEmpty && <ArticleList articles={articles} onAdd={onAdd} />}
     </>
+  );
+}
+
+interface TopicSearchProps {
+  /** What is in the search field */
+  words: string;
+  /** The words that new articles are being looked for with */
+  asked: string | null;
+  onAsk: () => void;
+  ownerId: string;
+  onAdd: () => void;
+}
+
+/** What to do with a search that the library can't answer: look for new articles, or follow the topic. */
+export function TopicSearch({ words, asked, onAsk, ownerId, onAdd }: TopicSearchProps) {
+  const { topics, change } = useTopics(ownerId);
+  const [topic] = addTopics([], words) ?? [];
+  // A link or a DOI is no topic either
+  if (!topic) return /\w\/\w/.test(words) ? null : <p className="quiet topic-search">To add a paper, paste its arXiv link above.</p>;
+  const next = addTopics(topics, topic);
+  const isFollowed = next?.length === topics.length;
+  return (
+    <section className="feed topic-search" aria-label="New articles on this topic">
+      <div className="topic-offer">
+        {asked !== words && (
+          <button type="button" className="btn btn-primary" onClick={onAsk}>
+            <Search size={18} />
+            Find new articles on “{topic}”
+          </button>
+        )}
+        {asked === words && <h2>New articles on “{topic}”</h2>}
+        {isFollowed ? (
+          <p className="quiet">You follow this topic. New articles on it are under Following.</p>
+        ) : (
+          next && (
+            <button type="button" className="btn" onClick={() => change(next)}>
+              <Plus size={18} />
+              Follow this topic
+            </button>
+          )
+        )}
+      </div>
+      {asked === words && <TopicFound key={topic} topic={topic} onAdd={onAdd} />}
+    </section>
+  );
+}
+
+function TopicFound({ topic, onAdd }: { topic: string; onAdd: () => void }) {
+  const { papers } = useReading();
+  const [library] = useState(papers);
+  const keys = useMemo(() => [`topic ${topic}`], [topic]);
+  const { found, loading, searching, failed, retry } = useFeed(keys);
+  const articles = useMemo(() => mergeTopics(found.map((f) => ({ topic, articles: f.articles })), library), [found, library, topic]);
+  return (
+    <TopicArticles
+      articles={articles}
+      isLoading={loading.length > 0}
+      isSearching={searching.length > 0}
+      hasFailed={failed.length > 0}
+      onRetry={retry}
+      onAdd={onAdd}
+    />
   );
 }
 

@@ -5,7 +5,7 @@ import { describeMicFailure, Microphone } from '../call/mic';
 import type { PaperPlayer } from '../playback/PaperPlayer';
 import { noteHere } from '../reader/notes';
 import type { NoteDraft, PaperNotebook } from '../useNotebook';
-import { keepNote, keptNotes, letGoOfNote, type KeptNote } from './keptNotes';
+import { keepNote, keptNotes, letGoOfNote, sendKeptNote, type KeptNote } from './keptNotes';
 import { SilenceWatch } from './silence';
 
 /**
@@ -63,13 +63,18 @@ export interface Annotations {
   /** Ends the recording. The words appear in the note a moment later. */
   stopSpeaking: () => void;
   cancelSpeaking: () => void;
+  /** The papers, other than the open one, with notes that could not be saved yet */
+  waitingIn: string[];
   /** Something that went wrong and has no note to stand on */
   notice: string;
   dismissNotice: () => void;
 }
 
 interface Options {
+  /** The paper on the screen */
   paper: PaperDocument | null;
+  /** The reader's library, or null where nothing can be saved */
+  library: PaperDocument[] | null;
   notebook: PaperNotebook;
   player: PaperPlayer | null;
   /** The reader's keys for turning speech into text */
@@ -77,18 +82,29 @@ interface Options {
 }
 
 const NOT_SAVED = 'Not saved yet. It is kept on this device.';
+const NO_PAPERS: string[] = [];
+
+/** What was said in a voice note, after what was typed before it. Empty when no words were heard. */
+async function wordsOf({ draft, sound = [] }: Pick<KeptNote, 'draft' | 'sound'>, paper: PaperDocument, keys: Record<string, string>): Promise<string> {
+  const terms = keytermsOf(paper);
+  const said = (await Promise.all(sound.map((wav) => transcribe(wav, terms, keys)))).join(' ').trim();
+  return said && [draft.note, said].filter(Boolean).join(' ');
+}
+
 /** Longer recordings are ended, so that a forgotten microphone doesn't stay on */
 const MAX_RECORDING_MS = 10 * 60_000;
 
 /** The reader's notes on the open paper, with those being typed or spoken. */
-export function useAnnotations({ paper, notebook, player, voiceKeys }: Options): Annotations {
+export function useAnnotations({ paper, library, notebook, player, voiceKeys }: Options): Annotations {
   const paperId = paper?.id ?? '';
   const [open, setOpen] = useState<{ paperId: string; notes: OpenNote[] }>({ paperId, notes: [] });
   const [recording, setRecording] = useState<Recording | null>(null);
   const [notice, setNotice] = useState('');
-  const latest = useRef({ paper, notebook, player, voiceKeys, open: [] as OpenNote[] });
+  const latest = useRef({ paper, library, notebook, player, voiceKeys, open: [] as OpenNote[] });
   const openHere = open.paperId === paperId ? open.notes : [];
-  latest.current = { paper, notebook, player, voiceKeys, open: openHere };
+  latest.current = { paper, library, notebook, player, voiceKeys, open: openHere };
+  /** The notes on their way to the library, or being turned into text */
+  const underWay = useRef(new Set<string>());
 
   const change = useCallback((id: string, next: OpenNote | null, ofPaper: string) => {
     setOpen((now) => {
@@ -101,6 +117,7 @@ export function useAnnotations({ paper, notebook, player, voiceKeys }: Options):
   /** Saves a note, or leaves it on the page and on the device when that fails. */
   const store = useCallback(
     async (note: OpenNote, ofPaper: string) => {
+      underWay.current.add(note.id);
       await keepNote({ id: note.id, paperId: ofPaper, draft: note.draft });
       const saving = latest.current.notebook.save({ ...note.draft, id: note.id });
       // The notebook shows it from here on
@@ -110,6 +127,8 @@ export function useAnnotations({ paper, notebook, player, voiceKeys }: Options):
         await letGoOfNote(note.id);
       } catch {
         change(note.id, { ...note, state: 'unsaved', problem: NOT_SAVED }, ofPaper);
+      } finally {
+        underWay.current.delete(note.id);
       }
     },
     [change]
@@ -121,12 +140,10 @@ export function useAnnotations({ paper, notebook, player, voiceKeys }: Options):
       const { paper: heardIn, voiceKeys: keys } = latest.current;
       if (!note.sound?.length || heardIn?.id !== ofPaper) return;
       change(note.id, { ...note, state: 'hearing', problem: undefined }, ofPaper);
+      underWay.current.add(note.id);
       try {
-        const terms = keytermsOf(heardIn);
-        const texts = await Promise.all(note.sound.map((wav) => transcribe(wav, terms, keys)));
-        const said = texts.join(' ').trim();
-        const text = [note.draft.note, said].filter(Boolean).join(' ');
-        if (!said) {
+        const text = await wordsOf(note, heardIn, keys);
+        if (!text) {
           change(note.id, { ...note, state: 'unsaved', problem: 'No words were heard.' }, ofPaper);
           return;
         }
@@ -134,6 +151,8 @@ export function useAnnotations({ paper, notebook, player, voiceKeys }: Options):
       } catch (err) {
         const why = err instanceof Error && navigator.onLine ? err.message : 'There is no connection.';
         change(note.id, { ...note, state: 'unsaved', problem: `${why} Your recording is kept on this device.` }, ofPaper);
+      } finally {
+        underWay.current.delete(note.id);
       }
     },
     [change, store]
@@ -145,8 +164,9 @@ export function useAnnotations({ paper, notebook, player, voiceKeys }: Options):
     if (!enabled || status !== 'ready' || !paperId) return;
     let active = true;
     const send = async () => {
-      const kept = await keptNotes(paperId);
-      for (const { id, draft, sound } of kept) {
+      const kept = await keptNotes();
+      for (const { id, paperId: of, draft, sound } of kept) {
+        if (of !== paperId) continue;
         const now = latest.current.open.find((n) => n.id === id);
         if (!active || (now && now.state !== 'unsaved')) continue;
         const note: OpenNote = { id, draft, sound, state: 'unsaved', at: now?.at ?? Date.now() };
@@ -160,6 +180,40 @@ export function useAnnotations({ paper, notebook, player, voiceKeys }: Options):
       window.removeEventListener('online', send);
     };
   }, [enabled, hear, paperId, status, store]);
+
+  // Those on other papers go too, whichever page is open
+  const [waitingIn, setWaitingIn] = useState(NO_PAPERS);
+  const canSave = Boolean(library?.length);
+  useEffect(() => {
+    if (!canSave) return;
+    let active = true;
+    const send = async () => {
+      const waiting = new Set<string>();
+      for (const note of await keptNotes()) {
+        const about = latest.current.library?.find((p) => p.id === note.paperId);
+        const isElsewhere = () => active && latest.current.paper?.id !== note.paperId;
+        if (!about || !isElsewhere() || underWay.current.has(note.id)) continue;
+        underWay.current.add(note.id);
+        try {
+          const text = note.sound ? await wordsOf(note, about, latest.current.voiceKeys) : note.draft.note;
+          if (!isElsewhere()) continue;
+          if (note.sound && !text) waiting.add(note.paperId);
+          else await sendKeptNote(note, { ...note.draft, note: text });
+        } catch {
+          waiting.add(note.paperId);
+        } finally {
+          underWay.current.delete(note.id);
+        }
+      }
+      if (active) setWaitingIn(waiting.size ? [...waiting] : NO_PAPERS);
+    };
+    void send();
+    window.addEventListener('online', send);
+    return () => {
+      active = false;
+      window.removeEventListener('online', send);
+    };
+  }, [canSave, paperId]);
 
   const write = useCallback(
     (draft: NoteDraft) => {
@@ -248,10 +302,20 @@ export function useAnnotations({ paper, notebook, player, voiceKeys }: Options):
         },
       };
 
+      // A phone may end the page as soon as the reader looks at another app
+      const keepSoFar = () => {
+        const last = microphone.soFar();
+        const all = last ? [...sound, last] : [...sound];
+        if (all.length) void keepNote({ id, paperId: here.id, draft: note.draft, sound: all });
+      };
+      const handleVisibility = () => document.hidden && keepSoFar();
+
       const end = (keep: boolean) => {
         if (mic.current?.end !== end) return;
         mic.current = null;
         window.clearTimeout(longest);
+        document.removeEventListener('visibilitychange', handleVisibility);
+        window.removeEventListener('pagehide', keepSoFar);
         // Hands over the last piece at once
         if (keep) microphone.stopTalking();
         microphone.stop();
@@ -262,12 +326,16 @@ export function useAnnotations({ paper, notebook, player, voiceKeys }: Options):
           void keepNote({ id, paperId: here.id, draft: note.draft, sound });
           void hear(spoken, here.id);
         } else {
+          void (note.draft.note ? keepNote({ id, paperId: here.id, draft: note.draft }) : letGoOfNote(id));
           // Words typed before go back to being typed
           change(id, note.draft.note ? { ...note, state: 'writing' } : null, here.id);
         }
       };
       const microphone = new Microphone({
-        onSpeech: (wav) => sound.push(wav),
+        onSpeech: (wav) => {
+          sound.push(wav);
+          keepSoFar();
+        },
         onLevel: (level) => {
           meter.level = level;
           listeners.forEach((fn) => fn());
@@ -280,6 +348,8 @@ export function useAnnotations({ paper, notebook, player, voiceKeys }: Options):
       microphone.handsFree = false;
       const longest = window.setTimeout(() => end(true), MAX_RECORDING_MS);
       mic.current = { end };
+      document.addEventListener('visibilitychange', handleVisibility);
+      window.addEventListener('pagehide', keepSoFar);
       // Otherwise the microphone would hear the paper
       voice.pause();
       change(id, note, here.id);
@@ -316,7 +386,7 @@ export function useAnnotations({ paper, notebook, player, voiceKeys }: Options):
   }, [open, paperId, saved]);
 
   return useMemo(
-    () => ({ enabled, notes, write, jot, finish, highlight, remove, retry, recording, speak, stopSpeaking, cancelSpeaking, notice, dismissNotice }),
-    [cancelSpeaking, dismissNotice, enabled, finish, highlight, jot, notes, notice, recording, remove, retry, speak, stopSpeaking, write]
+    () => ({ enabled, notes, write, jot, finish, highlight, remove, retry, recording, speak, stopSpeaking, cancelSpeaking, waitingIn, notice, dismissNotice }),
+    [cancelSpeaking, dismissNotice, enabled, finish, highlight, jot, notes, notice, recording, remove, retry, speak, stopSpeaking, waitingIn, write]
   );
 }

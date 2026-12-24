@@ -210,4 +210,59 @@ browserTests('Notes', () => {
       assert(top.block === now.block && Math.abs(top.part - now.part) < 0.07, `${JSON.stringify(top)} became ${JSON.stringify(now)}`);
     }
   });
+
+  browserTest('one that could not be saved is sent from any page', async (reader) => {
+    const paper = await reader.addPaper();
+    const screen = await (await reader.device({ desktop: true })).open(paper);
+    const { page } = screen;
+    reader.services.refuses = (req, pathname) => req.method === 'PUT' && pathname.includes('/notes/');
+    await screen.select(3, 10, 60);
+    await screen.button('Comment').click();
+    await page.keyboard.type('keep me');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.rd-note.is-unsaved');
+    await page.evaluate(() => (location.hash = '#/library'));
+    await page.getByText('not all saved yet').waitFor();
+    reader.services.refuses = () => false;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    const [note] = await waitForNotes(reader, paper, 1);
+    assert.equal(note.note, 'keep me');
+    await until(async () => (await page.getByText('not all saved yet').count()) === 0, 'the message goes');
+  });
+
+  browserTest('what was said is kept when the phone closes the app during the recording', async (reader) => {
+    reader.services.hears = SPOKEN;
+    const paper = await reader.addPaper();
+    const device = await reader.device();
+    const screen = await device.open(paper);
+    await screen.tapSentence(6);
+    await screen.button('Voice note here').click();
+    await screen.talk(1000);
+    await screen.wait(700);
+    await screen.hide(true);
+    await screen.wait(300);
+    assert.equal(await screen.page.locator('.rd-note.is-listening').count(), 1, 'the recording is over already');
+    await screen.close();
+    // Even when the app opens on another page
+    await device.visit('library');
+    const [note] = await waitForNotes(reader, paper, 1);
+    assert.equal(note.note, SPOKEN);
+  });
+
+  browserTest('a call saves the one that is being spoken first', async (reader) => {
+    reader.services.hears = SPOKEN;
+    const paper = await reader.addPaper();
+    const screen = await (await reader.device()).open(paper);
+    await screen.tapSentence(6);
+    await screen.button('Voice note here').click();
+    // Still talking when the call begins
+    await screen.talk(6000);
+    await screen.wait(900);
+    await screen.page.locator('.call-button:visible').first().click();
+    await until(async () => (await screen.page.locator('.rd-note.is-listening').count()) === 0, 'the note is finished at once', 1500);
+    const [note] = await waitForNotes(reader, paper, 1);
+    assert.equal(note.note, SPOKEN);
+    const open = await screen.page.evaluate(() => window.testMicrophones.filter((m) => m.getTracks()[0].readyState === 'live').length);
+    assert.equal(open, 1, 'only the call listens');
+  });
 });

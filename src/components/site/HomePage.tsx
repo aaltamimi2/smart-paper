@@ -6,7 +6,7 @@ import { searchPapers } from '../../lib/paperView';
 import { go } from '../../lib/route';
 import { shelfOf } from '../../lib/shelves';
 import { SAMPLE_PAPER } from '../../lib/samplePaper';
-import { HomeFeed } from './HomeFeed';
+import { HomeFeed, TopicSearch } from './HomeFeed';
 import { ErrorNote, PageHead } from './PageHead';
 import { FeaturedPaper, PaperGrid, RailCard } from './PaperCard';
 import { useQueue } from './queue';
@@ -38,17 +38,21 @@ const EYEBROWS: Record<Shelf, string> = {
 export function HomePage(props: HomePageProps) {
   const { papers, ready, user, compileProgress, isAdding, errorMessage, onDismissError, onImportArxiv, onAdd } = props;
   const [query, setQuery] = useState('');
+  /** The words that new articles are being looked for with */
+  const [asked, setAsked] = useState<string | null>(null);
   const found = searchPapers(papers, query);
+  const search = () => setAsked(query);
   const { papers: queued } = useQueue();
   const upNext = listenNext(papers, queued);
 
   return (
     <main className="page">
-      <PageHead title={user ? 'Home' : 'Listen'} query={query} onQuery={setQuery} {...props} />
+      <PageHead title={user ? 'Home' : 'Listen'} query={query} onQuery={setQuery} onSearch={search} {...props} />
       {errorMessage && <ErrorNote message={errorMessage} onDismiss={onDismissError} />}
       {isAdding && <AddingCard progress={compileProgress} />}
 
       {found && <PaperGrid papers={found} empty={`No papers in your library match “${query.trim()}”.`} />}
+      {found && user && <TopicSearch words={query} asked={asked} onAsk={search} ownerId={user.uid} onAdd={onAdd} />}
       {!found && !ready && <div className="card featured skeleton" aria-label="Loading your papers" />}
       {!found && ready && papers.length === 0 && <FirstSteps {...props} />}
 
