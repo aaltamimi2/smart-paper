@@ -107,6 +107,7 @@
   background: var(--accent);
 }
 .transport-speed {
+  width: 48px;
   font-size: 0.98rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;

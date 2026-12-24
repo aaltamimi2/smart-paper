@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { UsersRound } from 'lucide-react';
 import type { PaperNote } from '../../types/paper';
 import { plural } from '../../lib/paperView';
 import { LABS, type LabId } from '../../lib/readers/roster';
 import type { Labs } from '../../lib/readers/useLabs';
+import { useDismiss } from '../useDismiss';
 import './labs.css';
 
 /** The end of many messages, which the button beside them says as well */
@@ -20,20 +21,7 @@ interface LabsMenuProps {
 export function LabsMenu({ labs, notes, onOpenSettings }: LabsMenuProps) {
   const { on, chosen, setOn, choose, busy, problem, retry, start, isReady } = labs;
   const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !root.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('pointerdown', close);
-    document.addEventListener('keydown', close);
-    return () => {
-      document.removeEventListener('pointerdown', close);
-      document.removeEventListener('keydown', close);
-    };
-  }, [open]);
+  const root = useDismiss<HTMLDivElement>(open, () => setOpen(false));
 
   const isBusy = on && chosen.some((id) => busy[id]);
   const statusOf = (id: LabId) => {

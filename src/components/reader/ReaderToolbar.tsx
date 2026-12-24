@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { AArrowDown, AArrowUp, ChevronLeft, Ellipsis, Type } from 'lucide-react';
 import { ContentsIcon } from '../playbar/icons';
+import { useDismiss } from '../useDismiss';
 
 export type PaperView = 'read' | 'video';
 export type ReaderTheme = 'white' | 'sepia' | 'dark';
@@ -68,23 +69,10 @@ export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, 
   const [lookOpen, setLookOpen] = useState(false);
   const menuName = menuRows ? 'Video options' : 'Text size and page colour';
   const { min, max } = LOOKS[view];
-  const menu = useRef<HTMLDivElement | null>(null);
+  const menu = useDismiss<HTMLDivElement>(lookOpen, () => setLookOpen(false));
 
   // The menu can lead to the contents or the other view, and has done its work then
   useEffect(() => setLookOpen(false), [view, panelOpen]);
-
-  useEffect(() => {
-    if (!lookOpen) return;
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !menu.current?.contains(e.target as Node)) setLookOpen(false);
-    };
-    document.addEventListener('pointerdown', close);
-    document.addEventListener('keydown', close);
-    return () => {
-      document.removeEventListener('pointerdown', close);
-      document.removeEventListener('keydown', close);
-    };
-  }, [lookOpen]);
 
   return (
     <div className="rd-toolbar">
