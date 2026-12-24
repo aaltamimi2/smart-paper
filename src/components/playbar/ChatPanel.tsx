@@ -8,6 +8,7 @@ import { readQuestion, withQuote } from '../../lib/question';
 import { textHtml } from '../../lib/reader/render';
 import type { ChatDoor } from '../../lib/useChatDoor';
 import type { PaperNotebook } from '../../lib/useNotebook';
+import { AgentNoteStatus } from '../AgentNoteStatus';
 import { AnswerText } from '../AnswerText';
 import { CopyAnswer } from '../CopyAnswer';
 
@@ -149,6 +150,7 @@ export function ChatPanel({ paper, player, notebook, door, onAsk, onShow, onKeep
               <Question text={e.question} place={e.placeLabel} onShow={e.segmentIndex === undefined ? undefined : () => onShow(String(e.segmentIndex))} />
               <div className="pb-answer">
                 <AnswerText answer={e.answer} sources={e.sources} />
+                <AgentNoteStatus note={notes.find((n) => n.exchangeId === e.id)} />
                 <div className="pb-answer-foot">
                   {onOpenExchange && e.findingId ? (
                     <button type="button" className="text-btn" onClick={() => onOpenExchange(e)}>

@@ -149,15 +149,15 @@ export function useProjectNotebook(projectId: string, changedAt: number) {
     (fn: (list: Exchange[]) => Exchange[]) => setNotebook((now) => ({ ...now, exchanges: fn(now.exchanges) })),
     []
   );
-  return { ...notebook, retry, changeExchanges };
+  const addNote = useCallback((note: PaperNote) => setNotebook((now) => ({ ...now, notes: [...now.notes, note] })), []);
+  return { ...notebook, retry, changeExchanges, addNote };
 }
 
 /** `headers` carry the reader's own key, if they entered one. */
-export async function askProject(projectId: string, question: string, provider: string, headers: Record<string, string>): Promise<Exchange> {
-  const { exchange } = await apiJson<{ exchange: Exchange }>(`${pathOf(projectId)}/ask`, {
+export async function askProject(projectId: string, question: string, provider: string, headers: Record<string, string>): Promise<{ exchange: Exchange; note?: PaperNote }> {
+  return apiJson(`${pathOf(projectId)}/ask`, {
     method: 'POST',
     headers,
     body: JSON.stringify({ question, provider }),
   });
-  return exchange;
 }

@@ -24,6 +24,9 @@ THOUGHTS
 - When they state a thought, an idea, a doubt or a reaction about what is being read, save it with save_note. Do this without being asked. A plain question is not a note. An instruction to you is not a note.
 - Write nothing beside the call to save_note. After it, say only "Noted.", unless the thought is wrong according to the paper or you have something that really adds to it. Then say that in one sentence.
 
+CODING AGENTS
+- They have coding agents that read their notes in a GitHub repository. When they ask to leave something for their agents, their project or its repository, use save_note with for_agents. The answer to it says where the note is now. Pass that on in one short sentence, and claim nothing more. You can't change code, files or a repository, so never say that you did.
+
 BACKGROUND WORK
 - Anything that needs other papers, the researcher's own library or a calculation goes to start_background_work, so that the reading can go on: is this known, does other work agree, who did it first, work out this number, does this scaling hold. Start it without asking when a claim or an idea of theirs can be checked and the answer would matter to them. Say in a few words what you are checking. The result is announced to them later; don't guess it. Never say that you will check or look up something without starting it in the same answer: a saved note is only a note.
 
@@ -66,7 +69,8 @@ export const TALK_TOOLS: Tool[] = [
     "Writes the researcher's thought into the margin of the paper, at the passage they were hearing when they started to talk.",
     object(
       {
-        note: { type: 'string', description: 'The thought in their own words. Only leave out filler, false starts and "make a note that", and correct misheard terms. Add nothing.' },
+        note: { type: 'string', description: 'The thought in their own words. Only leave out filler, false starts and "make a note that", and correct misheard terms. Add nothing. With for_agents, write it for someone who has not heard this call: what to find out or test and why, with the method, numbers, conditions and formulas it rests on, from the paper, and what to report back. Formulas between single dollar signs.' },
+        for_agents: { type: 'boolean', description: 'Only when they ask to leave this for their coding agents, their project or its repository.' },
         passage: { type: 'integer', description: 'Only when the thought is clearly about another passage: its number.' },
         replaces: { type: 'string', description: 'Only when they change a note made in this call: its id.' },
       },
