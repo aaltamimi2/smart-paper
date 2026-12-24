@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { saveQueue, subscribeQueue } from './paperStore';
-import type { Queue } from './queue';
+import { savedQueue, type Queue } from './queue';
 
 type Change = (queue: Queue) => Queue;
+
+const same = (a: Queue, b: Queue) => a.length === b.length && a.every((entry, i) => entry === b[i]);
 
 /** The reader's queue, the same on every device. Changes show at once and are saved behind the scenes. */
 export function useQueueIds(ownerId: string | null, onSaveFailed: () => void): [Queue, (change: Change) => void] {
@@ -28,8 +30,10 @@ export function useQueueIds(ownerId: string | null, onSaveFailed: () => void): [
       }
       const next = fn(current.current);
       if (next === current.current) return;
+      const saved = savedQueue(next);
+      const unsaved = !same(saved, savedQueue(current.current));
       show(next);
-      saveQueue(ownerId, next).catch(() => failed.current());
+      if (unsaved) saveQueue(ownerId, saved).catch(() => failed.current());
     },
     [ownerId, show]
   );
@@ -43,7 +47,8 @@ export function useQueueIds(ownerId: string | null, onSaveFailed: () => void): [
     const unsubscribe = subscribeQueue(
       ownerId,
       (saved) => {
-        show(saved);
+        // Papers still being downloaded are missing from what is saved, so they aren't taken out here.
+        if (!same(saved, savedQueue(current.current))) show(saved);
         arrived();
       },
       arrived
