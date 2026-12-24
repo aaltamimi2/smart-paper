@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import type { PaperDocument } from '../../types/paper';
 import { formatTimeMs } from '../../lib/mathSpeech';
+import { formatListenTime } from '../../lib/paperView';
 import { SKIP_MS } from '../../lib/playback/mediaSession';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { usePlaybackPosition } from '../../lib/playback/usePaperPlayer';
@@ -8,8 +9,17 @@ import { usePlaybackPosition } from '../../lib/playback/usePaperPlayer';
 /** A press this near to a figure's mark, in pixels, goes to the figure */
 const MARK_REACH = 7;
 
+interface TimelineProps {
+  player: PaperPlayer;
+  paper: PaperDocument;
+  section: string;
+  /** With the speed, the end says how long listening takes, instead of the length that is left */
+  rate?: number;
+  isBuffering?: boolean;
+}
+
 /** The paper from start to end, with its sections and figures marked. Drag or tap it to move. */
-export function Timeline({ player, paper, section }: { player: PaperPlayer; paper: PaperDocument; section: string }) {
+export function Timeline({ player, paper, section, rate, isBuffering }: TimelineProps) {
   const { segmentIndex, elapsedMs } = usePlaybackPosition(player);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [dragMs, setDragMs] = useState<number | null>(null);
@@ -27,6 +37,7 @@ export function Timeline({ player, paper, section }: { player: PaperPlayer; pape
     totalMs += player.durationOf(i);
   }
   const shownMs = dragMs ?? Math.min(totalMs, (starts[segmentIndex] ?? 0) + elapsedMs);
+  const leftMs = Math.max(0, totalMs - shownMs);
   const percent = (ms: number) => (totalMs > 0 ? (ms / totalMs) * 100 : 0);
 
   const pointedMs = dragMs ?? hoverMs;
@@ -102,7 +113,7 @@ export function Timeline({ player, paper, section }: { player: PaperPlayer; pape
           </div>
         )}
       </div>
-      <span className="time-readout">−{formatTimeMs(Math.max(0, totalMs - shownMs))}</span>
+      <span className="time-readout">{isBuffering ? 'Preparing…' : rate ? `${formatListenTime(leftMs / rate)} left` : `−${formatTimeMs(leftMs)}`}</span>
     </div>
   );
 }
