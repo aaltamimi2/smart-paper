@@ -10,6 +10,8 @@ import { registerSuggestionRoute } from '../server/suggestions.js';
 import { askAboutPaper, askAcrossProject } from './ask.js';
 import { parseCsvSet, verifyAccessRequest } from './auth.js';
 import { handleCall } from './call.js';
+import { readWithFish } from './fishVoice.js';
+import { applyPronunciationGlossary } from './glossary.js';
 import { afterRequest, describeFolders } from './notesSync.js';
 import { createCloudflareStore, StoreError, withoutText } from './store.js';
 
@@ -378,19 +380,6 @@ function alignmentToWordTimings(alignment) {
     wordTimings.length > 0 ? wordTimings[wordTimings.length - 1].endMs : 0
   );
   return { wordTimings, durationMs };
-}
-
-function applyPronunciationGlossary(text, glossary) {
-  let out = String(text || '');
-  if (!Array.isArray(glossary) || glossary.length === 0) return out;
-  for (const item of glossary) {
-    const term = String(item?.term || '').trim();
-    const spoken = String(item?.spoken || '').trim();
-    if (!term || !spoken || term.toLowerCase() === spoken.toLowerCase()) continue;
-    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    out = out.replace(new RegExp(`\\b${escaped}\\b`, 'g'), spoken);
-  }
-  return out;
 }
 
 /** An uploaded file, to be saved and never shown as a page of this site */
@@ -821,6 +810,13 @@ export function createWorkerHandler(options = {}) {
             durationMs: durationMs || Math.max(2000, Math.round((cleanText.split(/\s+/).length / 2.6) * 1000)),
             wordTimings,
           });
+        }
+
+        // Fish Audio through OpenRouter
+        if (pathname === '/api/tts/fish' && request.method === 'POST') {
+          const key = String(request.headers.get('x-openrouter-key') || env.OPENROUTER_API_KEY || '').trim();
+          const { status, body } = await readWithFish(key, await readJsonBody(request));
+          return json(body, status);
         }
 
         // Raise Hand Q&A

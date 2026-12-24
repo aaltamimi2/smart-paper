@@ -8,7 +8,7 @@ Watch any academic paper (PDF upload or arXiv link) like a YouTube-style lecture
 - **A home page of new articles** — For you lists the hottest new work from Nature, Science, ACS and other journals, arXiv, bioRxiv and ChemRxiv, moved up when it is close to your library. Following lists the latest on topics you tag yourself.
 - **Professor-style equation narration** — translates LaTeX formulas into natural spoken research language while highlighting each sub-expression in lockstep with the voice, plus a live Symbol X-Ray glossary.
 - **Synchronized figures & tables** — pulls figures into focus when referenced in prose, with animated callout spotlights.
-- **ElevenLabs narration with millisecond word sync** — progressive streaming synthesis (`with-timestamps`), custom pronunciation glossary, and built-in browser voice fallback when no key is set.
+- **Studio narration with word-by-word sync** — read by Fish Audio S3 Pro through an OpenRouter key, or by ElevenLabs. Each passage is made once, saved with the paper and replayed on every device. The browser's built-in voice takes over when there is no key or the service refuses, and always reads Word files unless ElevenLabs is chosen, because Fish may train on what it is sent.
 - **Read view** — the whole paper as one scrolling page, set like an arXiv paper. The sentence being read is highlighted and its current word is bold, in the text, the captions and the equations. Tap any sentence to play from there.
 - **Video view** — the whole paper glides past as it is read. The current sentence is in full ink with its word marked, the text around it stays on the page, and the figure being discussed sits beside it. In white, sepia or dark.
 - **Tables the AI can read** — the values of tables in PDFs, arXiv papers and Word files go to the AI as text, each after the heading of its column, in a paper's chat, project questions and calls. Every value is checked against the printed page first. A table that can't be read with certainty is left out, and the AI says so. Readers always see the table as the paper prints it.
@@ -25,7 +25,7 @@ Watch any academic paper (PDF upload or arXiv link) like a YouTube-style lecture
 
 ## Listening on a phone
 
-Recorded audio (ElevenLabs, or the sample paper's own recording) keeps playing with the screen locked and can be controlled from the lock screen and headphones. The device's built-in voice stops when the phone locks, so the app keeps the screen on while that voice is reading. It also reads while an iPhone is on silent, as recorded audio does. When a phone cuts the voice off without telling the page, the player notices and goes on from the word it had reached.
+Recorded audio (Fish, ElevenLabs, or the sample paper's own recording) keeps playing with the screen locked and can be controlled from the lock screen and headphones. The device's built-in voice stops when the phone locks, so the app keeps the screen on while that voice is reading. It also reads while an iPhone is on silent, as recorded audio does. When a phone cuts the voice off without telling the page, the player notices and goes on from the word it had reached.
 
 The sample recording in `public/sample-audio` was made with the open Kokoro-82M voice model (Apache 2.0).
 
