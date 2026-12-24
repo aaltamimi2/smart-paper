@@ -5,14 +5,17 @@ import { browserTest, browserTests, until } from './support/app.js';
 
 const SIDEWAYS = { width: 750, height: 340 };
 
-/** Drags a finger up over the middle of the screen */
-async function swipeUp({ page }, distance) {
+/** Drags a finger up over the middle of the screen. It rests before it lifts: a tap while the page glides on only stops it. */
+async function swipeUp(screen, distance) {
+  const { page } = screen;
   const { width, height } = page.viewportSize();
   const finger = await page.context().newCDPSession(page);
   const touch = (type, y) => finger.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: width / 2, y }] });
   const from = height * 0.8;
   await touch('touchStart', from);
   for (let moved = 0; moved <= distance; moved += 10) await touch('touchMove', from - moved);
+  await screen.wait(200);
+  await touch('touchMove', from - distance);
   await touch('touchEnd');
 }
 
@@ -59,10 +62,6 @@ browserTests('The video on a phone', () => {
     await swipeUp(screen, 240);
     assert((await top()) > before + 150, 'the text did not follow the finger');
     await swipeUp(screen, 240);
-    // A tap while the text still glides only stops it
-    let last;
-    await until(async () => last === (last = await top()), 'the text came to rest');
-    await screen.wait(300);
     await screen.page.locator('.vd-back.is-away').tap();
     await screen.assertVisible('the way back did not lead to the voice');
     await screen.assertSpot(spot, 'looking around moved the highlight');
