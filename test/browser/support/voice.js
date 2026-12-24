@@ -1,8 +1,12 @@
 // Runs in the page before the app does. Replaces the device's voice with one that says a word at a time, about as
 // fast as a real one, and keeps a list of the words it really said. Chrome on Linux has no voice of its own.
 
-/** @param {{ reportsWords: boolean, slower: number }} options */
-export function pretendVoice({ reportsWords, slower }) {
+/**
+ * With `onSilent` it is an iPhone's voice while the phone is on silent: its words are only heard while the page plays
+ * an audio file, and it ignores the page until it was used in a tap.
+ * @param {{ reportsWords: boolean, slower: number, onSilent: boolean }} options
+ */
+export function pretendVoice({ reportsWords, slower, onSilent }) {
   /** The words said so far: the text they were in, and which word of it */
   window.testSaid = [];
   /** While true, the voice says nothing, like a phone that has put the page to sleep */
@@ -12,6 +16,15 @@ export function pretendVoice({ reportsWords, slower }) {
 
   let current = null;
   let timer = 0;
+  let isTap = false;
+  let isUnlocked = !onSilent;
+  if (onSilent) {
+    window.addEventListener('click', () => {
+      isTap = true;
+      setTimeout(() => (isTap = false));
+    }, true);
+  }
+  const isMuted = () => onSilent && (!window.testAudio || window.testAudio.paused);
   const voice = {
     speaking: false,
     getVoices: () => [],
@@ -25,6 +38,12 @@ export function pretendVoice({ reportsWords, slower }) {
       if (cut) setTimeout(() => cut.onerror?.({ error: 'interrupted' }), 5);
     },
     speak(utterance) {
+      isUnlocked ||= isTap;
+      if (!isUnlocked) return;
+      if (!utterance.text) {
+        utterance.onend?.({});
+        return;
+      }
       if (window.testVoiceFailures > 0) {
         window.testVoiceFailures--;
         setTimeout(() => utterance.onerror?.({ error: 'synthesis-failed' }), 30);
@@ -44,7 +63,7 @@ export function pretendVoice({ reportsWords, slower }) {
         }
         if (next === 0) utterance.onstart?.({});
         const { 0: word, index } = words[next];
-        window.testSaid.push({ text: utterance.text, word: next });
+        if (!isMuted()) window.testSaid.push({ text: utterance.text, word: next });
         if (reportsWords) {
           utterance.onboundary?.({ name: 'word', charIndex: index });
           // Real voices report the second half of "state-of-the-art" as a word too
