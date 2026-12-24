@@ -251,6 +251,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
       )}
       {tappedNote && !news && !notice && (
         <LabNoteStrip
+          key={tappedNote}
           notes={notes}
           id={tappedNote}
           onShow={(id) => {

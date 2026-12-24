@@ -199,7 +199,13 @@ browserTests('AI labs', () => {
     await page.locator('.rd-thread', { hasText: 'answer from DFT lab' }).waitFor();
     await screen.wait(1500);
     const words = page.locator('mark[data-lab]').first();
-    await words.scrollIntoViewIfNeeded();
+    const scrollTo = (at) =>
+      words.evaluate((el, at) => {
+        const box = el.closest('.rd-scroll');
+        box.scrollTop += el.getBoundingClientRect().top - at * innerHeight;
+      }, at);
+    await scrollTo(0.6);
+    await screen.wait(400);
     const now = async () => ({ spot: await screen.spot(), top: await page.locator('.rd-scroll').evaluate((el) => el.scrollTop) });
     const before = await now();
     await words.click();
@@ -210,6 +216,26 @@ browserTests('AI labs', () => {
     assert.equal(await strip.locator('article').count(), 2);
     assert(!(await screen.isPlaying()));
     assert.deepEqual(await now(), before);
+    // Wherever the words stand, upright or on its side, they stay in sight
+    const seesWords = async (where) => {
+      const marked = page.locator(`[data-note="${await words.getAttribute('data-note')}"]`);
+      const covered = await marked.evaluateAll((els) => els.flatMap((el) => [...el.getClientRects()]).filter((r) => !document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('mark')).length);
+      assert.equal(covered, 0, `the strip lies over the words ${where}`);
+      const box = await strip.boundingBox();
+      assert(box.y > 50 && box.height > 70, `the strip is at ${box.y}, ${box.height} high, ${where}`);
+    };
+    await seesWords('low on the page');
+    for (const [size, at] of [[{ width: 390, height: 664 }, 0.4], [{ width: 844, height: 340 }, 0.45], [{ width: 390, height: 664 }, 0.15]]) {
+      await page.keyboard.press('Escape');
+      await strip.waitFor({ state: 'detached' });
+      await page.setViewportSize(size);
+      await screen.wait(500);
+      await scrollTo(at);
+      await screen.wait(400);
+      await words.click();
+      await strip.waitFor();
+      await seesWords(`at ${at} of ${size.width} by ${size.height}`);
+    }
     // Going to the note leaves the strip, and the note opens on the page with its answers
     await page.keyboard.press('Escape');
     await strip.waitFor({ state: 'detached' });

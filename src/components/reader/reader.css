@@ -578,7 +578,7 @@
   font-size: 0.82rem;
   font-weight: 600;
 }
-.rd-news-words span {
+.rd-news-words > span {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;

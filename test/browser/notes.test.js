@@ -320,7 +320,15 @@ browserTests('Notes', () => {
     screen.page.on('dialog', (dialog) => dialog.accept());
     await screen.page.locator('.rd-note', { hasText: 'check' }).click();
     await screen.button('Delete this note').click();
-    await screen.page.locator('.rd-notice.is-news .katex').waitFor();
+    const formula = screen.page.locator('.rd-notice.is-news .katex');
+    await formula.waitFor();
+    // Within its line, index and all
+    const { line, index } = await formula.evaluate((el) => ({
+      line: el.closest('.rd-news-words > span').getBoundingClientRect().height,
+      index: el.querySelector('.msupsub .mathnormal').getBoundingClientRect().width,
+    }));
+    assert(line < 40, `the words take ${line} pixels`);
+    assert(index > 2, 'the index is missing');
   });
 
   browserTest('written beside a gap between two paragraphs, at the nearest line', async (reader) => {

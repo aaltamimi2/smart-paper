@@ -13,18 +13,27 @@ interface Piece {
 interface Script {
   /** The text that was measured: React changes a text in place */
   data: string;
+  /** Where its lines stood then: they move when a font arrives */
+  lines: string;
   font: string;
   /** Where each word stands. Words are drawn one by one, so small differences in width can't add up. */
   pieces: Piece[];
 }
 
-/** Layout is slow to ask for and rarely changes while filming, so each text is measured once. */
+/** Where each word stands is slow to ask for and rarely changes while filming, so a text is measured again only when its lines have moved. */
 const measured = new WeakMap<Text, Script>();
 const paths = new WeakMap<Element, Path2D>();
 
 const isVisible = (colour: string) => colour !== 'transparent' && !/[,/]\s*0(?:\.0+)?\)$/.test(colour);
 
-function measure(ctx: CanvasRenderingContext2D, node: Text, holder: DOMRect, style: CSSStyleDeclaration): Script {
+const wholeText = document.createRange();
+
+function linesOf(node: Text, holder: DOMRect): string {
+  wholeText.selectNodeContents(node);
+  return Array.from(wholeText.getClientRects(), (b) => `${Math.round(b.left - holder.left)},${Math.round(b.top - holder.top)},${Math.round(b.width)}`).join(' ');
+}
+
+function measure(ctx: CanvasRenderingContext2D, node: Text, lines: string, holder: DOMRect, style: CSSStyleDeclaration): Script {
   const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
   ctx.font = font;
   const ascent = ctx.measureText('x').fontBoundingBoxAscent;
@@ -47,7 +56,7 @@ function measure(ctx: CanvasRenderingContext2D, node: Text, holder: DOMRect, sty
       pieces.push({ text: word[0][i], x: box.left - holder.left, y: box.top - holder.top + ascent });
     }
   }
-  return { data: node.data, font, pieces };
+  return { data: node.data, lines, font, pieces };
 }
 
 export class PagePainter {
@@ -140,7 +149,8 @@ export class PagePainter {
     if (!node.data.trim()) return;
     const { ctx } = this;
     let script = measured.get(node);
-    if (script?.data !== node.data) measured.set(node, (script = measure(ctx, node, holder, style)));
+    const lines = linesOf(node, holder);
+    if (script?.data !== node.data || script.lines !== lines) measured.set(node, (script = measure(ctx, node, lines, holder, style)));
     ctx.font = script.font;
     if ('letterSpacing' in ctx) ctx.letterSpacing = style.letterSpacing === 'normal' ? '0px' : style.letterSpacing;
     ctx.fillStyle = style.color;
