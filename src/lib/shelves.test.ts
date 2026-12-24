@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PaperDocument } from '../types/paper.ts';
 import { challengeOf, challengeStatus, challengeYear, readForYear } from './challenge.ts';
-import { addTag, datesLine, moveToShelf, shelfOf, sortShelf } from './shelves.ts';
+import { addTag, datesLine, moveToShelf, shelfOf, sortLine, sortPapers, type PaperSort } from './shelves.ts';
 
 const paper = (fields: Partial<PaperDocument>) =>
   ({ id: 'p', title: 'T', progressSegmentIndex: 0, createdAt: 1, ...fields }) as PaperDocument;
@@ -34,8 +34,8 @@ test('dates read as a range, with the year once', () => {
 
 test('papers without a rating come last in either order', () => {
   const list = [paper({ id: 'none' }), paper({ id: 'low', rating: 2 }), paper({ id: 'high', rating: 4.5 })];
-  assert.deepEqual(sortShelf(list, 'rating', false).map((p) => p.id), ['high', 'low', 'none']);
-  assert.deepEqual(sortShelf(list, 'rating', true).map((p) => p.id), ['low', 'high', 'none']);
+  assert.deepEqual(sortPapers(list, 'rating', false).map((p) => p.id), ['high', 'low', 'none']);
+  assert.deepEqual(sortPapers(list, 'rating', true).map((p) => p.id), ['low', 'high', 'none']);
 });
 
 test('a tag keeps its first spelling', () => {
@@ -89,4 +89,23 @@ test('the 2027 challenge runs from December 24, 2026 to the end of 2027', () => 
   const last = challengeStatus(2027, 100, 99, new Date(2027, 11, 31, 23));
   assert.equal(last.daysLeft, 0);
   assert.equal(last.yearFraction, 1);
+});
+
+test('the full library sorts by when papers were added, opened and published', () => {
+  const at = (day: string) => new Date(`${day}T12:00:00`).getTime();
+  const list = [
+    paper({ id: 'old', createdAt: at('2026-12-01'), openedAt: at('2026-12-20'), publishedOn: '2022-05' }),
+    paper({ id: 'new', createdAt: at('2026-12-10'), sourceType: 'arxiv', sourceRef: '2612.24306v1' }),
+    // Read before openings were kept
+    paper({ id: 'read', createdAt: at('2026-12-05'), publishedOn: '', position: { segmentIndex: 3, word: 0, at: at('2026-12-22') } }),
+  ];
+  const order = (sort: PaperSort, reversed = false, addedAt?: Record<string, number>) => sortPapers(list, sort, reversed, addedAt).map((p) => p.id);
+  assert.deepEqual(order('added'), ['new', 'read', 'old']);
+  assert.deepEqual(order('added', false, { old: 9, new: 8, read: 7 }), ['old', 'new', 'read'], 'a project has times of its own');
+  assert.deepEqual(order('opened'), ['read', 'old', 'new']);
+  assert.deepEqual(order('opened', true), ['old', 'read', 'new'], 'one without a date stays last');
+  assert.deepEqual(order('published'), ['new', 'old', 'read']);
+  assert.deepEqual(order('published', true), ['old', 'new', 'read']);
+  assert.deepEqual(sortPapers(list, 'published', false).map((p) => sortLine(p, 'published')), ['Published Dec 2026', 'Published May 2022', 'No publication date']);
+  assert.deepEqual(sortPapers(list, 'opened', false).map((p) => sortLine(p, 'opened')), ['Opened Dec 22, 2026', 'Opened Dec 20, 2026', 'No opening date']);
 });

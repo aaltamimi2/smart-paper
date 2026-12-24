@@ -3,6 +3,7 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { CompileProgress, MathMode, PaperAssetRecord, PaperDocument, PaperSegment, TableText } from '../types/paper';
 import { titleWithoutHeading } from './paperName';
 import { MAX_STORED_PAGES } from './pictureKeys';
+import { doisIn, findPublished } from './published';
 import { arxivHtmlSteps, assignPages, findArxivId, htmlLooksComplete } from './reading/arxivHtml';
 import { StandardFonts } from './pdfFonts';
 import { withListing } from './reading/authors';
@@ -60,6 +61,11 @@ export async function compilePdfIntoPaper(params: CompileParams): Promise<{ pape
   const doc = listed ? withListing(read, listed, pages.slice(0, 2).flatMap((p) => p.items.map((it) => it.str)).join(' ')) : read;
   const script = buildScript(doc, { skipBackMatter: params.skipBoilerplate });
   if (!script.segments.length) throw new Error('No readable text was found in this PDF.');
+  const title = (doc.title || titleWithoutHeading(await writtenTitle(pdf), script.segments.map((s) => s.displayText)) || 'Untitled paper').slice(0, 380);
+  // Without an answer it is asked again later; see usePublished
+  const publishedOn = arxivId
+    ? Promise.resolve(listed?.publishedOn || undefined)
+    : findPublished({ title, sourceType: 'pdf', sourceRef: params.sourceRef }, doisOn(pages), params.idToken).catch(() => undefined);
 
   const assets: PaperAssetRecord[] = [];
   const planned = [...planCrops(doc)];
@@ -94,9 +100,10 @@ export async function compilePdfIntoPaper(params: CompileParams): Promise<{ pape
   const paper: PaperDocument = {
     id: paperId,
     ownerId: params.ownerId,
-    title: (doc.title || titleWithoutHeading(await writtenTitle(pdf), script.segments.map((s) => s.displayText)) || 'Untitled paper').slice(0, 380),
+    title,
     authors: doc.authors.length > 580 ? `${doc.authors.slice(0, 560).replace(/,[^,]*$/, '')} and others` : doc.authors,
     venue: arxivId ? `arXiv:${arxivId}` : `${pdf.numPages} pages`,
+    publishedOn: await publishedOn,
     abstract: script.abstract.slice(0, 3800),
     sourceType: arxivId ? 'arxiv' : params.sourceType,
     sourceRef: (arxivId ?? params.sourceRef).slice(0, 280),
@@ -125,7 +132,7 @@ export async function compilePdfIntoPaper(params: CompileParams): Promise<{ pape
 const writtenTitle = (pdf: pdfjsLib.PDFDocumentProxy): Promise<unknown> =>
   pdf.getMetadata().then(({ info }) => (info as { Title?: unknown }).Title, () => undefined);
 
-async function openPdf(bytes: ArrayBuffer, onPage?: (n: number, of: number) => void | Promise<void>): Promise<{ pdf: pdfjsLib.PDFDocumentProxy; pages: PdfPageText[] }> {
+async function openPdf(bytes: ArrayBuffer, onPage?: (n: number, of: number) => void | Promise<void>, most = Infinity): Promise<{ pdf: pdfjsLib.PDFDocumentProxy; pages: PdfPageText[] }> {
   // Letters are drawn as shapes. Otherwise PDF.js adds every font of the PDF to our own page, and each
   // time Safari lays out all the text of the open paper again, which takes it half a second.
   const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(bytes), disableFontFace: true, StandardFontDataFactory: StandardFonts }).promise.catch((err: Error) => {
@@ -134,13 +141,35 @@ async function openPdf(bytes: ArrayBuffer, onPage?: (n: number, of: number) => v
     throw err;
   });
   const pages: PdfPageText[] = [];
-  for (let n = 1; n <= pdf.numPages; n++) {
+  for (let n = 1; n <= Math.min(pdf.numPages, most); n++) {
     const page = await pdf.getPage(n);
     pages.push(await readPageItems(page, pdfjsLib.OPS));
     page.cleanup();
     await onPage?.(n, pdf.numPages);
   }
   return { pdf, pages };
+}
+
+/** A journal prints a paper's DOI on its first page, or on the second behind a cover */
+const DOI_PAGES = 2;
+
+/** The DOIs on the first pages. What stands on one line without a gap is one piece, also where the PDF cuts it up. */
+function doisOn(pages: PdfPageText[]): string[] {
+  const lines = pages.slice(0, DOI_PAGES).map(({ items }) =>
+    items.map((it, i) => {
+      const last = items[i - 1];
+      const goesOn = last && Math.abs(last.y - it.y) < 1 && Math.abs(it.x - last.x - last.width) < it.size * 0.15;
+      return (goesOn ? '' : '\n') + it.str;
+    }).join('')
+  );
+  return doisIn(lines.join('\n'));
+}
+
+/** The DOIs on the first pages of a PDF that was added before publication dates were kept */
+export async function firstDois(pdfBytes: ArrayBuffer): Promise<string[]> {
+  const { pdf, pages } = await openPdf(pdfBytes, undefined, DOI_PAGES);
+  await pdf.destroy();
+  return doisOn(pages);
 }
 
 /** The paper in reading order: from arXiv's HTML where there is a good one, else from the PDF */
@@ -194,6 +223,8 @@ function arxivIdFrom(ref: string): string | null {
 interface ArxivListing {
   title: string;
   authors: string[];
+  /** The day of its first version */
+  publishedOn?: string;
 }
 
 /** Title and authors as arXiv lists them. The paper's own first page is read for them when arXiv doesn't answer. */
@@ -204,7 +235,7 @@ async function fetchListing(id: string, idToken: string): Promise<ArxivListing |
       signal: AbortSignal.timeout(10000),
     });
     const listing = resp.ok ? await resp.json() : null;
-    return Array.isArray(listing?.authors) && listing.authors.length ? { title: String(listing.title ?? ''), authors: listing.authors.map(String) } : null;
+    return Array.isArray(listing?.authors) && listing.authors.length ? { title: String(listing.title ?? ''), authors: listing.authors.map(String), publishedOn: listing.publishedOn } : null;
   } catch {
     return null;
   }

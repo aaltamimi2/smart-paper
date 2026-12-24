@@ -31,7 +31,7 @@ function TitleLink({ paper }: { paper: PaperDocument }) {
   );
 }
 
-function PaperCard({ paper }: { paper: PaperDocument }) {
+function PaperCard({ paper, line }: { paper: PaperDocument; line?: string }) {
   const playback = usePaperPlayback(paper);
   const counts = countKinds(paper);
   return (
@@ -42,6 +42,7 @@ function PaperCard({ paper }: { paper: PaperDocument }) {
           <TitleLink paper={paper} />
         </h3>
         <p className="quiet one-line">{shortAuthors(paper.authors)}</p>
+        {line && <p className="quiet one-line">{line}</p>}
         <PaperTrack paper={paper} fraction={playback.fraction} bars={56} />
         <div className="tile-foot">
           <button
@@ -68,12 +69,19 @@ function PaperCard({ paper }: { paper: PaperDocument }) {
   );
 }
 
-export function PaperGrid({ papers, empty }: { papers: PaperDocument[]; empty?: string }) {
+interface PaperGridProps {
+  papers: PaperDocument[];
+  empty?: string;
+  /** One more line about a paper, under its authors */
+  lineOf?: (paper: PaperDocument) => string;
+}
+
+export function PaperGrid({ papers, empty, lineOf }: PaperGridProps) {
   if (papers.length === 0) return <p className="empty-line quiet">{empty}</p>;
   return (
     <div className="paper-grid">
       {papers.map((paper) => (
-        <PaperCard key={paper.id} paper={paper} />
+        <PaperCard key={paper.id} paper={paper} line={lineOf?.(paper)} />
       ))}
     </div>
   );
