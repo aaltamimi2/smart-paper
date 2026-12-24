@@ -5,6 +5,7 @@ import { resolveActiveWordIndex } from '../../lib/mathSpeech';
 import { base64ToBytes } from '../../lib/playback/mp3';
 import type { PaperPlayer, PlayerSnapshot } from '../../lib/playback/PaperPlayer';
 import { loadSampleAudio } from '../../lib/playback/sampleAudio';
+import { withSound } from '../../lib/paperStore';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import { PagePainter } from '../../lib/video/paint';
 import type { ReaderLook } from '../reader/ReaderToolbar';
@@ -83,7 +84,8 @@ export async function recordFilm({ paper, pictures, audioMap, theme, range, sign
   const passages = paper.segments.map((segment, index) => ({ segment, index })).slice(...range);
   const audio = new Map<string, PaperAudioRecord>();
   for (const { segment } of passages) {
-    const record = audioMap[segment.id] ?? (paper.isSample ? await loadSampleAudio(paper.id, segment).catch(() => undefined) : undefined);
+    const known = audioMap[segment.id];
+    const record = await (known ? withSound(known) : paper.isSample ? loadSampleAudio(paper.id, segment) : null)?.catch(() => null);
     if (record?.audioBase64) audio.set(segment.id, record);
   }
 

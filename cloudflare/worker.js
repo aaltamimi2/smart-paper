@@ -970,6 +970,12 @@ Answer clearly in 2-5 crisp sentences. Refer to the exact equations, symbols, or
               return json(saved, 201);
             }
           }
+
+          if (segs.length === 5 && segs[3] === 'audio' && request.method === 'GET') {
+            const audioBase64 = await store.getAudioClip(user.uid, paperId, segs[4]);
+            if (!audioBase64) return json({ error: 'Audio not found.' }, 404);
+            return json({ audioBase64 });
+          }
         }
 
         // /api/reading-goals

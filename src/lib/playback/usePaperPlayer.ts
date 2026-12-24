@@ -7,7 +7,7 @@ interface UsePaperPlayerOptions {
   paper: PaperDocument | null;
   /** Where the reader left the paper */
   start: ReadingPosition;
-  /** Audio already stored with the paper, by passage id */
+  /** Audio stored with the paper, by passage id. Without its sound, a record gives the length and word times. */
   audioMap: Record<string, PaperAudioRecord>;
   rate: number;
   /** Whether recorded audio is available, as opposed to only the device voice */

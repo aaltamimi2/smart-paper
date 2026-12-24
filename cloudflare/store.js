@@ -633,32 +633,37 @@ export function createCloudflareStore(env) {
 
     /* ----------------------------------------------------------- Audio */
 
+    /** What is stored for each passage, without the sound itself: one D1 query and no KV reads. */
     async listAudioForPaper(ownerId, paperId, voiceId) {
       const { results } = await db
         .prepare('SELECT * FROM paper_audio WHERE owner_id = ? AND paper_id = ? AND voice_id = ?')
         .bind(ownerId, paperId, voiceId)
         .all();
       const map = {};
-      await Promise.all(
-        (results || []).map(async (row) => {
-          const audioBase64 = await blobs.getText(row.kv_key);
-          if (!audioBase64) return;
-          map[row.segment_id] = {
-            id: row.id,
-            ownerId: row.owner_id,
-            paperId: row.paper_id,
-            segmentId: row.segment_id,
-            voiceId: row.voice_id,
-            modelId: row.model_id,
-            mimeType: row.mime_type,
-            audioBase64,
-            durationMs: Number(row.duration_ms) || 0,
-            wordTimings: safeJsonParse(row.word_timings_json, []),
-            createdAt: Number(row.created_at) || 0,
-          };
-        })
-      );
+      for (const row of results || []) {
+        map[row.segment_id] = {
+          id: row.id,
+          ownerId: row.owner_id,
+          paperId: row.paper_id,
+          segmentId: row.segment_id,
+          voiceId: row.voice_id,
+          modelId: row.model_id,
+          mimeType: row.mime_type,
+          audioBase64: '',
+          durationMs: Number(row.duration_ms) || 0,
+          wordTimings: safeJsonParse(row.word_timings_json, []),
+          createdAt: Number(row.created_at) || 0,
+        };
+      }
       return map;
+    },
+
+    async getAudioClip(ownerId, paperId, audioId) {
+      const row = await db
+        .prepare('SELECT kv_key FROM paper_audio WHERE id = ? AND owner_id = ? AND paper_id = ?')
+        .bind(audioId, ownerId, paperId)
+        .first();
+      return row ? blobs.getText(row.kv_key) : null;
     },
 
     async saveAudioChunk(ownerId, record) {

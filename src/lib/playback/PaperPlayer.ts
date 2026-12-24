@@ -119,6 +119,8 @@ export class PaperPlayer {
   private detach: Array<() => void> = [];
 
   private records = new Map<string, PaperAudioRecord>();
+  /** Saved audio whose sound has not been fetched yet */
+  private saved = new Map<string, PaperAudioRecord>();
   private clips = new Map<string, Mp3Clip | null>();
   private durations = new Map<string, number>();
 
@@ -197,7 +199,8 @@ export class PaperPlayer {
 
   /** Exact word times for a passage, when its audio has them */
   wordTimingsOf(index: number): WordTiming[] | undefined {
-    return this.records.get(this.segments[index]?.id)?.wordTimings;
+    const id = this.segments[index]?.id;
+    return (this.records.get(id) ?? this.saved.get(id))?.wordTimings;
   }
 
   /** Position in the whole paper. Passages without audio yet use their estimated length. */
@@ -374,6 +377,7 @@ export class PaperPlayer {
     this.opts.recorded = recorded;
     this.readSpeechPosition();
     this.records = new Map();
+    this.saved = new Map();
     this.clips = new Map();
     this.durations = new Map();
     this.inFlight = new Map();
@@ -419,14 +423,20 @@ export class PaperPlayer {
       this.playPart(index, ms);
       return;
     }
-    if (!this.opts.recorded || Date.now() < this.blockedUntil) {
+    if (!this.canHaveAudio(seg) || Date.now() < this.blockedUntil) {
       this.startSpeech(index);
+      this.prefetch();
       return;
     }
     this.playSilence();
     this.update({ isBuffering: true });
     void this.waitForAudio(index, turn);
     this.prefetch();
+  }
+
+  /** Saved audio can be played even when no more can be made. */
+  private canHaveAudio(segment: PaperSegment): boolean {
+    return this.opts.recorded || this.saved.has(segment.id);
   }
 
   private async waitForAudio(index: number, turn: number): Promise<void> {
@@ -605,20 +615,22 @@ export class PaperPlayer {
   // ---- preparing audio -----------------------------------------------------------------------
 
   private addRecord(record: PaperAudioRecord): void {
-    if (!record.audioBase64 || this.records.has(record.segmentId)) return;
+    const hasSound = Boolean(record.audioBase64);
+    if (this.records.has(record.segmentId) || (!hasSound && this.saved.has(record.segmentId))) return;
     const seg = this.segments.find((s) => s.id === record.segmentId);
     if (!seg) return;
-    const clip = /mpeg|mp3/i.test(record.mimeType || 'audio/mpeg')
-      ? parseMp3(base64ToBytes(record.audioBase64))
-      : null;
+    const isMp3 = /mpeg|mp3/i.test(record.mimeType || 'audio/mpeg');
+    const clip = hasSound && isMp3 ? parseMp3(base64ToBytes(record.audioBase64)) : null;
     const { segmentIndex, wordIndex, elapsedMs, durationMs } = this.snapshot;
     const wordTimings = fitTimings(seg.spokenText, record.wordTimings);
-    this.records.set(record.segmentId, { ...record, wordTimings });
-    this.clips.set(record.segmentId, clip);
-    this.durations.set(
-      record.segmentId,
-      clip ? clip.durationMs + silenceLike(clip, GAP_MS).durationMs : record.durationMs
-    );
+    if (hasSound) {
+      this.records.set(record.segmentId, { ...record, wordTimings });
+      this.clips.set(record.segmentId, clip);
+    } else {
+      this.saved.set(record.segmentId, { ...record, wordTimings });
+    }
+    const gapMs = clip ? silenceLike(clip, GAP_MS).durationMs : !hasSound && isMp3 ? GAP_MS : 0;
+    this.durations.set(record.segmentId, (clip?.durationMs ?? record.durationMs) + gapMs);
     if (seg === this.segments[segmentIndex]) {
       // The estimate gives way to the real length. The word stays, so the time has to change.
       const atEnd = elapsedMs >= durationMs - 50;
@@ -653,13 +665,14 @@ export class PaperPlayer {
 
   /** Prepares the next few minutes, so a weak signal does not interrupt listening. */
   private prefetch(): void {
-    if (!this.opts.recorded || !this.snapshot.isPlaying || Date.now() < this.blockedUntil) return;
+    if (!this.snapshot.isPlaying || Date.now() < this.blockedUntil) return;
     let ahead = -this.snapshot.elapsedMs;
     const limit = PREFETCH_AHEAD_MS * Math.max(1, this.opts.rate);
     for (let i = this.snapshot.segmentIndex; i < this.segments.length && ahead < limit; i++) {
       if (this.inFlight.size >= PREFETCH_CONCURRENCY) return;
       ahead += this.durationOf(i);
-      if (this.records.has(this.segments[i].id) || this.inFlight.has(i)) continue;
+      const seg = this.segments[i];
+      if (this.records.has(seg.id) || this.inFlight.has(i) || !this.canHaveAudio(seg)) continue;
       const records = this.records;
       void this.fetchAudio(i).then((failure) => {
         // After a failure, the next change of passage tries again.

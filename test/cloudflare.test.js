@@ -401,6 +401,24 @@ test('full D1 + KV paper lifecycle, large body spill, binary assets, shelves/que
   assert.equal((await call(`/api/papers?ids=${Array.from({ length: 21 }, (_, i) => `p${i}`)}`)).status, 400);
   assert.deepEqual((await (await call('/api/papers?ids=paper_large_1', { jwt: jwtB })).json()).papers, []);
 
+  // Saved studio audio is listed with lengths and word times without a KV read, and its sound is fetched one by one
+  const wordTimings = [{ word: 'Paragraph', startMs: 0, endMs: 400 }];
+  const putAudio = await call('/api/papers/paper_large_1/audio', {
+    method: 'PUT',
+    body: JSON.stringify({ segmentId: 'seg_1', voiceId: 'v1', modelId: 'm1', audioBase64: 'SGk=', durationMs: 4000, wordTimings }),
+  });
+  assert.equal(putAudio.status, 201);
+  env.BLOBS.resetCounts();
+  const { audio } = await (await call('/api/papers/paper_large_1/audio?voiceId=v1')).json();
+  assert.equal(audio.seg_1.durationMs, 4000);
+  assert.deepEqual(audio.seg_1.wordTimings, wordTimings);
+  assert.equal(audio.seg_1.audioBase64, '');
+  assert.equal(env.BLOBS.stats.getCount, 0);
+  const clipPath = `/api/papers/paper_large_1/audio/${audio.seg_1.id}`;
+  assert.deepEqual(await (await call(clipPath)).json(), { audioBase64: 'SGk=' });
+  assert.equal((await call(clipPath, { jwt: jwtB })).status, 404);
+  assert.equal((await call('/api/papers/paper_large_1/audio/unknown')).status, 404);
+
   // 7. Reading goals, queue, followed topics (topics returns null before first save)
   assert.equal((await (await call('/api/topics')).json()).topics, null);
   assert.equal(
