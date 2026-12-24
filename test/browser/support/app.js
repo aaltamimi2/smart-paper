@@ -140,11 +140,13 @@ class Reader {
    * @param {number} [options.slower]
    * @param {boolean} [options.onSilent] an iPhone that is on silent
    * @param {boolean} [options.clashes] a phone on which the voice and an audio file cut each other off
+   * @param {boolean} [options.films] whether Video shows the explainer film, as it does for a new reader. Otherwise it
+   *   follows the text, as for a reader who chose that.
    * @param {object} [options.settings] what this browser has in Settings. The device's voice reads unless the
    *   services have a recorded one.
    * @param {object} [options.context] more of Playwright's context options
    */
-  async device({ desktop = false, aWeekLater = false, reportsWords = true, slower = 1, onSilent = false, clashes = false, settings, context = {} } = {}) {
+  async device({ desktop = false, aWeekLater = false, reportsWords = true, slower = 1, onSilent = false, clashes = false, films = false, settings, context = {} } = {}) {
     const { defaultBrowserType: _, ...phone } = devices['iPhone 14'];
     const device = await browser.newContext({ ...(desktop ? { viewport: { width: 1280, height: 850 } } : phone), ...context });
     this.contexts.push(device);
@@ -157,6 +159,11 @@ class Reader {
     await device.addInitScript((s) => {
       if (location.protocol !== 'about:') localStorage.smart_paper_user_settings_v1 ??= JSON.stringify(s);
     }, { readingVoice, ...settings });
+    if (!films) {
+      await device.addInitScript(() => {
+        if (location.protocol !== 'about:') localStorage.smart_paper_video_follows_text ??= '1';
+      });
+    }
     if (aWeekLater) await device.clock.install({ time: Date.now() + WEEK_MS });
     // Nothing on the page may need the network
     await device.route(
