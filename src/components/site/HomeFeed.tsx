@@ -1,0 +1,234 @@
+import { useMemo, useState, type FormEvent } from 'react';
+import { Loader2, Plus, X } from 'lucide-react';
+import type { PaperDocument } from '../../types/paper';
+import { addTopics, MAX_TOPICS, mergeTopics, rankForYou, type FeedArticle } from '../../lib/feed/articles';
+import { useFeed } from '../../lib/feed/useFeed';
+import { useTopics, type FollowedTopics } from '../../lib/feed/useTopics';
+import { ArticleCard } from './ArticleCard';
+import { ChallengeCard } from './Challenge';
+import { useReading } from './reading';
+
+type Tab = 'forYou' | 'following';
+
+const PAGE = 12;
+/** On phones the reading challenge sits between the articles, after this many */
+const BEFORE_CHALLENGE = 3;
+const NO_KEYS: string[] = [];
+const HOT = ['hot'];
+
+/** Coming back from a paper opens the same tab again */
+let lastTab: Tab = 'forYou';
+
+/** New articles from journals and archives: the hottest ones, and those on the topics the reader follows. */
+export function HomeFeed({ ownerId, onAdd }: { ownerId: string; onAdd: () => void }) {
+  const [tab, setTab] = useState<Tab>(lastTab);
+  const { papers } = useReading();
+  // Articles are chosen for the library as it was when the page opened. Otherwise each one added would
+  // reorder the list under the reader's finger.
+  const [library, setLibrary] = useState(papers);
+  if (library.length === 0 && papers.length > 0) setLibrary(papers);
+  const followed = useTopics(ownerId);
+  const choose = (next: Tab) => {
+    lastTab = next;
+    setTab(next);
+  };
+
+  return (
+    <div className="home-columns">
+      <section className="feed" aria-label="New articles">
+        <div className="pill-switch feed-tabs">
+          <button type="button" aria-pressed={tab === 'forYou'} onClick={() => choose('forYou')}>
+            For you
+          </button>
+          <button type="button" aria-pressed={tab === 'following'} onClick={() => choose('following')}>
+            Following
+          </button>
+        </div>
+        {tab === 'forYou' ? (
+          <ForYou library={library} onAdd={onAdd} />
+        ) : (
+          <Following library={library} followed={followed} onAdd={onAdd} />
+        )}
+      </section>
+      <aside className="home-aside only-wide">
+        <ChallengeCard />
+      </aside>
+    </div>
+  );
+}
+
+function ForYou({ library, onAdd }: { library: PaperDocument[]; onAdd: () => void }) {
+  const { found, failed, retry } = useFeed(HOT);
+  const articles = useMemo(() => found[0] && rankForYou(found[0].articles, library), [found, library]);
+  if (failed.length > 0) return <LoadFailed onRetry={retry} />;
+  if (!articles) return <Waiting />;
+  return <ArticleList articles={articles} onAdd={onAdd} />;
+}
+
+function Following({ library, followed, onAdd }: { library: PaperDocument[]; followed: FollowedTopics; onAdd: () => void }) {
+  const { topics, change, onlyHere } = followed;
+  const [only, setOnly] = useState<string | null>(null);
+  const [typing, setTyping] = useState(false);
+  const chosen = only && topics.includes(only) ? only : null;
+
+  const keys = useMemo(() => (topics.length ? topics.map((t) => `topic ${t}`) : NO_KEYS), [topics]);
+  const { found, loading, failed, retry } = useFeed(keys);
+  const articles = useMemo(
+    () => mergeTopics(found.map((f) => ({ topic: f.key.slice('topic '.length), articles: f.articles })), library),
+    [found, library]
+  );
+  const shown = chosen ? articles.filter((a) => a.topics.includes(chosen)) : articles;
+  const isLoading = chosen ? loading.includes(`topic ${chosen}`) : loading.length > 0;
+  const hasFailed = chosen ? failed.includes(`topic ${chosen}`) : failed.length > 0;
+  const searchedAs = found.find((f) => f.key === `topic ${chosen}`)?.searchedAs;
+
+  if (topics.length === 0) {
+    return (
+      <div className="card follow-first">
+        <h2>Follow the topics you work on</h2>
+        <p className="quiet">New articles on them from journals and preprint archives appear here, the latest first.</p>
+        <TopicForm topics={topics} onChange={change} />
+      </div>
+    );
+  }
+  return (
+    <>
+      <div className="tag-list" role="group" aria-label="Topics you follow">
+        <button type="button" className="tag" aria-pressed={!chosen} onClick={() => setOnly(null)}>
+          All
+        </button>
+        {topics.map((topic) => (
+          <button key={topic} type="button" className="tag" aria-pressed={chosen === topic} onClick={() => setOnly(topic)}>
+            {topic}
+          </button>
+        ))}
+        {topics.length < MAX_TOPICS && (
+          <button type="button" className="tag tag-add" aria-expanded={typing} onClick={() => setTyping(!typing)}>
+            {typing ? <X size={16} /> : <Plus size={16} />}
+            {typing ? 'Close' : 'Add topic'}
+          </button>
+        )}
+      </div>
+      {typing && <TopicForm topics={topics} onChange={change} onDone={() => setTyping(false)} />}
+      {onlyHere && <p className="quiet">These topics could not be saved to your account, so they are on this device only.</p>}
+      {chosen && (
+        <div className="topic-line">
+          <p className="quiet">
+            {searchedAs && searchedAs.toLowerCase() !== chosen.toLowerCase()
+              ? `Searched as “${searchedAs}”.`
+              : 'Latest articles on this topic.'}
+          </p>
+          <button
+            type="button"
+            className="text-btn"
+            onClick={() => {
+              change(topics.filter((t) => t !== chosen));
+              setOnly(null);
+            }}
+          >
+            Unfollow
+          </button>
+        </div>
+      )}
+      {isLoading && shown.length > 0 && (
+        <p className="quiet feed-status" role="status">
+          <Loader2 size={18} className="spin" /> Looking for more…
+        </p>
+      )}
+      {isLoading && shown.length === 0 && <Waiting />}
+      {hasFailed && <LoadFailed onRetry={retry} />}
+      {!isLoading && !hasFailed && shown.length === 0 && (
+        <p className="empty-line quiet">Nothing new here in the last three months. Fewer or broader words find more.</p>
+      )}
+      {shown.length > 0 && <ArticleList key={chosen ?? ''} articles={shown} onAdd={onAdd} />}
+    </>
+  );
+}
+
+function TopicForm({ topics, onChange, onDone }: { topics: string[]; onChange: (topics: string[]) => void; onDone?: () => void }) {
+  const [text, setText] = useState('');
+  const [refused, setRefused] = useState(false);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const next = addTopics(topics, text);
+    setRefused(!next);
+    if (!next) return;
+    onChange(next);
+    setText('');
+    onDone?.();
+  };
+  return (
+    <form className="topic-form" onSubmit={submit}>
+      <div className="search-row">
+        <label className="search-field">
+          <input
+            type="text"
+            autoCapitalize="off"
+            autoFocus={Boolean(onDone)}
+            placeholder="martini simulations, MD"
+            aria-label="Topics to follow, separated by commas"
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              setRefused(false);
+            }}
+          />
+        </label>
+        <button type="submit" className="btn btn-primary" disabled={!text.trim()}>
+          Follow
+        </button>
+      </div>
+      {refused && (
+        <p className="field-problem" role="alert">
+          Use letters, numbers and spaces, 2 to 60 of them in each topic, and up to {MAX_TOPICS} topics.
+        </p>
+      )}
+    </form>
+  );
+}
+
+function ArticleList({ articles, onAdd }: { articles: FeedArticle[]; onAdd: () => void }) {
+  const [count, setCount] = useState(PAGE);
+  return (
+    <>
+      <ul className="articles">
+        {articles.slice(0, count).map((article, i) => (
+          <li key={article.ref}>
+            <ArticleCard article={article} onAdd={onAdd} />
+            {i === Math.min(BEFORE_CHALLENGE, articles.length) - 1 && (
+              <div className="only-phone feed-between">
+                <ChallengeCard />
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {articles.length > count && (
+        <button type="button" className="btn btn-lg" onClick={() => setCount(count + PAGE)}>
+          Show more
+        </button>
+      )}
+    </>
+  );
+}
+
+function Waiting() {
+  return (
+    <div className="articles" role="status" aria-label="Looking for new articles">
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="card article skeleton" />
+      ))}
+    </div>
+  );
+}
+
+function LoadFailed({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="notice" role="status">
+      <span>Some new articles could not be loaded.</span>
+      <button type="button" className="btn btn-sm" onClick={onRetry}>
+        Try again
+      </button>
+    </div>
+  );
+}
