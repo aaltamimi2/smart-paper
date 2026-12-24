@@ -19,10 +19,13 @@ const THEMES: { id: ReaderTheme; name: string }[] = [
   { id: 'dark', name: 'Dark' },
 ];
 
+/** Room for the contents beside the paper, and for larger text */
+export const WIDE_SCREEN = '(min-width: 1280px)';
+
 /** The reader's text size and page colour, kept on this device. */
 export function useReaderLook(): [ReaderLook, (patch: Partial<ReaderLook>) => void] {
   const [look, setLook] = useState<ReaderLook>(() => {
-    const standard: ReaderLook = { theme: 'white', size: 18 };
+    const standard: ReaderLook = { theme: 'white', size: window.matchMedia(WIDE_SCREEN).matches ? 20 : 18 };
     try {
       return { ...standard, ...JSON.parse(localStorage.getItem(LOOK_KEY) ?? '{}') };
     } catch {
