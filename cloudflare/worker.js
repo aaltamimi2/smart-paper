@@ -964,6 +964,20 @@ export function createWorkerHandler(options = {}) {
           }
         }
 
+        // /api/git-folders: where projects' notes go on GitHub. The app itself sends them there.
+        if (segs[1] === 'git-folders') {
+          const { method } = request;
+          if (segs.length === 2 && method === 'GET') return json({ folders: await store.listGitFolders(user.uid) });
+          if (segs.length === 3 && method === 'PUT') {
+            return json({ folder: await store.saveGitFolder(user.uid, segs[2], await readJsonBody(request)) });
+          }
+          if (segs.length === 3 && method === 'PATCH') {
+            const body = await readJsonBody(request);
+            return json(await store.markGitSynced(user.uid, segs[2], body?.syncedChange));
+          }
+          if (segs.length === 3 && method === 'DELETE') return json(await store.deleteGitFolder(user.uid, segs[2]));
+        }
+
         // /api/reading-goals
         if (segs.length === 2 && segs[1] === 'reading-goals' && request.method === 'GET') {
           return json({ goals: await store.getReadingGoals(user.uid) });

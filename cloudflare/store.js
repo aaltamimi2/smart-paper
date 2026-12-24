@@ -150,6 +150,30 @@ function sanitizeId(value, label) {
   return s;
 }
 
+/** Where a project's notes go, as chosen in the app. */
+function cleanGitFolder(input) {
+  const repo = String(input?.repo ?? '').trim();
+  const branch = String(input?.branch ?? '').trim();
+  const folder = String(input?.folder ?? '').trim();
+  if (!/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/.test(repo)) throw new StoreError(400, 'Choose a GitHub repository.');
+  if (branch.length > 200 || /[\s~^:?*[\\]|\.\.|^[-/]|\/$/.test(branch)) throw new StoreError(400, 'This branch name cannot be used.');
+  const parts = folder.split('/');
+  if (folder.length > 200 || parts.some((p) => !p || /^\.+$/.test(p) || p.toLowerCase() === '.git' || /[\\:*?"<>|\x00-\x1f]/.test(p))) {
+    throw new StoreError(400, 'This folder name cannot be used.');
+  }
+  return { repo, branch, folder, allowPublic: input?.allowPublic === true };
+}
+
+const readGitFolder = (row) => ({
+  projectId: row.project_id,
+  repo: row.repo,
+  branch: row.branch,
+  folder: row.folder,
+  allowPublic: Boolean(row.allow_public),
+  syncedChange: Number(row.synced_change) || 0,
+  syncedAt: Number(row.synced_at) || 0,
+});
+
 const isIndex = (n, most) => Number.isInteger(n) && n >= 0 && n <= most;
 const isSpot = (spot) => Array.isArray(spot) && spot.length === 2 && isIndex(spot[0], 10_000) && isIndex(spot[1], 100_000);
 
@@ -939,6 +963,7 @@ export function createCloudflareStore(env) {
       await db.batch([
         db.prepare('DELETE FROM project_papers WHERE project_id = ?').bind(projectId),
         db.prepare('DELETE FROM exchanges WHERE owner_id = ? AND project_id = ?').bind(ownerId, projectId),
+        db.prepare('DELETE FROM git_folders WHERE project_id = ?').bind(projectId),
         db.prepare('DELETE FROM projects WHERE id = ?').bind(projectId),
       ]);
       return { deleted: true };
@@ -1004,6 +1029,52 @@ export function createCloudflareStore(env) {
         paperExchanges: (asked.results || []).map(readExchange),
         exchanges: (exchanges.results || []).map(readExchange),
       };
+    },
+
+    /* ----------------------------------------------------------- Folders in GitHub repositories */
+
+    async listGitFolders(ownerId) {
+      const { results } = await db.prepare('SELECT * FROM git_folders WHERE owner_id = ?').bind(ownerId).all();
+      return (results || []).map(readGitFolder);
+    },
+
+    /** Also after a change of folder, the new one starts out as not synced. */
+    async saveGitFolder(ownerId, projectId, input) {
+      await requireProject(ownerId, projectId);
+      const { repo, branch, folder, allowPublic } = cleanGitFolder(input);
+      const taken = await db
+        .prepare('SELECT project_id FROM git_folders WHERE owner_id = ? AND project_id != ? AND lower(repo) = lower(?) AND branch = ? AND folder = ?')
+        .bind(ownerId, projectId, repo, branch, folder)
+        .first();
+      if (taken) throw new StoreError(409, 'Another project already uses this folder. Pick another one.');
+      await db
+        .prepare(
+          `INSERT INTO git_folders (project_id, owner_id, repo, branch, folder, allow_public) VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(project_id) DO UPDATE SET repo = excluded.repo, branch = excluded.branch, folder = excluded.folder,
+             allow_public = excluded.allow_public, synced_change = 0, synced_at = 0`
+        )
+        .bind(projectId, ownerId, repo, branch, folder, allowPublic ? 1 : 0)
+        .run();
+      return { projectId, repo, branch, folder, allowPublic, syncedChange: 0, syncedAt: 0 };
+    },
+
+    /** `change` is the project's updatedAt that the folder now has. */
+    async markGitSynced(ownerId, projectId, change) {
+      if (!Number.isInteger(change) || change < 0) throw new StoreError(400, 'Invalid sync time.');
+      const syncedAt = Date.now();
+      await db
+        .prepare('UPDATE git_folders SET synced_change = MAX(synced_change, ?), synced_at = ? WHERE project_id = ? AND owner_id = ?')
+        .bind(change, syncedAt, sanitizeId(projectId, 'project ID'), ownerId)
+        .run();
+      return { syncedChange: change, syncedAt };
+    },
+
+    async deleteGitFolder(ownerId, projectId) {
+      await db
+        .prepare('DELETE FROM git_folders WHERE project_id = ? AND owner_id = ?')
+        .bind(sanitizeId(projectId, 'project ID'), ownerId)
+        .run();
+      return { deleted: true };
     },
 
     /* ----------------------------------------------------------- Notes and questions */
