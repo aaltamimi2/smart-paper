@@ -134,16 +134,17 @@ class Reader {
    * @param {boolean} [options.reportsWords] whether the device's voice says which word it is at, as some don't
    * @param {number} [options.slower]
    * @param {boolean} [options.onSilent] an iPhone that is on silent
+   * @param {boolean} [options.clashes] a phone on which the voice and an audio file cut each other off
    * @param {object} [options.settings] what this browser has in Settings
    * @param {object} [options.context] more of Playwright's context options
    */
-  async device({ desktop = false, aWeekLater = false, reportsWords = true, slower = 1, onSilent = false, settings, context = {} } = {}) {
+  async device({ desktop = false, aWeekLater = false, reportsWords = true, slower = 1, onSilent = false, clashes = false, settings, context = {} } = {}) {
     const { defaultBrowserType: _, ...phone } = devices['iPhone 14'];
     const device = await browser.newContext({ ...(desktop ? { viewport: { width: 1280, height: 850 } } : phone), ...context });
     this.contexts.push(device);
     device.setDefaultTimeout(15_000);
     await device.addCookies([{ name: READER_COOKIE, value: this.id, url: server.origin }]);
-    await device.addInitScript(pretendVoice, { reportsWords, slower, onSilent });
+    await device.addInitScript(pretendVoice, { reportsWords, slower, onSilent, clashes });
     await device.addInitScript(pretendMicrophone);
     if (settings) {
       await device.addInitScript((s) => {

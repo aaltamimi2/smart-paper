@@ -1,5 +1,7 @@
 // Says the model's words aloud, a sentence at a time, so that talking starts before it is done writing.
 
+import { cancelVoice } from '../playback/deviceVoice.ts';
+
 const MIN_SENTENCE = 24;
 const NOT_AN_END = /(?:\b(?:e\.g|i\.e|et al|vs|cf|Fig|Figs|Eq|Eqs|Ref|Refs|Dr|Prof|approx|Sec|No)|\b\p{Lu})\.$/u;
 
@@ -81,7 +83,7 @@ export class Voice {
     let end = () => {};
     this.waiting = { promise: new Promise((done) => (end = done)), end };
     this.audio.pause();
-    if (this.useDevice) window.speechSynthesis?.cancel();
+    if (this.useDevice) cancelVoice();
   }
 
   resume(): void {
@@ -98,7 +100,7 @@ export class Voice {
     this.waiting = null;
     this.lastText = '';
     this.audio.pause();
-    if ('speechSynthesis' in window && this.useDevice) window.speechSynthesis.cancel();
+    if (this.useDevice) cancelVoice();
   }
 
   private prepare(): void {
