@@ -220,16 +220,18 @@
 
 /* With room beside the text there is a margin. In lengths of the text size, so larger text needs more room. */
 .rd-scroll {
-  container: rd-scroll / inline-size;
+  container: rd-scroll / size;
   font-size: var(--rd-size);
 }
-@container rd-scroll (min-width: 45.5em) {
+@container rd-scroll (min-width: 44em) {
   .can-note > .rd-page,
+  .can-note > .rd-chat-rail,
   .can-note > .rd-pen {
     --rd-gap: calc(1.8 * var(--rd-size));
     --rd-edge: calc(1.25 * var(--rd-size));
-    --rd-text: min(43.5 * var(--rd-size), 100cqw - var(--rd-gap) - 2 * var(--rd-edge) - 11 * var(--rd-size));
-    --rd-note: clamp(11 * var(--rd-size), 100cqw - var(--rd-text) - var(--rd-gap) - 2 * var(--rd-edge), 16 * var(--rd-size));
+    /* The same with and without something in the margin, so the text never moves for it */
+    --rd-note: clamp(11 * var(--rd-size), 24cqw, 17 * var(--rd-size));
+    --rd-text: min(43.5 * var(--rd-size), 100cqw - var(--rd-gap) - 2 * var(--rd-edge) - var(--rd-note));
     /* The text stays in the middle for as long as the notes fit beside it */
     --rd-left: max(var(--rd-edge), min((100cqw - var(--rd-text)) / 2, 100cqw - var(--rd-text) - var(--rd-gap) - var(--rd-note) - var(--rd-edge)));
     --rd-notes-left: calc(var(--rd-left) + var(--rd-text) + var(--rd-gap));

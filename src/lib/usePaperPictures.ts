@@ -24,6 +24,16 @@ interface Options {
 const NONE: PictureMap = {};
 const byKey = (pictures: PaperAssetRecord[]): PictureMap => Object.fromEntries(pictures.map((p) => [p.assetKey, p]));
 
+/** A figure as an answer shows it */
+export type FigureAt = (at: number) => { src: string; label: string } | undefined;
+
+/** Finds the picture of a passage of a paper. */
+export const figuresOf = (paper: PaperDocument, { pictures }: PaperPictures): FigureAt => (at) => {
+  const segment = paper.segments[at];
+  const picture = segment?.assetKey ? pictures[segment.assetKey] : undefined;
+  return picture && { src: picture.dataUrl, label: segment.figureLabel || 'Figure' };
+};
+
 /** Pictures of a paper that was just imported, so it can be read before they are saved. */
 let fresh: { paperId: string; pictures: PictureMap } | null = null;
 

@@ -1,7 +1,9 @@
 import { useMemo } from 'react';
 import type { ExchangeSource } from '../types/paper';
 import { readAnswer, type AnswerPart, type CitedSource } from '../lib/answer';
+import type { FigureAt } from '../lib/usePaperPictures';
 import { textHtml } from '../lib/reader/render';
+import { AnswerPicture } from './AnswerPicture';
 import 'katex/dist/katex.min.css';
 
 interface AnswerTextProps {
@@ -10,6 +12,8 @@ interface AnswerTextProps {
   onOpenSource?: (source: ExchangeSource) => void;
   /** Shows how many sources there are, and the list once that is tapped. The numbers in the text always work. */
   foldSources?: boolean;
+  /** The figures of the open paper. Elsewhere a figure is only named. */
+  figureAt?: FigureAt;
 }
 
 const KIND = { passage: '', note: 'Your note', question: 'Your question', call: 'Your call', check: 'Background check', outside: '' };
@@ -18,7 +22,7 @@ const KIND = { passage: '', note: 'Your note', question: 'Your question', call: 
 const whereOf = (s: CitedSource) => [KIND[s.kind], s.label.replace(/\.$/, '')].filter(Boolean).join(', ');
 
 /** A model's answer, set as text, with the sources it cites as links. */
-export function AnswerText({ answer, sources, onOpenSource, foldSources }: AnswerTextProps) {
+export function AnswerText({ answer, sources, onOpenSource, foldSources, figureAt }: AnswerTextProps) {
   const { blocks, cited } = useMemo(() => readAnswer(answer, sources), [answer, sources]);
   const show = (parts: AnswerPart[]) =>
     parts.map((part, i) => {
@@ -63,6 +67,7 @@ export function AnswerText({ answer, sources, onOpenSource, foldSources }: Answe
     <div className="answer">
       {blocks.map((block, i) => {
         if (block.kind === 'paragraph') return <p key={i}>{show(block.parts)}</p>;
+        if (block.kind === 'picture') return <AnswerPicture key={i} picture={block} figureAt={figureAt} />;
         if (block.kind === 'table') {
           return (
             <div key={i} className="answer-table">

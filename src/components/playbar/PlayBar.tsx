@@ -3,7 +3,8 @@ import { Loader2, MessageCircle, SkipBack, SkipForward, X } from 'lucide-react';
 import type { LeftPlace, PaperDocument } from '../../types/paper';
 import { SKIP_MS } from '../../lib/playback/mediaSession';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
-import { usePlaybackPosition } from '../../lib/playback/usePaperPlayer';
+import { passageInView, usePlaybackPosition } from '../../lib/playback/usePaperPlayer';
+import type { AskedTopic } from '../../lib/reader/asked';
 import { Cover } from '../site/Cover';
 import { QueueButton } from '../site/queue';
 import { ChatPanel, type ChatPanelProps } from './ChatPanel';
@@ -20,7 +21,7 @@ export interface PlayBarProps {
   playbackRate: number;
   onChangePlaybackRate: (rate: number) => void;
   onOpenSettings: () => void;
-  chat: Pick<ChatPanelProps, 'notebook' | 'onAsk' | 'onShow' | 'onOpenExchange' | 'onKeep' | 'door'>;
+  chat: Pick<ChatPanelProps, 'notebook' | 'figureAt' | 'onAsk' | 'onShow' | 'onOpenExchange' | 'onKeep' | 'door'>;
   call?: BarExtra;
   voiceNote?: BarExtra;
 }
@@ -44,15 +45,18 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
   const { segmentIndex, isPlaying, isBuffering, source, notice, leftAt } = usePlaybackPosition(player);
   const { door } = chat;
   const chatOpen = door.isOpen;
-  const [hasNews, setHasNews] = useState(false);
+  /** What an answer that arrived meanwhile is about */
+  const [news, setNews] = useState<AskedTopic | null>(null);
+  const hasNews = Boolean(news);
   const chatButton = useRef<HTMLButtonElement | null>(null);
   const openChat = (open: boolean) => {
-    if (open) door.open();
-    else door.close();
+    if (!open) door.close();
+    else if (door.margin) door.openAt(news ?? { segmentIndex: passageInView(player) });
+    else door.open();
     if (!open) chatButton.current?.focus({ preventScroll: true });
   };
   useEffect(() => {
-    if (chatOpen) setHasNews(false);
+    if (chatOpen) setNews(null);
   }, [chatOpen]);
 
   const section = paper.segments[segmentIndex]?.chapterTitle || paper.title;
@@ -61,14 +65,14 @@ export function PlayBar({ player, paper, playbackRate, onChangePlaybackRate, onO
 
   return (
     <div ref={areaRef} className="pb-area">
-      <div ref={barRef} className="transport-bar" role="group" aria-label="Playback" data-chat={chatOpen || undefined}>
+      <div ref={barRef} className="transport-bar" role="group" aria-label="Playback" data-chat={(chatOpen && !door.margin) || undefined}>
         <ChatPanel
           key={paper.id}
           {...chat}
           paper={paper}
           player={player}
           onOpenSettings={onOpenSettings}
-          onNews={() => setHasNews(true)}
+          onNews={setNews}
           onClose={() => openChat(false)}
         />
 

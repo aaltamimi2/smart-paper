@@ -1,0 +1,243 @@
+/*
+ * What stands in the margin besides notes: the open chat, what was asked before, and on wide screens whatever
+ * else would float over the text. The margin itself is laid out in notes.css.
+ */
+
+/* Stays at the top of the view while the paper scrolls. It takes no room, so the text never moves for it. */
+.rd-chat-rail {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  height: 0;
+}
+.rd-chat {
+  display: none;
+}
+
+@container rd-scroll (min-width: 44em) {
+  .can-note .rd-chat {
+    /* The colours of the page, whatever those of the app are */
+    --text-primary: var(--rd-ink);
+    --text-secondary: var(--rd-soft);
+    --text-muted: var(--rd-soft);
+    --bg-surface: var(--rd-paper);
+    --border-subtle: var(--rd-line);
+    --accent: var(--rd-own-pen);
+    --accent-bright: var(--rd-own-pen);
+    --accent-soft: color-mix(in srgb, var(--rd-own-pen) 11%, var(--rd-paper));
+    --accent-line: color-mix(in srgb, var(--rd-own-pen) 45%, transparent);
+    --on-accent: var(--rd-paper);
+    --pb-press: color-mix(in srgb, var(--rd-ink) 8%, transparent);
+    position: absolute;
+    top: var(--rd-chat-top, 72px);
+    left: calc(var(--rd-notes-left) - 13px);
+    display: block;
+    width: calc(var(--rd-note) + 26px);
+  }
+}
+
+.mc {
+  display: flex;
+  flex-direction: column;
+  /* Down to the button that leads back to the voice */
+  max-height: calc(100cqh - var(--rd-chat-top, 72px) - 68px);
+  padding: 4px 12px 12px;
+  border: 1px solid var(--accent-line);
+  border-radius: 16px;
+  background: var(--rd-paper);
+  box-shadow: 0 6px 22px color-mix(in srgb, #000 11%, transparent);
+  color: var(--rd-ink);
+  font: 400 14.5px / 1.5 var(--font-sans);
+}
+.mc header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-right: -8px;
+}
+.mc header .pb-tool {
+  width: 32px;
+  height: 34px;
+  color: var(--rd-soft);
+}
+.mc-place {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--rd-soft);
+  font: 600 12px / 1.4 var(--font-sans);
+}
+.mc-place:hover {
+  text-decoration: underline;
+}
+.mc blockquote {
+  display: -webkit-box;
+  flex: none;
+  margin: 0 0 8px;
+  overflow: hidden;
+  padding-left: 9px;
+  border-left: 2px solid var(--rd-own-pen);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.mc .pb-messages {
+  gap: 14px;
+  padding: 6px 0 12px;
+}
+.mc .pb-question {
+  max-width: 94%;
+  margin: 0;
+  padding: 7px 11px;
+  border-radius: 14px 14px 5px;
+  font-size: 13.5px;
+}
+.mc .pb-answer {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.mc .pb-answer-foot {
+  gap: 0 14px;
+}
+.mc .pb-answer-foot .text-btn {
+  font-size: 13px;
+}
+.mc .pb-empty {
+  gap: 6px;
+  margin: 0;
+}
+.mc .pb-empty button {
+  padding: 7px 12px;
+  border-radius: 14px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.mc .pb-compose {
+  padding: 2px 3px 2px 12px;
+  border-radius: 20px;
+}
+.mc .pb-compose textarea {
+  padding: 7px 0;
+  font-size: 14px;
+}
+@media (pointer: coarse) {
+  .mc .pb-compose textarea {
+    font-size: 16px;
+  }
+}
+.mc .pb-send {
+  width: 34px;
+  height: 34px;
+}
+
+/* The words that the open chat is about */
+::highlight(rd-asked) {
+  background-color: color-mix(in srgb, #0c7a72 24%, transparent);
+}
+
+/* Something asked before, at its place */
+.rd-asked {
+  display: none;
+}
+@container rd-scroll (min-width: 44em) {
+  .can-note .rd-asked {
+    display: block;
+    cursor: pointer;
+  }
+  .can-note .rd-asked[data-open] {
+    visibility: hidden;
+  }
+}
+.rd-asked-open {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  margin-bottom: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--rd-own-pen);
+  font: 600 13px / 1.4 var(--font-sans);
+  text-align: left;
+}
+.rd-asked-open svg {
+  flex: none;
+  margin-top: 3px;
+}
+.rd-asked-open span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.rd-asked:hover .rd-asked-open {
+  text-decoration: underline;
+}
+.rd-asked-words {
+  max-height: 4.35em;
+  overflow: hidden;
+  color: var(--rd-soft);
+  mask-image: linear-gradient(#000 55%, transparent);
+}
+.rd-asked-more {
+  color: var(--rd-soft);
+  font-size: 12px;
+}
+
+/* Pictures in answers */
+.answer-picture {
+  margin: 0.4em 0 0.8em;
+}
+.answer-image {
+  display: block;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--rd-line, var(--border-subtle));
+  border-radius: 10px;
+  /* Drawings and figures are made for white paper */
+  background: #fff;
+  cursor: zoom-in;
+}
+.answer-image img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 340px;
+  object-fit: contain;
+}
+.answer-picture.is-loading .answer-image {
+  height: 0;
+  border: 0;
+}
+.answer-picture figcaption {
+  margin-top: 4px;
+  color: var(--rd-soft, var(--text-secondary));
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.answer-picture figcaption a {
+  color: var(--accent);
+  white-space: nowrap;
+}
+.pb-answer .answer-picture {
+  max-width: 420px;
+}
+
+/* On wide screens nothing floats over the text: what has something to say does so at the foot of the margin */
+[data-margin] .rd-return {
+  left: calc(var(--rd-margin-left) + var(--rd-margin-width) / 2);
+}
+[data-margin] > .rd-notice {
+  left: var(--rd-margin-left);
+  z-index: 29;
+  width: var(--rd-margin-width);
+  max-width: none;
+  transform: none;
+}

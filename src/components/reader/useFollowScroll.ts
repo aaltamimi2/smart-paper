@@ -230,12 +230,16 @@ export function useFollowScroll(
   useEffect(() => {
     const box = scroller.current;
     if (!box) return;
-    const leave = () => {
+    const leave = (e?: Event) => {
+      // Scrolling an answer in the margin isn't leaving the voice
+      const list = e && (e.target as Element).closest?.('.rd-chat .pb-messages');
+      if (list && list.scrollHeight > list.clientHeight) return;
       following.current = false;
       isRestored.current = false;
       camera.release?.();
     };
     const onKey = (e: KeyboardEvent) => {
+      if ((e.target as Element).closest('textarea')) return;
       if (['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown'].includes(e.key)) leave();
     };
     const onPointer = (e: PointerEvent) => {
@@ -280,7 +284,8 @@ export function useFollowScroll(
     const workspace = box.closest('.watch-workspace');
     workspace?.addEventListener(BAR_RESIZED, covered);
     resized.observe(box);
-    if (box.firstElementChild) resized.observe(box.firstElementChild);
+    const page = box.querySelector('.rd-page');
+    if (page) resized.observe(page);
     box.addEventListener('wheel', leave, { passive: true });
     box.addEventListener('touchmove', leave, { passive: true });
     box.addEventListener('pointerdown', onPointer);

@@ -4,6 +4,7 @@
 
 import { captionOf, isTable, tableForModel, tablePassages } from '../server/tableText.js';
 import { labName } from '../src/lib/readers/roster.ts';
+import { asAsked, PICTURES, withPictures } from './pictures.js';
 import { StoreError } from './store.js';
 
 /** In the order they are used when the reader's choice has no key */
@@ -111,7 +112,7 @@ const earlierTurns = (exchanges) =>
   exchanges.slice(-TURNS_KEPT).flatMap((e) => [
     { role: 'reader', text: e.question },
     // The numbers of sources change with every question
-    { role: 'model', text: withoutCites(e.answer) },
+    { role: 'model', text: asAsked(withoutCites(e.answer)) },
   ]);
 
 /**
@@ -145,7 +146,7 @@ const FORMAT =
 /* ----------------------------------------------------------- One paper */
 
 /** Answers a question asked while reading, and keeps both when the paper is in the reader's library. */
-export async function askAboutPaper({ store, ownerId, headers, env, body }) {
+export async function askAboutPaper({ store, ownerId, headers, env, body, drawings }) {
   const question = cleanQuestion(body?.question);
   const model = requireModel(headers, env, body?.provider);
   const { paperTitle = '', currentSegment = null, symbolRegistry = [], surroundingContext = '' } = body;
@@ -177,8 +178,11 @@ ${notesForModel(notes, body.segmentIndex) || '(none yet)'}
 From their voice calls about this paper, where an earlier answer can be wrong:
 ${callsFor(calls, question, earlier.at(-1)?.question) || '(none yet)'}
 
-Answer in 2 to 5 crisp sentences. Refer to the exact equations, symbols or figures on screen, without filler. Where the answer comes from another part of the paper, name its section. If the paper's text here doesn't give the answer, say so, and never fill in numbers or results from memory. ${PLAINLY} ${TABLES} ${FORMAT}`;
-  const answer = await askModel(model, instructions, [...earlierTurns(earlier), { role: 'reader', text: question }]);
+Answer in 2 to 5 crisp sentences. Refer to the exact equations, symbols or figures on screen, without filler. Where the answer comes from another part of the paper, name its section. If the paper's text here doesn't give the answer, say so, and never fill in numbers or results from memory. ${PLAINLY} ${TABLES} ${FORMAT}
+
+${PICTURES}`;
+  const written = await askModel(model, instructions, [...earlierTurns(earlier), { role: 'reader', text: question }]);
+  const answer = await withPictures(written, segments, drawings);
   if (!paperId) return { answer };
   const exchange = await store.saveExchange(ownerId, {
     model: model.name,
@@ -420,7 +424,7 @@ export function layOutSources(papers, question, previousQuestion = '') {
 const placeOf = (place) => place?.from?.[0] ?? place?.block;
 
 function describeNote({ quote, note, via, by, lab }) {
-  if (by === 'ai') return `${lab ? `an AI in the role of the ${labName(lab)}` : 'the AI'} noted "${note}"${quote ? ` on "${quote}"` : ''}`;
+  if (by === 'ai') return `${lab ? `an AI in the role of the ${labName(lab)}` : 'the AI'} noted "${asAsked(note)}"${quote ? ` on "${quote}"` : ''}`;
   return [quote && `highlighted "${quote}"`, note && `${via ? 'said' : 'wrote'} "${note}"`].filter(Boolean).join(' and ');
 }
 
@@ -435,7 +439,7 @@ const exchangeSource = (e) => ({
   kind: 'question',
   at: e.segmentIndex,
   label: e.placeLabel || '',
-  text: `"${e.question}" Answer then: ${clip(e.answer, 1500)}`,
+  text: `"${e.question}" Answer then: ${clip(asAsked(e.answer), 1500)}`,
 });
 
 /** What was said in a voice call, a thought with its answer at a time, and what its background checks found. */

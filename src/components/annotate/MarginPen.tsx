@@ -57,7 +57,7 @@ export function MarginPen({ scroller, paper, onWrite }: MarginPenProps) {
       const article = page();
       const margin = article?.querySelector('.rd-margin')?.getBoundingClientRect();
       if (!article || !margin?.width || e.clientX < margin.left || e.clientX > margin.right) return null;
-      if ((e.target as Element).closest('.rd-note, .rd-select')) return null;
+      if ((e.target as Element).closest('.rd-note, .rd-select, .rd-chat')) return null;
       return e.clientY - article.getBoundingClientRect().top;
     };
     const move = (e: PointerEvent) => setTop(e.buttons ? null : heightIn(e));
