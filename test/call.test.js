@@ -103,6 +103,13 @@ test('speech goes to ElevenLabs with its key, and to OpenRouter without one', as
   await assert.rejects(ask('speak', { text: 'Hi.' }), { status: 400 });
 });
 
+test('OpenRouter takes over when ElevenLabs has no credit left', async () => {
+  globalThis.fetch = async (url) => (/elevenlabs/.test(String(url)) ? new Response('', { status: 401 }) : new Response('sound'));
+  const response = await ask('speak', { text: 'Hi.' }, { 'x-elevenlabs-key': 'e', 'x-openrouter-key': 'o' });
+  assert.equal(await response.text(), 'sound');
+  await assert.rejects(ask('speak', { text: 'Hi.' }, { 'x-elevenlabs-key': 'e' }), { status: 502 });
+});
+
 test('a refusal says what to do, without the key that the service may repeat', async () => {
   globalThis.fetch = async () => Response.json({ error: 'bad key sk-secret' }, { status: 401 });
   const messages = [{ role: 'user', content: 'Hi' }];

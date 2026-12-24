@@ -44,6 +44,18 @@ async function accepted(name, response) {
   throw new StoreError(502, describeRefusal(name, response.status));
 }
 
+/**
+ * Asks ElevenLabs. Gives null when it refuses and OpenRouter can take over, as when a small plan's
+ * credit is used up in the middle of a call.
+ */
+async function elevenLabs(keys, path, init) {
+  const response = await fetch(`${ELEVENLABS}/${path}`, { ...init, headers: { ...init.headers, 'xi-api-key': keys.elevenlabs } });
+  if (response.ok || !keys.openrouter) return accepted('ElevenLabs', response);
+  await response.body?.cancel();
+  console.warn(`ElevenLabs refused a request (${response.status}), so OpenRouter takes it`);
+  return null;
+}
+
 /* ------------------------------------------------------------- hearing */
 
 /** Paper words the listener is likely to hear, which speech recognition would otherwise misspell */
@@ -79,11 +91,8 @@ async function listen(request, keys) {
     sent.set('tag_audio_events', 'false');
     sent.set('timestamps_granularity', 'none');
     for (const term of cleanKeyterms(form.get('keyterms'))) sent.append('keyterms', term);
-    const response = await accepted(
-      'ElevenLabs',
-      await fetch(`${ELEVENLABS}/speech-to-text`, { method: 'POST', signal, headers: { 'xi-api-key': keys.elevenlabs }, body: sent })
-    );
-    return json({ text: String((await response.json()).text ?? '').trim() });
+    const response = await elevenLabs(keys, 'speech-to-text', { method: 'POST', signal, body: sent });
+    if (response) return json({ text: String((await response.json()).text ?? '').trim() });
   }
   const response = await accepted(
     'OpenRouter',
@@ -113,20 +122,17 @@ async function speak(request, keys) {
 
   if (keys.elevenlabs) {
     const voice = VOICE_ID.test(body?.voiceId) ? body.voiceId : 'EXAVITQu4vr4xnSDxMaL';
-    const response = await accepted(
-      'ElevenLabs',
-      await fetch(`${ELEVENLABS}/text-to-speech/${voice}/stream?output_format=mp3_44100_64`, {
-        method: 'POST',
-        signal,
-        headers: { 'Content-Type': 'application/json', 'xi-api-key': keys.elevenlabs },
-        body: JSON.stringify({
-          text,
-          model_id: 'eleven_flash_v2_5',
-          ...(body?.previousText ? { previous_text: String(body.previousText).slice(-400) } : {}),
-        }),
-      })
-    );
-    return new Response(response.body, { headers });
+    const response = await elevenLabs(keys, `text-to-speech/${voice}/stream?output_format=mp3_44100_64`, {
+      method: 'POST',
+      signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text,
+        model_id: 'eleven_flash_v2_5',
+        ...(body?.previousText ? { previous_text: String(body.previousText).slice(-400) } : {}),
+      }),
+    });
+    if (response) return new Response(response.body, { headers });
   }
   const response = await accepted(
     'OpenRouter',
