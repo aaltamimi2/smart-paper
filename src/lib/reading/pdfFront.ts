@@ -1,8 +1,9 @@
+import { readNames, tidyNames } from './authors.ts';
 import { AFFILIATION, type Line, NUMBERED_HEADING, type PdfPageText, plainText, plainWords, startsWithMark } from './pdfLines.ts';
 
 /* --------------------------------------------------- front matter, headings */
 
-export function markFrontMatter(first: Line[], bodySize: number, page: PdfPageText | undefined): { title: string; authors: string } {
+export function markFrontMatter(first: Line[], bodySize: number, page: PdfPageText | undefined, overleaf: Line[] = []): { title: string; authors: string } {
   if (!page) return { title: '', authors: '' };
   const start = first.findIndex((l) => /^(abstract|summary)\b/i.test(l.text) || /^(?:1|I)\.?\s+introduction\b/i.test(l.text) || /^introduction$/i.test(l.text));
   const upper = first.filter((l, i) => l.role === 'body' && l.y > page.height * 0.45 && (start < 0 || i < start));
@@ -54,11 +55,52 @@ export function markFrontMatter(first: Line[], bodySize: number, page: PdfPageTe
   }
   const found = between
     .filter((l) => !/^(?:read online|cite this|access|metrics|open(?: access)?|article|published|received|accepted)\b/i.test(l.text) && !l.opensAbstract && plainWords(l.text) < 5 && !looksNumbered(l) && !/:$|^(?:fax|phone|tel)\b|^(?:supporting information|running title|key ?words)\b/i.test(l.text) && (l.size >= bodySize * 0.85 || isNameList(l.text)) && !/@|universit|institut|department|laborator|school|college|research|inc\.|google|openai|microsoft|\d{4,}|https?\s*:|www\.|openreview|\bgroup\b/i.test(l.text))
-    .map((l) => plainText(l.items.map((it) => (it.size > l.size * 0.85 && !/^[\d∗†‡*,§¶\s–-]+$/.test(it.str) ? it : { ...it, str: /,\s*$/.test(it.str) ? ',' : ' ' })), l.y, l.size).replace(/[∗†‡*§¶]/g, '').replace(/\s+/g, ' ').replace(/\s?,(?:\s?,)*/g, ',').trim())
+    .map((l) => withoutMarks(l).replace(/[∗†‡*§¶]/g, '').replace(/\s+/g, ' ').replace(/\s?,(?:\s?,)*/g, ',').trim())
     .filter((s) => /\p{Lu}\p{Ll}+/u.test(s) && s.length < 160);
   // "Check for updates" and "eLife Assessment" stand among the names in some journals
   const names = found.some((s) => isNames(s)) ? found.filter(isNames) : found;
-  return { title, authors: names.slice(0, 12).reduce((all, name) => (!all ? name : /(?:^|[\s.,])\p{Lu}\.$/u.test(all) ? `${all} ${name}` : `${all}, ${name}`), '').replace(/\s+,/g, ',').replace(/,\s*,/g, ',') };
+  const listed = names.slice(0, 12).reduce((all, name) => (!all ? name : /(?:^|[\s.,])\p{Lu}\.$/u.test(all) ? `${all} ${name}` : `${all}, ${name}`), '').replace(/\s+,/g, ',').replace(/,\s*,/g, ',');
+  const inRows = (lines: Line[]) => lines.sort((a, b) => (Math.abs(a.y - b.y) < 2 ? a.x0 - b.x0 : b.y - a.y));
+  const below = inRows(first.filter((l, i) => !titleLines.includes(l) && l.y < titleEnd && (start < 0 || i < start)));
+  const running = runningNames([...below, ...inRows([...overleaf])], new Set(between));
+  return { title, authors: running.length > 1 && running.length >= readNames(listed).names.length ? running.join(', ') : tidyNames(listed.split(',')).join(', ') };
+}
+
+/** The marks after a short name can outnumber its letters */
+const nameSize = (l: Line): number => Math.max(...l.items.filter((it) => /\p{L}{2}/u.test(it.str)).map((it) => it.size), l.size);
+
+/** The letters of a line without the small marks after the names, which point to addresses and notes */
+const withoutMarks = (l: Line, instead = ' '): string => {
+  const size = nameSize(l);
+  return plainText(l.items.map((it) => (!it.str.trim() || (it.size > size * 0.85 && !/^[\d∗†‡*,§¶\s–-]+$/.test(it.str)) ? it : { ...it, str: /,\s*$/.test(it.str) ? ',' : instead })), l.y, l.size);
+};
+
+/** The names of a list that runs on from line to line, as in most journals, whatever its length */
+function runningNames(lines: Line[], starts: Set<Line>): string[] {
+  let best: string[] = [];
+  lines.forEach((start, from) => {
+    if (!starts.has(start) || AFFILIATION.test(start.text) || !/^\p{Lu}/u.test(start.text) || (from > 0 && Math.abs(lines[from - 1].y - start.y) < 2)) return;
+    let text = '';
+    let last = start;
+    const next = lines.find((l) => l.page > start.page);
+    const goesOver = next !== undefined && next.font === start.font && Math.abs(nameSize(next) - nameSize(start)) < 0.6;
+    for (const l of lines.slice(from)) {
+      if (/^[\d,∗*†‡§¶\s]+$/.test(l.text)) {
+        text += ',';
+        continue;
+      }
+      const isInBrackets = text.lastIndexOf('[') > text.lastIndexOf(']');
+      const isAddress = !isInBrackets && !/\[/.test(l.text) && (AFFILIATION.test(l.text) || (startsWithMark(l) && /^[\d∗†‡*§¶a-z]\s?\p{Lu}/u.test(l.text)));
+      // What stands under the names on the first page doesn't end them where they go on overleaf
+      if (goesOver && l.page === start.page && l.font !== start.font) continue;
+      if (l.font !== start.font || Math.abs(nameSize(l) - nameSize(start)) > 0.6 || last.y - l.y > l.size * 2.6 || isAddress) break;
+      text += ` ${withoutMarks(l, ',')}`;
+      last = l;
+    }
+    const { names, others } = readNames(text);
+    if (names.length > best.length && others.length <= names.length * 0.12) best = names;
+  });
+  return best;
 }
 
 /** "Ada Example^a, Bo C. Sample^b, and Cy de Test", which some journals print smaller than the text */

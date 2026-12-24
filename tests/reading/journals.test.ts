@@ -121,7 +121,7 @@ test('a box beside the abstract is read before it, and never between its lines',
     ...column(box, 410, 670, 8),
     ...body(30, 60, 500),
   ], 1, [{ x0: 402, y0: 600, x1: 560, y1: 690, image: false }]), page(body(40), 2)]);
-  assert.equal(doc.authors, 'Ada Example, Bo C. Sample, and Cy de Test');
+  assert.equal(doc.authors, 'Ada Example, Bo C. Sample, Cy de Test');
   const texts = of(doc, 'prose').map((b) => b.text);
   assert.match(texts.find((t) => /everywhere/.test(t)) ?? '', /set them free\.$/);
   assert.ok(texts.some((t) => /the end of it\.$/.test(t) && !/Drops|warm glass/.test(t)));
@@ -156,4 +156,107 @@ test('marks after an author\'s name are no equation, and an indented abstract ke
   assert.equal(doc.authors, 'Ada Example, Bo Sample');
   assert.equal(of(doc, 'heading')[0]?.text, 'Abstract');
   assert.match(of(doc, 'prose')[0].text, /^The drops of honey are new.*as the glass was taken away\.$/);
+});
+
+test('a caption goes on past a formula that cuts its line into pieces', () => {
+  const doc = readPdfLayout([page(body(40)), page([
+    item('FIG. 2. Slow drops on glass at the start, and again when the glass was warm from a lamp that was set by', 60, 420),
+item('it, first for', 60, 408), item('τ', 137, 408, 10, 'Math-Italic'), item('= 2 and then for', 160, 408), item('τ', 250, 408, 10, 'Math-Italic'), item('= 4, without a change in what was held in the cup by', 273, 408),
+    item('the end of the day.', 60, 396),
+    ...body(20, 60, 340),
+  ], 2, [image(60, 440, 460, 690)])]);
+  assert.match(of(doc, 'figure')[0].text, /held in the cup by the end of the day\.$/);
+});
+
+test('a figure continued on the next page keeps one caption', () => {
+  const doc = readPdfLayout([page(body(40)), page([
+    item('Figure 1.', 60, 90, 8, 'Body-Bold'), item('Slow drops on glass, as seen from above, in the light of a lamp that was set beside it and', 100, 90, 8), item('was left there for a day, so that the glass was as warm as the room when it was taken from the', 60, 80, 8),
+  ], 2, [image(60, 110, 460, 690)]), page([
+    item('Figure 1. continued', 60, 730, 8, 'Body-Bold'), item('table and put away.', 60, 720, 8),
+    ...body(40, 60, 680),
+  ], 3)]);
+  assert.equal(of(doc, 'figure').length, 1);
+  assert.match(of(doc, 'figure')[0].text, /when it was taken from the table and put away\.$/);
+});
+
+test('a sentence that begins with the name of a figure stays in the text', () => {
+  const doc = readPdfLayout([page(body(40)), page([
+    ...column(['We held the drops in water for a day, and none of them moved, as is shown in', 'Figure 1b. The drops are assumed to be round and the glass to be flat and clean, as', 'it was in all of the runs.'], 60, 720),
+    item('Figure 2', 60, 640, 10, 'Body-BoldOblique'), item('shows the drops at noon, when the glass had been warm for the whole of the', 106, 640), item('morning.', 60, 628),
+    ...body(25, 60, 560),
+  ], 2, [rule(585, 60, 500)])]);
+  assert.deepEqual(of(doc, 'figure').map((b) => b.label), []);
+  const text = of(doc, 'prose').map((b) => b.text).join(' ');
+  assert.match(text, /shown in Figure 1b\. The drops are assumed/);
+  assert.match(text, /Figure 2 shows the drops at noon/);
+});
+
+test('a reference at the top of the next column is no caption', () => {
+  const left = column([...Array.from({ length: 40 }, () => long.slice(0, 50)), 'the drops did not move at any time (Fig. 5B and'], 60, 700);
+  const right = column(['Supplementary Fig. S5B). A second run gave the', 'same reading as the first.', ...Array.from({ length: 30 }, () => long.slice(0, 50))], 320, 700);
+  const doc = readPdfLayout([page([...column(Array.from({ length: 40 }, () => long.slice(0, 50)), 60, 700), ...column(Array.from({ length: 40 }, () => long.slice(0, 50)), 320, 700)]), page([...left, ...right], 2)]);
+  assert.equal(of(doc, 'figure').length, 0);
+  assert.match(of(doc, 'prose').map((b) => b.text).join(' '), /\(Fig\. 5B and Supplementary Fig\. S5B\)\. A second run gave/);
+});
+
+test('a table\'s label in the middle belongs to the caption as wide as the page below it', () => {
+  const row = (cells: string[], y: number) => cells.map((c, i) => item(c, 80 + i * 60, y, 8));
+  const doc = readPdfLayout([page(body(40)), page([
+    item('TABLE I.', 288, 700, 9, 'Body-Bold'),
+    ...column(['Times for the drops shown in the figure before, taken with a clock that was set each day by the', 'same hand, and given in seconds.'], 78, 688),
+    ...row(['Drop', 'Cold', 'Warm', 'Hot'], 650), ...row(['One', '11.7', '22.5', '113.8'], 634), ...row(['Two', '23.4', '40.6', '69.0'], 618),
+    ...body(25, 60, 500),
+  ], 2, [rule(664, 78, 300), rule(645, 78, 300), rule(610, 78, 300)])]);
+  const tables = of(doc, 'table');
+  assert.equal(tables.length, 1);
+  assert.match(tables[0].text, /Times for the drops.*given in seconds\.$/);
+  assert.ok(tables[0].box && tables[0].box[1] > 0.13, 'the picture holds the table, not the page');
+});
+
+test('the halves of a graphical abstract are one picture', () => {
+  const doc = readPdfLayout([page([
+    item('How drops of honey settle in warm water', 60, 740, 18, 'Body-Bold'), item('Ada Example, Bo C. Sample', 60, 715),
+    item('Abstract', 60, 690, 10, 'Body-Bold'), ...body(10, 60, 676), item('Graphical abstract', 60, 530, 10, 'Body-Bold'), ...body(15, 60, 280),
+  ], 1, [image(80, 330, 300, 510), image(325, 340, 510, 500)]), page(body(40), 2)]);
+  const figures = of(doc, 'figure');
+  assert.equal(figures.length, 1);
+  assert.ok(figures[0].box && figures[0].box[2] > 0.65, 'both halves are shown');
+});
+
+test('a list of authors that runs over lines, with marks, memberships and what each one did', () => {
+  const front = (names: PdfTextItem[]) => readPdfLayout([page([
+    item('How drops of honey settle in warm water', 60, 740, 18, 'Body-Bold'), ...names,
+    item('1 Department of Drops, University of Glass', 60, 670, 8), item('Abstract', 60, 640, 10, 'Body-Bold'), ...body(12, 60, 626), ...body(30, 60, 460),
+  ]), page(body(40), 2)]).authors;
+  assert.equal(front(column(['Ada Example, Member, IEEE, Bo C. Sample Jr., Cy de Test, and', 'Di Van Specimen, Fellow, IEEE'], 60, 712, 11)), 'Ada Example, Bo C. Sample Jr., Cy de Test, Di Van Specimen');
+  assert.equal(front(column(['Ada Example [designed the study, wrote the', 'paper], Bo C. Sample [ran the tests], Cy de Test'], 60, 712, 11)), 'Ada Example, Bo C. Sample, Cy de Test');
+});
+
+test('plots side by side keep the labels around them, and a panel made of letters', () => {
+  const axes = (x: number) => [0, 60, 120].map((d) => rule(480 + d, x, x + 130));
+  const labels = [['0.5', 296, 598], ['Time (s)', 350, 466], ['Time (s)', 495, 466], ['Warm', 350, 610], ['Cold', 495, 610]] as const;
+  const molecule = [['H', 100, 580], ['N', 120, 560], ['O', 140, 540], ['R', 100, 520], ['N', 120, 500], ['C', 140, 490], ['O', 160, 500]] as const;
+  const doc = readPdfLayout([page(body(40)), page([
+    ...labels.map(([t, x, y]) => item(t, x, y, 8, 'Label-Regular')), ...molecule.map(([t, x, y]) => item(t, x, y, 9, 'Label-Regular')),
+    ...column(['Figure 1: Slow drops on glass, as seen from above, in the light of a lamp that was set beside it for a day.', 'The bar is one meter long.'], 60, 440, 9),
+    ...body(20, 60, 380),
+  ], 2, [...axes(320), ...axes(460), { x0: 320, y0: 482, x1: 450, y1: 598, image: false }, { x0: 460, y0: 482, x1: 590, y1: 598, image: false }])]);
+  const [figure] = of(doc, 'figure');
+  const [x, y, w, h] = figure.box!;
+  assert.ok(x * 612 < 101, 'the molecule is shown');
+  assert.ok((1 - y) * 792 > 616, 'the titles over the plots are shown');
+  assert.ok((1 - y - h) * 792 < 465, 'the words under the axes are shown');
+  assert.ok((x + w) * 612 > 590);
+  assert.ok(!of(doc, 'prose').some((b) => /Warm|\bN\b/.test(b.text)));
+});
+
+test('a picture right under the authors leaves them their names', () => {
+  const doc = readPdfLayout([page([
+    item('How drops of honey settle in warm water', 60, 740, 18, 'Body-Bold'), item('Ada Example, Bo C. Sample, Cy de Test, Di Van Specimen', 60, 712), item('Department of Drops, University of Glass', 60, 700, 8),
+    ...column(['Figure 1: Slow drops on glass, as seen from above, in the light of a lamp that was set beside it for a day.', 'The bar is one meter long.'], 60, 530, 9),
+    ...body(30, 60, 480),
+  ], 1, [image(60, 548, 500, 690)]), page(body(40), 2)]);
+  assert.equal(doc.title, 'How drops of honey settle in warm water');
+  assert.equal(doc.authors, 'Ada Example, Bo C. Sample, Cy de Test, Di Van Specimen');
+  assert.equal(Math.round((1 - of(doc, 'figure')[0].box![1]) * 792), 694);
 });

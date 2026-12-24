@@ -672,6 +672,7 @@ export function createWorkerHandler(options = {}) {
         // Open-archive & feed routes shared directly with server/
         if (
           pathname === '/api/arxiv-html' ||
+          pathname === '/api/arxiv-listing' ||
           pathname === '/api/fetch-open-paper' ||
           pathname === '/api/suggestions' ||
           pathname.startsWith('/api/feed/')

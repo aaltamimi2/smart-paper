@@ -1161,3 +1161,23 @@ test('a large arXiv paper is passed on, and one too large for a phone is refused
   assert.equal(refused.status, 413);
   assert.match((await refused.json()).error, /add that file/);
 });
+
+test("title and authors come from arXiv's own page about the paper", async (t) => {
+  const worker = makeWorker();
+  const asked = [];
+  let page = `<meta name="citation_title" content="Drops &amp; glass:
+  a study"/><meta name="citation_author" content="Müller, Zoé" /><meta name="citation_author" content="Sample, Bo, Jr."/><meta name="citation_author" content="The Glass Group"/>`;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    asked.push(String(url));
+    return new Response(page, { headers: { 'Content-Type': 'text/html' } });
+  });
+  const ask = (id, headers = { 'Cf-Access-Jwt-Assertion': signAccessJwt({ email: OWNER_A }) }) =>
+    worker(new Request(`https://smart-paper.pages.dev/api/arxiv-listing?id=${encodeURIComponent(id)}`, { headers }), makeEnv());
+  assert.deepEqual(await (await ask('2501.10000v2')).json(), { title: 'Drops & glass: a study', authors: ['Zoé Müller', 'Bo Sample Jr.', 'The Glass Group'] });
+  assert.deepEqual(asked, ['https://arxiv.org/abs/2501.10000v2']);
+  assert.equal((await ask('../evil')).status, 400);
+  assert.ok((await ask('2501.10000', {})).status >= 400, 'only for people who are signed in');
+  assert.equal(asked.length, 1);
+  page = '<p>Nothing here</p>';
+  assert.equal((await ask('2501.10001')).status, 404);
+});
