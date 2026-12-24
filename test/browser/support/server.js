@@ -38,12 +38,14 @@ const current = new AsyncLocalStorage();
  * - `hears`: what speech recognition hears, or null when it fails
  * - `answers`: what the AI answers, or a function that gets the messages and gives a text or `{ text, tools }`, the
  *   tools being pairs of a name and its arguments
- * - `aiRefuses`: the status the AI refuses with, 0 for none, `aiSpeaks`: whether the AI has a voice
+ * - `aiRefuses`: the status the AI refuses with, 0 for none, `aiSpeaks`: whether the AI has a voice, and
+ *   `fishSpeaks`: whether that can be Fish
  * - `outside(url, options)`: answers any other address, or nothing for an archive without papers
  * - `refuses(request, pathname)`: true makes the app's own server fail that request
  *
  * And what reached the server: `savedSpots`, how often a reading spot was sent, `asked`, the messages to the AI, and
- * `recorded`, the passages that a recorded voice was asked to read, as pairs of the service and the text
+ * `recorded`, the passages that a recorded voice was asked to read, as pairs of the service and the text, and
+ * `spoken`, the models that said a sentence of the AI
  */
 function createServices() {
   return {
@@ -54,11 +56,13 @@ function createServices() {
     answers: 'An answer.',
     aiRefuses: 0,
     aiSpeaks: true,
+    fishSpeaks: true,
     outside: () => undefined,
     refuses: () => false,
     savedSpots: 0,
     asked: [],
     recorded: [],
+    spoken: [],
   };
 }
 
@@ -213,7 +217,10 @@ function standInForServices() {
     }
     if (/openrouter\.ai\/.*\/audio\/speech/.test(url)) {
       await wait(100);
-      if (!services.aiSpeaks) return new Response('', { status: 500 });
+      const { model } = JSON.parse(options.body);
+      const isRefused = !services.aiSpeaks || (!services.fishSpeaks && model.startsWith('fish-audio/'));
+      if (isRefused) return new Response('', { status: services.aiSpeaks ? 429 : 500 });
+      services.spoken.push(model);
       return new Response(SHORT_SPEECH, { headers: { 'content-type': 'audio/mpeg' } });
     }
     if (/openrouter\.ai\/.*\/chat\/completions/.test(url)) {

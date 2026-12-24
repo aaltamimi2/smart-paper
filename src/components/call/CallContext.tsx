@@ -9,6 +9,7 @@ import { CallSession, type CallPaper, type CallSnapshot, type NoteToSave } from 
 import { keepCall, sendHeldCalls } from '../../lib/call/callStore';
 import { pictureForModel } from '../../lib/call/picture';
 import { notesText } from '../../lib/call/prompts';
+import type { CallVoice } from '../../lib/call/voice';
 
 export interface CallValue {
   /** Whether a call is going on, or being set up */
@@ -54,7 +55,7 @@ interface CallHostOptions {
   pictures: PaperPictures;
   /** The reader's keys, as request headers */
   headers: Record<string, string>;
-  voiceId: string;
+  voice: CallVoice;
   /** Whether there is a key for the language model */
   isReady: boolean;
   /** Writes into the margin of the paper. Resolves to the note's id. */
@@ -102,7 +103,7 @@ export function useCallHost(options: CallHostOptions): CallValue {
     }
     setProblem(null);
     const next = new CallSession(openPaper(now.paper, now.player));
-    next.voiceId = now.voiceId;
+    next.speaksWith = () => latest.current.voice;
     setSession(next);
     next.start().catch((err: Error) => {
       setProblem(err.message);

@@ -980,8 +980,12 @@ export function App() {
     papers,
     pictures,
     headers: voiceKeys,
-    // The reader and the AI should not sound the same
-    voiceId: settings.elevenLabsVoiceId === CALL_VOICE ? OTHER_CALL_VOICE : CALL_VOICE,
+    voice: {
+      // Where ElevenLabs reads the paper, the AI should not sound the same
+      voiceId: settings.elevenLabsVoiceId === CALL_VOICE ? OTHER_CALL_VOICE : CALL_VOICE,
+      // Fish speaks wherever it reads, so an answer about a Word file doesn't go to it either
+      fishVoiceId: activePaper && readingVoiceFor(activePaper, settings, serverKeys)?.service === 'fish' ? settings.fishVoiceId : undefined,
+    },
     isReady: Boolean(settings.openrouterApiKey || serverKeys.openrouter),
     saveNote: saveSpokenNote,
   });

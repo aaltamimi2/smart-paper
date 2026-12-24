@@ -1,4 +1,4 @@
-// Reads one passage aloud with Fish Audio, through OpenRouter.
+// Reads passages of a paper, and says what the AI says in a call, with Fish Audio through OpenRouter.
 
 import { applyPronunciationGlossary } from './glossary.js';
 
@@ -8,6 +8,8 @@ const MODEL = 'fish-audio/s3-pro:free';
 const VOICE_ID = /^[0-9a-f]{32}$/;
 const MAX_TEXT = 2600;
 const TIMEOUT_MS = 60_000;
+/** In a call, another voice is better than a longer silence. Fish usually starts within half a second. */
+const CALL_TIMEOUT_MS = 2500;
 
 /** Fish takes text in square brackets as a direction, such as [whispering], and doesn't say it. */
 export const withoutDirections = (text) => text.replace(/\[/g, '(').replace(/\]/g, ')').replace(/<\|/g, '').replace(/\|>/g, '');
@@ -27,19 +29,7 @@ export async function readWithFish(key, { text, voiceId, glossary } = {}) {
   let response;
   let answer;
   try {
-    response = await fetch(URL_SPEECH, {
-      method: 'POST',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-      body: JSON.stringify({
-        model: MODEL,
-        input,
-        voice: voiceId,
-        response_format: 'mp3',
-        timestamp_granularities: ['word'],
-        provider: { options: { 'fish-audio': { mp3_bitrate: 64 } } },
-      }),
-    });
+    response = await ask(key, { input, voice: voiceId, timestamp_granularities: ['word'] }, AbortSignal.timeout(TIMEOUT_MS));
     answer = await response.json();
   } catch {
     return refuse(502, 'The studio voice is not responding.', true);
@@ -65,6 +55,32 @@ export async function readWithFish(key, { text, voiceId, glossary } = {}) {
     },
   };
 }
+
+/** Gives an MP3 of a sentence as it is made, or null when Fish refuses or is too slow and another voice has to say it. */
+export async function speakWithFish(key, text, voiceId) {
+  if (!key || !VOICE_ID.test(voiceId)) return null;
+  const slow = new AbortController();
+  const timer = setTimeout(() => slow.abort(), CALL_TIMEOUT_MS);
+  try {
+    const response = await ask(key, { input: withoutDirections(text), voice: voiceId }, slow.signal);
+    if (response.ok && response.body) return response.body;
+    await response.body?.cancel();
+    console.warn(`Fish refused a sentence (${response.status}), so another voice says it`);
+  } catch {
+    console.warn('Fish did not answer in time, so another voice says it');
+  } finally {
+    clearTimeout(timer);
+  }
+  return null;
+}
+
+const ask = (key, request, signal) =>
+  fetch(URL_SPEECH, {
+    method: 'POST',
+    signal,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+    body: JSON.stringify({ model: MODEL, ...request, response_format: 'mp3', provider: { options: { 'fish-audio': { mp3_bitrate: 64 } } } }),
+  });
 
 function describe(status, message) {
   if (status === 401 || status === 403) return [status, 'OpenRouter did not accept your key.'];
