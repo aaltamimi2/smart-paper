@@ -736,8 +736,15 @@ test('the exact reading place is kept, never goes back in time, and is added to 
   assert.equal((await place()).progressSegmentIndex, 4);
 
   // A device that was offline sends its older place late
-  await call('/api/papers/p1/progress', 'PATCH', { position: { segmentIndex: 1, word: 2, at: now - 9000 } });
+  const late = await call('/api/papers/p1/progress', 'PATCH', { position: { segmentIndex: 1, word: 2, at: now - 9000 } });
+  assert.deepEqual(late, { kept: false, at: now - 9000, before: first });
   assert.deepEqual((await place()).position, first);
+
+  // A place says what it took the place of, and keeps the way back
+  const leftAt = { segmentIndex: 4, word: 17, elsewhere: true };
+  const next = { segmentIndex: 5, word: 0, at: now - 4000, leftAt };
+  assert.deepEqual(await call('/api/papers/p1/progress', 'PATCH', { position: next }), { kept: true, at: now - 4000, before: first });
+  assert.deepEqual(await call('/api/papers/p1/progress'), { position: next });
 
   // A page opened before the update sends only the passage
   await call('/api/papers/p1/progress', 'PATCH', { progressSegmentIndex: 6 });
@@ -748,7 +755,7 @@ test('the exact reading place is kept, never goes back in time, and is added to 
   assert.equal((await place()).progressSegmentIndex, 6);
   await call('/api/papers/p1/progress', 'PATCH', { position: { segmentIndex: 7, word: 1, at: now * 2 } });
   const { position } = await place();
-  assert.ok(position.segmentIndex === 7 && position.at <= Date.now() + 86_400_000);
+  assert.ok(position.segmentIndex === 7 && position.at <= Date.now() + 60_000);
 });
 
 test('projects gather papers with their notes and questions, and answers across them cite their sources', async (t) => {

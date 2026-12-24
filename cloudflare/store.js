@@ -119,17 +119,27 @@ function createBlobBackend(env) {
 }
 
 /** The reader's place as sent by the app, or null when there is none. */
+/** Phones and computers set their clocks themselves, so honest ones are this close */
+const CLOCK_DRIFT_MS = 60_000;
+
 function cleanPosition(input) {
-  const { segmentIndex, word, at, page } = input && typeof input === 'object' ? input : {};
+  const { segmentIndex, word, at, page, leftAt } = input && typeof input === 'object' ? input : {};
   if (![segmentIndex, word, at].every((n) => Number.isInteger(n) && n >= 0)) return null;
   const position = {
     segmentIndex: Math.min(10_000, segmentIndex),
     word: Math.min(100_000, word),
-    // A device whose clock is far ahead must not block the places that come after
-    at: Math.min(at, Date.now() + DAY_MS),
+    // A device whose clock is ahead must not block the places that come after
+    at: Math.min(at, Date.now() + CLOCK_DRIFT_MS),
   };
   if (page && typeof page.block === 'string' && page.block.length <= 128 && Number.isFinite(page.offset)) {
     position.page = { block: page.block, offset: page.offset };
+  }
+  if ([leftAt?.segmentIndex, leftAt?.word].every((n) => Number.isInteger(n) && n >= 0)) {
+    position.leftAt = {
+      segmentIndex: Math.min(10_000, leftAt.segmentIndex),
+      word: Math.min(100_000, leftAt.word),
+      ...(leftAt.elsewhere === true ? { elsewhere: true } : {}),
+    };
   }
   return position;
 }
@@ -557,27 +567,37 @@ export function createCloudflareStore(env) {
 
     /**
      * Keeps the reader's place. One that is older than the saved one is ignored, so a device that was
-     * offline can't undo what was read elsewhere since.
+     * offline can't undo what was read elsewhere since. The answer says whether it was kept, with which time, and the
+     * place that was there before, so that a device finds out when another one was used in the meantime.
      */
     async updatePaperProgress(ownerId, paperId, input) {
-      sanitizeId(paperId, 'paper ID');
-      await requirePaperOwner(ownerId, paperId);
       // Pages opened before the exact place was kept send only the segment
       const position = cleanPosition(input?.position) ?? {
         segmentIndex: Math.min(10_000, Math.max(0, Math.round(Number(input?.progressSegmentIndex) || 0))),
         word: 0,
         at: Date.now(),
       };
-      await withPositionColumn(db, () =>
+      const before = await this.getPosition(ownerId, paperId);
+      await db
+        .prepare(
+          `UPDATE papers SET progress_segment_index = ?, position_json = ?, updated_at = MAX(updated_at, ?)
+           WHERE id = ? AND owner_id = ? AND COALESCE(json_extract(position_json, '$.at'), 0) <= ?`
+        )
+        .bind(position.segmentIndex, JSON.stringify(position), Date.now(), paperId, ownerId, position.at)
+        .run();
+      return { kept: (before?.at ?? 0) <= position.at, at: position.at, before };
+    },
+
+    /** The reader's place in one paper, or null before the first one was kept */
+    async getPosition(ownerId, paperId) {
+      const row = await withPositionColumn(db, () =>
         db
-          .prepare(
-            `UPDATE papers SET progress_segment_index = ?, position_json = ?, updated_at = MAX(updated_at, ?)
-             WHERE id = ? AND owner_id = ? AND COALESCE(json_extract(position_json, '$.at'), 0) <= ?`
-          )
-          .bind(position.segmentIndex, JSON.stringify(position), Date.now(), paperId, ownerId, position.at)
-          .run()
+          .prepare('SELECT position_json FROM papers WHERE id = ? AND owner_id = ?')
+          .bind(sanitizeId(paperId, 'paper ID'), ownerId)
+          .first()
       );
-      return { saved: true };
+      if (!row) throw new StoreError(404, 'Paper not found in your library.');
+      return cleanPosition(safeJsonParse(row.position_json, null));
     },
 
     async updatePaperReading(ownerId, paperId, patch) {

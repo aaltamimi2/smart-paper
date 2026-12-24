@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import type { PaperDocument, ReadingPosition } from '../types/paper.ts';
-import { keepOnDevice, latestPosition, readPosition, SpotKeeper, withLatestPosition } from './position.ts';
+import type { LeftPlace, PaperDocument, ReadingPosition } from '../types/paper.ts';
+import { keepOnDevice, latestPosition, markSent, readPosition, SpotKeeper, withLatestPosition } from './position.ts';
 
 const stored = new Map<string, string>();
 (globalThis as { localStorage?: unknown }).localStorage = {
@@ -13,11 +13,13 @@ const stored = new Map<string, string>();
 let clock = 0;
 let device: ReadingPosition[] = [];
 let library: ReadingPosition[] = [];
+let elsewhere: LeftPlace[] = [];
 beforeEach(() => {
   stored.clear();
   clock = 1_000_000;
   device = [];
   library = [];
+  elsewhere = [];
 });
 
 const keep = (opened: ReadingPosition = { segmentIndex: 3, word: 7, at: 500 }) =>
@@ -25,6 +27,7 @@ const keep = (opened: ReadingPosition = { segmentIndex: 3, word: 7, at: 500 }) =
     opened,
     toDevice: (p) => device.push(p),
     toLibrary: (p) => library.push(p),
+    onElsewhere: (p) => elsewhere.push(p),
     now: () => clock,
   });
 const paper = (fields: Partial<PaperDocument>) =>
@@ -130,4 +133,66 @@ test('damaged copies are ignored', () => {
   }
   stored.set('smart_paper_position_p', '{"segm');
   assert.equal(latestPosition(paper({ progressSegmentIndex: 5 })).segmentIndex, 5);
+});
+
+test('a place from another device that this one has read past is offered once', () => {
+  const k = keep();
+  const theirs = { segmentIndex: 40, word: 2, at: clock - 1000 };
+  k.follow(3, 8, true);
+  clock += 60_000;
+  k.follow(4, 1, true);
+  assert.equal(k.offer(theirs), false);
+  assert.equal(k.offer(theirs), false);
+  assert.deepEqual(elsewhere, [{ segmentIndex: 40, word: 2, elsewhere: true }]);
+});
+
+test('a jump made here is not undone by the other device, whose place is offered', () => {
+  const k = keep();
+  k.follow(20, 0, false);
+  k.follow(20, 0, true);
+  assert.equal(k.offer({ segmentIndex: 40, word: 2, at: clock - 1000 }), false);
+  assert.equal(k.current.segmentIndex, 20);
+  assert.equal(elsewhere.length, 1);
+});
+
+test('a window that was paused for hours follows the other device when Play is pressed', () => {
+  const k = keep();
+  k.follow(8, 0, false);
+  k.follow(8, 0, true);
+  clock += 3000;
+  k.follow(8, 9, false);
+  k.wasSaved(library.at(-1)!.at);
+  clock += 3 * 3600_000;
+  const theirs = { segmentIndex: 40, word: 2, at: clock - 60_000 };
+  k.follow(8, 9, true);
+  clock += 700;
+  k.follow(8, 11, true);
+  assert.equal(k.offer(theirs), true);
+  assert.deepEqual([k.current.segmentIndex, k.current.leftAt, elsewhere], [40, undefined, []]);
+});
+
+test('moving to another device’s place keeps a way back to what no library has', () => {
+  const k = keep({ segmentIndex: 10, word: 0, at: 500 });
+  k.follow(10, 0, true);
+  clock += 90_000;
+  k.follow(30, 5, true);
+  k.follow(30, 5, false);
+  assert.equal(k.offer({ segmentIndex: 10, word: 9, at: clock + 5000 }), true);
+  assert.deepEqual(k.current.leftAt, { segmentIndex: 30, word: 5 });
+  assert.deepEqual(library.at(-1), k.current);
+});
+
+test('a place read without a signal is still offered after the page was closed, until the library has it', () => {
+  const newer = paper({ position: { segmentIndex: 10, word: 9, at: 200 } });
+  keepOnDevice('p', { segmentIndex: 30, word: 5, at: 100 }, true);
+  assert.deepEqual(latestPosition(newer), { segmentIndex: 10, word: 9, at: 200, leftAt: { segmentIndex: 30, word: 5 } });
+  markSent('p', 100);
+  assert.deepEqual(latestPosition(newer), newer.position);
+});
+
+test('a device whose clock is days ahead takes the library’s time for its places', () => {
+  keepOnDevice('p', { segmentIndex: 10, word: 1, at: 900_000 }, true);
+  markSent('p', 900_000, 1000);
+  const newer = paper({ position: { segmentIndex: 40, word: 2, at: 2000 } });
+  assert.equal(latestPosition(newer).segmentIndex, 40);
 });

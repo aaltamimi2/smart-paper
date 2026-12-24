@@ -582,6 +582,13 @@
   animation: breathe 1.6s ease-in-out infinite alternate;
 }
 
+.featured.skeleton {
+  min-height: 300px;
+  place-items: center;
+  grid-template-columns: 1fr;
+  color: var(--text-secondary);
+}
+
 @keyframes breathe {
   to {
     opacity: 0.55;

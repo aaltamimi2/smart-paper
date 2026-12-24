@@ -138,8 +138,11 @@
   align-items: center;
   padding: 2px 10px 0;
 }
+.pb-notices,
 .transport-notice {
   grid-area: notice;
+}
+.transport-notice {
   display: flex;
   align-items: center;
   gap: 8px;

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { PaperAudioRecord, PaperDocument, ReadingPosition } from '../../types/paper';
+import { passageAt } from '../reader/document';
 import { bindMediaSession } from './mediaSession';
 import { PaperPlayer, type PlayerSnapshot } from './PaperPlayer';
 
@@ -65,6 +66,7 @@ export function usePaperPlayer(options: UsePaperPlayerOptions): PaperPlayer | nu
       recorded: opts.recorded,
       loadAudio: (i) => latest.current.loadAudio(i),
       onSegmentChange: (i) => latest.current.onSegmentChange(i),
+      passageAt: (page) => (latest.current.paper ? passageAt(latest.current.paper, page) : null),
       onFinish: () => latest.current.onFinish(),
     });
     appliedVoice.current = `${opts.voiceKey}|${opts.recorded}`;
@@ -93,6 +95,7 @@ export function usePaperPlayer(options: UsePaperPlayerOptions): PaperPlayer | nu
   }, [player, rate]);
 
   useKeepScreenOn(player);
+  useOneVoice(player);
   return player;
 }
 
@@ -123,6 +126,25 @@ export function useCurrentWord(player: PaperPlayer): { segmentIndex: number; wor
     return last.current;
   }, [player]);
   return useSyncExternalStore(player.subscribe, read);
+}
+
+/** Pressing play here stops the voice in every other tab. */
+function useOneVoice(player: PaperPlayer | null): void {
+  useEffect(() => {
+    if (!player || !('BroadcastChannel' in window)) return;
+    const tabs = new BroadcastChannel('smart_paper_playing');
+    tabs.onmessage = () => player.pause();
+    let wasPlaying = false;
+    const unsubscribe = player.subscribe(() => {
+      const { isPlaying } = player.getSnapshot();
+      if (isPlaying && !wasPlaying) tabs.postMessage('playing');
+      wasPlaying = isPlaying;
+    });
+    return () => {
+      unsubscribe();
+      tabs.close();
+    };
+  }, [player]);
 }
 
 /** The device voice falls silent when the phone locks, so stop the screen from locking by itself. */

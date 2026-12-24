@@ -12,7 +12,7 @@ import type {
 } from '../types/paper';
 import { forgetPaperTexts, keepPaperTexts, keptPaperTexts, textOf, type PaperSummary, type PaperText } from './paperTexts';
 import { figuresFirst } from './pictureKeys';
-import { devicePosition, forgetOnDevice, readPosition, withLatestPosition } from './position';
+import { devicePosition, forgetOnDevice, markSent, readPosition, withLatestPosition } from './position';
 import { forgetHeldPictures, heldPictures, holdPictures, releasePicture } from './unsavedPictures';
 
 export type Unsubscribe = () => void;
@@ -204,6 +204,12 @@ async function loadLibrary(ownerId: string): Promise<PaperDocument[]> {
   });
 }
 
+/** Loads the open library again. It also tries by itself after a failure, less and less often. */
+export let reloadLibrary: () => void = () => {};
+
+const FIRST_RETRY_MS = 3000;
+const MAX_RETRY_MS = 60_000;
+
 export function subscribeUserPapers(
   ownerId: string,
   onChange: (papers: PaperDocument[]) => void,
@@ -214,22 +220,29 @@ export function subscribeUserPapers(
   paperListeners.add(onChange);
   let active = true;
   let lastFetch = 0;
+  let failures = 0;
+  let retry: ReturnType<typeof setTimeout> | undefined;
 
   const refresh = () => {
     lastFetch = Date.now();
+    clearTimeout(retry);
     loadLibrary(ownerId).then(
       (papers) => {
         if (!active) return;
+        failures = 0;
         onArrived?.(papers);
         emitPapers(ownerId, papers);
         void sendUnsavedPositions(papers);
       },
       (err) => {
         if (!active) return;
-        onError?.(err instanceof Error ? err.message : 'Could not load library.');
+        retry = setTimeout(refresh, Math.min(MAX_RETRY_MS, FIRST_RETRY_MS * 2 ** failures));
+        failures += 1;
+        if (failures === 1) onError?.(err instanceof Error ? err.message : 'Could not load library.');
       }
     );
   };
+  reloadLibrary = refresh;
 
   if (cachedPapersOwner === ownerId && cachedPapers.length > 0) {
     onChange(cachedPapers);
@@ -248,6 +261,7 @@ export function subscribeUserPapers(
 
   return () => {
     active = false;
+    clearTimeout(retry);
     paperListeners.delete(onChange);
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisible);
@@ -433,6 +447,52 @@ export async function savePaperAudioChunk(record: PaperAudioRecord): Promise<voi
   });
 }
 
+/** The library's answer to a place: the time it keeps it with, and the place it had until then */
+interface KeptPosition {
+  /** False when the library has a newer place */
+  kept?: boolean;
+  at?: number;
+  before?: unknown;
+}
+/** `at` is the time of the place that was sent. */
+type OnSpotSaved = (at: number, answer: KeptPosition) => void;
+const spotListeners = new Map<string, Set<OnSpotSaved>>();
+
+/** Calls back whenever the library has answered to a place in the paper. */
+export function onSpotSaved(paperId: string, fn: OnSpotSaved): Unsubscribe {
+  const listeners = spotListeners.get(paperId) ?? new Set();
+  spotListeners.set(paperId, listeners.add(fn));
+  return () => listeners.delete(fn);
+}
+
+/** Places that did not reach the library, by paper. They are sent again until they do. */
+const unsentSpots = new Map<string, ReadingPosition>();
+/** The time of the last place sent for each paper. An older one that failed is not worth another try. */
+const lastSpotAt = new Map<string, number>();
+let retryAfterMs = FIRST_RETRY_MS;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+function sendAgain(): void {
+  clearTimeout(retryTimer);
+  retryTimer = undefined;
+  const spots = [...unsentSpots];
+  unsentSpots.clear();
+  for (const [paperId, position] of spots) void updatePaperProgress(paperId, position);
+}
+
+if (typeof document !== 'undefined') {
+  // The last chance before a phone ends the page
+  document.addEventListener('visibilitychange', () => document.hidden && sendAgain());
+  window.addEventListener('pagehide', sendAgain);
+  window.addEventListener('online', sendAgain);
+}
+
+/** The newest place in a paper, from the library itself */
+export async function loadPosition(paperId: string): Promise<unknown> {
+  return (await apiJson<{ position: unknown }>(`/api/papers/${encodeURIComponent(paperId)}/progress`)).position;
+}
+
+/** Saves the reader's place. One that doesn't get through is sent again by itself. */
 export async function updatePaperProgress(
   paperId: string,
   position: ReadingPosition
@@ -447,12 +507,25 @@ export async function updatePaperProgress(
       )
     );
   }
-  await apiJson(`/api/papers/${encodeURIComponent(paperId)}/progress`, {
-    method: 'PATCH',
-    body: JSON.stringify({ progressSegmentIndex: position.segmentIndex, position }),
-    // Lets the request finish when the page is closed or the phone switches to another app
-    keepalive: true,
-  });
+  lastSpotAt.set(paperId, position.at);
+  try {
+    const answer = await apiJson<KeptPosition>(`/api/papers/${encodeURIComponent(paperId)}/progress`, {
+      method: 'PATCH',
+      body: JSON.stringify({ progressSegmentIndex: position.segmentIndex, position }),
+      // Lets the request finish when the page is closed or the phone switches to another app
+      keepalive: true,
+    });
+    retryAfterMs = FIRST_RETRY_MS;
+    if (answer.kept !== false) markSent(paperId, position.at, answer.at);
+    for (const fn of spotListeners.get(paperId) ?? []) fn(position.at, answer);
+  } catch (err) {
+    const { status } = err as { status?: number };
+    const isRefused = status === 400 || status === 404;
+    if (isRefused || lastSpotAt.get(paperId) !== position.at) return;
+    unsentSpots.set(paperId, position);
+    retryTimer ??= setTimeout(sendAgain, retryAfterMs);
+    retryAfterMs = Math.min(MAX_RETRY_MS, retryAfterMs * 2);
+  }
 }
 
 /** Sends places that only this device has, for example because there was no signal at the time. */
@@ -460,8 +533,7 @@ async function sendUnsavedPositions(fromLibrary: PaperDocument[]): Promise<void>
   for (const paper of fromLibrary) {
     const here = devicePosition(paper.id);
     if (!here || here.at <= (readPosition(paper.position)?.at ?? 0)) continue;
-    // Tried again the next time the library is loaded
-    await updatePaperProgress(paper.id, here).catch(() => {});
+    await updatePaperProgress(paper.id, here);
   }
 }
 
