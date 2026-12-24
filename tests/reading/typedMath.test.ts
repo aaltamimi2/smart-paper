@@ -27,7 +27,7 @@ const SPOKEN: Record<string, [typed: string, spoken: string][]> = {
   ],
   'ordinary text stays as it is': [
     ['I/O, and/or, bead(s), warmup_steps', 'I/O, and/or, bead(s), warmup steps'],
-    ['α-helix in H₂O with Ca²⁺', 'alpha helix in H2O with Ca 2 plus'],
+    ['α-helix in H₂O with Ca²⁺', 'alpha helix in H2O with calcium 2 plus'],
     ['as shown before.^12,13 Next', 'as shown before. Next'],
     ['https://example.org/a?x=1&y=2 is down', 'the linked address is down'],
   ],

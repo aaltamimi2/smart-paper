@@ -1,3 +1,4 @@
+import { sayAtoms } from './elements.ts';
 import { texToSpeech } from './texToSpeech.ts';
 import { typedMathToSpeech } from './typedMath.ts';
 import { markUnits, sayUnits } from './units.ts';
@@ -13,6 +14,24 @@ const LABELS: [RegExp, string][] = [
   [/§\s*(?=[\dA-Z])/g, 'Section '],
 ];
 
+/** Formulas that end where a sign or a unit still needs its neighbour: "$z\sim$1", "$37^{\circ}$C", "$10^{-7}$–$10^{-5}$". */
+function joinFormulas(text: string): string {
+  return text
+    // "$x\sim$ $\mathcal{D}$" is one formula
+    .replace(/(\\sim|∼)\s*\$\s*\$/g, '$1 ')
+    .replace(/((?:\S+\s)?)\$([^$]*[^$\s])\s*(?:\\sim|∼)\s*\$\s?(?=(\S*))/g, (_m, before: string, left: string, name: string) => {
+      const verb = /^(?:Unif|Bern|Norm|Gauss|Cat|Dir|Pois|Beta|Gamma|Lap|Exp|[NU]\()/.test(name) ? 'drawn from' : 'about';
+      return `${before}$${left}$ ${/^(?:between|at|from|to|of|with|by|for|a|an|the)\s$/i.test(before) ? '' : 'is '}${verb} `;
+    })
+    .replace(/\\text\{(\d+)\}(?=\s*\^\s*\{?\s*\\circ)/g, '$1')
+    .replace(/\$([^$]*\d)\s*\^\s*(?:\{\s*\\circ\s*\}|\\circ)\s*\$\s?([CF])(?![\p{L}\d])/gu, (_m, n: string, scale: string) => `$${n}$ degrees ${SCALES[scale]}`)
+    .replace(/(\d)\s?\$\s*(?:\{\})?\s*\^\s*(?:\{\s*\\circ\s*\}|\\circ)\s*\$\s?([CF])?(?![\p{L}\d])/gu, (_m, n: string, scale?: string) => `${n} degrees${scale ? ` ${SCALES[scale]}` : ''}`)
+    .replace(/(\d|\^\{[-−]?\d+\})\s*\$\s*[–−-]\s*\$(?=[\d.])/g, '$1$ to $')
+    .replace(/\s?[⊙☉]/g, (sign, at: number, all: string) => (/(?:^|[^\p{L}])[MRL]_?$/u.test(all.slice(0, at)) ? '☉' : sign))
+    .replace(/([\d⁰¹²³⁴-⁹]|\$)\s?([MRL])_?☉/g, (_m, n: string, unit: string) => `${n} solar ${{ M: 'masses', R: 'radii', L: 'luminosities' }[unit]}`);
+}
+const SCALES: Record<string, string> = { C: 'Celsius', F: 'Fahrenheit' };
+
 const LINK = /https?:\/\/\S+[^\s.,;:)]/g;
 const YEAR = '(?:1[89]|20)\\d\\d[a-z]?';
 
@@ -24,12 +43,12 @@ const YEAR = '(?:1[89]|20)\\d\\d[a-z]?';
 export function proseToSpeech(text: string): string {
   const formulas: string[] = [];
   const vectors = /\b(?:dot|inner|scalar)[- ]products?\b/i.test(text);
-  let out = markUnits(text).replace(/\$([^$]+)\$/g, (_m, tex: string, at: number) => {
+  let out = markUnits(sayAtoms(joinFormulas(text))).replace(/\$([^$]+)\$/g, (_m, tex: string, at: number) => {
     // Where the authors speak of a dot product, "q · k" is "q dot k"
     const said = texToSpeech(/^H_\{?2\}?O$/.test(tex) ? '\\text{H2O}' : vectors ? tex.replace(/(?<![\\\w}])([a-z])\s*\\cdot\s*(?=[a-z](?![\w^({]))/g, '$1\\text{ dot }') : tex);
     // "with kernel width k less than n", but "if k is less than n"
     const clause = /(?:^|[.,;:]|\b(?:if|when|whenever|where|while|that|since|because|and|or|as|then|so|provided|suppose|assume|unless))\s*$/i.test(text.slice(0, at));
-    formulas.push(clause ? said : said.replace(/^([\p{L}\d]+(?: sub [\p{L}\d]+)?) is (?=(?:less|greater) than )/u, '$1 '));
+    formulas.push(clause ? said : said.replace(/^([\p{L}\d]+(?: sub [\p{L}\d]+)?) is (?=(?:less than|greater than|about|drawn from) )/u, '$1 '));
     return `\uE000${formulas.length - 1}\uE001`;
   });
   out = sayUnits(out.replace(LINK, 'the linked address'))
@@ -87,7 +106,7 @@ export function proseToSpeech(text: string): string {
     .replace(/≤/g, ' at most ')
     .replace(/→/g, ' to ')
     .replace(/°C/g, ' degrees Celsius')
-    .replace(/(\d)\s*%/g, '$1 percent')
+    .replace(/(\d|\uE001)\s*%/g, '$1 percent')
     .replace(/＄\s?([\d.,]*\d)(\s?(?:million|billion|trillion))?/g, '$1$2 dollars')
     .replace(/\s&\s/g, ' and ')
     .replace(/[•◦▪●■]\s*/g, '')

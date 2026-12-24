@@ -5,16 +5,20 @@
  * `texToSpeech` never returns TeX syntax: unknown commands are dropped, not spelled out.
  */
 
+import { ELEMENTS, sayIsotope } from './elements.ts';
+import { sayTexUnits } from './units.ts';
+
+/** `bold` marks a letter set in bold, which is how most papers write a vector. */
 type Node =
-  | { t: 'sym'; v: string }
+  | { t: 'sym'; v: string; bold?: boolean }
   | { t: 'num'; v: string }
-  | { t: 'cmd'; v: string }
+  | { t: 'cmd'; v: string; bold?: boolean }
   | { t: 'text'; v: string }
   | { t: 'group'; items: Node[] }
   | { t: 'frac'; a: Node[]; b: Node[]; binom?: boolean }
   | { t: 'sqrt'; a: Node[]; n?: Node[] }
   | { t: 'accent'; v: string; a: Node[] }
-  /** `close` is empty when the bracket was never closed. */
+  /** `close` is empty when the bracket was never closed. A quantum state has `open` 'ket' or 'bra'. */
   | { t: 'fence'; open: string; close: string; items: Node[] }
   | { t: 'script'; base: Node | null; sub?: Node[]; sup?: Node[] }
   | { t: 'label'; a: Node[] }
@@ -26,7 +30,7 @@ const GREEK: Record<string, string> = {
   θ: 'theta', ϑ: 'theta', ι: 'iota', κ: 'kappa', λ: 'lambda', μ: 'mu', µ: 'mu', ν: 'nu', ξ: 'xi',
   π: 'pi', ρ: 'rho', σ: 'sigma', ς: 'sigma', τ: 'tau', υ: 'upsilon', φ: 'phi', ϕ: 'phi', χ: 'chi',
   ψ: 'psi', ω: 'omega', Γ: 'Gamma', Δ: 'Delta', Θ: 'Theta', Λ: 'Lambda', Ξ: 'Xi', Π: 'Pi',
-  Σ: 'Sigma', Φ: 'Phi', Ψ: 'Psi', Ω: 'Omega', ℓ: 'ell', '∇': 'grad', '∂': 'partial',
+  Σ: 'Sigma', Φ: 'Phi', Ψ: 'Psi', Ω: 'Omega', ℓ: 'ell', ϖ: 'varpi', '∇': 'grad', '∂': 'partial',
 };
 const GREEK_CMDS = new Set([
   'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'varepsilon', 'zeta', 'eta', 'theta', 'vartheta',
@@ -78,7 +82,8 @@ const WORDS: Record<string, string> = {
 };
 const BIG: Record<string, string> = {
   sum: 'the sum', '∑': 'the sum', prod: 'the product', '∏': 'the product', int: 'the integral', '∫': 'the integral',
-  iint: 'the double integral', oint: 'the contour integral', bigcup: 'the union', bigcap: 'the intersection',
+  iint: 'the double integral', iiint: 'the triple integral', iiiint: 'the quadruple integral', '∬': 'the double integral', '∭': 'the triple integral',
+  oint: 'the contour integral', '∮': 'the contour integral', bigcup: 'the union', bigcap: 'the intersection',
 };
 const OPERATORS: Record<string, string> = {
   min: 'the minimum', max: 'the maximum', argmin: 'the arg min', argmax: 'the arg max', sup: 'the supremum',
@@ -124,7 +129,9 @@ function tokenize(src: string): string[] {
     .replace(/(?:\\arg|\\(?:mathrm|operatorname|text)\{arg\})(?:\s|\\,|~)*\\(min|max)(?![a-zA-Z])/g, '\\arg$1')
     // 1e-9 is how code and tables write a power of ten
     .replace(/(^|[^\w.])(\d+(?:\.\d+)?)[eE]([-−]\d+)(?![\w.])/g, '$1$2\\times 10^{$3}')
-    .replace(/\\mid\s*\\mid|\|\s*\|/g, '\\|');
+    .replace(/\\mid\s*\\mid|(?<!\\)\|\s*\|/g, TWO_BARS)
+    // Integral signs set close together are one multiple integral
+    .replace(/\\int(?:(?:\s|\\[!,;: ])*\\int(?![a-zA-Z])){1,3}(?![a-zA-Z])/g, (all) => `\\${'i'.repeat((all.match(/\\int/g) ?? []).length)}nt`);
   const raw = clean.match(/\\[a-zA-Z]+\*?|\\[^a-zA-Z]|(?<!\d)\.\d+|\d+(?:[.,]\d+)*|:=|=:|\s+|[\s\S]/gu) || [];
   const out: string[] = [];
   let depth = 0;
@@ -136,15 +143,36 @@ function tokenize(src: string): string[] {
       out.push(...tok.split(/(,)/));
     } else out.push(tok);
   }
-  return splitDoubleBars(out);
+  return looseAngles(splitDoubleBars(out));
 }
+
+/** `\left\langle … \right|` becomes plain `\langle … |`: a bracket of quantum mechanics ends at whichever bar or angle comes next. */
+function looseAngles(toks: string[]): string[] {
+  if (!toks.some((t) => ANGLE.test(t))) return toks;
+  const nextTo = (i: number) => toks.slice(i + 1, i + 3).find((t) => /\S/.test(t)) ?? '';
+  const drop = new Set<number>();
+  const open: { at: number; middle: number[] }[] = [];
+  toks.forEach((tok, i) => {
+    if (tok === '\\left') open.push({ at: i, middle: [] });
+    else if (tok === '\\middle') open[open.length - 1]?.middle.push(i);
+    else if (tok === '\\right') {
+      const pair = open.pop();
+      if (pair && (ANGLE.test(nextTo(pair.at)) || ANGLE.test(nextTo(i)))) [pair.at, ...pair.middle, i].forEach((x) => drop.add(x));
+    }
+  });
+  return toks.filter((_t, i) => !drop.has(i));
+}
+
+/** Two single bars in a row: a norm, or the end of one absolute value and the start of the next. */
+const TWO_BARS = '\uE010';
+const ANGLE = /^(?:\\[lr]angle|⟨|⟩)$/;
 
 /** How far to look for a closing bar, so that hostile input cannot make the search quadratic. */
 const LOOKAHEAD = 400;
 
 /** `|x||y|` was read as `|x‖y|` above; take the pair apart again when single bars at the same depth surround it. */
 function splitDoubleBars(toks: string[]): string[] {
-  if (!toks.includes('|') || !toks.includes('\\|')) return toks;
+  if (!toks.includes(TWO_BARS)) return toks;
   const out: string[] = [];
   const open = [0];
   toks.forEach((tok, i) => {
@@ -152,7 +180,7 @@ function splitDoubleBars(toks: string[]): string[] {
     else if (/^(\)|\]|\}|\\\})$/.test(tok) && open.length > 1) open.pop();
     if (tok === '|') open[open.length - 1]++;
     let closesLater = false;
-    if (tok === '\\|' && open[open.length - 1] % 2 === 1) {
+    if (tok === TWO_BARS && open[open.length - 1] % 2 === 1) {
       let depth = 0;
       for (let j = i + 1; j < Math.min(toks.length, i + LOOKAHEAD) && depth >= 0; j++) {
         if (/^(\(|\[|\{|\\\{)$/.test(toks[j])) depth++;
@@ -161,7 +189,7 @@ function splitDoubleBars(toks: string[]): string[] {
       }
     }
     if (closesLater) out.push('|', '|');
-    else out.push(tok);
+    else out.push(tok === TWO_BARS ? '\\|' : tok);
   });
   return out;
 }
@@ -243,6 +271,9 @@ const OPEN: Record<string, string> = { '(': ')', '[': ']', '\\{': '\\}', '\\lbra
 const CLOSE = new Set([')', ']', '\\}', '\\rbrace', '\\rangle', '⟩', '\\rfloor', '\\rceil', '⌋', '⌉', '\\rbrack']);
 const NORM = new Set(['\\|', '\\Vert', '‖', '∥', '\\lVert', '\\rVert', '\\parallel']);
 const BAR = new Set(['|', '\\vert', '\\mid', '∣', '\\lvert', '\\rvert']);
+const BOLD = new Set(['mathbf', 'boldsymbol', 'bm', 'pmb']);
+const isLeftAngle = (tok: string) => tok === '\\langle' || tok === '⟨';
+const isRightAngle = (tok: string) => tok === '\\rangle' || tok === '⟩';
 
 class Parser {
   private p = 0;
@@ -356,7 +387,7 @@ class Parser {
       this.p++;
       return { t: 'fence', open, close: c ?? '.', items };
     }
-    const closes = (x: string) => (isBar ? BAR.has(x) || NORM.has(x) : CLOSE.has(x));
+    const closes = (x: string) => (BAR.has(open) ? BAR.has(x) : isBar ? NORM.has(x) : CLOSE.has(x));
     const items = this.list((x) => closes(x) || x === '}' || x === '\\right' || x === '&' || x === '\\\\' || x === '\\end');
     const c = this.peek();
     if (c === undefined || !closes(c)) return { t: 'fence', open, close: '', items };
@@ -367,11 +398,12 @@ class Parser {
   /** `|a|` opens a pair only when a matching bar follows in the same group; `p(y|x)` has none. */
   private barOpens(tok: string): boolean {
     const set = NORM.has(tok) ? NORM : BAR;
-    if (tok === '\\mid') return false;
+    if (tok === '\\mid' || tok === '\\rvert' || tok === '\\rVert') return false;
     let depth = 0;
     for (let i = this.p + 1; i < Math.min(this.k.length, this.p + LOOKAHEAD); i++) {
       const x = this.k[i];
       if (x === '{' || x === '(' || x === '[' || x === '\\{') depth++;
+      else if (isRightAngle(x)) continue;
       else if (x === '}' || CLOSE.has(x)) {
         if (--depth < 0) return false;
       } else if (depth === 0 && set.has(x)) return true;
@@ -379,8 +411,46 @@ class Parser {
     return false;
   }
 
+  /**
+   * The brackets of quantum mechanics, read from the token after `tok`: the state ∣ψ⟩, its
+   * partner ⟨ψ∣, the product ⟨φ∣ψ⟩ and the matrix element ⟨φ∣H∣ψ⟩. Null for any other bracket.
+   */
+  private state(tok: string): Node | null {
+    const bars: number[] = [];
+    let end = -1;
+    let depth = 0;
+    for (let i = this.p; i < Math.min(this.k.length, this.p + LOOKAHEAD) && end < 0; i++) {
+      const x = this.k[i];
+      if (/^(?:\{|\(|\[|\\\{|\\left)$/.test(x)) depth++;
+      else if (/^(?:\}|\)|\]|\\\}|\\right)$/.test(x)) {
+        if (--depth < 0) break;
+      } else if (depth > 0) continue;
+      else if (isRightAngle(x)) end = i;
+      else if (isLeftAngle(x) || /^(?:&|\\\\|=|\\end)$/.test(x)) break;
+      else if (BAR.has(x)) bars.push(i);
+    }
+    const filled = (from: number, to: number) => {
+      const inside = this.k.slice(from, to).filter((x) => /\S/.test(x));
+      const sign = /^(?:[+\-−,⊗]|\\otimes)$/;
+      return inside.length > 0 && !/^[\^_]$/.test(inside[0]) && !sign.test(inside[0]) && !sign.test(inside[inside.length - 1]);
+    };
+    const part = (to: number) => {
+      const items = this.list(() => this.p >= to);
+      this.p = to + 1;
+      return items;
+    };
+    if (!isLeftAngle(tok)) return end > 0 && bars.length === 0 && filled(this.p, end) ? { t: 'fence', open: 'ket', close: '⟩', items: part(end) } : null;
+    if (bars.length === 0 || bars.length > 2 && end > 0) return null;
+    const cuts = end > 0 ? [...bars, end] : [];
+    if (cuts.length > 0 && cuts.every((to, i) => filled(i === 0 ? this.p : cuts[i - 1] + 1, to))) {
+      const items = cuts.flatMap((to, i): Node[] => (i === 0 ? part(to) : [{ t: 'sym', v: '|' }, ...part(to)]));
+      return { t: 'fence', open: '⟨', close: '⟩', items };
+    }
+    return filled(this.p, bars[0]) ? { t: 'fence', open: 'bra', close: '|', items: part(bars[0]) } : null;
+  }
+
   private environment(env: string): Node {
-    if (/^(array|tabular)/.test(env)) {
+    if (/^(array|tabular|subarray)/.test(env)) {
       if (this.peek() === '[') this.optArg();
       this.rawArg();
     }
@@ -411,6 +481,10 @@ class Parser {
       return items.length === 1 ? items[0] : { t: 'group', items };
     }
     if (/^\.?\d/.test(tok)) return { t: 'num', v: tok };
+    if (BAR.has(tok) || isLeftAngle(tok)) {
+      const state = this.state(tok);
+      if (state) return state;
+    }
     if (NORM.has(tok) || BAR.has(tok)) {
       this.p--;
       const opens = this.barOpens(tok);
@@ -483,6 +557,7 @@ class Parser {
       const only = a.length === 1 && (a[0].t === 'sym' || a[0].t === 'num') ? a[0].v : '';
       if (only && /^math(bb|ds|bbm)$/.test(name)) return { t: 'cmd', v: `bb${only}` };
       if (/^[NU]$/.test(only) && /^math(cal|scr)$/.test(name)) return { t: 'cmd', v: `cal${only}` };
+      if (BOLD.has(name) && a.length === 1 && (a[0].t === 'sym' || a[0].t === 'cmd')) return { ...a[0], bold: true };
       return group(a);
     }
     if (name === '{' || name === '}') return { t: 'sym', v: name };
@@ -556,6 +631,7 @@ const isSign = (n: Node | undefined) => /^([+\-−±]|pm|mp)$/.test(val(n));
 const isTimes = (n: Node | undefined) => /^(×|times)$/.test(val(n));
 const isTilde = (n: Node | undefined) => /^(sim|∼)$/.test(val(n));
 const isDot = (n: Node | undefined) => /^(cdot|·|⋅)$/.test(val(n));
+const isNabla = (n: Node | undefined) => /^(nabla|∇)$/.test(val(n));
 const isLetter = (n: Node | undefined) => (n?.t === 'sym' && /^\p{L}$/u.test(n.v)) || (n?.t === 'cmd' && GREEK_CMDS.has(n.v));
 const isInteger = (n: Node | undefined) => n?.t === 'num' && /^\d+$/.test(n.v);
 const hasRelation = (items: Node[]) => items.some((n) => !!RELATIONS[val(n)] && !/^(in|∈)$/.test(val(n)));
@@ -613,6 +689,8 @@ const SUB_T = /_(?:T|\{T\})/;
 const TRANSPOSED = /_(?:T|\{T\})\s*\^\s*(?:T|\{T\})|\\top\b/;
 let labelT = false;
 
+const TENSOR_INDEX = /^(?:mu|nu|rho|sigma|alpha|beta|gamma|delta|kappa|lambda|[μνρσαβγδκλ])$/;
+
 function speakSup(items: Node[], base: Node | null, hasSub = false): string {
   if (items.length === 1 && items[0].t === 'group') return speakSup(items[0].items, base, hasSub);
   const one = items.length === 1 ? items[0] : undefined;
@@ -632,10 +710,20 @@ function speakSup(items: Node[], base: Node | null, hasSub = false): string {
   if (v === 'T' && !isPower) return hasSub && labelT ? 'superscript T' : 'transpose';
   if (/^(∗|\*|ast|star|⋆)$/.test(v)) return 'star';
   if (/^(dagger|†)$/.test(v)) return 'dagger';
-  if (/^(circ|∘|°)$/.test(v)) return root?.t === 'num' ? 'degrees' : 'circle';
+  if (/^(ddagger|‡)$/.test(v)) return 'double dagger';
+  if (/^(perp|⊥)$/.test(v)) return 'perp';
+  // ΔG° and E° are standard values; 90° is an angle
+  if (/^(circ|∘|°)$/.test(v)) return root?.t === 'num' || !root ? 'degrees' : /^[EGHS]$/.test(val(root)) ? 'naught' : 'circle';
+  // The charge of an ion: Ca^{2+}
+  if (items.length === 2 && items[0].t === 'num' && /^[+\-−]$/.test(val(items[1]))) return `${items[0].v} ${val(items[1]) === '+' ? 'plus' : 'minus'}`;
+  // The indices of a tensor are no powers: σ^{μν}, F^{ij}
+  const indices = items.map(val);
+  if (items.length > 1 && indices.every((x) => TENSOR_INDEX.test(x))) return speakList(items);
+  if (items.length > 1 && items.length < 5 && root?.t === 'sym' && indices.every((x) => /^[i-n]$/.test(x))) return `superscript ${speakList(items)}`;
   if (/^[+]$/.test(v)) return 'plus';
   if (/^[-−]$/.test(v)) return 'minus';
   if (/^(times|×)$/.test(v)) return 'superscript times';
+  if (RELATIONS[v]?.startsWith('is ')) return `superscript ${RELATIONS[v].slice(3)}`;
   if (one?.t === 'cmd' && (OPERATORS[v] || FUNCTIONS[v])) return `superscript ${v}`;
   const inverse = items.length === 2 && /^[-−]$/.test(val(items[0])) && items[1].t === 'num' && items[1].v === '1';
   if (inverse && root?.t !== 'num') return 'inverse';
@@ -647,7 +735,7 @@ function speakSup(items: Node[], base: Node | null, hasSub = false): string {
   }
   const capitals = items.every((n) => (n.t === 'sym' && /^[A-Z]$/.test(n.v)) || (n.t === 'text' && /^[A-Z]$/.test(n.v)));
   // x^N is a power, but in q_t^C the capital is a label
-  if (capitals && !hasSub && items.length === 1 && base?.t === 'sym' && /^[a-z]$/.test(base.v)) return `to the ${v}`;
+  if (capitals && !hasSub && items.length === 1 && (base?.t === 'fence' || (base?.t === 'sym' && /^[a-z]$/.test(base.v)))) return `to the ${v}`;
   if (capitals && !isPower) return `superscript ${plain(items).split('').join(' ')}`;
   return `to the ${speakList(items)}`;
 }
@@ -689,6 +777,14 @@ function divergenceName(n: Node | undefined): string {
 const PROSE = /(^|\s)(if|for|where|and|or|with|when|otherwise|to|from|at|in|is|as|by|on|of|the|per|that|all)(\s|$)/i;
 const WITH_ARGUMENTS = /^bb[EPVI1D]$/;
 
+const isPlainLetterV = (v: string, fence: Extract<Node, { t: 'fence' }>) => v === 'bbV' && fence.open === '(' && fence.items.length === 1 && isLetter(fence.items[0]) && !/^[A-Z]$/.test(val(fence.items[0]));
+
+/** "(1 ≤ j ≤ r)" after a formula says for which j it holds; P(1 ≤ X ≤ r) does not. */
+function isCondition(callee: string, items: Node[]): boolean {
+  if (/^(?:[pqfgFPQEI]|pi|π|Pr|bb.|cal.)$/.test(callee) || FUNCTIONS[callee] || OPERATORS[callee]) return false;
+  return isLetter(items[0]) || items[0]?.t === 'num' || items[0]?.t === 'script' ? items.some((n) => /^(?:leq?|geq?|leqslant|geqslant|in|[≤≥∈])$/.test(val(n))) && !items.some((n) => /^(?:\||mid|[;:])$/.test(val(n))) : false;
+}
+
 /** Whether `base ( … )` is a function call and not a product. */
 function looksLikeCall(base: Node | undefined, fence: Extract<Node, { t: 'fence' }>): boolean {
   if (!base || !['(', '[', '\\{', '\\lbrace', '\\lbrack'].includes(fence.open)) return false;
@@ -696,6 +792,9 @@ function looksLikeCall(base: Node | undefined, fence: Extract<Node, { t: 'fence'
   if (b.t === 'group' || b.t === 'fence') return false;
   if (b.t === 'text') return !PROSE.test(b.v) && (!/\s/.test(b.v.trim()) || b.v === b.v.trim());
   const v = val(b);
+  // ℂ(y) is a tensor or a function; the complex numbers take no arguments. 𝕍(y) as well, where 𝕍[x] is a variance
+  if (/^bb[RNZCQ]$/.test(v) || isPlainLetterV(v, fence)) return true;
+  if (isCondition(v, fence.items)) return false;
   if (WITH_ARGUMENTS.test(v) || FUNCTIONS[v] || OPERATORS[v]) return true;
   if (v === 'E' && fence.open === '[') return true;
   if (!isLetter(b) || fence.open !== '(') return false;
@@ -789,6 +888,7 @@ function isSignedNumber(items: Node[]): boolean {
 function speakFence(n: Extract<Node, { t: 'fence' }>, grouped: boolean): string {
   const inner = speakList(n.items);
   if (!inner) return '';
+  if (n.open === 'ket' || n.open === 'bra') return `${n.open} ${inner}`;
   if (NORM.has(n.open)) return speakNorm(n);
   if (BAR.has(n.open)) return `the ${/^(\\{|\\lbrace)$/.test(n.items[0]?.t === 'fence' ? n.items[0].open : '') ? 'size' : 'absolute value'} of ${inner}`;
   if (/floor|⌊/.test(n.open)) return `the floor of ${inner}`;
@@ -805,12 +905,15 @@ function speakFence(n: Extract<Node, { t: 'fence' }>, grouped: boolean): string 
     if (joined.length > 1 && joined.every((p) => p.length > 0)) return joined.length === 2 ? `the concatenation of ${joinAnd(speakList(joined[0]), speakList(joined[1]))}` : `the concatenation of ${inner}`;
   }
   const isList = n.items.some((x) => val(x) === ',');
+  const states = n.open === '⟨' ? splitAt(n.items, ['|']) : [];
+  if (states.length === 2) return `the inner product of ${joinAnd(speakList(states[0]), speakList(states[1]))}`;
+  if (states.length === 3) return states.map((part) => speakList(part)).join(', ');
   // ⟨S⟩ is a mean; with a comma or a bar inside it is a product of two things
-  if (/langle|⟨/.test(n.open) && n.close && !isList && !n.items.some((x) => /^(?:\||mid|vert)$/.test(val(x)))) return `the average ${inner}`;
+  if (/langle|⟨/.test(n.open) && n.close && !isList && !n.items.some((x) => /^(?:\||mid|vert)$/.test(val(x)))) return `the average ${inner.startsWith('the ') ? 'of ' : ''}${inner}`;
   return grouped && !isList && (isAdditive(n.items) || (wordCount(inner) > 3 && !inner.startsWith('the ') && / (over|times) /.test(inner))) ? `the quantity ${inner}` : inner;
 }
 
-function speakRows(n: Extract<Node, { t: 'rows' }>): string {
+function speakRows(n: Extract<Node, { t: 'rows' }>, terse = false): string {
   if (/^[dr]?cases/.test(n.env)) {
     return n.rows
       .map((r, i) => {
@@ -829,6 +932,8 @@ function speakRows(n: Extract<Node, { t: 'rows' }>): string {
     const size = rows.includes('and so on') ? 'a matrix' : `a ${n.rows.length} by ${columns} matrix`;
     return `${size} with rows ${rows.join('; ')}`;
   }
+  // Conditions set below each other under a sum
+  if (terse) return n.rows.map((r) => speakList(r.flat(), true)).filter(Boolean).join(' and ');
   return n.rows
     .map((r) => speakList(r.flat()))
     .filter(Boolean)
@@ -854,9 +959,12 @@ function speakOperator(n: Extract<Node, { t: 'script' }>): string {
   if (/^lim/.test(v) && n.sub) return `${OPERATORS[v]} as ${speakList(n.sub, true)} of`;
   if (/^(partial|∂)$/.test(v) && n.sub && !n.sup) return `the partial derivative with respect to ${speakList(n.sub)} of`;
   if (OPERATORS[v] && !n.sup) return `${OPERATORS[v]}${n.sub ? ` over ${speakList(n.sub, true)}` : ''} of`;
-  if (v === 'nabla' || v === '∇') {
+  if (isNabla(n.base ?? undefined)) {
     if (!n.sup) return `the gradient with respect to ${speakList(n.sub ?? [])} of`;
-    return n.sub ? '' : 'the Laplacian of';
+    const by = n.sub ? ` with respect to ${speakList(n.sub)}` : '';
+    if (plain(n.sup) === '2') return `the Laplacian${by} of`;
+    const power = speakSup(n.sup, null);
+    return `grad ${/^to the \D/.test(power) ? power.slice(7) : power}${by} of`;
   }
   const expectation = v === 'bbE' || (v === 'E' && !!n.sub?.some((x) => isTilde(x)));
   if (expectation && n.sub && !n.sup) return `the expected value over ${speakList(n.sub, true)} of`;
@@ -864,9 +972,16 @@ function speakOperator(n: Extract<Node, { t: 'script' }>): string {
   return '';
 }
 
-function speakScript(n: Extract<Node, { t: 'script' }>): { text: string; tail: Tail } {
+/** `inUnits`: a number comes before, as in 10^{12} M_⊙. */
+function speakScript(n: Extract<Node, { t: 'script' }>, inUnits = false): { text: string; tail: Tail } {
   const v = val(n.base ?? undefined);
   const { base } = n;
+  if (n.sub && !n.sup && base?.t === 'sym') {
+    const body = /^(?:odot|⊙|☉)$/.test(plain(n.sub)) ? 'solar' : /^(?:oplus|⊕)$/.test(plain(n.sub)) ? 'earth' : '';
+    const unit = body && ({ M: ['mass', 'masses'], R: ['radius', 'radii'], L: ['luminosity', 'luminosities'] } as Record<string, string[]>)[v];
+    if (unit) return { text: inUnits ? `${body} ${unit[1]}` : `the ${body} ${unit[0]}`, tail: '' };
+    if (body) return { text: `${v} ${body}`, tail: '' };
+  }
   if (base?.t === 'fence') {
     if (NORM.has(base.open)) return { text: speakNorm(base, n.sub, n.sup), tail: 'group' };
     const isBar = BAR.has(base.close) && base.open === '.';
@@ -884,12 +999,18 @@ function speakScript(n: Extract<Node, { t: 'script' }>): { text: string; tail: T
   }
   if (/^bb[NZCQ]$/.test(v) && n.sup) return { text: `${v[2]} ${speakSup(n.sup, base)}`, tail: '' };
 
+  // T_μ^ν: both are indices, and neither is a power
+  if (isLetter(base ?? undefined) && n.sub && n.sup && [...n.sub, ...n.sup].every((x) => TENSOR_INDEX.test(val(x)))) {
+    return { text: [base as Node, ...n.sub, ...n.sup].map((x) => speakList([x])).join(' '), tail: '' };
+  }
+
   const isMatrix = base?.t === 'rows' || (base?.t === 'fence' && base.items.length === 1 && base.items[0].t === 'rows');
   const action = isMatrix && n.sup && !n.sub ? speakSup(n.sup, base) : '';
   if (action === 'transpose' || action === 'inverse') return { text: `the ${action} of ${speakList([base as Node])}`, tail: 'group' };
 
   const ordinal = plain(n.sup);
-  let text = FUNCTIONS[v] ?? (base ? (base.t === 'fence' ? speakFence(base, isAdditive(base.items)) : /^(cal|bb)[A-Z\d]$/.test(v) ? v.slice(-1) : speakList([base])) : '');
+  if (base?.t === 'text' && base.v.trim() === 'Cl' && /^[-−]$/.test(ordinal) && !n.sub) return { text: 'chloride', tail: '' };
+  let text = FUNCTIONS[v] ?? (base?.t === 'text' && n.sup && /^\d?[+\-−]$/.test(plain(n.sup)) ? ELEMENTS[base.v.trim()] : undefined) ?? (base ? (base.t === 'fence' ? speakFence(base, isAdditive(base.items)) : /^(cal|bb)[A-Z\d]$/.test(v) ? v.slice(-1) : speakList([base])) : '');
   if (/^(th|st|nd|rd)$/.test(ordinal) && text) return { text: /\d$/.test(text) ? text + ordinal : `${text}-${ordinal}`, tail: '' };
   const isLong = base?.t === 'group' ? isAdditive(base.items) || wordCount(text) > 6 : base?.t === 'frac';
   if (isLong) text = `the quantity ${text}`;
@@ -903,20 +1024,32 @@ function speakScript(n: Extract<Node, { t: 'script' }>): { text: string; tail: T
   }
   if (n.sup) {
     const said = speakSup(n.sup, base, !!n.sub);
-    const isGroup = base?.t === 'fence' && base.items.length > 0 && wordCount(text) > 3;
-    if (isGroup && (/,/.test(text) || !/^the /.test(text))) text += `, all ${said === 'transpose' ? 'transposed' : said}`;
-    else text += `${isGroup || isLong || (tail === 'loose' && /^to the/.test(said)) ? ',' : ''} ${said}`;
+    const isGroup = base?.t === 'fence' && base.items.length > 0 && (wordCount(text) > 3 || (base.items.length > 1 && !isSignedNumber(base.items)));
+    if (isGroup && !/prime$/.test(said) && (/,/.test(text) || !/^the /.test(text))) text += `, all ${said === 'transpose' ? 'transposed' : said}`;
+    else text += `${(isGroup && (!/prime$/.test(said) || /(?:squared|cubed)$|\bplus\b|\bminus\b/.test(text))) || isLong || (tail === 'loose' && /^to the/.test(said)) ? ',' : ''} ${said}`;
     if (/^(to the|superscript) (?!negative [\d.]+$)\S+ \S/.test(said)) tail ||= 'loose';
   }
   return { text: text.trim(), tail };
 }
 
+/** Whether what follows "∼" is something to draw from: p, π(·|s), 𝒩(0, 1), Uniform, a data set 𝒟. */
+function isDistribution(next: Node | undefined, after: Node | undefined): boolean {
+  if (!next) return false;
+  if (next.t === 'text') return next.v.trim().length > 2;
+  if ([next, after].some((n) => /^(?:cal|bb)[A-Z]$/.test(val(rootLetter(n))))) return true;
+  // q^{-2} is a size and no distribution
+  const isPower = next.t === 'script' && !!next.sup?.some((n) => n.t === 'num');
+  if (!isPower && /^(?:[pqPQD]|pi|rho|mu|[πρμ])$/.test(val(rootLetter(next)))) return true;
+  return after?.t === 'fence' && after.items.some((n) => isDot(n) || /^(?:\||mid)$/.test(val(n)) || val(n) === ',');
+}
+
 /** Words for a relation. `terse` drops the verb, for "the sum over t greater than 1". */
-function speakRelation(v: string, next: Node | undefined, terse: boolean, first: boolean, chained: boolean): string {
+function speakRelation(v: string, next: Node | undefined, after: Node | undefined, terse: boolean, first: boolean, chained: boolean): string {
   const number = next?.t === 'num' || (next?.t === 'script' && next.base?.t === 'num');
   if (isTilde({ t: 'cmd', v })) {
     // "a ∝ b ∼ c" compares sizes, it does not sample
-    if (number || chained) return terse || first ? 'about' : 'is about';
+    const named = [next, after].some((n) => /^cal[NU]$/.test(val(n)));
+    if (number || (chained && !named) || !(terse || isDistribution(next, after))) return terse || first ? 'about' : 'is about';
     return terse ? 'drawn from' : 'is drawn from';
   }
   const said = RELATIONS[v];
@@ -938,6 +1071,25 @@ function readsAsBy(items: Node[], at: number, dims: boolean): boolean {
   return alone(before) && alone(after) && chain.every((n) => isInteger(n) || isLetter(n) || (n.t === 'script' && isLetter(n.base ?? undefined) && !n.sup) || (n.t === 'frac' && !isAdditive(n.a) && !isAdditive(n.b)));
 }
 
+const isPowerOfTen = (n: Node | undefined) => n?.t === 'script' && !!n.sup && n.base?.t === 'num' && n.base.v === '10';
+
+/** A bold letter, or one with an arrow or a hat, or a bracket that holds one. */
+function isVector(n: Node | undefined): boolean {
+  if (!n) return false;
+  if (n.t === 'sym' || n.t === 'cmd') return !!n.bold;
+  if (n.t === 'accent') return /^(?:vec|overrightarrow|hat|widehat)$/.test(n.v) || n.a.some(isVector);
+  if (n.t === 'script') return !n.sup && isVector(n.base ?? undefined);
+  return (n.t === 'fence' || n.t === 'group') && n.items.some(isVector);
+}
+
+/** Whether the dot at `at` is a dot product and not a multiplication: k · x, t̂ · t̂, E · dl. */
+function isDotProduct(items: Node[], at: number, inIntegral: boolean): boolean {
+  const [before, next, after] = [items[at - 1], items[at + 1], items[at + 2]];
+  if (isNabla(next)) return true;
+  if (val(next) === 'd' && (isVector(after) || (inIntegral && /^[lrsxASR]$/.test(val(rootLetter(after)))))) return true;
+  return isVector(before) && isVector(next);
+}
+
 function isOperand(n: Node): boolean {
   if (n.t === 'text' || n.t === 'break' || n.t === 'label') return false;
   if (n.t === 'sym' || n.t === 'cmd') return isLetter(n) || !!(BIG[n.v] || FUNCTIONS[n.v] || OPERATORS[n.v] || GREEK[n.v] || /^(bb|cal)./.test(n.v) || /^(nabla|partial)$/.test(n.v));
@@ -957,7 +1109,7 @@ function speakList(items: Node[], terse = false, dims = false): string {
   let prev = 'start' as Kind;
   let tail: Tail = '';
   let relations = 0;
-  const hasIntegral = items.some((n) => /^(int|iint|oint|∫)$/.test(val(n.t === 'script' ? n.base ?? undefined : n)));
+  const hasIntegral = items.some((n) => /^(i{1,4}nt|oint|[∫∬∭∮])$/.test(val(n.t === 'script' ? n.base ?? undefined : n)));
   const mapping = items.some((n) => /^(to|rightarrow|→|mapsto|↦)$/.test(val(n)));
 
   const push = (s: string, k: Kind, nextTail: Tail = '', operand = false) => {
@@ -997,6 +1149,32 @@ function speakList(items: Node[], terse = false, dims = false): string {
       }
       continue;
     }
+    const nabla = n.t === 'script' ? n.base ?? undefined : n;
+    if (isNabla(nabla) && items[i + 2] && (isDot(next) || isTimes(next)) && !(n.t === 'script' && plain(n.sup) === '2')) {
+      const sup = n.t === 'script' && n.sup ? `${speakSup(n.sup, null).replace(/^to the (?=\D)/, '')} ` : '';
+      const by = n.t === 'script' && n.sub ? ` with respect to ${speakList(n.sub)}` : '';
+      const name = `the ${sup}${isDot(next) ? 'divergence' : 'curl'}${by} of`;
+      const body = items[i + 2];
+      // ∇·(D∇C) is said "the divergence of D grad C"
+      if (body.t === 'fence') {
+        const inside = speakList(body.items).replace(/(?<=[\p{L}\d]) times the gradient of /gu, ' grad ');
+        push(`${name} ${inside}`, 'atom', 'group', true);
+        i += 2;
+      } else {
+        push(name, 'op', '', true);
+        i++;
+      }
+      continue;
+    }
+    // {}^{13}C is an isotope
+    if (n.t === 'script' && !n.sub && (!n.base || (n.base.t === 'group' && n.base.items.length === 0)) && n.sup?.length === 1 && n.sup[0].t === 'num') {
+      const isotope = sayIsotope(n.sup[0].v, next && 'v' in next ? next.v.trim() : '');
+      if (isotope) {
+        push(isotope, 'atom');
+        i++;
+        continue;
+      }
+    }
     const divergence = divergenceName(n);
     if (divergence) {
       if (next?.t === 'fence' && next.items.length > 0) {
@@ -1007,6 +1185,15 @@ function speakList(items: Node[], terse = false, dims = false): string {
         i++;
       } else push(`the ${divergence} divergence`, 'atom', '', true);
       continue;
+    }
+    // 𝒞𝒩(0, 1)
+    if (/^(?:C|bbC)$/.test(v) && val(next) === 'calN' && items[i + 2]?.t === 'fence') {
+      const said = speakDistribution('N', (items[i + 2] as { items: Node[] }).items);
+      if (said) {
+        push(said.replace('a normal', 'a complex normal'), 'atom', 'group', true);
+        i += 2;
+        continue;
+      }
     }
     if (next?.t === 'fence' && next.open === '(' && (/^cal[NU]$/.test(v) || (v === 'N' && isTilde(items[i - 1])))) {
       const said = speakDistribution(v.slice(-1), next.items);
@@ -1046,7 +1233,12 @@ function speakList(items: Node[], terse = false, dims = false): string {
           push(FUNCTIONS[n.v.trim()], 'atom', '', true);
           continue;
         }
-        const isProse = /\S\s+\S|\s$|^(if|where|and|or|for|with|otherwise)$/.test(n.v);
+        // "Tr ε" without brackets
+        if (/^(?:[tT]r|det|rank|log|ln|exp|sin|cos|tan)$/.test(n.v.trim()) && next && next.t !== 'fence' && isOperand(next)) {
+          push(`${FUNCTIONS[n.v.trim()]} of`, 'op', '', true);
+          continue;
+        }
+        const isProse = /\S\s+\S|\s$|^(if|when|whenever|where|while|unless|and|or|for|with|by|as|then|otherwise)$/.test(n.v);
         if (isProse) relations = 0;
         const said = speakWord(n.v);
         push(/^\s*[([]/.test(n.v) && out ? `, ${said.replace(/^,\s*/, '')}` : said, isProse ? 'prose' : 'atom');
@@ -1101,7 +1293,7 @@ function speakList(items: Node[], terse = false, dims = false): string {
           isCall = true;
           continue;
         }
-        const said = speakScript(n);
+        const said = speakScript(n, prev === 'atom');
         if (FUNCTIONS[val(n.base ?? undefined)] && next && next.t !== 'fence' && isOperand(next)) {
           push(`${said.text} of`, 'op', '', true);
           continue;
@@ -1110,7 +1302,7 @@ function speakList(items: Node[], terse = false, dims = false): string {
         continue;
       }
       case 'rows':
-        push(speakRows(n), 'atom', 'group', true);
+        push(speakRows(n, terse), 'atom', 'group', true);
         continue;
       case 'fence': {
         const before = items[i - 1];
@@ -1131,6 +1323,11 @@ function speakList(items: Node[], terse = false, dims = false): string {
           isCall = true;
           continue;
         }
+        if (out && n.open === '(' && isCondition(val(callee), n.items)) {
+          tail = '';
+          push(`, for ${speakList(n.items, true)}`, 'punct');
+          continue;
+        }
         // SSM(A, B, C)(x): the result of one call is applied to the next arguments
         if (isCall && n.open === '(' && n.items.every((x) => val(x) === ',' || (x.t !== 'fence' && isLetter(rootLetter(x))))) {
           push(`, applied to ${speakList(n.items)}`, 'atom', 'group');
@@ -1148,10 +1345,13 @@ function speakList(items: Node[], terse = false, dims = false): string {
       }
     }
 
+    // "x sub i, plus 1" is not x with the index i + 1
+    if (/^[+\-−]$/.test(v) && !tail && prev === 'atom' && items[i - 1]?.t === 'script' && (items[i - 1] as { sub?: Node[]; sup?: Node[] }).sub && !(items[i - 1] as { sup?: Node[] }).sup && (next?.t === 'num' || /^[i-nt]$/.test(val(next))) && !(items[i + 2] && (isOperand(items[i + 2]) || isDot(items[i + 2]) || isTimes(items[i + 2])))) tail = 'loose';
     if (isDots(n)) push(prev === 'start' || prev === 'punct' ? 'and so on' : 'dot dot dot', 'atom');
     else if (/^[-−–]$/.test(v)) {
       const range = items[i - 1]?.t === 'num' && next?.t === 'num' && (v === '–' || (i === 1 && items.length === 4 && /^(times|×|%)$/.test(val(items[3]))));
-      push(range ? 'to' : prev === 'atom' || prev === 'prose' ? 'minus' : 'negative', 'bin');
+      const powers = isPowerOfTen(items[i - 1]) && isPowerOfTen(next) && (v === '–' || items.length === 3);
+      push(range || powers ? 'to' : prev === 'atom' || prev === 'prose' ? 'minus' : 'negative', 'bin');
     } else if (prev === 'atom' && /^(min|max)$/.test(v) && (!next || !isOperand(next))) push(v, 'atom');
     else if (v === '|' || v === 'mid') push('given', 'rel');
     else if (v === '‖') push('relative to', 'rel');
@@ -1164,9 +1364,10 @@ function speakList(items: Node[], terse = false, dims = false): string {
       else push(',', 'punct');
     } else if (BIG[v] || OPERATORS[v]) push(`${BIG[v] ?? OPERATORS[v]} of`, 'op', '', true);
     else if (FUNCTIONS[v]) push((/^the /.test(FUNCTIONS[v]) && next?.t !== 'fence') || next?.t === 'frac' ? `${FUNCTIONS[v]} of` : FUNCTIONS[v], next?.t === 'fence' ? 'atom' : 'op', '', true);
-    else if (v === 'nabla' || v === '∇') push('the gradient of', 'op', '', true);
+    else if (isNabla(n)) push(isDot(items[i - 1]) ? 'grad' : 'the gradient of', isDot(items[i - 1]) ? 'atom' : 'op', '', true);
     else if (v === 'partial' || v === '∂') push('partial', 'op', '', true);
     else if (v === 'E' && next?.t === 'fence' && next.open === '[') push(BB.bbE, 'atom', '', true);
+    else if (next?.t === 'fence' && (/^bb[RNZCQ]$/.test(v) || isPlainLetterV(v, next))) push(v[2], 'atom', '', true);
     else if (BB[v]) push(BB[v] + (/^bb[EPV]$/.test(v) && next && next.t !== 'fence' ? ' of' : ''), 'atom', '', true);
     else if (/^(bb|cal)./.test(v)) push(v.replace(/^(bb|cal)/, ''), 'atom', '', true);
     else if (/^not /.test(v)) {
@@ -1177,17 +1378,22 @@ function speakList(items: Node[], terse = false, dims = false): string {
         push('to', 'rel');
         continue;
       }
-      const said = speakRelation(v, next, terse, prev === 'start' || prev === 'prose', relations > 0);
+      const said = speakRelation(v, next, items[i + 2], terse, prev === 'start' || prev === 'prose', relations > 0);
       // a ∝ b ≈ c: "a is proportional to b, which is approximately c"
       push(relations > 0 && said.startsWith('is ') && !out.endsWith(',') ? `, which ${said}` : said, 'rel');
       relations++;
     } else if (isTimes(n) && next && prev === 'atom' && readsAsBy(items, i, dims)) push('by', 'bin');
     else if (isDot(n) && (!next || val(next) === '|' || val(next) === 'mid' || val(next) === ',') && (prev === 'start' || prev === 'punct')) push('dot', 'atom');
     else if (/^(circ|∘)$/.test(v) && [items[i - 1], next].some((x) => x?.t === 'fence' || (x?.t === 'script' && /^(T|top|⊤)$/.test(plain(x.sup))))) push('element-wise times', 'bin');
-    else if (BINARY[v]) push(BINARY[v], 'bin');
+    // h*/γ
+    else if (/^[*∗]$/.test(v) && prev === 'atom' && (!next || !isOperand(next))) push('star', 'atom');
+    else if (isDot(n) && isDotProduct(items, i, hasIntegral)) {
+      tail = tail === 'group' ? 'loose' : tail;
+      push('dot', 'bin');
+    } else if (BINARY[v]) push(BINARY[v], 'bin');
     else if (WORDS[v]) push(WORDS[v], v === '&' ? 'bin' : /^(forall|exists|∀|∃|neg|¬|#)$/.test(v) ? 'op' : 'atom');
     else if (GREEK[v]) push(GREEK[v], 'atom', '', true);
-    else if (GREEK_CMDS.has(v)) push(v.replace(/^var/, ''), 'atom', '', true);
+    else if (GREEK_CMDS.has(v)) push(v === 'varpi' ? v : v.replace(/^var/, ''), 'atom', '', true);
     else if (v === ',' || v === ';') {
       push(',', 'punct');
       relations = 0;
@@ -1230,7 +1436,7 @@ export function texToSpeech(tex: string): string {
   const alone = ALONE[src.replace(/^\{(.*)\}$/, '$1')];
   if (alone !== undefined) return alone;
   // Three single dots written by hand mean an ellipsis
-  const tokens = tokenize(src.replace(/(?:\.\s*){3}|(?:\\cdot\s*){3}/g, '\\ldots '));
+  const tokens = tokenize(sayTexUnits(src).replace(/(?:\.\s*){3}|(?:\\cdot\s*){3}/g, '\\ldots '));
   labelT = SUB_T.test(src) && !TRANSPOSED.test(src);
   try {
     return speakList(new Parser(tokens).list(() => false));

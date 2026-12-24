@@ -116,6 +116,8 @@ export function typedMathToSpeech(text: string): string {
   if (!/[^\p{Script=Latin}\s.,;:!?'"“”‘’()[\]-]|(?<!\p{L})\p{L}\(/u.test(text)) return text;
   const variable = (after: string) => new RegExp(`(${VARIABLE})${after}`, 'gu');
   let out = sayOrders(sayUnits(text))
+    .replace(/∇\s?[·⋅]\s?/g, ' the divergence of ')
+    .replace(/∇\s?×\s?/g, ' the curl of ')
     // Subscripts: x_i, R_kl, x₁, and H₂O, which is not one
     .replace(variable('_(?:\\{([^{}]+)\\}|\\(([^()]+)\\)|([\\p{L}\\d]+))(?!_)'), (_m, v: string, ...subs: (string | undefined)[]) => {
       const sub = subs.slice(0, 3).find(Boolean) ?? '';

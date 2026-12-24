@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { layoutTex } from '../../src/lib/reading/mathLayout.ts';
 import { readSymbolFont } from '../../src/lib/reading/pdfItems.ts';
-import { readPdfLayout, type PdfPageText, type PdfTextItem } from '../../src/lib/reading/pdfLayout.ts';
+import { readPdfLayout } from '../../src/lib/reading/pdfLayout.ts';
+import type { PdfPageText, PdfTextItem } from '../../src/lib/reading/pdfLines.ts';
 
 const item = (str: string, x: number, y: number, size = 10, font = 'Body-Regular'): PdfTextItem => ({ str, x, y, width: str.length * size * 0.45, size, font, rotated: false });
 const page = (items: PdfTextItem[], pageNumber = 1): PdfPageText => ({ pageNumber, width: 612, height: 792, items, graphics: [] });

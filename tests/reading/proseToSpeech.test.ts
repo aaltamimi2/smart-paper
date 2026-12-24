@@ -13,6 +13,19 @@ const said: [string, string][] = [
   ['in kg/m^3.', 'in kilograms per meter cubed.'],
   ['a 40K vocabulary and 8 K tokens', 'a 40K vocabulary and 8K tokens'],
   ['at 1% w/v', 'at 1 percent weight per volume'],
+  ['5.98 $\\times10^{-7}$ m $s^{-1}$ for silver', '5.98 times 10 to the negative 7 meters per second for silver'],
+  ['at $37^{\\circ}$C or 4 ${}^{\\circ}$C', 'at 37 degrees Celsius or 4 degrees Celsius'],
+  ['a halo of 10¹² M⊙', 'a halo of 10 to the 12 solar masses'],
+  // Formulas that end before the sentence does
+  ['The mass $m\\sim$5.6 is low', 'The mass m is about 5.6 is low'],
+  ['between $z\\sim$1 and 12', 'between z about 1 and 12'],
+  ['from $10^{-7}$–$10^{-5}$ mol/L', 'from 10 to the negative 7 to 10 to the negative 5 moles per liter'],
+  ['∇·u = 0', 'the divergence of u equals 0'],
+  // Isotopes and ions
+  ['$^{13}$C/$^{15}$N-labeled protein', 'carbon 13 and nitrogen 15-labeled protein'],
+  ['weakly matched^1 H and^13 C pulses', 'weakly matched proton and carbon 13 pulses'],
+  ['a 13C NMR spectrum with Ca$^{2+}$ and Zn2+', 'a carbon 13 NMR spectrum with calcium 2 plus and zinc 2 plus'],
+  ['isomerization.^34 In the protein', 'isomerization. In the protein'],
   // Citation marks
   ['in water.^4−11 The layer^12,13 grew', 'in water. The layer grew'],
   ['a value of 2.0^49 was', 'a value of 2.0 was'],

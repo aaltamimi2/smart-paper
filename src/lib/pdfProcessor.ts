@@ -7,7 +7,8 @@ import type { ReadingBlock, ReadingDocument } from './reading/blocks';
 import { checkTables } from './reading/htmlTable';
 import { readPageItems } from './reading/pdfItems';
 import { isSamePicture, matchTables } from './reading/matchTables';
-import { pdfLayoutSteps, type PdfPageText } from './reading/pdfLayout';
+import { pdfLayoutSteps } from './reading/pdfLayout';
+import type { PdfPageText } from './reading/pdfLines';
 import { bandsIn, buildScript, planCrops, type Crop } from './reading/script';
 import { breathe, inSteps } from './reading/steps';
 

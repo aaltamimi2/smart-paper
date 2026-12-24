@@ -1,4 +1,6 @@
-import type { PdfGraphic, PdfPageText } from './pdfLayout.ts';
+import { joinAccents } from './accents.ts';
+import { readShapes } from './glyphShapes.ts';
+import type { PdfGraphic, PdfPageText } from './pdfLines.ts';
 
 /** The parts of pdf.js used here, so this file runs in the browser and in Node tests. */
 interface PdfPageLike {
@@ -8,6 +10,16 @@ interface PdfPageLike {
   getTextContent(): Promise<{ items: any[] }>;
   commonObjs: { get(id: string): any };
 }
+/** Greek letters stored under the Latin keys they are typed with */
+const GREEK: Record<string, string> = {
+  a: 'α', b: 'β', c: 'χ', d: 'δ', e: 'ε', f: 'φ', g: 'γ', h: 'η', i: 'ι', k: 'κ', l: 'λ', m: 'μ', n: 'ν', p: 'π', q: 'θ', r: 'ρ', s: 'σ', t: 'τ', u: 'ω', v: '∂', x: 'ξ', y: 'ψ', z: 'ζ',
+  '3': 'ε', D: 'Δ', F: 'Φ', G: 'Γ', L: 'Λ', P: 'Π', S: 'Σ', U: 'Ω',
+};
+/** TeX's own signs, with the brackets and the plus where a Mac has "ð" and "þ" */
+const TEX_SIGNS: Record<string, string> = {
+  '\u0001': '·', '\u0002': '×', '\u0003': '∗', '\u0005': '', '\u0006': '±', '\u0011': '≡', '\u0014': '≤', '\u0015': '≥', '\u0018': '∼', '\u0019': '≈', '!': '→', '\u008a': ']', '½': '[', Þ: ')', ð: '(', '¼': '=', þ: '+',
+  '’': '≃', '0': '′', '1': '∞', '2': '∈', '8': '∀', '9': '∃', f: '{', g: '}', h: '⟨', i: '⟩', j: '|', k: '‖', p: '√', r: '∇', y: '†', A: '𝒜', E: 'ℰ', F: 'ℱ', H: 'ℋ', L: 'ℒ', N: '𝒩',
+};
 /**
  * Fonts of a widespread journal typesetting system name no characters: a minus is stored as "x",
  * a bracket as "ð". The same names carry the same glyphs in every journal that uses them.
@@ -21,10 +33,31 @@ const LEGACY_FONTS: Record<string, Record<string, string>> = {
   AdvP40798: { x: '°', '¡': '−' },
   AdvP414815: { '±': '≠' },
   AdvP7CAC: { f: '©' },
-  AdvP4C4E74: { '\u0001': '·', '\u0002': '×', '\u0005': '', '\u0006': '±', '\u0011': '≡', '\u0014': '≤', '\u0015': '≥', '\u0018': '∼', '\u0019': '≈', '!': '→', '\u008a': ']', '½': '[', 'Þ': ')', 'ð': '(', '¼': '=', þ: '+' },
-  AdvP4C4E59: { '~': '˜' },
-  AdvP4C4E51: { ':': '.', '=': '/', '@': '∂', '‘': 'ℓ', '`': 'ℓ' },
+  AdvP4C4E74: TEX_SIGNS,
+  AdvMacMthSyN: TEX_SIGNS,
+  AdvP4C4E59: { '~': '˜', '\u0016': '¯', '^': 'ˆ', _: '˙' },
+  AdvP4C4E51: { ':': '.', ';': ',', '=': '/', '@': '∂', '‘': 'ℓ', '`': 'ℓ' },
+  // The Royal Society of Chemistry's
+  AdvPS4721B4: GREEK,
+  AdvPS3F4C13: GREEK,
+  AdvPS3ECA66: GREEK,
+  AdvPi1: GREEK,
+  AdvPi2: GREEK,
+  AdvPS3FDD77: { s: '≠', x: '≃', z: '≈', '.': '…', '/': '⋯' },
+  AdvPS7DA6: { '#': '≤', $: '≥', '.': '>', ',': '<' },
+  AdvPS40C6FB: { '#': '⇌', '4': '↔' },
+  AdvPS4731B1: { N: '∞', f: '∝' },
+  AdvPS44A44B: { '^': '≡' },
+  AdvPS3EA34C: { c: '•' },
+  // Cell Press's, from TeX's fonts; the last one holds a plus-minus and nothing else
+  CM_Maths_Symbols: { '\u0000': '−', '\u0001': '·' },
+  CM_Maths_Extension: { '\u0000': '(', '\u0001': ')' },
+  TeX_CM_Maths_Italic: { ':': '.', ';': ',', '=': '/' },
+  TeX_CM_Roman: { '~': '˜', _: '˙', '€': '¨' },
+  'Universal-NewswithCommPi': { '5': '±' },
 };
+/** Joined letters that some fonts keep where Unicode has none: "signi\ue103cant" */
+const JOINED: Record<string, string> = { '\ue09a': 'fj', '\ue09d': 'ft', '\ue103': 'fi', '\ue104': 'fl' };
 /** Word keeps the characters of its Symbol font at U+F020 to U+F0FE, where no other font has a letter */
 const SYMBOL_LETTERS = 'αβχδεφγηιϕκλμνοπθρστυϖωξψζ';
 const SYMBOL_CAPITALS = 'ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ';
@@ -78,6 +111,7 @@ export async function readPageItems(page: PdfPageLike, OPS: Record<string, numbe
     }
     return names.get(id) as string;
   };
+  const signs = readShapes(page.commonObjs, operators, OPS, fontName);
   const items = content.items
     // The round "S" and "sı" badges that ACS sets before "Supporting Information"
     .filter((it) => typeof it.str === 'string' && it.str !== 'sı' && !/PI_chars/.test(fontName(it.fontName)))
@@ -85,7 +119,7 @@ export async function readPageItems(page: PdfPageLike, OPS: Record<string, numbe
       const [a, b, c, d, e, f] = it.transform as Matrix;
       // A dash that the font names but doesn't map to a character
       const font = fontName(it.fontName);
-      return { str: decode(it.str as string, font), x: e - ox, y: f - oy, width: it.width as number, size: Math.hypot(c, d), font: BIG_ALIAS.test(font) ? 'CMEX10' : font, rotated: Math.abs(b) > Math.abs(a) };
+      return { str: decode([...(it.str as string)].map((c) => signs(it.fontName, c) ?? c).join(''), font), x: e - ox, y: f - oy, width: it.width as number, size: Math.hypot(c, d), font: BIG_ALIAS.test(font) ? 'CMEX10' : font, rotated: Math.abs(b) > Math.abs(a) };
     });
   // A raised dot between digits is a decimal point: "0·68", but not "4·10⁵"
   items.forEach((it, i) => {
@@ -114,7 +148,10 @@ export async function readPageItems(page: PdfPageLike, OPS: Record<string, numbe
     const before = items[i - 1];
     if (before && it.str.length === 1 && it.str.trim() && it.str === before.str && it.font === before.font && Math.abs(it.x - before.x) < 0.3 && Math.abs(it.y - before.y) < 0.3) Object.assign(before, { str: '', width: 0 });
   });
-  return { pageNumber: page.pageNumber, width: viewport.width, height: viewport.height, items, graphics: readGraphics(operators, OPS, viewport, ox, oy) };
+  const { graphics, hidden } = readGraphics(operators, OPS, viewport, ox, oy);
+  // A figure cut out of another page brings the rest of that page along, out of sight
+  const isHidden = (it: { x: number; y: number }) => hidden.some(([x, y]) => Math.abs(it.y - y) < 0.5 && Math.abs(it.x - x) < 1);
+  return { pageNumber: page.pageNumber, width: viewport.width, height: viewport.height, items: hidden.length ? items.filter((it) => !isHidden(it)) : items, graphics };
 }
 
 const COMBINING: Record<string, string> = { '˜': '\u0303', '´': '\u0301', '`': '\u0300', 'ˆ': '\u0302', '¨': '\u0308', 'ˇ': '\u030c', '˚': '\u030a', '¸': '\u0327' };
@@ -125,8 +162,10 @@ function compose(letter: string, accent: string): string | null {
   return COMBINING[accent] && [...whole].length === 1 ? whole : null;
 }
 
-function decode(str: string, font: string): string {
-  const legacy = LEGACY_FONTS[font.replace(/[+.].*$/, '')];
+function decode(raw: string, font: string): string {
+  const base = font.replace(/[+.].*$/, '');
+  const legacy = LEGACY_FONTS[base];
+  const str = base.startsWith('AdvOT') ? raw.replace(/[\ue09a\ue09d\ue103\ue104]/g, (c) => JOINED[c]) : raw;
   const named = legacy ? [...str].map((c) => legacy[c] ?? c).join('') : /dingbat|wingding/i.test(font) ? str.replace(/[\uf020-\uf0fe]/g, '•') : readSymbolFont(str.replace(/\ufffd/g, '—'));
   if (BIG_ALIAS.test(font)) {
     // Its first brackets sit one code later than in TeX's font
@@ -134,11 +173,13 @@ function decode(str: string, font: string): string {
     return named.replace(/[\u0001-\u0008]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 1)).replace(/\(/g, '{').replace(/\)/g, '}');
   }
   // Letters and accents set one after the other: "Gon˜i", "65 A˚"
-  return named.replace(/(\p{L})([˜´`ˆ¨ˇ˚¸])/gu, (pair, letter: string, accent: string) => compose(letter, accent) ?? pair).replace(/(?:ffi){2,}/g, ROOT_BAR);
+  return joinAccents(named, true).replace(/(\p{L})([`ˆ¸])|(A)(˚)/gu, (pair, a: string | undefined, b: string | undefined, ring: string, sign: string) => compose(a ?? ring, b ?? sign) ?? pair).replace(/(?:ffi){2,}/g, ROOT_BAR);
 }
 
-function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record<string, number>, page: { width: number; height: number }, ox: number, oy: number): PdfGraphic[] {
+function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record<string, number>, page: { width: number; height: number }, ox: number, oy: number): { graphics: PdfGraphic[]; hidden: [number, number][] } {
   const out: PdfGraphic[] = [];
+  /** Where text begins that lies outside of what its clip region shows */
+  const hidden: [number, number][] = [];
   let ctm: Matrix = [1, 0, 0, 1, 0, 0];
   // Drawings are often cut off by a clip region, so what counts is the visible part
   let clip: Bounds = [0, 0, page.width, page.height];
@@ -153,6 +194,41 @@ function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record
     const py = xs.map((x, i) => ctm[1] * x + ctm[3] * ys[i] + ctm[5] - oy);
     return [Math.max(clip[0], Math.min(...px)), Math.max(clip[1], Math.min(...py)), Math.min(clip[2], Math.max(...px)), Math.min(clip[3], Math.max(...py))];
   };
+  // The pen, followed only as far as needed to know where each piece of text starts
+  let text: Matrix = [1, 0, 0, 1, 0, 0];
+  let line = text;
+  let size = 1;
+  let spacing = 0;
+  let wordSpacing = 0;
+  let stretch = 1;
+  let leading = 0;
+  const moveLine = (x: number, y: number) => (text = line = multiply(line, [1, 0, 0, 1, x, y]));
+  const show = (glyphs: any[]) => {
+    const at = multiply(ctm, text);
+    const [x, y] = [at[4] - ox, at[5] - oy];
+    const isOut = x < clip[0] - 3 || x > clip[2] + 3 || y < clip[1] - 3 || y > clip[3] + 3;
+    if (isOut && x > 0 && x < page.width && y > 0 && y < page.height) hidden.push([x, y]);
+    let width = 0;
+    for (const g of glyphs) {
+      if (typeof g === 'number') width -= (g * size) / 1000;
+      else if (g) width += (g.width * size) / 1000 + spacing + (g.isSpace ? wordSpacing : 0);
+    }
+    text = multiply(text, [1, 0, 0, 1, width * stretch, 0]);
+  };
+  const pen: [number, (args: any[]) => void][] = [
+    [OPS.beginText, () => (text = line = [1, 0, 0, 1, 0, 0])],
+    [OPS.setTextMatrix, (args) => (text = line = (Array.isArray(args[0]) || ArrayBuffer.isView(args[0]) ? [...(args[0] as number[])] : [...args]) as Matrix)],
+    [OPS.moveText, (args) => moveLine(args[0], args[1])],
+    [OPS.setLeadingMoveText, (args) => ((leading = args[1]), moveLine(args[0], args[1]))],
+    [OPS.setLeading, (args) => (leading = -args[0])],
+    [OPS.nextLine, () => moveLine(0, leading)],
+    [OPS.setFont, (args) => (size = args[1])],
+    [OPS.setCharSpacing, (args) => (spacing = args[0])],
+    [OPS.setWordSpacing, (args) => (wordSpacing = args[0])],
+    [OPS.setHScale, (args) => (stretch = args[0] / 100)],
+    [OPS.showText, (args) => show(args[0])],
+  ];
+  const writes = new Map(pen);
   const applyClip = () => {
     if (clipNext && pending) {
       const c = place(pending);
@@ -168,7 +244,9 @@ function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record
   };
   list.fnArray.forEach((fn, i) => {
     const args = list.argsArray[i];
-    if (fn === OPS.save) stack.push([ctm, clip]);
+    const write = writes.get(fn);
+    if (write) write(args ?? []);
+    else if (fn === OPS.save) stack.push([ctm, clip]);
     else if (fn === OPS.restore) [ctm, clip] = stack.pop() ?? [ctm, clip];
     else if (fn === OPS.transform) ctm = multiply(ctm, args as Matrix);
     else if (fn === OPS.paintFormXObjectBegin) {
@@ -198,5 +276,5 @@ function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record
     else if (fn === OPS.paintSolidColorImageMask) add([0, 0, 1, 1], false);
     else if (fn === OPS.shadingFill && pending) add(pending, true);
   });
-  return out;
+  return { graphics: out, hidden };
 }

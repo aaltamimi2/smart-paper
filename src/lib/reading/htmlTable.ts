@@ -1,7 +1,7 @@
 import { pairFloats } from './floatPairs.ts';
 import type { Box, ReadingBlock, ReadingDocument, TableCells } from './blocks.ts';
 import { attr, classes, ELEMENT, find, has, isMath, kids, tag } from './dom.ts';
-import type { PdfPageText, PdfTextItem } from './pdfLayout.ts';
+import type { PdfPageText, PdfTextItem } from './pdfLines.ts';
 import { withLaterHeadings } from './pdfTable.ts';
 import type { Steps } from './steps.ts';
 
