@@ -61,7 +61,7 @@
 .watch-workspace:has(.rd-frame[data-theme='dark']),
 .watch-workspace:has(.vd[data-theme='dark']),
 .vd-film:has(.vd[data-theme='dark']),
-.is-theater :is(.rd-toolbar, .vd-controls, .vd-swipe, .vd-back, .vd-live) {
+.is-theater :is(.rd-toolbar, .vd-controls, .vd-back, .vd-live) {
   color-scheme: dark;
   --bg-cinema: #0f1413;
   --bg-surface: #171e1c;
