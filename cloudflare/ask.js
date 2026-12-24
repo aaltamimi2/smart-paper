@@ -75,6 +75,8 @@ async function askModel(model, instructions, turns) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...request.headers },
     body: JSON.stringify(request.body),
+  }).catch(() => {
+    throw new StoreError(502, `${maker} could not be reached. Try again in a moment.`);
   });
   if (!resp.ok) {
     const detail = (await resp.text()).slice(0, 500);
@@ -133,6 +135,7 @@ export async function askAboutPaper({ store, ownerId, headers, env, body }) {
   const { notes, exchanges: earlier } = paperId
     ? await store.getPaperNotebook(ownerId, paperId)
     : { notes: [], exchanges: [] };
+  const [paper] = paperId ? await store.getPapersById(ownerId, [paperId]) : [];
 
   const instructions = `You are a sharp, concise research professor answering a reader who paused in the middle of the paper "${paperTitle}".
 The passage they are at:
@@ -144,10 +147,13 @@ ${JSON.stringify(Array.isArray(symbolRegistry) ? symbolRegistry.slice(0, 35) : [
 The text around it, word for word:
 ${String(surroundingContext).slice(0, 3500)}
 
+From the rest of the paper, what fits the question best:
+${paper ? textFor(paper, question, earlier.at(-1)?.question) : '(not available)'}
+
 The reader's own highlights and notes on this paper, for when the question is about them:
 ${ownNotes(notes, body.segmentIndex) || '(none yet)'}
 
-Answer in 2 to 5 crisp sentences. Refer to the exact equations, symbols or figures on screen, without filler. ${FORMAT}`;
+Answer in 2 to 5 crisp sentences. Refer to the exact equations, symbols or figures on screen, without filler. Where the answer comes from another part of the paper, name its section. If the paper's text here doesn't give the answer, say so, and never fill in numbers or results from memory. ${FORMAT}`;
   const answer = await askModel(model, instructions, [...earlierTurns(earlier), { role: 'reader', text: question }]);
   if (!paperId) return { answer };
   const exchange = await store.saveExchange(ownerId, {
@@ -162,10 +168,24 @@ Answer in 2 to 5 crisp sentences. Refer to the exact equations, symbols or figur
   return { answer, exchange };
 }
 
+/** The abstract and the passages of one paper that fit a question, in the paper's order. */
+function textFor(paper, question, previousQuestion = '') {
+  const passages = passagesOf(paper);
+  const picked = pickPassages([{ title: '', passages }], wordsAsked(question, previousQuestion), PAPER_BUDGET);
+  return [
+    paper.abstract && `(Abstract) ${paper.abstract}`,
+    ...passages.filter((p) => picked.has(p)).map((p) => `(${p.label || 'No section'}) ${p.text.trim()}`),
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 /* ----------------------------------------------------------- A project */
 
 // In characters, about four to a token: some 35,000 tokens for a full question
 const PASSAGES_BUDGET = 100_000;
+/** For a question about one paper */
+const PAPER_BUDGET = 60_000;
 const NOTES_BUDGET = 24_000;
 const EXCHANGES_BUDGET = 20_000;
 const ABSTRACTS_BUDGET = 40_000;
@@ -183,6 +203,14 @@ export function searchWords(text) {
   return (String(text).toLowerCase().normalize('NFKD').match(/[\p{L}\p{N}]+/gu) ?? [])
     .filter((w) => !COMMON.has(w) && (w.length > 1 || /\d/.test(w)))
     .map((w) => (w.length > 3 ? w.replace(/(?<=[^su])s$/, '') : w));
+}
+
+/** The words to look for, with how much each counts. A short follow-up leans on the question before it. */
+function wordsAsked(question, previousQuestion) {
+  const asked = new Map();
+  for (const w of searchWords(previousQuestion)) asked.set(w, 0.4);
+  for (const w of searchWords(question)) asked.set(w, 1);
+  return asked;
 }
 
 /** Cuts a paper into passages of a paragraph or two. Figures and tables stand alone. */
@@ -281,9 +309,7 @@ const clip = (text, length) => (text.length > length ? `${text.slice(0, length).
  * leads back to its place in the paper.
  */
 export function layOutSources(papers, question, previousQuestion = '') {
-  const asked = new Map();
-  for (const w of searchWords(previousQuestion)) asked.set(w, 0.4);
-  for (const w of searchWords(question)) asked.set(w, 1);
+  const asked = wordsAsked(question, previousQuestion);
 
   const pickBest = (items, budget) => {
     const scores = scoreByWords(items, asked);

@@ -813,6 +813,8 @@ test('projects gather papers with their notes and questions, and answers across 
   assert.equal(sent[0].url, 'https://openrouter.ai/api/v1/chat/completions');
   assert.equal(sent[0].headers.Authorization, 'Bearer test-key');
   assert.equal(asked.exchange.model, sent[0].body.model);
+  // The rest of the paper goes along, not only what is around the open passage
+  assert.match(sent[0].body.messages[0].content, /\(Results\) The bilayers stay stable for ten microseconds/);
   assert.match(sent[0].body.messages[0].content, /on the passage they are at\) highlighted "lipid bilayers" and wrote "DPPC\?"/);
 
   reply = 'The lipid paper uses Martini [S1, S3], unlike Figure S2.';
