@@ -34,12 +34,12 @@
 /*
  * iOS 26 and 27 colour the strip behind the clock like the solid, fixed element at the top edge of the page,
  * and blur the page there when it finds none. It has to be more than 10px high and as wide as the page.
- * Held sideways there is no such strip.
+ * Held sideways there is no such strip, and the full-screen video is a solid, fixed element itself.
  */
 @media (orientation: portrait) {
   .is-app body::before,
   .is-app .rd-frame::after,
-  .is-app .vd::after {
+  .is-app .watch-workspace:not(.is-theater) .vd::after {
     content: '';
     position: fixed;
     z-index: 2;
@@ -50,7 +50,7 @@
   }
 
   .is-app .rd-frame::after,
-  .is-app .vd::after {
+  .is-app .watch-workspace:not(.is-theater) .vd::after {
     background-color: var(--rd-paper);
   }
 }
