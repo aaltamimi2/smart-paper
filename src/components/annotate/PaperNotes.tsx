@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, Mic, Play, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import type { ExchangeSource } from '../../types/paper';
 import type { Annotations, Meter, PageNote } from '../../lib/annotate/useAnnotations';
 import { textHtml } from '../../lib/reader/render';
 import { AnswerText } from '../AnswerText';
+import { LevelBars } from './LevelBars';
 
 export interface NotesOnPage extends Pick<Annotations, 'jot' | 'finish' | 'remove' | 'retry' | 'write' | 'speak' | 'stopSpeaking' | 'recording'> {
   /** Plays the paper from a note's place */
@@ -191,18 +192,5 @@ function Listening({ meter, onStop }: { meter: Meter; onStop: () => void }) {
         <Check size={15} /> Done
       </button>
     </div>
-  );
-}
-
-/** Bars that move with the reader's voice */
-export function LevelBars({ meter }: { meter: Meter }) {
-  const level = useSyncExternalStore(meter.subscribe, () => meter.level);
-  return (
-    <span className="rd-level" style={{ '--level': level } as React.CSSProperties} aria-hidden="true">
-      <i />
-      <i />
-      <i />
-      <i />
-    </span>
   );
 }

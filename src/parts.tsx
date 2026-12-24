@@ -1,0 +1,62 @@
+import { lazy, type ComponentProps, type ReactNode } from 'react';
+import { PartBoundary } from './components/PartBoundary';
+import { later } from './lib/later';
+import { parseRoute } from './lib/route';
+
+/*
+ * The parts of the app that the home page and the library don't need. The first download leaves them out,
+ * and `fetchLaterParts` brings them in the background, so they are there by the time they are used.
+ * Only `import type` may reach into them from the rest of the app; vite.config.ts checks that.
+ */
+
+const reading = later(() => import('./components/reader/parts'));
+const project = later(() => import('./components/site/ProjectPage'));
+const tex = later(() => import('./lib/tex'));
+
+export const PaperScreen = lazy(async () => ({ default: (await reading()).PaperScreen }));
+export const PlayBar = lazy(async () => ({ default: (await reading()).PlayBar }));
+const LazyProjectPage = lazy(async () => ({ default: (await project()).ProjectPage }));
+
+/** What the reading screen and its play bar go in */
+export function ReadingWorkspace({ children }: { children: ReactNode }) {
+  return (
+    <div className="watch-workspace">
+      <PartBoundary>{children}</PartBoundary>
+    </div>
+  );
+}
+
+export function ProjectPage(props: ComponentProps<typeof LazyProjectPage>) {
+  return (
+    <PartBoundary>
+      <LazyProjectPage {...props} />
+    </PartBoundary>
+  );
+}
+
+/** What turns a PDF or a Word file into a paper, with PDF.js */
+export const importTools = later(() => import('./lib/importTools'));
+
+// A page opened at a paper or a project needs its part right away, not once the library has arrived.
+const { screen } = parseRoute(location.hash);
+if (screen === 'read') reading().catch(() => {});
+if (screen === 'project') project().catch(() => {});
+
+let fetching = false;
+
+/** Fetches the rest of the app one part at a time, those needed soonest first. */
+export async function fetchLaterParts(canAdd: boolean): Promise<void> {
+  if (fetching) return;
+  fetching = true;
+  try {
+    await reading();
+    await Promise.all(['500', '700'].map((weight) => document.fonts.load(`${weight} 1em "CMU Serif"`)));
+    await tex();
+    await project();
+    if (canAdd) await importTools();
+  } catch {
+    // Each part is fetched again when it is needed
+  } finally {
+    fetching = false;
+  }
+}

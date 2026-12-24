@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Check, MicVocal, X } from 'lucide-react';
 import type { Annotations, Recording } from '../../lib/annotate/useAnnotations';
 import { formatTimeMs } from '../../lib/mathSpeech';
-import { LevelBars } from './PaperNotes';
+import { LevelBars } from './LevelBars';
 import './notes.css';
 
 interface VoiceNoteButtonProps {

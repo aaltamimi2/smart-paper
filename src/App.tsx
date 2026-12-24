@@ -39,8 +39,8 @@ import {
 } from './lib/previewClient';
 import { paperProgress } from './lib/paperView';
 import { go, goBack, useRoute } from './lib/route';
-import { compilePdfIntoPaper } from './lib/pdfProcessor';
-import { compileWordIntoPaper, isWordFile } from './lib/wordProcessor';
+import { isWordFile } from './lib/wordFile';
+import { fetchLaterParts, importTools, PaperScreen, PlayBar, ProjectPage, ReadingWorkspace } from './parts';
 import { forgetKeptNotes } from './lib/annotate/keptNotes';
 import { useAnnotations } from './lib/annotate/useAnnotations';
 import { forgetPaperTexts } from './lib/paperTexts';
@@ -61,8 +61,6 @@ import {
   type UserSettings,
 } from './types/paper';
 import { VoiceNoteButton, VoiceNoteStrip } from './components/annotate/VoiceNote';
-import { PlayBar } from './components/playbar/PlayBar';
-import { PaperScreen } from './components/reader/PaperScreen';
 import { SettingsModal } from './components/SettingsModal';
 import { AddSheet } from './components/site/AddSheet';
 import { AuthNotice, DropAnywhere } from './components/site/Overlays';
@@ -73,7 +71,6 @@ import { LibraryPage } from './components/site/LibraryPage';
 import { MiniPlayer } from './components/site/MiniPlayer';
 import { NowPlayingContext } from './components/site/nowPlaying';
 import { PaperPage } from './components/site/PaperPage';
-import { ProjectPage } from './components/site/ProjectPage';
 import { ProjectsPage } from './components/site/ProjectsPage';
 import { ProjectsContext } from './components/site/projects';
 import { QueueContext, type AddingPaper, type QueueItem } from './components/site/queue';
@@ -158,6 +155,9 @@ const PREPARE_LENGTH_MS = 60_000;
 const DOWNLOAD_NEXT_MS = 15 * 60_000;
 /** After this many failed downloads something else is wrong, so no more are tried. */
 const MAX_FAILED_DOWNLOADS = 3;
+
+/** How long the first screen has the connection to itself, for its pictures and articles */
+const LATER_PARTS_MS = 1500;
 
 const START_OF_PAPER: ReadingPosition = { segmentIndex: 0, word: 0, at: 0 };
 
@@ -506,7 +506,7 @@ export function App() {
       source: DownloadedPaper,
       onProgress: (progress: CompileProgress) => void
     ) =>
-      compilePdfIntoPaper({
+      (await importTools()).compilePdfIntoPaper({
         ...source,
         ownerId: signedUser.uid,
         idToken: await signedUser.getIdToken(),
@@ -526,7 +526,7 @@ export function App() {
 
       try {
         const { paper, assets } = isWord
-          ? await compileWordIntoPaper({
+          ? await (await importTools()).compileWordIntoPaper({
               bytes,
               filename,
               ownerId: signedUser.uid,
@@ -772,6 +772,14 @@ export function App() {
     previewToken,
     restore: user ? restorePictures : undefined,
   });
+
+  // The rest of the app follows once the first screen has what it shows.
+  const canAdd = Boolean(user);
+  useEffect(() => {
+    if (!libraryReady) return;
+    const timer = window.setTimeout(() => void fetchLaterParts(canAdd), LATER_PARTS_MS);
+    return () => window.clearTimeout(timer);
+  }, [canAdd, libraryReady]);
 
   // Pictures whose saving was cut short are saved as soon as that works again.
   const userId = user?.uid;
@@ -1181,7 +1189,7 @@ export function App() {
           {authNotice && <AuthNotice notice={authNotice} onDismiss={() => setAuthNotice(null)} />}
 
           {isReading && activePaper && activePaper.id === route.paperId && player && (
-            <div className="watch-workspace">
+            <ReadingWorkspace>
               <PaperScreen
                 paper={activePaper}
                 pictures={pictures}
@@ -1219,7 +1227,7 @@ export function App() {
                     : undefined
                 }
               />
-            </div>
+            </ReadingWorkspace>
           )}
 
           {(route.screen === 'home' || (route.screen === 'challenge' && !canTrack)) && (

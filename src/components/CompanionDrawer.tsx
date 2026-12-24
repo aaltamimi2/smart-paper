@@ -3,12 +3,8 @@ import { BookText, Highlighter, Sigma, X } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../types/paper';
 import type { NoteDraft, PaperNotebook } from '../lib/useNotebook';
 import { hasPages } from '../lib/paperView';
-import {
-  formatTimeMs,
-  renderDisplayEquationHtml,
-  renderInlineSymbolHtml,
-  renderProseWithInlineMath,
-} from '../lib/mathSpeech';
+import { formatTimeMs } from '../lib/mathSpeech';
+import { proseHtml, texHtml } from '../lib/tex';
 import { NotesPanel } from './NotesPanel';
 
 interface CompanionDrawerProps {
@@ -37,7 +33,7 @@ function rowText(seg: PaperSegment): string {
   let html = rowTexts.get(seg);
   if (html === undefined) {
     const isVisual = seg.type === 'figure' || seg.type === 'table';
-    html = renderProseWithInlineMath(
+    html = proseHtml(
       seg.type === 'equation' ? seg.spokenText : (isVisual && seg.figureCaption) || seg.displayText
     );
     rowTexts.set(seg, html);
@@ -239,7 +235,7 @@ export function CompanionDrawer({
                         <div
                           className="drawer-eq-preview"
                           dangerouslySetInnerHTML={{
-                            __html: renderDisplayEquationHtml(seg.latex, null),
+                            __html: texHtml(seg.latex, true),
                           }}
                         />
                       )}
@@ -267,7 +263,7 @@ export function CompanionDrawer({
                   <div className="symbol-row-top">
                     <span
                       className="symbol-math"
-                      dangerouslySetInnerHTML={{ __html: renderInlineSymbolHtml(sym.symbol) }}
+                      dangerouslySetInnerHTML={{ __html: texHtml(sym.symbol) }}
                     />
                     <span
                       style={{

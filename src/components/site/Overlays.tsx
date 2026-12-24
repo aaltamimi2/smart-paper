@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { FileUp, X } from 'lucide-react';
 import { getStandaloneBrowserUrl } from '../../lib/firebase';
-import { isWordFile } from '../../lib/wordProcessor';
+import { isWordFile } from '../../lib/wordFile';
 
 interface AuthNoticeProps {
   notice: { message: string; showStandaloneLink?: boolean };
