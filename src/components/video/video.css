@@ -7,8 +7,6 @@
   --vd-top: var(--rd-bar);
   --vd-bottom: var(--transport-height, 0px);
   --vd-dim: color-mix(in srgb, var(--rd-ink) 56%, var(--rd-paper));
-  /* The page on a phone held sideways, clear of the camera and the buttons */
-  --vd-wide: min(34em, 100cqw - 2 * max(62px, env(safe-area-inset-left) + 52px, env(safe-area-inset-right) + 52px));
   contain: size layout style;
   position: relative;
   min-height: 0;
@@ -88,9 +86,9 @@
   --vd-dim: initial;
   --vd-top: initial;
   --vd-bottom: initial;
-  --vd-inset: initial;
+  --vd-head: initial;
+  --vd-foot: initial;
   --vd-sheet: initial;
-  --vd-wide: initial;
   --vd-pad: initial;
   --vd-edge: initial;
   --vd-row: initial;
@@ -437,12 +435,6 @@
     font-size: 0.86em;
   }
 }
-/* The browser lays the paper out for the new size before the full screen opens. With the lines as wide as they are there, once is enough. */
-@media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
-  .watch-workspace:not(.left-theater) .vd-column {
-    --vd-column: calc(var(--vd-wide) - 2 * 28px);
-  }
-}
 /* A phone held sideways: no room for the caption, which is in the text anyway */
 @media (max-height: 480px) and (min-aspect-ratio: 1) {
   :where(.watch-workspace) .vd-beside {
@@ -459,7 +451,9 @@
 
 /* Full screen: a dark stage where the page and the figures take turns */
 .vd.on-stage {
-  --vd-inset: 28px;
+  /* The dark edge above and below the page */
+  --vd-head: 28px;
+  --vd-foot: 28px;
   --vd-sheet: min(41em, 78cqw);
   --vd-pad: clamp(26px, 5cqw, 72px);
   --vd-paper: var(--rd-paper);
@@ -477,7 +471,7 @@
 .on-stage::before {
   content: '';
   position: absolute;
-  inset: var(--vd-inset) calc((100cqw - var(--vd-sheet)) / 2);
+  inset: var(--vd-head) calc((100cqw - var(--vd-sheet)) / 2) var(--vd-foot);
   border-radius: 16px;
   background: var(--vd-paper);
   box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45);
@@ -489,15 +483,18 @@
 .on-stage .vd-scroll {
   position: relative;
   box-sizing: border-box;
-  height: calc(100% - 2 * var(--vd-inset));
-  margin-top: var(--vd-inset);
-  scroll-padding-block: max(20px, var(--vd-top) - var(--vd-inset)) max(20px, var(--vd-bottom) - var(--vd-inset));
+  height: calc(100% - var(--vd-head) - var(--vd-foot));
+  margin-top: var(--vd-head);
+  scroll-padding-block: max(20px, var(--vd-top) - var(--vd-head)) max(20px, var(--vd-bottom) - var(--vd-foot));
   mask-image: linear-gradient(transparent 6px, #000 48px, #000 calc(100% - 48px), transparent calc(100% - 6px));
 }
 .shows-figure::before,
 .shows-figure .vd-scroll {
   /* Not quite 0, which iPhones hand down to every word of the paper: some 300 ms of styling at each change */
   opacity: 0.001;
+}
+/* Not the text, where the voice's place is measured */
+.shows-figure::before {
   transform: scale(0.94);
 }
 
@@ -571,7 +568,7 @@
   background: #45b8ac;
 }
 
-/* A phone in full screen. Its controls lie over the page and go away, so the page keeps its place. */
+/* The video on a phone. The page keeps clear of the controls, and keeps its place when they go away. */
 .is-theater {
   position: fixed;
   z-index: 60;
@@ -584,15 +581,17 @@
   background: #0b100f;
 }
 .is-theater .vd {
-  --vd-inset: 10px;
   --vd-pad: 28px;
-  --vd-sheet: var(--vd-wide);
+  /* Clear of the camera and the buttons */
+  --vd-sheet: min(34em, 100cqw - 2 * max(62px, env(safe-area-inset-left) + 52px, env(safe-area-inset-right) + 52px));
   --vd-edge: max(4px, env(safe-area-inset-bottom) - 8px);
   /* The height of the controls, and of a call that is going on */
   --vd-row: 48px;
   --vd-live: 0px;
   --vd-top: 0px;
   --vd-bottom: calc(var(--vd-row) + var(--vd-live));
+  --vd-head: 8px;
+  --vd-foot: calc(var(--vd-edge) + var(--vd-row) + 4px);
   touch-action: none;
 }
 .is-theater .vd:has(.vd-live) {
@@ -600,11 +599,11 @@
 }
 @media (orientation: portrait) {
   .is-theater .vd {
-    /* Lines as wide as outside full screen, so none of them breaks anew */
-    --vd-pad: 12px;
+    --vd-pad: 14px;
     --vd-sheet: calc(100cqw - 16px);
-    --vd-top: 54px;
     --vd-row: 80px;
+    --vd-head: calc(env(safe-area-inset-top) + 64px);
+    --vd-foot: calc(var(--vd-edge) + var(--vd-row) + var(--vd-live) + 6px);
   }
 }
 .is-theater .vd-scroll {
@@ -618,32 +617,9 @@
   display: none;
 }
 
-/* The page behind, which only Safari's bars are there for */
-.vd-tallest {
-  position: absolute;
-  top: 0;
-  width: 1px;
-  height: 100lvh;
-  visibility: hidden;
-}
 .has-theater,
 .has-theater body {
   background: #0b100f;
-}
-.has-theater body {
-  min-height: calc(100lvh + 900px);
-}
-/* Lies over the text so that a swipe moves the page behind. Stopping the text itself from scrolling has it all styled again. */
-.vd-catch {
-  position: absolute;
-  inset: 0;
-  display: none;
-}
-.is-theater.wants-swipe .vd {
-  touch-action: pan-y;
-}
-.is-theater.wants-swipe .vd-catch {
-  display: block;
 }
 
 .is-theater .rd-toolbar {
@@ -652,17 +628,25 @@
   padding: 12px max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
 }
 @media (orientation: landscape) {
+  .is-theater .rd-views {
+    display: none;
+  }
   /* One above the other, beside the page */
   .is-theater .rd-side:last-child {
     flex-direction: column-reverse;
     align-items: flex-end;
   }
 }
-.is-theater .rd-toolbar .rd-views,
 .is-theater .rd-contents {
   display: none;
 }
-.is-theater .rd-look-menu {
+@media (orientation: portrait) {
+  /* The switch at the top leads back to the text */
+  .is-theater .vd-fullscreen {
+    display: none;
+  }
+}
+.is-theater .rd-toolbar .rd-look-menu {
   right: 0;
   max-height: calc(100dvh - 76px);
   overflow-y: auto;
@@ -674,8 +658,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 30px max(14px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom) - 8px) max(14px, env(safe-area-inset-left));
-  background: linear-gradient(transparent, rgba(6, 10, 9, 0.78) 44%, rgba(6, 10, 9, 0.92));
+  padding: 0 max(14px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom) - 8px) max(14px, env(safe-area-inset-left));
   color: #f4f8f7;
   transition: opacity 400ms ease;
 }
@@ -742,8 +725,7 @@
   }
 }
 .vd-back,
-.vd-notice,
-.vd-swipe {
+.vd-notice {
   position: absolute;
   z-index: 4;
   left: 50%;
@@ -756,18 +738,14 @@
   padding: 8px 14px;
   border: 1px solid rgba(235, 245, 242, 0.14);
   border-radius: 999px;
-  background: rgba(18, 24, 23, 0.9);
+  background: #121817;
   color: #f4f8f7;
   font-size: 0.84rem;
   transform: translateX(-50%);
 }
 .vd-back,
-.vd-notice,
-.vd-swipe {
-  top: max(16px, env(safe-area-inset-top));
-}
-.wants-swipe :is(.vd-back:not(.is-away), .vd-notice) {
-  top: 62px;
+.vd-notice {
+  top: calc(var(--vd-head) + 8px);
 }
 .vd-back.is-away {
   top: auto;
@@ -800,26 +778,10 @@
   background: none;
   color: inherit;
 }
-.vd-swipe {
-  display: none;
-  pointer-events: none;
-}
-.vd-swipe,
 .vd-back:not(.is-away) {
   transition: opacity 400ms ease;
 }
-.wants-swipe .vd-swipe {
-  display: flex;
-}
-.vd-swipe svg {
-  animation: vd-swipe 1.5s ease-in-out infinite;
-}
-@keyframes vd-swipe {
-  50% {
-    transform: translateY(-4px);
-  }
-}
-.is-idle :is(.vd-swipe, .vd-back:not(.is-away)) {
+.is-idle .vd-back:not(.is-away) {
   opacity: 0;
   pointer-events: none;
 }
@@ -848,6 +810,23 @@
 }
 .is-theater .vd-where span {
   display: none;
+}
+
+/* From the text to the film the lights go down, and the page comes up when it is ready */
+.vd-curtain {
+  position: absolute;
+  z-index: 24;
+  inset: 0;
+  background: #0b100f;
+  animation: vd-lights 220ms ease;
+}
+.is-theater .vd {
+  animation: vd-lights 450ms ease;
+}
+@keyframes vd-lights {
+  from {
+    opacity: 0.001;
+  }
 }
 
 /* While the phone is being turned. Not `.vd *`, which would have the whole paper styled again. */
@@ -919,7 +898,7 @@
   }
 }
 .is-theater .rd-look-menu .vd-contents {
-  display: none;
+  display: flex;
 }
 .vd-rows {
   border-top: 1px solid var(--border-subtle);

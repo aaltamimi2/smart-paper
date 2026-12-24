@@ -124,8 +124,6 @@ export function VideoView({ paper, pictures, player, look, subtitles, notes, pag
         </div>
       </div>
 
-      {isTheater && <div className="vd-catch" onClick={passOn} />}
-
       <FigureBeside figure={figure} pictures={pictures} onZoom={setZoomed} />
       {onStage && <FigureScene figure={staged} pictures={pictures} onZoom={setZoomed} onLeave={() => setLeftScene(sceneId)} />}
       {(subtitles || staged) && segment && <Subtitles key={segment.id} segment={segment} index={segmentIndex} player={player} range={staged && scene} />}
@@ -141,12 +139,6 @@ export function VideoView({ paper, pictures, player, look, subtitles, notes, pag
       {zoomed && <Zoom {...zoomed} onClose={() => setZoomed(null)} />}
     </div>
   );
-}
-
-/** A tap on the layer that catches swipes is meant for what lies under it. */
-function passOn({ currentTarget: layer, clientX, clientY }: React.MouseEvent<HTMLElement>) {
-  const under = document.elementsFromPoint(clientX, clientY).find((el) => el !== layer);
-  under?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX, clientY }));
 }
 
 function usePlaying(player: PaperPlayer): boolean {

@@ -37,7 +37,8 @@ interface PaperScreenProps {
 
 /** An open paper: the full text by default, or the video, with contents and notes beside it. */
 export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, onJump, notebook, annotations, extras, showAt, onBack }: PaperScreenProps) {
-  const [view, setView] = useState<PaperView>('read');
+  const [chosen, setView] = useState<PaperView>('read');
+  const view = useAfterPaint(chosen);
   // The video starts with the whole screen to itself
   const [panelOpen, setPanelOpen] = useState(() => ({ read: window.matchMedia(WIDE_SCREEN).matches, video: false }));
   const [tab, setTab] = useState<ContentsTab>('sections');
@@ -48,11 +49,16 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [isFullscreen, toggleFullscreen] = useFullscreen(rootRef);
   const isVideo = view === 'video';
-  const { isPhone, isTheater, toggle: toggleTheater } = useTheater(rootRef, isVideo);
+  const { isPhone, isTheater } = useTheater(rootRef, isVideo);
   const isFull = isTheater || isFullscreen;
-  const toggleFull = isVideo && isPhone ? toggleTheater : toggleFullscreen;
+  // On a phone the video always has the whole window, and leaving that means reading
+  const toggleFull = isTheater ? () => setView('read') : toggleFullscreen;
   const hasPanel = panelOpen[view] && !isTheater;
-  const showPanel = (open: boolean) => setPanelOpen((now) => ({ ...now, [view]: open }));
+  const showPanel = (open: boolean) => {
+    // Nothing lies over the video on a phone, so there the contents open beside the text
+    if (isTheater) setView('read');
+    setPanelOpen((now) => ({ ...now, [isTheater ? 'read' : view]: open }));
+  };
 
   /** On a phone the contents make way for the place that was picked in them */
   const pick = <T,>(goTo: (place: T) => void) => (place: T) => {
@@ -126,9 +132,10 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
       ) : (
         <ReaderView {...{ paper, pictures, player, look, annotations, page, visit }} />
       )}
+      {isPhone && chosen === 'video' && !isVideo && <div className="vd-curtain" />}
       <ReaderToolbar
         onBack={onBack}
-        view={view}
+        view={chosen}
         onChangeView={setView}
         look={look}
         onChangeLook={changeLook}
@@ -150,8 +157,8 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
           )
         }
         buttons={
-          (document.fullscreenEnabled || (isVideo && isPhone)) && (
-            <button type="button" className="rd-round vd-fullscreen" aria-label={isFull ? 'Leave full screen' : 'Full screen'} title="Full screen (F)" onClick={toggleFull}>
+          (document.fullscreenEnabled || isTheater) && (
+            <button type="button" className="rd-round vd-fullscreen" aria-label={isTheater ? 'Leave the video' : isFull ? 'Leave full screen' : 'Full screen'} title="Full screen (F)" onClick={toggleFull}>
               {isFull ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
             </button>
           )
@@ -181,6 +188,23 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
       )}
     </div>
   );
+}
+
+/**
+ * A long paper takes a moment to build. The switch answers first, and the other view follows once that is
+ * on the screen. Not useDeferredValue: the words that light up as they are read would hold it up.
+ */
+function useAfterPaint<T>(value: T): T {
+  const [shown, setShown] = useState(value);
+  useEffect(() => {
+    let timer = 0;
+    const frame = requestAnimationFrame(() => (timer = window.setTimeout(() => setShown(value))));
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [value]);
+  return shown;
 }
 
 function useFullscreen(inside: React.RefObject<HTMLElement | null>): [boolean, () => void] {
