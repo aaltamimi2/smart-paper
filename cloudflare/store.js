@@ -11,6 +11,9 @@ const MAX_PROJECT_NAME = 80;
 const MAX_PROJECT_PAPERS = 200;
 const MAX_QUOTE = 4000;
 const MAX_NOTE = 10_000;
+const MAX_NOTE_SOURCES = 30;
+const MAX_NOTE_ORIGIN = 60_000;
+const MAX_CALL_BYTES = 1_500_000;
 
 const VALID_SHELVES = new Set(['want', 'reading', 'read', 'dropped']);
 const VALID_RATINGS = new Set([0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]);
@@ -169,6 +172,21 @@ function cleanProjectName(value) {
   return name;
 }
 
+/** How a note came to be, for one that wasn't typed. Null for one that was. */
+function cleanNoteOrigin(input) {
+  const { via, by, said, callId, sources } = input ?? {};
+  const origin = {
+    ...(via === 'voice' || via === 'call' ? { via } : {}),
+    ...(by === 'ai' ? { by } : {}),
+    ...(typeof said === 'string' && said.trim() ? { said: said.trim().slice(0, MAX_NOTE) } : {}),
+    ...(typeof callId === 'string' && SAFE_ID_RE.test(callId) ? { callId } : {}),
+    ...(Array.isArray(sources) && sources.length ? { sources: sources.slice(0, MAX_NOTE_SOURCES) } : {}),
+  };
+  const json = JSON.stringify(origin);
+  if (json.length > MAX_NOTE_ORIGIN) throw new StoreError(400, 'This note has too many sources to save.');
+  return json === '{}' ? null : json;
+}
+
 function readNote(row) {
   const place = cleanNotePlace(safeJsonParse(row.place_json, null));
   return {
@@ -177,6 +195,7 @@ function readNote(row) {
     quote: row.quote,
     note: row.note,
     ...(place ? { place } : {}),
+    ...safeJsonParse(row.meta_json, {}),
     createdAt: Number(row.created_at) || 0,
     updatedAt: Number(row.updated_at) || 0,
   };
@@ -195,6 +214,22 @@ function readExchange(row) {
     ...(row.quote ? { quote: row.quote } : {}),
     ...(row.sources_json ? { sources: safeJsonParse(row.sources_json, []) } : {}),
     createdAt: Number(row.created_at) || 0,
+  };
+}
+
+const isTime = (n) => Number.isFinite(n) && n > 0;
+
+function readCall(row) {
+  const { summary = '', turns = [], findings = [], endedAt } = safeJsonParse(row.body_json, {});
+  return {
+    id: row.id,
+    paperId: row.paper_id,
+    startedAt: Number(row.started_at) || 0,
+    ...(endedAt ? { endedAt } : {}),
+    updatedAt: Number(row.updated_at) || 0,
+    summary,
+    turns,
+    findings,
   };
 }
 
@@ -600,6 +635,7 @@ export function createCloudflareStore(env) {
         db.prepare('DELETE FROM project_papers WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM paper_notes WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM exchanges WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
+        db.prepare('DELETE FROM calls WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM papers WHERE id = ? AND owner_id = ?').bind(paperId, ownerId),
       ]);
       return { deleted: true };
@@ -979,7 +1015,7 @@ export function createCloudflareStore(env) {
     async getProjectNotebook(ownerId, projectId) {
       const project = await requireProject(ownerId, projectId);
       const inProject = 'paper_id IN (SELECT paper_id FROM project_papers WHERE project_id = ?)';
-      const [members, notes, asked, exchanges] = await Promise.all([
+      const [members, notes, asked, exchanges, calls] = await Promise.all([
         db.prepare('SELECT paper_id FROM project_papers WHERE project_id = ? ORDER BY added_at DESC').bind(projectId).all(),
         db
           .prepare(`SELECT * FROM paper_notes WHERE owner_id = ? AND ${inProject} ORDER BY created_at`)
@@ -993,6 +1029,10 @@ export function createCloudflareStore(env) {
           .prepare('SELECT * FROM exchanges WHERE owner_id = ? AND project_id = ? ORDER BY created_at')
           .bind(ownerId, projectId)
           .all(),
+        db
+          .prepare(`SELECT * FROM calls WHERE owner_id = ? AND ${inProject} ORDER BY started_at`)
+          .bind(ownerId, projectId)
+          .all(),
       ]);
       return {
         id: project.id,
@@ -1003,6 +1043,7 @@ export function createCloudflareStore(env) {
         notes: (notes.results || []).map(readNote),
         paperExchanges: (asked.results || []).map(readExchange),
         exchanges: (exchanges.results || []).map(readExchange),
+        calls: (calls.results || []).map(readCall),
       };
     },
 
@@ -1010,14 +1051,58 @@ export function createCloudflareStore(env) {
 
     async getPaperNotebook(ownerId, paperId) {
       await requirePaperOwner(ownerId, sanitizeId(paperId, 'paper ID'));
-      const [notes, exchanges] = await Promise.all([
+      const [notes, exchanges, calls] = await Promise.all([
         db
           .prepare('SELECT * FROM paper_notes WHERE owner_id = ? AND paper_id = ? ORDER BY created_at')
           .bind(ownerId, paperId)
           .all(),
         this.listPaperExchanges(ownerId, paperId),
+        db
+          .prepare('SELECT * FROM calls WHERE owner_id = ? AND paper_id = ? ORDER BY started_at')
+          .bind(ownerId, paperId)
+          .all(),
       ]);
-      return { notes: (notes.results || []).map(readNote), exchanges };
+      return { notes: (notes.results || []).map(readNote), exchanges, calls: (calls.results || []).map(readCall) };
+    },
+
+    /** Saves a call as it stands. The app sends it again whenever something was said or found. */
+    async saveCall(ownerId, paperId, callId, input) {
+      const id = sanitizeId(callId, 'call ID');
+      await requirePaperOwner(ownerId, sanitizeId(paperId, 'paper ID'));
+      const { startedAt, endedAt, updatedAt, summary, turns, findings } = input ?? {};
+      if (!Array.isArray(turns) || !Array.isArray(findings) || !isTime(startedAt)) {
+        throw new StoreError(400, 'This call could not be read.');
+      }
+      const body = JSON.stringify({ summary: String(summary ?? ''), turns, findings, ...(isTime(endedAt) ? { endedAt } : {}) });
+      if (new TextEncoder().encode(body).byteLength > MAX_CALL_BYTES) {
+        throw new StoreError(413, 'This call is too long to save.');
+      }
+      const now = Date.now();
+      await db
+        .prepare(
+          `INSERT INTO calls (id, owner_id, paper_id, started_at, updated_at, body_json) VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at, body_json = excluded.body_json
+           WHERE owner_id = excluded.owner_id AND paper_id = excluded.paper_id AND updated_at <= excluded.updated_at`
+        )
+        // A copy that waited on a device must not replace what was saved after it
+        .bind(id, ownerId, paperId, startedAt, isTime(updatedAt) ? Math.min(updatedAt, now) : now, body)
+        .run();
+      const row = await db
+        .prepare('SELECT * FROM calls WHERE id = ? AND owner_id = ? AND paper_id = ?')
+        .bind(id, ownerId, paperId)
+        .first();
+      if (!row) throw new StoreError(404, 'This call was not found.');
+      await touchProjectsOf(paperId).run();
+      return readCall(row);
+    },
+
+    async deleteCall(ownerId, paperId, callId) {
+      await db
+        .prepare('DELETE FROM calls WHERE id = ? AND owner_id = ? AND paper_id = ?')
+        .bind(callId, ownerId, paperId)
+        .run();
+      await touchProjectsOf(paperId).run();
+      return { deleted: true };
     },
 
     async listPaperExchanges(ownerId, paperId) {
@@ -1040,12 +1125,13 @@ export function createCloudflareStore(env) {
       const now = Date.now();
       await db
         .prepare(
-          `INSERT INTO paper_notes (id, owner_id, paper_id, quote, note, place_json, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(id) DO UPDATE SET note = excluded.note, updated_at = excluded.updated_at
+          `INSERT INTO paper_notes (id, owner_id, paper_id, quote, note, place_json, meta_json, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET note = excluded.note, updated_at = excluded.updated_at,
+             meta_json = COALESCE(paper_notes.meta_json, excluded.meta_json)
            WHERE owner_id = excluded.owner_id AND paper_id = excluded.paper_id`
         )
-        .bind(id, ownerId, paperId, quote, note, place ? JSON.stringify(place) : null, now, now)
+        .bind(id, ownerId, paperId, quote, note, place ? JSON.stringify(place) : null, cleanNoteOrigin(input), now, now)
         .run();
       const row = await db
         .prepare('SELECT * FROM paper_notes WHERE id = ? AND owner_id = ? AND paper_id = ?')

@@ -82,7 +82,7 @@ export function sentencesHtml(tokens: DisplayToken[], words: boolean, marks: Mar
     }
     if (token.startsSentence) html += `${i ? '</span> ' : ''}<span class="rd-sentence" data-s="${i}">`;
     else html += ' ';
-    if (mark && !open) html += `<mark class="rd-mark" data-note="${escapeHtml(mark.id)}">`;
+    if (mark && !open) html += `<mark class="rd-mark${mark.hasWords ? ' has-words' : ''}" data-note="${escapeHtml(mark.id)}">`;
     open = mark;
     const inner = partsHtml(token.parts);
     html += words ? `<span data-w="${i}">${inner}</span>` : inner;

@@ -2995,43 +2995,6 @@
   white-space: pre-line;
 }
 
-.note-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.note-form .note-quote {
-  max-height: 24dvh;
-  overflow-y: auto;
-}
-
-.note-form textarea {
-  padding: 14px 16px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  background: var(--bg-surface-2);
-  color: inherit;
-  font: inherit;
-  /* Below 16px, iPhones zoom in on the field */
-  font-size: 1rem;
-  resize: vertical;
-}
-
-.note-form .field-problem {
-  margin: 0;
-}
-
-.note-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.note-actions .round-btn {
-  margin-left: auto;
-}
-
 .asked-row {
   padding: 14px 16px;
   border-radius: var(--radius-md);
