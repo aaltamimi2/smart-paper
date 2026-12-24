@@ -736,7 +736,11 @@ export function progressOf(work) {
 
 const stateOf = ({ film, work }) => (work ? { film: null, progress: progressOf(work) } : { film, progress: null });
 
+/** Goes up when steps that were kept can't be gone on with any more */
+const FORMAT = 1;
+
 const newWork = (paper, model) => ({
+  format: FORMAT,
   model: model.name,
   passages: paper.segments.length,
   labels: Object.fromEntries(paper.segments.flatMap((s, i) => (isPicture(s) ? [[i, s.figureLabel || 'a figure']] : []))),
@@ -794,7 +798,8 @@ export async function takeFilmStep({ store, ownerId, paperId, headers, env, body
   try {
     // Another device may have finished it a moment ago
     if (turn.film && !turn.work && !before.film) return stateOf(turn);
-    const work = turn.work?.passages === paper.segments.length ? turn.work : newWork(paper, model);
+    const isUsable = turn.work?.format === FORMAT && turn.work.passages === paper.segments.length;
+    const work = isUsable ? turn.work : newWork(paper, model);
     const isOurs = await takeSteps({ store, ownerId, paper, model, work, turn: turn.turn });
     if (!isOurs) return stateOf(await store.getFilm(ownerId, paper.id));
     if (nextTasks(work).length) return stateOf({ work });
