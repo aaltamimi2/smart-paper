@@ -81,6 +81,10 @@ export async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
       ...(init?.body && typeof init.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
       ...(init?.headers || {}),
     },
+  }).catch((err: unknown) => {
+    // No signal, or a sign-in that has run out. AppBanner finds out which.
+    window.dispatchEvent(new Event('smart-paper-request-failed'));
+    throw err;
   });
   const text = await resp.text();
   let data: Record<string, unknown> = {};
@@ -272,6 +276,23 @@ export async function saveCompiledPaper(
   void sendUnsavedPositions([savedDoc]);
 
   await savePictures(assets);
+}
+
+/** What the server keeps in one piece */
+const MAX_ORIGINAL_BYTES = 24 * 1024 * 1024;
+
+/** Keeps an uploaded file as it is, for coding agents that want the paper itself. Reading works without it. */
+export async function saveOriginal(paperId: string, file: File): Promise<void> {
+  if (file.size > MAX_ORIGINAL_BYTES) return;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await apiJson(`/api/papers/${encodeURIComponent(paperId)}/original`, { method: 'PUT', body: file });
+      return;
+    } catch (err) {
+      if (attempt === 3) return console.warn('The original file was not kept', err);
+      await new Promise((resolve) => setTimeout(resolve, attempt * 4000));
+    }
+  }
 }
 
 async function uploadPicture(asset: PaperAssetRecord): Promise<void> {

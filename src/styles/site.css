@@ -3129,3 +3129,26 @@
   margin: 0;
   color: var(--text-secondary);
 }
+
+/* Where a project's notes are in git */
+.git-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.git-line svg {
+  flex: none;
+  transform: translateY(2px);
+}
+
+.git-line a {
+  color: var(--accent);
+}
+
+.git-line-error {
+  color: var(--danger);
+}

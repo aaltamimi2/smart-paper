@@ -116,6 +116,38 @@ export async function gather(searches) {
   };
 }
 
+/** The papers that have arrived after `ms`, or once the first ones arrive if that takes longer. */
+export function gatherSoon(searches, ms) {
+  return new Promise((resolve) => {
+    const arrived = searches.map(() => []);
+    let open = searches.length;
+    let isLate = false;
+    const check = () => {
+      if (open === 0 || (isLate && arrived.some((papers) => papers.length > 0))) {
+        clearTimeout(timer);
+        resolve(mergeByRef(arrived.flat()));
+      }
+    };
+    const timer = setTimeout(() => {
+      isLate = true;
+      check();
+    }, ms);
+    searches.forEach((search, i) =>
+      search
+        .then(
+          (papers) => {
+            arrived[i] = papers;
+          },
+          (err) => console.warn('A search of the archives failed:', err?.message)
+        )
+        .then(() => {
+          open -= 1;
+          check();
+        })
+    );
+  });
+}
+
 /** The same paper can come back from several searches; its vote count must survive */
 function mergeByRef(papers) {
   const merged = new Map();
