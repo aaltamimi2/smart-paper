@@ -5,7 +5,7 @@ import type { NoteNews } from '../../lib/annotate/useAnnotations';
 const STAYS_MS = 8000;
 
 /** Whether the reader can see the note on the page, between the buttons above and the play bar below */
-function isInSight(id: string): boolean {
+export function isInSight(id: string): boolean {
   const note = document.querySelector(`[data-note-id="${CSS.escape(id)}"]`)?.getBoundingClientRect();
   if (!note?.height) return false;
   const bar = parseFloat(document.documentElement.style.getPropertyValue('--player-height')) || 0;

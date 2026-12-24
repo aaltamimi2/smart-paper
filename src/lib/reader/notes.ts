@@ -182,3 +182,18 @@ export function stackNotes(boxes: { anchor: number; height: number }[], pivot: n
   for (let i = start - 1; i >= 0; i--) tops[i] = Math.min(tops[i], tops[i + 1] - gap - boxes[i].height);
   return tops;
 }
+
+const isBefore = (a: NoteSpot, b: NoteSpot) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+
+/** What the AI labs wrote about the same words as one of their notes, that note first. On the page only one of their marks shows. */
+export function labNotesOn<T extends PaperNote>(notes: T[], id: string): T[] {
+  const tapped = notes.find((n) => n.id === id);
+  const at = tapped?.place;
+  if (!tapped || !at) return [];
+  const shares = ({ place }: T) => {
+    if (!place) return false;
+    if ('block' in place || 'block' in at) return 'block' in place && 'block' in at && place.block === at.block;
+    return !isBefore(place.to, at.from) && !isBefore(at.to, place.from);
+  };
+  return [tapped, ...notes.filter((n) => n !== tapped && n.lab && !n.replyTo && shares(n))];
+}

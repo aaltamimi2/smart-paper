@@ -129,6 +129,7 @@ browserTests('AI labs', () => {
     await screen.button('AI readers').click();
     const alert = screen.page.locator('.labs-problem');
     await alert.waitFor();
+    assert.equal((await alert.innerText()).match(/try again/gi).length, 1);
     const asked = reader.services.asked.length;
     await screen.wait(1500);
     assert.equal(reader.services.asked.length, asked, 'it does not try on and on');
@@ -183,6 +184,72 @@ browserTests('AI labs', () => {
     const spot = await screen.spot();
     assert(spot.passage >= 24, `the voice went on from passage ${spot.passage}`);
     await screen.assertVisible('off the screen at the end');
+  });
+
+  browserTest('show their note when the words they underlined are tapped, and leave the voice and the page alone', async (reader) => {
+    // Two of them write about the same words
+    reader.services.answers = (messages) => {
+      const lab = labOf(messages);
+      if (!isReading(messages)) return JSON.stringify({ answers: lab === 'DFT lab' ? [{ thread: 1, text: 'The functional matters more.' }] : [] });
+      return JSON.stringify({ notes: [{ passage: lab === 'AI lab' ? 30 : 2, quote: quoteOf(lab === 'AI lab' ? 30 : 2), note: `${lab} has doubts. ${'More runs would settle it. '.repeat(6)}` }] });
+    };
+    const paper = await reader.addPaper();
+    const screen = await (await reader.device({ ...ON })).open(paper);
+    const { page } = screen;
+    await page.locator('.rd-thread', { hasText: 'answer from DFT lab' }).waitFor();
+    await screen.wait(1500);
+    const words = page.locator('mark[data-lab]').first();
+    await words.scrollIntoViewIfNeeded();
+    const now = async () => ({ spot: await screen.spot(), top: await page.locator('.rd-scroll').evaluate((el) => el.scrollTop) });
+    const before = await now();
+    await words.click();
+    const strip = page.getByRole('region', { name: 'What the AI readers wrote here' });
+    await strip.getByText('Van Lehn lab has doubts').waitFor();
+    await strip.getByText('DFT lab has doubts').waitFor();
+    await strip.getByText('2 notes on these words').waitFor();
+    assert.equal(await strip.locator('article').count(), 2);
+    assert(!(await screen.isPlaying()));
+    assert.deepEqual(await now(), before);
+    // Going to the note leaves the strip, and the note opens on the page with its answers
+    await page.keyboard.press('Escape');
+    await strip.waitFor({ state: 'detached' });
+    await words.click();
+    await strip.getByRole('button', { name: 'Show with 1 answer' }).click();
+    await strip.waitFor({ state: 'detached' });
+    const answer = page.getByText('The functional matters more.');
+    await answer.waitFor();
+    await until(async () => {
+      const box = await page.locator('.rd-thread', { has: answer }).boundingBox();
+      return box.y > 0 && box.y < 400;
+    }, 'the note is in sight');
+
+    // In a wide margin the note is there to read already, so it is only pointed out
+    const wide = await (await reader.device({ desktop: true, ...ON })).open(paper);
+    const mark = wide.page.locator('mark[data-lab="ai"]').first();
+    await mark.scrollIntoViewIfNeeded();
+    await wide.wait(500);
+    await mark.click();
+    await wide.wait(400);
+    assert.equal(await wide.page.locator('.lab-strip').count(), 0);
+    assert(await wide.page.locator('.rd-thread[data-lab="ai"]').evaluate((el) => el.getAnimations().length > 0));
+    assert(!(await wide.isPlaying()));
+  });
+
+  browserTest('have a menu that fits on a phone on its side', async (reader) => {
+    const labs = lively();
+    reader.services.answers = labs.answers;
+    const paper = await reader.addPaper();
+    for (const [width, height] of [[667, 375], [750, 342], [844, 390]]) {
+      const screen = await (await reader.device({ ...ON, context: { viewport: { width, height } } })).open(paper);
+      await screen.button('AI readers').click();
+      const menu = await screen.page.locator('.labs-menu').evaluate((el) => {
+        const { left, right } = el.getBoundingClientRect();
+        return { isWhole: el.scrollHeight <= el.clientHeight + 1, fits: left >= 0 && right <= innerWidth };
+      });
+      assert.deepEqual(menu, { isWhole: true, fits: true }, `at ${width} by ${height}`);
+      assert.equal(await screen.page.locator('.labs-row').count(), 3);
+      await screen.close();
+    }
   });
 
   browserTest('wait with the reader’s own Word file until they may read it', async (reader) => {

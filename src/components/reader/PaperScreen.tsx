@@ -14,6 +14,7 @@ import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { nextSpeed } from '../../lib/playback/speeds';
 import { ContentsPanel, type ContentsTab } from '../contents/ContentsPanel';
+import { LabNoteStrip } from '../labs/LabNoteStrip';
 import { LabsMenu } from '../labs/LabsMenu';
 import { ContentsIcon } from '../playbar/icons';
 import { useQueue } from '../site/queue';
@@ -120,10 +121,14 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
     else if (source.paperId === paper.id && source.at) show(source.at);
     else if (source.paperId) go({ screen: 'read', paperId: source.paperId, at: source.at });
   }, [paper.id, show]);
+  const [tappedNote, setTappedNote] = useState<string | null>(null);
+  const leaveTapped = useCallback(() => setTappedNote(null), []);
+  useEffect(leaveTapped, [leaveTapped, paper.id, view]);
+  const [opened, setOpened] = useState<{ id: string } | null>(null);
   const { jot, finish, remove, retry, speak, stopSpeaking, recording } = annotations;
   const page = useMemo(
-    (): NotesOnPage => ({ write, jot, finish, remove, retry, speak, stopSpeaking, recording, onListen: listen, onOpenSource: openSource }),
-    [finish, jot, listen, openSource, recording, remove, retry, speak, stopSpeaking, write]
+    (): NotesOnPage => ({ write, jot, finish, remove, retry, speak, stopSpeaking, recording, onListen: listen, onOpenSource: openSource, opened }),
+    [finish, jot, listen, opened, openSource, recording, remove, retry, speak, stopSpeaking, write]
   );
   const askAbout = useCallback(
     ({ quote, place }: NoteDraft) => {
@@ -165,7 +170,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
           onStage={isFull}
         />
       ) : (
-        <ReaderView {...{ paper, pictures, player, look, annotations, page, visit }} onAsk={askAbout} />
+        <ReaderView {...{ paper, pictures, player, look, annotations, page, visit }} onAsk={askAbout} onLabNote={setTappedNote} />
       )}
       {isPhone && chosen === 'video' && !isVideo && <div className="vd-curtain" />}
       <ReaderToolbar
@@ -231,6 +236,22 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
           onShow={pick(show)}
           onJump={pick(onJump)}
           onClose={() => showPanel(false)}
+        />
+      )}
+      {tappedNote && !news && !notice && (
+        <LabNoteStrip
+          notes={notes}
+          id={tappedNote}
+          onShow={(id) => {
+            setOpened({ id });
+            show(noteLink(id));
+            leaveTapped();
+          }}
+          onListen={(note) => {
+            listen(note);
+            leaveTapped();
+          }}
+          onClose={leaveTapped}
         />
       )}
       {news && !notice && (

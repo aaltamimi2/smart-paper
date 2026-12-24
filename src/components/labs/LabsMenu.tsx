@@ -6,6 +6,9 @@ import { LABS, type LabId } from '../../lib/readers/roster';
 import type { Labs } from '../../lib/readers/useLabs';
 import './labs.css';
 
+/** The end of many messages, which the button beside them says as well */
+const TRY_AGAIN = / Try again( in a \w+)?\.$/;
+
 interface LabsMenuProps {
   labs: Labs;
   /** All notes on the paper */
@@ -59,7 +62,7 @@ export function LabsMenu({ labs, notes, onOpenSettings }: LabsMenuProps) {
             </span>
             <input type="checkbox" role="switch" checked={on} onChange={(e) => setOn(e.target.checked)} />
           </label>
-          <p className="quiet">
+          <p className="labs-intro quiet">
             They read every paper you open and write in its margin. They argue with each other and answer your notes.
           </p>
           {LABS.map(({ id, name, about }) => (
@@ -78,7 +81,7 @@ export function LabsMenu({ labs, notes, onOpenSettings }: LabsMenuProps) {
           ))}
           {on && problem && (
             <p className="labs-problem" role="alert">
-              {problem}{' '}
+              {problem.replace(TRY_AGAIN, '')}{' '}
               <button type="button" className="text-btn" onClick={retry}>
                 Try again
               </button>
