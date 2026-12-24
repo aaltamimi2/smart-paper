@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
+import type { PagePlace } from '../../types/paper';
 
 // The line being read stays between the buttons and BOTTOM. Past the lower end, the page moves up so that
 // the line sits near the top again: a few calm moves a minute, like turning a page.
@@ -43,14 +45,45 @@ const pageTurner: Camera = {
   },
 };
 
+/** What is at the top of the view: the last block that starts above it, and how far down that block. */
+function readPlace(box: HTMLElement): PagePlace | null {
+  const blocks = box.querySelectorAll<HTMLElement>('[data-block]');
+  if (!blocks.length) return null;
+  const top = box.getBoundingClientRect().top + BAR;
+  let low = 0;
+  let high = blocks.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (blocks[middle].getBoundingClientRect().top <= top) low = middle;
+    else high = middle - 1;
+  }
+  const rect = blocks[low].getBoundingClientRect();
+  return { block: blocks[low].dataset.block!, offset: (top - rect.top) / Math.max(1, rect.height) };
+}
+
+/** Puts the page back at a place read earlier, whatever the text size or the width is now. */
+function showPlace(box: HTMLElement, { block, offset }: PagePlace): boolean {
+  const el = box.querySelector<HTMLElement>(`[data-block="${CSS.escape(block)}"]`);
+  if (!el) return false;
+  const rect = el.getBoundingClientRect();
+  box.scrollTo({ top: box.scrollTop + rect.top + offset * rect.height - box.getBoundingClientRect().top - BAR, behavior: 'auto' });
+  return true;
+}
+
 /**
  * Keeps the voice in view, until the reader scrolls away to look at something else. Then the page
- * stays where they put it until they ask to go back.
+ * stays where they put it until they ask to go back, also when they leave the paper and return.
  */
-export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, paperId: string, camera: Camera = pageTurner) {
+export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, player: PaperPlayer, camera: Camera = pageTurner) {
   const following = useRef(true);
   const spoken = useRef<{ line: HTMLElement; block?: HTMLElement | null } | null>(null);
   const [away, setAway] = useState<Away>(null);
+  /** Where the reader put the page, while it doesn't follow the voice */
+  const held = useRef<PagePlace | null>(null);
+  /** The page was put back there by itself, and the reader has not touched it since */
+  const isRestored = useRef(false);
+  /** The passage the voice moved to together with a place on the page */
+  const arrivedAt = useRef(-1);
 
   const place = useCallback(
     (force: boolean, cut = false) => {
@@ -81,15 +114,52 @@ export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, pape
 
   const resume = useCallback(() => {
     following.current = true;
+    held.current = null;
+    player.lookAt(null);
     setAway(null);
-  }, []);
+  }, [player]);
 
   const returnToVoice = useCallback(() => {
     resume();
     place(true);
   }, [place, resume]);
 
-  useEffect(resume, [paperId, resume]);
+  /** After a jump of the voice. A place that came with the jump, from another device, goes first. */
+  const voiceJumped = useCallback(() => {
+    const cameWithPlace = arrivedAt.current === player.getSnapshot().segmentIndex;
+    arrivedAt.current = -1;
+    if (!cameWithPlace) returnToVoice();
+  }, [player, returnToVoice]);
+
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box) return;
+    let wasPlaying = player.getSnapshot().isPlaying;
+    const restore = (page: PagePlace) => {
+      if (!showPlace(box, page)) return;
+      camera.release?.();
+      following.current = false;
+      held.current = page;
+      isRestored.current = true;
+      updateAway();
+    };
+    const { page } = player.getSnapshot();
+    if (page && !wasPlaying) restore(page);
+    else resume();
+    return player.subscribe(() => {
+      const now = player.getSnapshot();
+      if (now.page && now.page !== held.current && !now.isPlaying) {
+        arrivedAt.current = now.segmentIndex;
+        restore(now.page);
+      }
+      // Pressing play means listening on from the voice's place, so the page goes there
+      if (now.isPlaying && !wasPlaying) {
+        resume();
+        place(false);
+      }
+      wasPlaying = now.isPlaying;
+    });
+  }, [camera, place, player, resume, scroller, updateAway]);
 
   // Only a person's own scrolling stops the page from following. The page's own moves don't.
   useEffect(() => {
@@ -97,6 +167,7 @@ export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, pape
     if (!box) return;
     const leave = () => {
       following.current = false;
+      isRestored.current = false;
       camera.release?.();
     };
     const onKey = (e: KeyboardEvent) => {
@@ -107,19 +178,30 @@ export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, pape
       if (e.target === box && e.offsetX > box.clientWidth) leave();
     };
     let settled = 0;
+    let reading = 0;
     const onScroll = () => {
       if (following.current) return;
       updateAway();
+      reading ||= window.setTimeout(() => {
+        reading = 0;
+        if (following.current || isRestored.current) return;
+        held.current = readPlace(box);
+        player.lookAt(held.current);
+      }, 100);
       // A small nudge that leaves the voice on screen isn't leaving
       window.clearTimeout(settled);
       settled = window.setTimeout(() => {
+        if (isRestored.current) return;
         const line = spoken.current?.line.getBoundingClientRect();
         const view = box.getBoundingClientRect();
         if (line && line.top >= view.top && line.bottom <= view.bottom) resume();
       }, 1500);
     };
-    // Turning the phone or changing the text size moves every line
-    const resized = new ResizeObserver(() => following.current && place(false, true));
+    // Turning the phone, changing the text size and pictures that arrive late move every line
+    const resized = new ResizeObserver(() => {
+      if (following.current) place(false, true);
+      else if (held.current) showPlace(box, held.current);
+    });
     resized.observe(box);
     if (box.firstElementChild) resized.observe(box.firstElementChild);
     box.addEventListener('wheel', leave, { passive: true });
@@ -129,6 +211,7 @@ export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, pape
     box.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       window.clearTimeout(settled);
+      window.clearTimeout(reading);
       camera.release?.();
       resized.disconnect();
       box.removeEventListener('wheel', leave);
@@ -137,7 +220,7 @@ export function useFollowScroll(scroller: RefObject<HTMLDivElement | null>, pape
       box.removeEventListener('keydown', onKey);
       box.removeEventListener('scroll', onScroll);
     };
-  }, [camera, place, resume, scroller, updateAway]);
+  }, [camera, place, player, resume, scroller, updateAway]);
 
-  return { away, returnToVoice, resume, follow };
+  return { away, returnToVoice, voiceJumped, resume, follow };
 }

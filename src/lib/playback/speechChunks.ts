@@ -1,3 +1,5 @@
+import type { WordTiming } from '../../types/paper';
+
 export interface SpeechChunk {
   text: string;
   /** Index of the chunk's first word in the passage */
@@ -13,8 +15,7 @@ const MAX_CHUNK_CHARS = 220;
 
 /**
  * Splits a passage into sentence-sized pieces, starting at `fromWord`. Browser voices are spoken one
- * piece at a time because some cut off long text after about 15 seconds, and because pausing can
- * then resume at the current sentence.
+ * piece at a time because some cut off long text after about 15 seconds.
  */
 export function chunkForSpeech(text: string, fromWord = 0): SpeechChunk[] {
   const words = splitWords(text);
@@ -40,11 +41,50 @@ export function chunkForSpeech(text: string, fromWord = 0): SpeechChunk[] {
   return chunks;
 }
 
-/** Start of the sentence containing `word`, so resumed speech begins somewhere that makes sense. */
-export function sentenceStart(text: string, word: number): number {
-  let start = 0;
-  for (const c of chunkForSpeech(text)) {
-    if (c.firstWord <= word) start = c.firstWord;
+/** The word that the character at `charIndex` belongs to. Voices also report places inside a word. */
+export function wordAt(text: string, charIndex: number): number {
+  const before = text.slice(0, charIndex);
+  const words = splitWords(before).length;
+  return /\S$/.test(before) ? words - 1 : words;
+}
+
+const bare = (word: string) => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+/** How far ahead to look for the next word that both lists have */
+const LOOK_AHEAD = 24;
+
+/**
+ * Gives every word of the passage its time. Studio voices time the words they say, and those can be
+ * more or fewer than the words in the passage: "1,024" may come back as "one thousand twenty four".
+ */
+export function fitTimings(text: string, timings: WordTiming[] | undefined): WordTiming[] {
+  const words = splitWords(text);
+  if (!timings?.length || timings.length === words.length) return timings ?? [];
+  const said = timings.map((t) => bare(t.word));
+  const fitted: WordTiming[] = [];
+  let from = 0;
+  while (fitted.length < words.length) {
+    const first = fitted.length;
+    // The nearest pair of equal words, counting how much is passed over in both lists
+    let pair: [number, number] = [words.length, timings.length];
+    search: for (let skip = 0; skip <= LOOK_AHEAD * 2; skip++) {
+      for (let w = Math.max(0, skip - LOOK_AHEAD); w <= Math.min(skip, LOOK_AHEAD); w++) {
+        const word = bare(words[first + w] ?? '');
+        if (word && word === said[from + skip - w]) {
+          pair = [first + w, from + skip - w];
+          break search;
+        }
+      }
+    }
+    const [w1, t1] = pair;
+    // Words without a match share the time between the matches on either side
+    const startMs = timings[from]?.startMs ?? timings[timings.length - 1].endMs;
+    const endMs = t1 > from ? timings[t1 - 1].endMs : (timings[t1]?.startMs ?? startMs);
+    const step = Math.max(0, endMs - startMs) / Math.max(1, w1 - first);
+    for (let w = first; w < w1; w++) {
+      fitted.push({ word: words[w], startMs: startMs + (w - first) * step, endMs: startMs + (w - first + 1) * step });
+    }
+    if (w1 < words.length) fitted.push({ ...timings[t1], word: words[w1] });
+    from = t1 + 1;
   }
-  return start;
+  return fitted;
 }

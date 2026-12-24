@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { PaperAudioRecord, PaperDocument } from '../../types/paper';
+import type { PaperAudioRecord, PaperDocument, ReadingPosition } from '../../types/paper';
 import { bindMediaSession } from './mediaSession';
 import { PaperPlayer, type PlayerSnapshot } from './PaperPlayer';
 
 interface UsePaperPlayerOptions {
   paper: PaperDocument | null;
-  startIndex: number;
+  /** Where the reader left the paper */
+  start: ReadingPosition;
   /** Audio already stored with the paper, by passage id */
   audioMap: Record<string, PaperAudioRecord>;
   rate: number;
@@ -58,7 +59,7 @@ export function usePaperPlayer(options: UsePaperPlayerOptions): PaperPlayer | nu
 
     const next = new PaperPlayer(audio, {
       segments: opts.paper.segments,
-      startIndex: opts.startIndex,
+      start: opts.start,
       rate: opts.rate,
       recorded: opts.recorded,
       loadAudio: (i) => latest.current.loadAudio(i),
