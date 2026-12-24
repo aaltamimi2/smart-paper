@@ -139,7 +139,6 @@ function describeVoiceFailure(status: number, detail: string): AudioUnavailableE
 
 interface DownloadedPaper {
   pdfBytes: ArrayBuffer;
-  filename: string;
   sourceType: 'pdf' | 'arxiv';
   sourceRef: string;
 }
@@ -160,9 +159,9 @@ async function downloadPaper(user: User, ref: string): Promise<DownloadedPaper> 
     throw new Error(errJson.error || `The paper could not be downloaded (${resp.status}).`);
   }
   const pdfBytes = await resp.arrayBuffer();
-  if (isPmc) return { pdfBytes, filename: `${ref}.pdf`, sourceType: 'pdf', sourceRef: ref };
+  if (isPmc) return { pdfBytes, sourceType: 'pdf', sourceRef: ref };
   const arxivId = resp.headers.get('X-Arxiv-Id') || ref;
-  return { pdfBytes, filename: `arXiv-${arxivId}.pdf`, sourceType: 'arxiv', sourceRef: arxivId };
+  return { pdfBytes, sourceType: 'arxiv', sourceRef: arxivId };
 }
 
 /** The file of a paper in the library: from where it is published, or else as it was uploaded. */
@@ -173,7 +172,7 @@ async function downloadAgain(user: User, paper: PaperDocument): Promise<Download
   if (resp.status === 404) throw new NoFileError('The uploaded file was not kept.');
   if (!resp.ok) throw new Error(`The paper could not be downloaded (${resp.status}).`);
   if (!/pdf/.test(resp.headers.get('Content-Type') ?? '')) throw new NoFileError('Not a PDF.');
-  return { pdfBytes: await resp.arrayBuffer(), filename: sourceRef, sourceType, sourceRef };
+  return { pdfBytes: await resp.arrayBuffer(), sourceType, sourceRef };
 }
 
 function describeSaveFailure(err: unknown): string {
@@ -578,7 +577,7 @@ export function App() {
   const addInto = useRef<string | null>(null);
   const putInProject = useRef<(paperId: string, projectId?: string | null) => void>(() => {});
   const runCompilationPipeline = useCallback(
-    async (bytes: ArrayBuffer, filename: string, sourceType: 'pdf' | 'arxiv', sourceRef: string, upload?: File) => {
+    async (bytes: ArrayBuffer, sourceType: 'pdf' | 'arxiv', sourceRef: string, upload?: File) => {
       setErrorMessage(null);
       const signedUser = await ensureSignedInUser();
       if (!signedUser) return;
@@ -587,14 +586,14 @@ export function App() {
         const { paper, assets } = upload && isWordFile(upload)
           ? await (await importTools()).compileWordIntoPaper({
               bytes,
-              filename,
+              filename: upload.name,
               ownerId: signedUser.uid,
               mathMode: settings.mathMode,
               figureInterludes: settings.figureInterludes,
               skipBoilerplate: settings.skipBoilerplate,
               onProgress: setCompileProgress,
             })
-          : await compilePaper(signedUser, { pdfBytes: bytes, filename, sourceType, sourceRef }, setCompileProgress);
+          : await compilePaper(signedUser, { pdfBytes: bytes, sourceType, sourceRef }, setCompileProgress);
 
         // A file from arXiv says which paper it is, and a second copy would have its own reading spot and notes
         const owned = paper.sourceType === 'arxiv' ? ownedCopy(papersRef.current, paper.sourceRef) : undefined;
@@ -645,7 +644,7 @@ export function App() {
   const handleUploadFile = useCallback(
     async (file: File) => {
       const buffer = await file.arrayBuffer();
-      await runCompilationPipeline(buffer, file.name, 'pdf', file.name, file);
+      await runCompilationPipeline(buffer, 'pdf', file.name, file);
     },
     [runCompilationPipeline]
   );
@@ -672,7 +671,7 @@ export function App() {
           percent: 6,
         });
         const file = await downloadPaper(signedUser, input);
-        await runCompilationPipeline(file.pdfBytes, file.filename, file.sourceType, file.sourceRef);
+        await runCompilationPipeline(file.pdfBytes, file.sourceType, file.sourceRef);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to import arXiv paper.';
         setErrorMessage(msg);

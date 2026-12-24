@@ -4,6 +4,7 @@ import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/
 import { auth } from '../../lib/firebase';
 import { pickCover } from '../../lib/covers';
 import { createOrRotatePreviewLink } from '../../lib/previewClient';
+import { sourceLine } from '../../lib/paperName';
 import { countKinds, formatListenTime, hasPages, plural } from '../../lib/paperView';
 import { go, goBack } from '../../lib/route';
 import { datesLine, shelfLabel, shelfOf } from '../../lib/shelves';
@@ -35,11 +36,6 @@ interface PaperPageProps {
   onDelete: (paper: PaperDocument) => void;
   errorMessage: string | null;
   onDismissError: () => void;
-}
-
-function sourceLine(paper: PaperDocument): string {
-  if (paper.isSample) return paper.venue;
-  return paper.sourceType === 'arxiv' ? `arXiv ${paper.sourceRef}` : paper.sourceRef;
 }
 
 /** Where it was published, for a paper that came from there */
@@ -201,7 +197,7 @@ function PaperOverview({
       <div className="paper-hero">
         <CoverImage paper={paper} cover={pickCover(paper, assets)} />
         <div className="paper-hero-text">
-          <p className="quiet">{sourceLine(paper)}</p>
+          <p className="quiet">{paper.isSample ? paper.venue : sourceLine(paper)}</p>
           <h1>{paper.title}</h1>
           <p className="paper-authors">{paper.authors}</p>
           <PaperTrack

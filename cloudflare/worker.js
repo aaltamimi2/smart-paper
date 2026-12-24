@@ -387,9 +387,9 @@ function alignmentToWordTimings(alignment) {
 }
 
 /** An uploaded file, to be saved and never shown as a page of this site */
-const fileResponse = ({ bytes, mimeType }) =>
+const fileResponse = ({ bytes, mimeType, name }) =>
   new Response(bytes, {
-    headers: { 'Content-Type': mimeType, 'Content-Disposition': 'attachment', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' },
+    headers: { 'Content-Type': mimeType, 'Content-Disposition': `attachment; filename="${name}"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' },
   });
 
 async function readJsonBody(request) {
