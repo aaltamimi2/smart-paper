@@ -166,4 +166,22 @@ browserTests('The pages', () => {
     await page.getByText('Nothing new here').waitFor({ timeout: 60_000 });
     await until(async () => (await page.getByText('Nothing so far').count()) === 0, 'the first message goes');
   });
+
+  browserTest('a search on Home that the library can\'t answer goes on to new articles', async (reader) => {
+    await reader.addPaper(shortPaper);
+    reader.services.outside = madeUpArxiv(await makePdf());
+    const page = await (await reader.device()).visit();
+    await page.waitForSelector('.feed');
+    await page.fill('.search-field input', 'lipid membranes');
+    await page.getByText('No papers in your library match').waitFor();
+    await page.getByRole('button', { name: /^Follow this topic/ }).click();
+    await until(async () => (await reader.api('topics')).topics?.includes('lipid membranes'), 'the topic is followed');
+    await page.getByRole('button', { name: /^Find new articles/ }).click();
+    await page.locator('.topic-search .article:not(.skeleton)').first().waitFor({ timeout: 60_000 });
+    // Other words are another search
+    await page.fill('.search-field input', 'lipid');
+    await until(async () => (await page.locator('.topic-search .article').count()) === 0, 'the articles go');
+    await page.locator('.search-field input').press('Enter');
+    await page.getByRole('heading', { name: 'New articles on “lipid”' }).waitFor();
+  });
 });

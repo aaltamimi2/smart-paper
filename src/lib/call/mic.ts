@@ -35,7 +35,7 @@ export interface MicEvents {
 /** Why there is no microphone, in words for the reader */
 export function describeMicFailure(err: unknown): string {
   const name = (err as DOMException)?.name;
-  if (name === 'NotAllowedError') return 'Smart Paper may not use your microphone. Allow it in your browser’s settings for this site, then call again.';
+  if (name === 'NotAllowedError') return 'The microphone is off for this site. Allow it in your browser’s settings, then try again.';
   if (name === 'NotFoundError') return 'No microphone was found.';
   if (name === 'NotReadableError') return 'Another app is using your microphone.';
   return 'The microphone could not be started.';
@@ -148,6 +148,11 @@ export class Microphone {
     if (!this.byHand) return;
     this.byHand = false;
     this.finish(true);
+  }
+
+  /** What was said since the last piece, while the recording goes on */
+  soFar(): Blob | null {
+    return this.isRecording && this.piece.length > 0 ? toWav(this.piece) : null;
   }
 
   private drop(): void {

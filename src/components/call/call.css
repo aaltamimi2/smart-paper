@@ -20,6 +20,11 @@
   color: var(--text-secondary);
 }
 
+/* A problem says at its end what to do about it */
+.call-strip[role='alert'] .call-words {
+  display: block;
+}
+
 .call-words.is-voice {
   color: var(--text-primary);
 }

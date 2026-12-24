@@ -1,6 +1,7 @@
 import type { PaperDocument } from '../../types/paper';
 import { challengeStatus, readInYear } from '../../lib/challenge';
 import { plural } from '../../lib/paperView';
+import { isReadingUnsent } from '../../lib/paperStore';
 import { moveToShelf, toDay } from '../../lib/shelves';
 import { GoalTrack } from './Challenge';
 import { useReading } from './reading';
@@ -19,6 +20,7 @@ export function FinishSheet({
   onClose: () => void;
 }) {
   const { papers, goals, onChange } = useReading();
+  const isWaiting = isReadingUnsent(paper.id);
   const today = new Date();
   const year = today.getFullYear();
   const target = goals[year];
@@ -40,8 +42,9 @@ export function FinishSheet({
             </p>
           </div>
         ) : (
-          <p className="quiet">It’s on your Read shelf.</p>
+          !isWaiting && <p className="quiet">It’s on your Read shelf.</p>
         )}
+        {isWaiting && <p className="quiet">No connection right now. It’s kept here, and joins your Read shelf when there is one.</p>}
         {next && (
           <p>
             <span className="quiet">Next from your queue</span>

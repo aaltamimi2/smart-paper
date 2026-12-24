@@ -119,18 +119,22 @@ const STAYS_AFTER_PASSAGES = 8;
 /** How long the device voice takes for a word, compared to the estimate. Learned as it speaks. */
 let devicePace = 1;
 
-/** The device voice has been used in a tap, so an iPhone lets it speak outside one as well. */
+/** The device voice has answered on this page, so an iPhone lets it speak outside a tap as well. */
 let voiceIsUnlocked = false;
 
 /**
  * Until the device voice was used in a tap, iPhones ignore it without an error. It can be needed long after
- * the tap, when recorded audio turns out to be unavailable, so every tap on play uses it for a moment.
+ * the tap, when recorded audio turns out to be unavailable, so every tap that starts a paper uses it for a moment.
+ * Call it in the tap itself: a moment later the page still counts as touched, but the voice is ignored.
  */
-function unlockVoice(): void {
+export function unlockVoice(): void {
   if (voiceIsUnlocked || !isAppleMobile() || !('speechSynthesis' in window)) return;
   if (navigator.userActivation && !navigator.userActivation.isActive) return;
-  voiceIsUnlocked = true;
-  window.speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+  const nothing = new SpeechSynthesisUtterance('');
+  nothing.onstart = nothing.onend = () => {
+    voiceIsUnlocked = true;
+  };
+  window.speechSynthesis.speak(nothing);
 }
 
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
@@ -250,6 +254,7 @@ export class PaperPlayer {
     this.on(audio, 'loadedmetadata', () => this.handleLoaded());
     this.on(document, 'visibilitychange', () => this.handleVisibility());
     this.on(window, 'pagehide', () => this.readSpeechPosition());
+    this.on(window, 'online', () => this.handleSignal());
   }
 
   // ---- reading -------------------------------------------------------------------------------
@@ -796,6 +801,14 @@ export class PaperPlayer {
     return task;
   }
 
+  /** The studio voice was given up for a while. With the signal back it reads again from the next passage. */
+  private handleSignal(): void {
+    if (Date.now() >= this.blockedUntil) return;
+    this.blockedUntil = 0;
+    this.update({ notice: null });
+    this.prefetch();
+  }
+
   /** Prepares the next few minutes, so a weak signal does not interrupt listening. */
   private prefetch(): void {
     if (!this.snapshot.isPlaying || Date.now() < this.blockedUntil) return;
@@ -895,6 +908,7 @@ export class PaperPlayer {
       ) || voices.find((v) => v.lang.startsWith('en'));
     if (voice) utt.voice = voice;
     utt.onstart = () => {
+      voiceIsUnlocked = true;
       if (isOver()) return;
       this.lastSign = this.chunkStartedAt = saying.startedAt = performance.now();
       this.readSpeechPosition();
@@ -937,8 +951,9 @@ export class PaperPlayer {
     const { saying } = this;
     if (!saying) return;
     const tookMs = performance.now() - saying.startedAt;
-    const wasCut =
-      !saying.startedAt || (saying.reportsWords && this.chunkWord < chunk.wordCount / 2 && tookMs < this.chunkMs(chunk) / 2);
+    // A heading of one word is at its last word from the start
+    const isShort = this.chunkWord < Math.min(chunk.wordCount / 2, chunk.wordCount - 1);
+    const wasCut = !saying.startedAt || (saying.reportsWords && isShort && tookMs < this.chunkMs(chunk) / 2);
     if (wasCut && !document.hidden) {
       this.handleVoiceStall(chunk);
       return;
