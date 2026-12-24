@@ -70,6 +70,9 @@ export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, 
   const { min, max } = LOOKS[view];
   const menu = useRef<HTMLDivElement | null>(null);
 
+  // The menu can lead to the contents or the other view, and has done its work then
+  useEffect(() => setLookOpen(false), [view, panelOpen]);
+
   useEffect(() => {
     if (!lookOpen) return;
     const close = (e: Event) => {

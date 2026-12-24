@@ -66,4 +66,20 @@ browserTests('The video on a phone', () => {
     await screen.assertVisible('the way back did not lead to the voice');
     await screen.assertSpot(spot, 'looking around moved the highlight');
   });
+
+  browserTest('the menu fits on the screen, and leads to the contents beside the text', async (reader) => {
+    const paper = await reader.addPaper();
+    const screen = await (await reader.device()).open(paper);
+    const { page } = screen;
+    await screen.show('Video');
+    await page.waitForSelector('.is-theater .vd-scroll');
+    await screen.button('Video options').tap();
+    const menu = page.locator('.rd-look-menu');
+    const { x, width } = await menu.boundingBox();
+    assert(x >= 0 && x + width <= page.viewportSize().width, `the menu goes from ${x} to ${x + width}`);
+    await menu.getByRole('button', { name: 'Contents and notes' }).tap();
+    await page.waitForSelector('.companion-panel');
+    assert.equal(await page.locator('.is-theater').count(), 0);
+    assert.equal(await menu.count(), 0, 'the menu lies over the contents');
+  });
 });
