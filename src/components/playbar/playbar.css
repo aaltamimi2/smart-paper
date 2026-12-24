@@ -367,6 +367,10 @@
   .pb-deck .pb-tools .pb-tool {
     width: 34px;
   }
+  .pb-deck .pb-tools .transport-speed {
+    width: 42px;
+    font-size: 0.9rem;
+  }
   .transport-main .pb-tool {
     width: 38px;
   }
