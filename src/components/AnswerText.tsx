@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { ExchangeSource } from '../types/paper';
 import { readAnswer, type AnswerPart, type CitedSource } from '../lib/answer';
 import { textHtml } from '../lib/reader/render';
+import 'katex/dist/katex.min.css';
 
 interface AnswerTextProps {
   answer: string;
@@ -9,7 +10,7 @@ interface AnswerTextProps {
   onOpenSource?: (source: ExchangeSource) => void;
 }
 
-const KIND = { passage: '', note: 'Your note', question: 'Your question', outside: '' };
+const KIND = { passage: '', note: 'Your note', question: 'Your question', call: 'Your call', check: 'Background check', outside: '' };
 
 /** What a source is called on screen: "Your note, Methods" */
 const whereOf = (s: CitedSource) => [KIND[s.kind], s.label.replace(/\.$/, '')].filter(Boolean).join(', ');

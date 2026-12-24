@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { CircleAlert, CircleMinus, Loader2, Menu, Sparkles } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
-import { renderProseWithInlineMath } from '../../lib/mathSpeech';
 import { formatListenTime, plural, shortAuthors } from '../../lib/paperView';
 import { listenMs } from '../../lib/queue';
 import type { UpNextPick } from '../../lib/recommend/upNext';
+import { Prose } from '../Prose';
 import { useFigure } from './ArticleCard';
 import { Cover } from './Cover';
 import { usePaperPlayback } from './nowPlaying';
@@ -268,7 +268,7 @@ function QueueRow({ item, editing, carried, offset, onGrab, onStep }: QueueRowPr
       {paper ? <Cover paper={paper} /> : <PickCover pick={pick} failed={adding?.failed} busy={Boolean(adding && !adding.failed)} />}
       <span className="queue-text">
         <button type="button" className="cover-link one-line" aria-label={`Play ${title} now`} onClick={() => play(item)}>
-          <span dangerouslySetInnerHTML={{ __html: renderProseWithInlineMath(title) }} />
+          <Prose text={title} />
         </button>
         <span className="quiet one-line" aria-live={adding ? 'polite' : undefined}>
           {adding?.label ?? facts}

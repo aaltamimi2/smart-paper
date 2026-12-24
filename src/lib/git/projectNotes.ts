@@ -78,6 +78,8 @@ const ORIGINS: Record<ExchangeSource['kind'], NoteSource['kind']> = {
   passage: 'passage',
   note: 'note',
   question: 'answer',
+  call: 'answer',
+  check: 'answer',
   outside: 'outside',
 };
 

@@ -81,7 +81,7 @@ export function ProjectAsk({ project, papers, notebook, setup, onOpenSource }: P
       {exchanges.length === 0 && !asking && (
         <div className="ask-start">
           <p className="quiet">
-            Answers draw on the papers, your highlights and notes, and what you asked while reading, and link to where they
+            Answers draw on the papers, your highlights and notes, and your chats and calls about them, and link to where they
             come from.
           </p>
           {setup.isReady &&

@@ -3,7 +3,7 @@ import { ArrowRight, FileUp } from 'lucide-react';
 import type { UserSettings } from '../../types/paper';
 import { readArxivId, readChemrxivLink } from '../../lib/paperView';
 import { ChemrxivHint } from './ChemrxivHint';
-import { WORD_ACCEPT } from '../../lib/wordProcessor';
+import { WORD_ACCEPT } from '../../lib/wordFile';
 import { Sheet } from './Sheet';
 
 interface AddSheetProps {
