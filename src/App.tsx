@@ -100,6 +100,7 @@ import { usePaperPlayer } from './lib/playback/usePaperPlayer';
 import { readingVoiceFor } from './lib/readingVoice';
 import { latestPosition } from './lib/position';
 import { useKeptSpot } from './lib/useKeptSpot';
+import { useLabs } from './lib/readers/useLabs';
 import { useNotebook } from './lib/useNotebook';
 
 const SETTINGS_STORAGE_KEY = 'smart_paper_user_settings_v1';
@@ -1019,6 +1020,15 @@ export function App() {
 
   const chatDoor = useChatDoor(route.screen === 'read' ? activePaper?.id : undefined);
   const annotations = useAnnotations({ paper: route.screen === 'read' ? activePaper : null, notebook, player, voiceKeys });
+  // From a paper's own page on, so that the first notes are there when the reading starts
+  const labs = useLabs({
+    paper: 'paperId' in route && route.paperId === activePaper?.id ? activePaper : null,
+    notebook,
+    settings,
+    onChange: updateSettings,
+    keys: askKeys,
+    hasKey: canAsk,
+  });
   // Drawn in the play bar, and in the video view's own controls when it fills a phone's screen
   const callControls = {
     button: <CallButton className="pb-tool" />,
@@ -1340,6 +1350,8 @@ export function App() {
                 player={player}
                 annotations={annotations}
                 notebook={notebook}
+                labs={labs}
+                onOpenSettings={() => setSettingsOpen(true)}
                 extras={[callControls, voiceNote]}
                 showAt={route.at}
                 chat={chatDoor}

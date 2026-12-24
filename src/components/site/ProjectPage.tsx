@@ -3,6 +3,7 @@ import { Check, FolderOpen, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { Exchange, ExchangeSource, PaperDocument, Project } from '../../types/paper';
 import { hasPages, plural, searchPapers, shortAuthors } from '../../lib/paperView';
 import { inPaperOrder } from '../../lib/reader/notes';
+import { notesWith } from '../../lib/readers/threads';
 import { go, goBack, useLeftView } from '../../lib/route';
 import { useProjectNotebook, type ProjectNotebook } from '../../lib/useProjects';
 import { AnswerText } from '../AnswerText';
@@ -164,7 +165,7 @@ function ProjectPapers({ project, papers, notebook, onAdd }: PapersProps) {
       </button>
       <ul className="shelf-list">
         {papers.map((paper) => {
-          const notes = notebook.notes.filter((n) => n.paperId === paper.id).length;
+          const notes = notebook.notes.filter((n) => n.paperId === paper.id && !n.lab).length;
           const talked = notebook.paperExchanges.filter((e) => e.paperId === paper.id);
           const asked = talked.filter((e) => !e.callId).length;
           const calls = new Set(talked.flatMap((e) => e.callId ?? [])).size;
@@ -206,7 +207,8 @@ function ProjectNotes({ notebook, papers, onRetry }: { notebook: ProjectNotebook
   const groups = papers
     .map((paper) => ({
       paper,
-      notes: inPaperOrder(notebook.notes.filter((n) => n.paperId === paper.id)),
+      // Of the AI labs, only what the reader has answered
+      notes: inPaperOrder(notesWith(notebook.notes.filter((n) => n.paperId === paper.id), [])),
       asked: notebook.paperExchanges.filter((e) => e.paperId === paper.id),
     }))
     .filter((g) => g.notes.length + g.asked.length > 0);

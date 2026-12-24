@@ -246,7 +246,8 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
         className={`rd-p rd-${kind}${mark ? ' rd-marked' : ''}`}
         data-block={block.key}
         data-note={mark?.id}
-        onClick={mark && (() => window.getSelection()?.isCollapsed !== false && onOpenNote?.(mark.id))}
+        data-lab={mark?.lab}
+        onClick={mark && !mark.lab ? (() => window.getSelection()?.isCollapsed !== false && onOpenNote?.(mark.id)) : undefined}
         dangerouslySetInnerHTML={html}
       />
     );
@@ -355,7 +356,8 @@ function Run({ text, placed, isActive, player, onPlayFrom, onMove, marks, onOpen
 
   const onClick = (e: React.MouseEvent) => {
     if (window.getSelection()?.isCollapsed === false) return;
-    const noteId = (e.target as Element).closest<HTMLElement>('[data-note]')?.dataset.note;
+    // What an AI lab marked is played like the rest of the text, or a tap would do something else all over the page
+    const noteId = (e.target as Element).closest<HTMLElement>('[data-note]:not([data-lab])')?.dataset.note;
     if (noteId && onOpenNote) return onOpenNote(noteId);
     const first = Number((e.target as Element).closest<HTMLElement>('[data-s]')?.dataset.s ?? 0);
     const { tokenOf, isReading } = mapSpokenToDisplay(spokenWords(segment.spokenText), tokens);
@@ -424,7 +426,7 @@ function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom
   }, [isActive, onMove]);
 
   return (
-    <div ref={ref} className={`rd-equation${isActive ? ' is-active' : ''}${mark ? ' rd-marked' : ''}`} data-segment={index} data-block={blockKey} data-note={mark?.id} onClick={() => onPlayFrom(index, 0, Infinity)}>
+    <div ref={ref} className={`rd-equation${isActive ? ' is-active' : ''}${mark ? ' rd-marked' : ''}`} data-segment={index} data-block={blockKey} data-note={mark?.id} data-lab={mark?.lab} onClick={() => onPlayFrom(index, 0, Infinity)}>
       <div className="rd-math">
         {segment.latex ? (
           <EquationTex segment={segment} index={index} isActive={isActive} player={player} />

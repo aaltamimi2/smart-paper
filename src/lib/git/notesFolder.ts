@@ -48,6 +48,10 @@ export interface NoteMark {
   note: string;
   /** Who wrote it */
   by: 'reader' | 'ai';
+  /** Whom the AI played, if anyone */
+  author?: string;
+  /** The ID of the note that this one answers */
+  replyTo?: string;
   /** When it wasn't typed */
   via?: 'voice' | 'call';
   /** The reader's exact words, when the note is a tidied version of them */
@@ -285,7 +289,9 @@ export function notesFolder(project: ProjectNotes): FolderFiles {
       const kind = mark.by === 'ai' ? 'AI note' : mark.note.trim() ? 'Note' : 'Highlight';
       const how = mark.via ? { voice: ', a voice note', call: ', from a call' }[mark.via] : '';
       lines.push(`### ${kind}${where ? `, ${where}` : ''}`, '');
-      lines.push(`ID ${code(mark.id)}, ${minute(mark.at)}${how}`, '');
+      const role = mark.author ? `, by ${mark.author}` : '';
+      const answered = mark.replyTo ? `, an answer to ${code(mark.replyTo)}` : '';
+      lines.push(`ID ${code(mark.id)}, ${minute(mark.at)}${how}${role}${answered}`, '');
       if (mark.place.quote) lines.push(blockquote(mark.place.quote), '');
       if (mark.note.trim()) lines.push(nested(mark.note), '');
       if (mark.said && oneLine(mark.said) !== oneLine(mark.note)) {
