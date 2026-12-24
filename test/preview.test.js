@@ -24,6 +24,7 @@ function createMemoryPreviewStore() {
         startedOn: '2026-12-19',
         finishedOn: '2026-12-22',
         tags: ['private tag'],
+        openedAt: 1798000000000,
         title: 'Older Paper',
         authors: 'Author A',
         updatedAt: 1000,
@@ -158,7 +159,7 @@ test('library preview link serves latest uploads read-only without leaking owner
     ['paper_newest', 'paper_old']
   );
   assert.equal(listData.papers[0].ownerId, 'preview');
-  for (const personal of ['shelf', 'rating', 'startedOn', 'finishedOn', 'tags']) {
+  for (const personal of ['shelf', 'rating', 'startedOn', 'finishedOn', 'tags', 'openedAt']) {
     assert.ok(listData.papers.every((p) => !(personal in p)), `${personal} must stay private`);
   }
 

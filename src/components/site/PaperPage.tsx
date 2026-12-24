@@ -5,6 +5,7 @@ import { auth } from '../../lib/firebase';
 import { pickCover } from '../../lib/covers';
 import { createOrRotatePreviewLink } from '../../lib/previewClient';
 import { sourceLine } from '../../lib/paperName';
+import { formatPublished, publishedOf } from '../../lib/published';
 import { countKinds, formatListenTime, hasPages, plural } from '../../lib/paperView';
 import { go, goBack } from '../../lib/route';
 import { datesLine, shelfLabel, shelfOf } from '../../lib/shelves';
@@ -84,6 +85,7 @@ function PaperOverview({
 }: Omit<PaperPageProps, 'paper' | 'ready'> & { paper: PaperDocument }) {
   const playback = usePaperPlayback(paper);
   const page = pageOfPaper(paper);
+  const published = publishedOf(paper);
   const own = usePaperPictures(pictures ? null : paper, { userId, previewToken: previewToken ?? null });
   const assets = (pictures ?? own).pictures;
   const [fullAbstract, setFullAbstract] = useState(false);
@@ -197,7 +199,7 @@ function PaperOverview({
       <div className="paper-hero">
         <CoverImage paper={paper} cover={pickCover(paper, assets)} />
         <div className="paper-hero-text">
-          <p className="quiet">{paper.isSample ? paper.venue : sourceLine(paper)}</p>
+          <p className="quiet">{paper.isSample ? paper.venue : [sourceLine(paper), published && `published ${formatPublished(published)}`].filter(Boolean).join(', ')}</p>
           <h1>{paper.title}</h1>
           <p className="paper-authors">{paper.authors}</p>
           <PaperTrack

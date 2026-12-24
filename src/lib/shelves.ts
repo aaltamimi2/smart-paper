@@ -1,4 +1,5 @@
 import type { PaperDocument, ReadingPatch, Shelf } from '../types/paper';
+import { formatPublished, publishedOf } from './published.ts';
 
 export const SHELVES: { id: Shelf; label: string; empty: string }[] = [
   { id: 'want', label: 'Want to read', empty: 'Papers you add wait here until you start them.' },
@@ -50,25 +51,75 @@ export function datesLine(paper: PaperDocument): string {
   return startedOn ? `Started ${formatDay(startedOn)}` : '';
 }
 
-export type ShelfSort = 'added' | 'finished' | 'rating' | 'title';
+/** When the reader last had the paper open. Reading kept a time before opening did. */
+export function lastOpened({ openedAt = 0, position }: PaperDocument): number | undefined {
+  return Math.max(openedAt, position?.at ?? 0) || undefined;
+}
 
-export const SORT_LABELS: Record<ShelfSort, string> = {
+export type PaperSort = 'added' | 'opened' | 'published' | 'finished' | 'rating' | 'title';
+
+export const SORT_LABELS: Record<PaperSort, string> = {
   added: 'Date added',
+  opened: 'Last opened',
+  published: 'Date published',
   finished: 'Date read',
   rating: 'Your rating',
   title: 'Title',
 };
 
+/** What the whole library and a project can be sorted by */
+export const ALL_SORTS: readonly PaperSort[] = ['added', 'opened', 'published', 'finished', 'rating', 'title'];
+
+const SHELF_SORTS: Record<Shelf, readonly PaperSort[]> = {
+  want: ['added', 'opened', 'published', 'title'],
+  reading: ['added', 'opened', 'published', 'rating', 'title'],
+  read: ['finished', 'added', 'opened', 'published', 'rating', 'title'],
+  dropped: ['added', 'opened', 'published', 'rating', 'title'],
+};
+
+export const sortsOf = (shelf?: Shelf) => (shelf ? SHELF_SORTS[shelf] : ALL_SORTS);
+
+/** When papers were added to what is being sorted, if that isn't the library itself, by their ids */
+export type AddedAt = Record<string, number>;
+
+const whenAdded = (paper: PaperDocument, addedAt?: AddedAt) => addedAt?.[paper.id] ?? paper.createdAt;
+
 /** Newest or highest first, titles A to Z. Papers without the value come last either way. */
-export function sortShelf(papers: PaperDocument[], sort: ShelfSort, reversed: boolean): PaperDocument[] {
-  const value = (p: PaperDocument): string | number | undefined =>
-    ({ added: p.createdAt, finished: p.finishedOn, rating: p.rating, title: p.title.toLowerCase() })[sort];
+export function sortPapers(papers: PaperDocument[], sort: PaperSort, reversed: boolean, addedAt?: AddedAt): PaperDocument[] {
+  const value = (p: PaperDocument): string | number | undefined => {
+    if (sort === 'added') return whenAdded(p, addedAt);
+    if (sort === 'opened') return lastOpened(p);
+    if (sort === 'published') return publishedOf(p);
+    if (sort === 'finished') return p.finishedOn;
+    return sort === 'rating' ? p.rating : p.title.toLowerCase();
+  };
   const direction = (sort === 'title' ? 1 : -1) * (reversed ? -1 : 1);
   return [...papers].sort((a, b) => {
     const [x, y] = [value(a), value(b)];
-    if (x === undefined || y === undefined) return Number(x === undefined) - Number(y === undefined);
+    if (x === undefined || y === undefined) return Number(x === undefined) - Number(y === undefined) || b.createdAt - a.createdAt;
     return x === y ? b.createdAt - a.createdAt : (x < y ? -1 : 1) * direction;
   });
+}
+
+/** What a list says about a paper to show why it stands where it does */
+export function sortLine(paper: PaperDocument, sort: PaperSort, addedAt?: AddedAt): string {
+  const dayOf = (at: number) => formatDay(toDay(new Date(at)));
+  if (sort === 'added') return `Added ${dayOf(whenAdded(paper, addedAt))}`;
+  if (sort === 'opened') {
+    const at = lastOpened(paper);
+    // Papers from before this was kept may have been opened
+    return at ? `Opened ${dayOf(at)}` : 'No opening date';
+  }
+  if (sort === 'published') {
+    const on = publishedOf(paper);
+    return on ? `Published ${formatPublished(on)}` : 'No publication date';
+  }
+  if (sort === 'finished') {
+    if (paper.finishedOn) return `Read ${formatDay(paper.finishedOn)}`;
+    return shelfOf(paper) === 'read' ? 'No finish date' : 'Not finished';
+  }
+  if (sort === 'rating') return paper.rating ? `Your rating: ${paper.rating}` : 'Not rated';
+  return '';
 }
 
 export const MAX_TAGS = 20;

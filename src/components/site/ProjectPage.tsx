@@ -5,7 +5,9 @@ import { hasPages, plural, searchPapers, shortAuthors } from '../../lib/paperVie
 import { inPaperOrder } from '../../lib/reader/notes';
 import { notesWith } from '../../lib/readers/threads';
 import { go, goBack, useLeftView } from '../../lib/route';
+import { ALL_SORTS, SORT_LABELS, sortLine, sortPapers } from '../../lib/shelves';
 import { useProjectNotebook, type ProjectNotebook } from '../../lib/useProjects';
+import { useSort } from '../../lib/useSort';
 import { AnswerText } from '../AnswerText';
 import { labelOf, NoteRow } from '../NotesPanel';
 import { Cover } from './Cover';
@@ -16,6 +18,7 @@ import { ProjectNameForm, useAllProjects } from './projects';
 import { LoadFailed } from './ProjectsPage';
 import { Sheet } from './Sheet';
 import { BackTitle } from './ShelfPage';
+import { SortRow } from './SortRow';
 
 interface ProjectPageProps {
   projectId: string;
@@ -146,6 +149,7 @@ interface PapersProps {
 
 function ProjectPapers({ project, papers, notebook, onAdd }: PapersProps) {
   const { setPaper } = useAllProjects();
+  const choice = useSort('project', ALL_SORTS);
   if (papers.length === 0) {
     return (
       <div className="empty">
@@ -166,8 +170,9 @@ function ProjectPapers({ project, papers, notebook, onAdd }: PapersProps) {
         <Plus size={18} />
         Add papers
       </button>
+      {papers.length > 1 && <SortRow choice={choice} labels={SORT_LABELS} />}
       <ul className="shelf-list">
-        {papers.map((paper) => {
+        {sortPapers(papers, choice.sort, choice.reversed, project.addedAt).map((paper) => {
           const notes = notebook.notes.filter((n) => n.paperId === paper.id && !n.lab).length;
           const talked = notebook.paperExchanges.filter((e) => e.paperId === paper.id);
           const asked = talked.filter((e) => !e.callId).length;
@@ -175,6 +180,7 @@ function ProjectPapers({ project, papers, notebook, onAdd }: PapersProps) {
           const kept = [notes && plural(notes, 'note'), asked && plural(asked, 'question'), calls && plural(calls, 'call')]
             .filter(Boolean)
             .join(' · ');
+          const sortedBy = sortLine(paper, choice.sort, project.addedAt);
           return (
             <li key={paper.id} className="shelf-row project-row">
               <Cover paper={paper} />
@@ -185,6 +191,7 @@ function ProjectPapers({ project, papers, notebook, onAdd }: PapersProps) {
                   </button>
                 </h3>
                 <p className="quiet one-line">{shortAuthors(paper.authors)}</p>
+                {sortedBy && <p className="quiet">{sortedBy}</p>}
                 {kept && <p className="quiet">{kept}</p>}
               </div>
               <button

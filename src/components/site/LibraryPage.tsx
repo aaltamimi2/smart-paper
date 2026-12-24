@@ -4,9 +4,12 @@ import { Library } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
 import { searchPapers } from '../../lib/paperView';
 import { go } from '../../lib/route';
+import { ALL_SORTS, SORT_LABELS, sortLine, sortPapers } from '../../lib/shelves';
+import { useSort } from '../../lib/useSort';
 import { ErrorNote, PageHead } from './PageHead';
 import { PaperGrid } from './PaperCard';
 import { Shelves, TagLinks } from './Shelves';
+import { SortRow } from './SortRow';
 
 interface LibraryPageProps {
   papers: PaperDocument[];
@@ -26,6 +29,13 @@ export function LibraryPage(props: LibraryPageProps) {
   const { papers, notesWaitingIn, ready, user, errorMessage, onDismissError, onAdd, onSignIn } = props;
   const [query, setQuery] = useState('');
   const found = searchPapers(papers, query);
+  const choice = useSort('library', ALL_SORTS);
+  const inOrder = (list: PaperDocument[], empty?: string) => (
+    <>
+      {list.length > 1 && <SortRow choice={choice} labels={SORT_LABELS} />}
+      <PaperGrid papers={sortPapers(list, choice.sort, choice.reversed)} lineOf={(p) => sortLine(p, choice.sort)} empty={empty} />
+    </>
+  );
   const noted = papers.find((p) => notesWaitingIn.includes(p.id));
 
   return (
@@ -42,9 +52,7 @@ export function LibraryPage(props: LibraryPageProps) {
       )}
       {!ready && <div className="card featured skeleton" aria-label="Loading your papers" />}
 
-      {ready && found && papers.length > 0 && (
-        <PaperGrid papers={found} empty={`No papers match “${query.trim()}”.`} />
-      )}
+      {ready && found && papers.length > 0 && inOrder(found, `No papers match “${query.trim()}”.`)}
 
       {ready && !found && papers.length > 0 && (
         <>
@@ -52,7 +60,7 @@ export function LibraryPage(props: LibraryPageProps) {
           {user && <TagLinks papers={papers} />}
           <section className="shelf">
             <h2>All papers</h2>
-            <PaperGrid papers={papers} />
+            {inOrder(papers)}
           </section>
         </>
       )}

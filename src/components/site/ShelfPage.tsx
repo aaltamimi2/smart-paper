@@ -1,14 +1,15 @@
-import { useState } from 'react';
-import { ArrowDownUp, ChevronLeft } from 'lucide-react';
+import { ChevronLeft } from 'lucide-react';
 import type { PaperDocument, Shelf } from '../../types/paper';
 import { formatListenTime, plural, shortAuthors } from '../../lib/paperView';
 import { go, goBack } from '../../lib/route';
-import { datesLine, shelfOf, SHELVES, SORT_LABELS, sortShelf, type ShelfSort } from '../../lib/shelves';
+import { datesLine, shelfOf, SHELVES, SORT_LABELS, sortLine, sortPapers, sortsOf, type PaperSort } from '../../lib/shelves';
+import { useSort } from '../../lib/useSort';
 import { Cover } from './Cover';
 import { usePaperPlayback } from './nowPlaying';
 import { ErrorNote } from './PageHead';
 import { PlayIcon } from './PaperCard';
 import { QueueToggle } from './queue';
+import { SortRow } from './SortRow';
 import { Stars } from './Stars';
 
 interface ShelfPageProps {
@@ -22,11 +23,9 @@ interface ShelfPageProps {
 }
 
 export function ShelfPage({ papers, ready, shelf, tag, errorMessage, onDismissError }: ShelfPageProps) {
-  const [sort, setSort] = useState<ShelfSort>(shelf === 'read' ? 'finished' : 'added');
-  const [reversed, setReversed] = useState(false);
+  const choice = useSort(shelf ?? 'tag', sortsOf(shelf));
   const info = SHELVES.find((s) => s.id === shelf);
   const inside = papers.filter((p) => (shelf ? shelfOf(p) === shelf : p.tags?.includes(tag ?? '')));
-  const sorts: ShelfSort[] = shelf === 'want' ? ['added', 'title'] : ['finished', 'added', 'rating', 'title'];
 
   return (
     <main className="page">
@@ -36,30 +35,13 @@ export function ShelfPage({ papers, ready, shelf, tag, errorMessage, onDismissEr
       {errorMessage && <ErrorNote message={errorMessage} onDismiss={onDismissError} />}
       {!ready && <div className="card featured skeleton" aria-label="Loading your papers" />}
 
-      {ready && inside.length > 1 && (
-        <div className="sort-row">
-          <label>
-            Sort by
-            <select value={sort} onChange={(e) => setSort(e.target.value as ShelfSort)}>
-              {sorts.map((s) => (
-                <option key={s} value={s}>
-                  {SORT_LABELS[s]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="button" className="btn btn-sm" aria-pressed={reversed} onClick={() => setReversed(!reversed)}>
-            <ArrowDownUp size={16} />
-            Reverse
-          </button>
-        </div>
-      )}
+      {ready && inside.length > 1 && <SortRow choice={choice} labels={SORT_LABELS} />}
 
       {ready &&
         (inside.length > 0 ? (
           <ul className="shelf-list">
-            {sortShelf(inside, sort, reversed).map((p) => (
-              <ShelfRow key={p.id} paper={p} />
+            {sortPapers(inside, choice.sort, choice.reversed).map((p) => (
+              <ShelfRow key={p.id} paper={p} sort={choice.sort} />
             ))}
           </ul>
         ) : (
@@ -89,7 +71,7 @@ export function BackTitle({
   );
 }
 
-function ShelfRow({ paper }: { paper: PaperDocument }) {
+function ShelfRow({ paper, sort }: { paper: PaperDocument; sort: PaperSort }) {
   const playback = usePaperPlayback(paper);
   const isRead = shelfOf(paper) === 'read';
   const time =
@@ -97,6 +79,8 @@ function ShelfRow({ paper }: { paper: PaperDocument }) {
       ? `${formatListenTime(playback.leftMs)} left`
       : formatListenTime(playback.totalMs);
   const dates = datesLine(paper);
+  // The day it was read and its rating are there anyway
+  const sortedBy = sort === 'finished' || sort === 'rating' ? '' : sortLine(paper, sort);
   return (
     <li className="shelf-row">
       <Cover paper={paper} />
@@ -109,6 +93,7 @@ function ShelfRow({ paper }: { paper: PaperDocument }) {
         <p className="quiet one-line">{shortAuthors(paper.authors)}</p>
         {paper.rating && <Stars value={paper.rating} />}
         {dates && <p className="quiet">{dates}</p>}
+        {sortedBy && <p className="quiet">{sortedBy}</p>}
       </div>
       <button
         type="button"

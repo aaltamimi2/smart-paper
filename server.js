@@ -8,6 +8,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { registerArxivSourceRoute } from './server/arxivSource.js';
 import { registerOpenPaperRoute } from './server/openPaper.js';
+import { registerPublishedRoute } from './server/published.js';
 import { registerFeedRoutes } from './server/feed.js';
 import { registerSuggestionRoute } from './server/suggestions.js';
 import {
@@ -151,6 +152,7 @@ registerArxivSourceRoute(app, apiComputeLimiter);
 
 // Open-access papers from outside arXiv, and recent ones worth suggesting
 registerOpenPaperRoute(app, apiComputeLimiter);
+registerPublishedRoute(app, apiComputeLimiter);
 registerSuggestionRoute(app, apiComputeLimiter);
 
 // New articles for the home page

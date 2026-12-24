@@ -58,7 +58,8 @@ export function useProjects(ownerId: string | null, onSaveFailed: () => void): P
     setProjects((list) =>
       list.map((p) => {
         if (p.id !== projectId || p.paperIds.includes(paperId) === inside) return p;
-        return { ...p, paperIds: inside ? [paperId, ...p.paperIds] : p.paperIds.filter((id) => id !== paperId) };
+        const paperIds = inside ? [paperId, ...p.paperIds] : p.paperIds.filter((id) => id !== paperId);
+        return { ...p, paperIds, addedAt: inside ? { ...p.addedAt, [paperId]: Date.now() } : p.addedAt };
       })
     );
   }, []);
