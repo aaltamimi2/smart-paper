@@ -25,10 +25,6 @@ export function ReaderView({ paper, pictures, player, look }: ReaderViewProps) {
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
   const { away, returnToVoice, resume, follow } = useFollowScroll(scrollRef, paper.id);
 
-  const blocks = useMemo(() => buildReaderBlocks(paper), [paper]);
-  const hasTitle = blocks.some((b) => b.kind === 'heading' && b.isTitle);
-  const readsAbstract = blocks.some((b) => b.kind === 'paragraph' && b.isAbstract);
-
   const playFrom = useCallback(
     (index: number, word: number) => {
       // Must stay inside the tap: phones only let sound start from one
@@ -47,7 +43,36 @@ export function ReaderView({ paper, pictures, player, look }: ReaderViewProps) {
     if (jumped) returnToVoice();
   }, [returnToVoice, segmentIndex]);
 
-  const shared = { player, onPlayFrom: playFrom, onZoom: setZoomed, onMove: follow };
+  return (
+    <div className="rd-frame" data-theme={look.theme} style={{ '--rd-size': `${look.size}px` } as React.CSSProperties}>
+      <div className="rd-scroll" ref={scrollRef} tabIndex={0} aria-label={`Full text of ${paper.title}`}>
+        <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} />
+      </div>
+
+      {away && (
+        <button type="button" className="rd-return" onClick={returnToVoice}>
+          {away === 'below' ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
+          Back to the voice
+        </button>
+      )}
+      {zoomed && <Zoom {...zoomed} onClose={() => setZoomed(null)} />}
+    </div>
+  );
+}
+
+interface PaperArticleProps extends Pick<BlockProps, 'player' | 'onPlayFrom' | 'onZoom' | 'onMove'> {
+  paper: PaperDocument;
+  pictures: PaperPictures;
+  /** The passage being read */
+  segmentIndex: number;
+}
+
+/** The paper's title, text, equations and figures in order, with the passage being read marked. */
+export function PaperArticle({ paper, pictures, segmentIndex, ...shared }: PaperArticleProps) {
+  const blocks = useMemo(() => buildReaderBlocks(paper), [paper]);
+  const hasTitle = blocks.some((b) => b.kind === 'heading' && b.isTitle);
+  const readsAbstract = blocks.some((b) => b.kind === 'paragraph' && b.isAbstract);
+
   const { status, retry } = pictures;
   const missing = useMemo(() => <MissingPicture {...{ status, retry }} />, [retry, status]);
   // A block is given only its own picture, so it isn't drawn again when others arrive
@@ -59,38 +84,26 @@ export function ReaderView({ paper, pictures, player, look }: ReaderViewProps) {
   };
 
   return (
-    <div className="rd-frame" data-theme={look.theme} style={{ '--rd-size': `${look.size}px` } as React.CSSProperties}>
-      <div className="rd-scroll" ref={scrollRef} tabIndex={0} aria-label={`Full text of ${paper.title}`}>
-        <article className="rd-page">
-          <header className="rd-front">
-            {!hasTitle && <h1 className="rd-title">{paper.title}</h1>}
-            {hasTitle &&
-              blocks.map((b) => b.kind === 'heading' && b.isTitle && <Block key={b.key} block={b} active={holds(b, segmentIndex) ? segmentIndex : -1} {...shared} />)}
-            {paper.authors && <p className="rd-authors">{paper.authors}</p>}
-            {paper.venue && <p className="rd-venue">{paper.venue}</p>}
-          </header>
-          {!readsAbstract && paper.abstract && (
-            <>
-              <h2 className="rd-h rd-abstract-title">Abstract</h2>
-              <p className="rd-p rd-abstract" dangerouslySetInnerHTML={{ __html: textHtml(paper.abstract) }} />
-            </>
-          )}
-          {blocks.map((b) =>
-            b.kind === 'heading' && b.isTitle ? null : (
-              <Block key={b.key} block={b} active={holds(b, segmentIndex) ? segmentIndex : -1} {...pictureOf(b)} {...shared} />
-            )
-          )}
-        </article>
-      </div>
-
-      {away && (
-        <button type="button" className="rd-return" onClick={returnToVoice}>
-          {away === 'below' ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
-          Back to the voice
-        </button>
+    <article className="rd-page">
+      <header className="rd-front">
+        {!hasTitle && <h1 className="rd-title">{paper.title}</h1>}
+        {hasTitle &&
+          blocks.map((b) => b.kind === 'heading' && b.isTitle && <Block key={b.key} block={b} active={holds(b, segmentIndex) ? segmentIndex : -1} {...shared} />)}
+        {paper.authors && <p className="rd-authors">{paper.authors}</p>}
+        {paper.venue && <p className="rd-venue">{paper.venue}</p>}
+      </header>
+      {!readsAbstract && paper.abstract && (
+        <>
+          <h2 className="rd-h rd-abstract-title">Abstract</h2>
+          <p className="rd-p rd-abstract" dangerouslySetInnerHTML={{ __html: textHtml(paper.abstract) }} />
+        </>
       )}
-      {zoomed && <Zoom {...zoomed} onClose={() => setZoomed(null)} />}
-    </div>
+      {blocks.map((b) =>
+        b.kind === 'heading' && b.isTitle ? null : (
+          <Block key={b.key} block={b} active={holds(b, segmentIndex) ? segmentIndex : -1} {...pictureOf(b)} {...shared} />
+        )
+      )}
+    </article>
   );
 }
 
@@ -347,13 +360,13 @@ function Callout({ segment, index, player }: { segment: PaperSegment; index: num
   return <span className="rd-callout" style={{ left, top, width, height }} />;
 }
 
-function useCue(cues: { spokenCue?: string }[] | undefined, segment: PaperSegment, index: number, player: PaperPlayer): number {
+export function useCue(cues: { spokenCue?: string }[] | undefined, segment: PaperSegment, index: number, player: PaperPlayer): number {
   const { segmentIndex, wordIndex } = useCurrentWord(player);
   const spoken = useMemo(() => spokenWords(segment.spokenText), [segment.spokenText]);
   return segmentIndex === index ? activeCue(spoken, cues, wordIndex) : -1;
 }
 
-function Zoom({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+export function Zoom({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement | null>(null);
   useEffect(() => ref.current?.showModal(), []);
   return (
