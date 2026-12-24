@@ -28,12 +28,19 @@ Recorded audio (ElevenLabs, or the sample paper's own recording) keeps playing w
 
 The sample recording in `public/sample-audio` was made with the open Kokoro-82M voice model (Apache 2.0).
 
+## On the iPhone Home Screen
+
+In Safari, open the site, sign in, then choose Share → Add to Home Screen. The app opens without Safari's bars and goes straight to the paper you were reading. It has its own storage, so keys from **Settings** are entered once more there; the library, notes and reading spots are the same everywhere.
+
+It needs a connection to open. There is no service worker, because one could show an old version after a deploy, get in the way of the Access login and keep papers on the phone. Instead, coming back to the app checks for a new version, which loads by itself when nothing is playing or being typed, and for a sign-in that has run out (`src/lib/homeScreen.ts`). How long a sign-in lasts is set in Cloudflare Access.
+
 ## Cloudflare Deployment (Primary)
 
 Smart Paper runs on **Cloudflare Pages** (`smart-paper.pages.dev`) with a bundled Pages Worker (`dist/_worker.js`), **Cloudflare Access** email login, **D1** (`smart-paper-db`) for structured library metadata, and **Workers KV** (`smart-paper-blobs`) for cropped figure/page images, audio chunks, and large paper bodies:
 
 - **Worker & storage code:** `cloudflare/worker.js`, `cloudflare/auth.js`, `cloudflare/store.js`, `cloudflare/schema.sql`, and `wrangler.toml`.
 - **Shared archive routes:** `server/archives.js`, `server/arxivSource.js`, `server/feed.js`, `server/openPaper.js`, and `server/suggestions.js` are mounted directly by both `cloudflare/worker.js` and `server.js`.
+- **Home page articles:** ChemRxiv's list takes several seconds to arrive, so `server/feed.js` answers with the articles kept in KV (`feed/v1/…`, shared by every instance, gone after 30 days) or with what the quicker archives give. When those are due (2 hours for For you, 6 for a topic), the page shows them and asks once more with `wait` for the newest.
 - **Build & deploy:**
 
 ```bash

@@ -1,3 +1,4 @@
+import { isHomeScreenApp } from '../homeScreen';
 import type { PagePlace, PaperAudioRecord, PaperSegment, ReadingPosition, WordTiming } from '../../types/paper';
 import { resolveActiveWordIndex } from '../mathSpeech';
 import {
@@ -78,6 +79,8 @@ const PREFETCH_CONCURRENCY = 2;
 const RETRY_AFTER_FAILURE_MS = 60_000;
 const RETRY_EVERY_MS = 4000;
 const MAX_TRIES = 30;
+/** Audio that is on the device starts well within this time. */
+const STALL_MS = 3000;
 /** How far a browser's audio time can be off from the time it was set to */
 const ROUNDING_MS = 2;
 /** Moving further than this in one step is a jump, and the reader is offered the way back. */
@@ -143,6 +146,11 @@ export class PaperPlayer {
   private speechRetries = 0;
   private speechTimer = 0;
   private hiddenAt = 0;
+  /** The page was out of sight since the audio element last got a file */
+  private wasHidden = false;
+  private stallTimer = 0;
+  /** The element was given its file again because the sound stood still */
+  private triedAgain = false;
   /** Where a file that is still loading must start, in seconds */
   private landing: number | null = null;
   private passagesSinceJump = 0;
@@ -222,12 +230,22 @@ export class PaperPlayer {
     const { segmentIndex, elapsedMs, durationMs, wordIndex } = this.snapshot;
     this.blockedUntil = 0;
     this.speechRetries = 0;
+    this.triedAgain = false;
     const finished = segmentIndex === this.segments.length - 1 && elapsedMs >= durationMs - 50;
     this.update({ isPlaying: true, notice: null });
     if (finished) this.start(0, 0);
-    else if (this.mode === 'part' && this.part && !this.audio.error) this.startElement();
+    else if (this.mode === 'part' && this.part && !this.audio.error && !this.mustReload()) this.startElement();
     else this.start(segmentIndex, elapsedMs, wordIndex);
   };
+
+  /**
+   * On iOS 26, a Home Screen app that was out of sight can start its audio again without any sound
+   * (bugs.webkit.org/show_bug.cgi?id=295518). Giving the element its file anew in the same tap avoids that.
+   * A locked phone would refuse the new file, and there the old one still plays.
+   */
+  private mustReload(): boolean {
+    return isHomeScreenApp && this.wasHidden && !document.hidden;
+  }
 
   pause = (): void => {
     if (!this.snapshot.isPlaying) return;
@@ -400,6 +418,7 @@ export class PaperPlayer {
     const handingOver = this.mode === 'handover';
     this.turn += 1;
     this.stopSpeech();
+    window.clearTimeout(this.stallTimer);
     cancelAnimationFrame(this.raf);
     this.detach.forEach((fn) => fn());
     if (!handingOver) {
@@ -472,6 +491,7 @@ export class PaperPlayer {
     this.mode = 'part';
     this.audio.loop = false;
     this.audio.src = next.url;
+    this.wasHidden = document.hidden;
     this.audio.playbackRate = this.opts.rate;
     this.landing = null;
     if (ms > 0) {
@@ -494,6 +514,28 @@ export class PaperPlayer {
       this.update({ notice: 'Your phone stopped the audio from starting. Tap play to continue.' });
     });
     this.track();
+    this.watchForStall();
+  }
+
+  /** The other face of the bug in `mustReload`: the element says that it plays, but its time stands still. */
+  private watchForStall(): void {
+    window.clearTimeout(this.stallTimer);
+    if (!isHomeScreenApp || this.mode !== 'part') return;
+    const { turn } = this;
+    const from = this.audio.currentTime;
+    this.stallTimer = window.setTimeout(() => {
+      const stands = !this.audio.paused && !this.audio.seeking && this.audio.currentTime === from;
+      if (turn !== this.turn || !this.snapshot.isPlaying || document.hidden || !stands) return;
+      const { segmentIndex, elapsedMs, wordIndex } = this.snapshot;
+      if (!this.triedAgain) {
+        this.triedAgain = true;
+        this.start(segmentIndex, elapsedMs, wordIndex);
+        return;
+      }
+      this.pause();
+      this.mode = 'idle';
+      this.update({ notice: 'Your phone isn’t letting the sound through. Close Smart Paper completely and open it again. Your spot is kept.' });
+    }, STALL_MS);
   }
 
   /** Keeps the audio session open while the next passage is prepared. */
@@ -815,6 +857,7 @@ export class PaperPlayer {
 
   private handleVisibility(): void {
     if (document.hidden) {
+      this.wasHidden = true;
       this.hiddenAt = performance.now();
       this.readSpeechPosition();
       if (this.mode === 'speech') this.heardWord = Math.max(0, this.snapshot.wordIndex);
