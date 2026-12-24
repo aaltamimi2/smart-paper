@@ -162,3 +162,16 @@ CREATE INDEX IF NOT EXISTS idx_exchanges_owner_paper
 
 CREATE INDEX IF NOT EXISTS idx_exchanges_owner_project
   ON exchanges (owner_id, project_id, created_at);
+
+-- Voice calls about a paper. body_json holds the turns, the background findings and the summary.
+CREATE TABLE IF NOT EXISTS calls (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  paper_id TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  body_json TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_calls_owner_paper
+  ON calls (owner_id, paper_id, started_at);

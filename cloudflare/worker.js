@@ -9,6 +9,7 @@ import { registerOpenPaperRoute } from '../server/openPaper.js';
 import { registerSuggestionRoute } from '../server/suggestions.js';
 import { askAboutPaper, askAcrossProject } from './ask.js';
 import { parseCsvSet, verifyAccessRequest } from './auth.js';
+import { handleCall } from './call.js';
 import { createCloudflareStore, StoreError, withoutText } from './store.js';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{24,96}$/;
@@ -797,6 +798,11 @@ export function createWorkerHandler(options = {}) {
           return json(await askAboutPaper({ store, ownerId: user.uid, headers: request.headers, env, body }));
         }
 
+        if (pathname.startsWith('/api/call/')) {
+          const answered = await handleCall(request, url, env);
+          if (answered) return answered;
+        }
+
         // Everything below uses D1 + KV storage
         const segs = pathname.split('/').filter(Boolean).map((s) => decodeURIComponent(s)); // ['api', ...]
 
@@ -831,6 +837,13 @@ export function createWorkerHandler(options = {}) {
 
           if (segs.length === 4 && segs[3] === 'notebook' && request.method === 'GET') {
             return json(await store.getPaperNotebook(user.uid, paperId));
+          }
+
+          if (segs.length === 5 && segs[3] === 'calls') {
+            if (request.method === 'PUT') {
+              return json({ call: await store.saveCall(user.uid, paperId, segs[4], await readJsonBody(request)) });
+            }
+            if (request.method === 'DELETE') return json(await store.deleteCall(user.uid, paperId, segs[4]));
           }
 
           if (segs.length === 5 && segs[3] === 'notes') {
