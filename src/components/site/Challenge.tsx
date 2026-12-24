@@ -186,11 +186,11 @@ export function ChallengePage({ ready, errorMessage, onDismissError }: Challenge
   const { papers, goals } = useReading();
   const [planning, setPlanning] = useState(false);
   const today = new Date();
-  const year = today.getFullYear();
+  const year = challengeYear(goals, today);
+  const upcoming = year > today.getFullYear();
   const read = readInYear(papers, year);
-  // Without a goal for this year, the card above is already about the next.
-  const offerNext = today.getMonth() === 11 && challengeYear(goals, today) === year;
-  const pastYears = [
+  const offerNext = today.getMonth() === 11 && !upcoming;
+  const earlierYears = [
     ...new Set([
       ...Object.keys(goals).map(Number),
       ...papers.filter((p) => p.shelf === 'read' && p.finishedOn).map((p) => Number(p.finishedOn?.slice(0, 4))),
@@ -232,15 +232,15 @@ export function ChallengePage({ ready, errorMessage, onDismissError }: Challenge
                 ))}
               </div>
             ) : (
-              <p className="quiet">Papers you finish this year show up here.</p>
+              <p className="quiet">Papers you finish {upcoming ? 'from January 1' : 'this year'} show up here.</p>
             )}
           </section>
 
-          {pastYears.length > 0 && (
+          {earlierYears.length > 0 && (
             <section className="shelf">
-              <h2>Past years</h2>
+              <h2>Earlier years</h2>
               <ul className="past-years">
-                {pastYears.map((y) => {
+                {earlierYears.map((y) => {
                   const count = readInYear(papers, y).length;
                   return (
                     <li key={y}>
