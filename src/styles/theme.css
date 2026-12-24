@@ -44,6 +44,9 @@
   --font-serif: 'Newsreader', Georgia, 'Times New Roman', serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
+  /* The space at the sides of every page, in line with the top bar */
+  --gutter: clamp(32px, 2.6vw, 64px);
+
   /* Shape */
   --radius-sm: 12px;
   --radius-md: 18px;
