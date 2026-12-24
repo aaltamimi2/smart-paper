@@ -7,7 +7,9 @@
   --vd-top: var(--rd-bar);
   --vd-bottom: var(--transport-height, 0px);
   --vd-dim: color-mix(in srgb, var(--rd-ink) 56%, var(--rd-paper));
-  container: video / size;
+  /* The page on a phone held sideways, clear of the camera and the buttons */
+  --vd-wide: min(34em, 100cqw - 2 * max(62px, env(safe-area-inset-left) + 52px, env(safe-area-inset-right) + 52px));
+  contain: size layout style;
   position: relative;
   min-height: 0;
   overflow: hidden;
@@ -35,6 +37,19 @@
   --rd-word: rgba(255, 196, 74, 0.34);
   --vd-back: radial-gradient(110% 80% at 50% 42%, #17211f, #0b100f 78%);
 }
+/*
+ * Where the stage is smaller than the window, its sizes are measured on itself. Everywhere else the window
+ * gives the same sizes, and must: a container that changes makes iPhones style the whole paper again,
+ * and until that is done they show a stretched picture of the page as it was before the phone was turned.
+ */
+.vd-film .vd {
+  container: video / size;
+}
+@media (min-width: 1081px) {
+  .has-panel > .vd {
+    container: video / size;
+  }
+}
 /* A reader who has stopped or scrolled off is reading by eye */
 .vd.is-browsing {
   --vd-dim: color-mix(in srgb, var(--rd-ink) 78%, var(--rd-paper));
@@ -51,8 +66,11 @@
 .vd-column {
   position: relative;
   isolation: isolate;
+  box-sizing: border-box;
   width: var(--vd-column);
   margin: 0 auto;
+  padding: calc(var(--rd-bar) + 14cqh) 0 70cqh;
+  color: var(--vd-dim);
   transition: transform 800ms cubic-bezier(0.3, 0.1, 0.1, 1);
 }
 .has-figure .vd-column {
@@ -61,9 +79,35 @@
 
 /* The page */
 .vd .rd-page {
+  /* Sizes of the stage stop here. Any that came through would have the whole paper styled again when it changes. */
+  --rd-bar: initial;
+  --vd-gap: initial;
+  --vd-column: initial;
+  --vd-back: initial;
+  --vd-paper: initial;
+  --vd-dim: initial;
+  --vd-top: initial;
+  --vd-bottom: initial;
+  --vd-inset: initial;
+  --vd-sheet: initial;
+  --vd-wide: initial;
+  --vd-pad: initial;
+  --vd-edge: initial;
+  --vd-row: initial;
+  --vd-live: initial;
+  --float-top: initial;
+  --float-bottom: initial;
+  --beside-top: initial;
+  --beside-bottom: initial;
+  --transport-top: initial;
+  --transport-height: initial;
+  --page-top: initial;
+  --page-bottom: initial;
+  /* It is handed down too */
+  touch-action: pan-x pan-y;
   max-width: none;
-  padding: calc(var(--rd-bar) + 14cqh) 0 70cqh;
-  color: var(--vd-dim);
+  padding: 0;
+  color: inherit;
   font: 400 1em / 1.58 var(--font-serif);
 }
 .vd .rd-front {
@@ -352,61 +396,70 @@
 }
 
 /* A phone held upright: the text keeps the full width, and a figure takes the upper part of the screen */
-@container video (max-aspect-ratio: 1) {
-  .vd-column {
+@media (max-aspect-ratio: 1) {
+  :where(.watch-workspace) .vd-column {
     --vd-column: calc(100cqw - 2 * var(--vd-gap));
   }
-  .has-figure .vd-column {
+  :where(.watch-workspace) .has-figure .vd-column {
     transform: none;
   }
-  .has-figure .vd-scroll {
+  :where(.watch-workspace) .has-figure .vd-scroll {
     scroll-padding-top: calc(var(--vd-top) + 34cqh);
     mask-image: linear-gradient(transparent calc(var(--vd-top) + 35cqh), #000 calc(var(--vd-top) + 42cqh), #000 calc(100% - var(--vd-bottom) - 70px), transparent calc(100% - 24px));
   }
-  .vd .rd-equation {
-    margin-inline: calc(8px - var(--vd-gap));
-    padding-inline: 10px;
-    font-size: 0.86em;
-  }
-  .vd-beside {
+  :where(.watch-workspace) .vd-beside {
     inset: 0 0 auto;
     width: auto;
     height: calc(var(--vd-top) + 34cqh);
     padding: calc(var(--vd-top) + 6px) 14px 0;
     transform: translateY(-40px);
   }
-  .vd-beside figure {
+  :where(.watch-workspace) .vd-beside figure {
     gap: 6px;
     height: 100%;
   }
-  .vd-beside button {
+  :where(.watch-workspace) .vd-beside button {
     flex: 1;
     border-radius: 14px;
   }
-  .vd-beside img {
+  :where(.watch-workspace) .vd-beside img {
     position: absolute;
     inset: 8px;
     width: calc(100% - 16px);
     height: calc(100% - 16px);
     max-height: none;
   }
-  .vd-beside figcaption {
+  :where(.watch-workspace) .vd-beside figcaption {
     flex: none;
     -webkit-line-clamp: 1;
     padding-inline: 4px;
     font-size: 0.78rem;
   }
 }
+/* The same either way up, so that a turn leaves the formulas as they are */
+@media (max-aspect-ratio: 1), (max-height: 480px) {
+  :where(.watch-workspace) .vd .rd-equation {
+    margin-inline: -12px;
+    padding-inline: 10px;
+    font-size: 0.86em;
+  }
+}
+/* The browser lays the paper out for the new size before the full screen opens. With the lines as wide as they are there, once is enough. */
+@media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
+  .watch-workspace:not(.left-theater) .vd-column {
+    --vd-column: calc(var(--vd-wide) - 2 * 28px);
+  }
+}
 /* A phone held sideways: no room for the caption, which is in the text anyway */
-@container video (max-height: 480px) and (min-aspect-ratio: 1) {
-  .vd-beside {
+@media (max-height: 480px) and (min-aspect-ratio: 1) {
+  :where(.watch-workspace) .vd-beside {
     top: 24px;
     bottom: 36px;
   }
-  .vd-beside img {
+  :where(.watch-workspace) .vd-beside img {
     max-height: calc(100cqh - 84px);
   }
-  .vd-beside figcaption {
+  :where(.watch-workspace) .vd-beside figcaption {
     display: none;
   }
 }
@@ -450,7 +503,8 @@
 }
 .shows-figure::before,
 .shows-figure .vd-scroll {
-  opacity: 0;
+  /* Not quite 0, which iPhones hand down to every word of the paper: some 300 ms of styling at each change */
+  opacity: 0.001;
   transform: scale(0.94);
 }
 
@@ -539,7 +593,7 @@
 .is-theater .vd {
   --vd-inset: 10px;
   --vd-pad: 28px;
-  --vd-sheet: min(34em, 100cqw - 2 * max(62px, env(safe-area-inset-left) + 52px, env(safe-area-inset-right) + 52px));
+  --vd-sheet: var(--vd-wide);
   --vd-edge: max(4px, env(safe-area-inset-bottom) - 8px);
   /* The height of the controls, and of a call that is going on */
   --vd-row: 48px;
@@ -553,7 +607,8 @@
 }
 @media (orientation: portrait) {
   .is-theater .vd {
-    --vd-pad: 18px;
+    /* Lines as wide as outside full screen, so none of them breaks anew */
+    --vd-pad: 12px;
     --vd-sheet: calc(100cqw - 16px);
     --vd-top: 54px;
     --vd-row: 80px;
@@ -563,7 +618,7 @@
   overscroll-behavior: contain;
   touch-action: pan-x pan-y;
 }
-.is-theater .vd .rd-page {
+.is-theater .vd-column {
   padding-top: 8cqh;
 }
 .is-theater .pb-area {
@@ -585,13 +640,17 @@
 .has-theater body {
   min-height: calc(100lvh + 900px);
 }
-.is-theater.wants-swipe .vd,
-.is-theater.wants-swipe .vd-scroll {
-  touch-action: pan-y;
-  overscroll-behavior: auto;
+/* Lies over the text so that a swipe moves the page behind. Stopping the text itself from scrolling has it all styled again. */
+.vd-catch {
+  position: absolute;
+  inset: 0;
+  display: none;
 }
-.is-theater.wants-swipe .vd-scroll {
-  overflow: hidden;
+.is-theater.wants-swipe .vd {
+  touch-action: pan-y;
+}
+.is-theater.wants-swipe .vd-catch {
+  display: block;
 }
 
 .is-theater .rd-toolbar {
@@ -677,13 +736,13 @@
   color: rgba(244, 248, 247, 0.8);
 }
 /* Upright, a phone in full screen has the timeline on a row of its own */
-@container video (max-aspect-ratio: 1) {
-  .vd-controls {
+@media (max-aspect-ratio: 1) {
+  :where(.watch-workspace) .vd-controls {
     flex-wrap: wrap;
     justify-content: center;
     gap: 0 10px;
   }
-  .vd-controls .timeline {
+  :where(.watch-workspace) .vd-controls .timeline {
     flex: 1 0 100%;
     order: -1;
     padding: 0;
@@ -796,6 +855,12 @@
 }
 .is-theater .vd-where span {
   display: none;
+}
+
+/* While the phone is being turned. Not `.vd *`, which would have the whole paper styled again. */
+.is-turning :is(.vd, .vd-column, .vd-marker, .vd-scroll, .vd-scene, .vd-beside, .vd-subtitles, .vd-where, .vd-controls, .vd-live, .vd-back, .rd-toolbar),
+.is-turning .vd::before {
+  transition: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
