@@ -1,0 +1,64 @@
+/* The app opened from the Home Screen, and the banner about signing in again or a new version */
+
+.app-banner {
+  position: fixed;
+  z-index: 60;
+  top: calc(12px + env(safe-area-inset-top));
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 6px 6px 6px 18px;
+  transform: translateX(-50%);
+  border: 1px solid var(--border-subtle);
+  border-radius: 26px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-float);
+  color: var(--text-primary);
+  font-size: 0.95rem;
+  line-height: 1.3;
+}
+
+.app-banner .btn,
+.app-banner .round-btn {
+  flex: none;
+}
+
+.app-banner .round-btn {
+  border-color: transparent;
+  background: none;
+}
+
+/*
+ * iOS 26 and 27 colour the strip behind the clock like the solid, fixed element at the top edge of the page,
+ * and blur the page there when it finds none. It has to be more than 10px high and as wide as the page.
+ * Held sideways there is no such strip, and the full-screen video is a solid, fixed element itself.
+ */
+@media (orientation: portrait) {
+  .is-app body::before,
+  .is-app .rd-frame::after,
+  .is-app .watch-workspace:not(.is-theater) .vd::after {
+    content: '';
+    position: fixed;
+    z-index: 2;
+    inset: 0 0 auto;
+    height: max(12px, env(safe-area-inset-top));
+    background-color: var(--bg-cinema);
+    pointer-events: none;
+  }
+
+  .is-app .rd-frame::after,
+  .is-app .watch-workspace:not(.is-theater) .vd::after {
+    background-color: var(--rd-paper);
+  }
+}
+
+/* Some iOS versions draw the page behind the clock, and held sideways the camera covers one side. */
+.is-app .watch-workspace {
+  --rd-bar: calc(64px + env(safe-area-inset-top));
+}
+.is-app .rd-toolbar {
+  padding: env(safe-area-inset-top) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
+}
