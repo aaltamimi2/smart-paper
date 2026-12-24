@@ -1,7 +1,7 @@
 import type { ExchangeSource, PaperDocument } from '../../types/paper';
 import type { CallFinding, CallPlace, CallTurn, PaperCall } from '../../types/call';
 import { isNoSignal } from '../noSignal';
-import type { PaperPlayer } from '../playback/PaperPlayer';
+import type { Reading } from '../playback/PaperPlayer';
 import { splitWords } from '../playback/speechChunks';
 import { commandIn, sourcesIn, spokenPart } from './answers';
 import { CallRecord, MODEL, newCall, type RecordContext } from './CallRecord';
@@ -24,6 +24,8 @@ const LAST_RETRY_MS = 30_000;
 export interface Spot {
   segmentIndex: number;
   wordIndex: number;
+  /** What the explainer film showed and said then, when that was on instead of the reading */
+  stage?: string;
 }
 
 export interface NoteToSave {
@@ -41,7 +43,14 @@ export interface NoteToSave {
 /** The open paper and what belongs to it */
 export interface CallPaper {
   paper: PaperDocument;
-  player: PaperPlayer;
+  /** The reading, or the explainer film that is on instead */
+  player: Reading;
+  film?: {
+    /** What is on the stage and what was just said, for the language model */
+    describe: () => string;
+    /** The last words of the narrator, at most this many */
+    heard: (most: number) => string;
+  };
   /** Calls about this paper from before */
   earlier: PaperCall[];
   /** The reader's notes in this paper as text */
@@ -210,6 +219,17 @@ export class CallSession {
     this.update({ call: this.record.call, caption: null, state: this.isHearing ? 'hearing' : 'listening' });
   }
 
+  /** The reader went from the paper to its film, or back. The call goes on, and minds the other voice from now on. */
+  follow(open: CallPaper): void {
+    if (this.isOver) return;
+    window.clearTimeout(this.goOnTimer);
+    this.open = open;
+    this.goesOn = false;
+    this.goTo = null;
+    this.watchPlayer();
+    this.settle();
+  }
+
   private newRecord(): CallRecord {
     const { open } = this;
     const { paper, record } = open;
@@ -257,7 +277,7 @@ export class CallSession {
   type = (text: string, askedAt: number): void => {
     const { segmentIndex, wordIndex } = this.open.player.getSnapshot();
     this.wait();
-    this.takeTurn(text.trim(), 'text', { segmentIndex: askedAt, wordIndex: askedAt === segmentIndex ? wordIndex : 0 });
+    this.takeTurn(text.trim(), 'text', { segmentIndex: askedAt, wordIndex: askedAt === segmentIndex ? wordIndex : 0, stage: this.open.film?.describe() });
   };
 
   retryWork = (findingId: string): void => this.record.retry(findingId);
@@ -330,19 +350,23 @@ export class CallSession {
   /* --------------------------------------------------------- listening */
 
   private startedTalking(): void {
-    const { player, paper } = this.open;
+    const { player, film } = this.open;
     const { segmentIndex, wordIndex, isPlaying } = player.getSnapshot();
     if (!this.isHearing && this.pieces.length === 0) {
-      this.spot = { segmentIndex, wordIndex };
-      const spoken = (i: number) => splitWords(paper.segments[i]?.spokenText ?? '');
-      const reading = [...spoken(segmentIndex - 1), ...spoken(segmentIndex).slice(0, Math.max(0, wordIndex) + 4)].slice(-ECHO_WORDS);
-      this.saidBefore = this.voice.isTalking ? this.voice.recent : isPlaying ? reading.join(' ') : '';
+      this.spot = { segmentIndex, wordIndex, stage: film?.describe() };
+      const reading = film ? film.heard(ECHO_WORDS) : this.readBefore(segmentIndex, wordIndex);
+      this.saidBefore = this.voice.isTalking ? this.voice.recent : isPlaying ? reading : '';
     }
     this.isHearing = true;
     this.wait();
     // It may only be a cough, so the voice waits and an answer in the making goes on
     this.voice.pause();
     this.update({ state: 'hearing', notice: null });
+  }
+
+  private readBefore(segmentIndex: number, wordIndex: number): string {
+    const spoken = (i: number) => splitWords(this.open.paper.segments[i]?.spokenText ?? '');
+    return [...spoken(segmentIndex - 1), ...spoken(segmentIndex).slice(0, Math.max(0, wordIndex) + 4)].slice(-ECHO_WORDS).join(' ');
   }
 
   private heardSpeech(wav: Blob, isLast: boolean): void {
@@ -500,7 +524,7 @@ export class CallSession {
     const messages: Message[] = [
       { role: 'system', content: talkInstructions(paper, notes(), earlier) },
       ...talkHistory(own.call.turns.slice(0, own.call.turns.findIndex((t) => t.id === turn.id))),
-      { role: 'user', content: `${nowNote(paper, own.call, spot.segmentIndex, heard)}\n\n${turn.text}` },
+      { role: 'user', content: `${nowNote(paper, own.call, spot.segmentIndex, heard, spot.stage)}\n\n${turn.text}` },
     ];
 
     let saidSomething = false;

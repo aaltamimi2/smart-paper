@@ -158,6 +158,18 @@ CREATE TABLE IF NOT EXISTS paper_labs (
   PRIMARY KEY (paper_id, lab)
 );
 
+-- The explainer film of a paper, and the one that is being made
+CREATE TABLE IF NOT EXISTS paper_films (
+  paper_id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  film_json TEXT,
+  -- What the steps came to so far. Empty when no film is being made.
+  work_json TEXT,
+  -- Until when nobody else may do the next step. It also tells a request whether the turn is still its own.
+  busy_until INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+
 -- Questions and the answers they got, asked about one paper or across one project.
 CREATE TABLE IF NOT EXISTS exchanges (
   id TEXT PRIMARY KEY,

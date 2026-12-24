@@ -62,7 +62,12 @@ export interface PlayerOptions {
   passageAt?: (page: PagePlace) => number | null;
   /** The last passage was played to its end. Returns true when another paper starts right after it. */
   onFinish?: () => boolean;
+  /** How far ahead of the voice audio is made */
+  aheadMs?: number;
 }
+
+/** What calls, voice notes and the chat need of a voice. A film's voice gives its places in the paper. */
+export type Reading = Pick<PaperPlayer, 'getSnapshot' | 'subscribe' | 'play' | 'pause' | 'seekTo'>;
 
 interface PartEntry {
   index: number;
@@ -295,18 +300,24 @@ export class PaperPlayer {
     return { currentMs: currentMs + this.snapshot.elapsedMs, totalMs };
   }
 
+  /** Whether all was heard, up to the last word. Pressing play then starts over. */
+  isFinished(): boolean {
+    const { segmentIndex, elapsedMs, durationMs } = this.snapshot;
+    return segmentIndex === this.segments.length - 1 && elapsedMs >= durationMs - 50;
+  }
+
   // ---- control -------------------------------------------------------------------------------
 
   play = (): void => {
     if (this.snapshot.isPlaying) return;
     this.startAtPage();
-    const { segmentIndex, elapsedMs, durationMs, wordIndex } = this.snapshot;
+    const { segmentIndex, elapsedMs, wordIndex } = this.snapshot;
     this.blockedUntil = 0;
     this.speechRetries = 0;
     this.stalls = 0;
     this.cutsWithSilence = 0;
     this.triedAgainAt = -Infinity;
-    const finished = segmentIndex === this.segments.length - 1 && elapsedMs >= durationMs - 50;
+    const finished = this.isFinished();
     this.update({ isPlaying: true, notice: null });
     unlockVoice();
     if (finished) this.start(0, 0);
@@ -823,11 +834,18 @@ export class PaperPlayer {
     this.prefetch();
   }
 
+  /** Has the passage at the voice's place ready before play is pressed. */
+  prepare = (): void => {
+    const { segmentIndex } = this.snapshot;
+    const seg = this.segments[segmentIndex];
+    if (seg && this.canHaveAudio(seg) && !this.records.has(seg.id) && Date.now() >= this.blockedUntil) void this.fetchAudio(segmentIndex);
+  };
+
   /** Prepares the next few minutes, so a weak signal does not interrupt listening. */
   private prefetch(): void {
     if (!this.snapshot.isPlaying || Date.now() < this.blockedUntil) return;
     let ahead = -this.snapshot.elapsedMs;
-    const limit = PREFETCH_AHEAD_MS * Math.max(1, this.opts.rate);
+    const limit = (this.opts.aheadMs ?? PREFETCH_AHEAD_MS) * Math.max(1, this.opts.rate);
     for (let i = this.snapshot.segmentIndex; i < this.segments.length && ahead < limit; i++) {
       if (this.inFlight.size >= PREFETCH_CONCURRENCY) return;
       ahead += this.durationOf(i);

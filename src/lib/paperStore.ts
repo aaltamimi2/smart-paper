@@ -445,10 +445,13 @@ export async function withSound(record: PaperAudioRecord): Promise<PaperAudioRec
 
 export async function savePaperAudioChunk(record: PaperAudioRecord): Promise<void> {
   const { id: _id, ...payload } = withoutUndefined(record);
-  await apiJson(`/api/papers/${encodeURIComponent(record.paperId)}/audio`, {
+  const { id } = await apiJson<{ id: string }>(`/api/papers/${encodeURIComponent(record.paperId)}/audio`, {
     method: 'PUT',
     body: JSON.stringify(payload),
   });
+  // A list that was asked for earlier would have it made, and paid for, once more
+  const list = await savedAudio.get(`${record.paperId}|${record.voiceId}`)?.catch(() => null);
+  if (list && !list[record.segmentId]) list[record.segmentId] = { ...record, id, audioBase64: '' };
 }
 
 /** The library's answer to a place: the time it keeps it with, and the place it had until then */

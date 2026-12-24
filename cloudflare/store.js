@@ -19,6 +19,8 @@ const MAX_NOTE = 10_000;
 const MAX_NOTE_SOURCES = 30;
 const MAX_NOTE_ORIGIN = 60_000;
 const MAX_CALL_BYTES = 1_500_000;
+/** A value in D1 can have 2 MB. A film has about 50 KB. */
+const MAX_FILM_BYTES = 1_500_000;
 
 const VALID_SHELVES = new Set(['want', 'reading', 'read', 'dropped']);
 const VALID_RATINGS = new Set([0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]);
@@ -232,6 +234,12 @@ function readNote(row) {
     updatedAt: Number(row.updated_at) || 0,
   };
 }
+
+const readFilm = (row) => ({
+  film: safeJsonParse(row?.film_json, null),
+  work: safeJsonParse(row?.work_json, null),
+  isBusy: Number(row?.busy_until) > Date.now(),
+});
 
 const readLab = (row) => ({ lab: row.lab, readAt: Number(row.read_at) || 0, heardAt: Number(row.heard_at) || 0 });
 
@@ -747,6 +755,7 @@ export function createCloudflareStore(env) {
         db.prepare('DELETE FROM project_papers WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM paper_notes WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM paper_labs WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
+        db.prepare('DELETE FROM paper_films WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM exchanges WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM calls WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
         db.prepare('DELETE FROM paper_files WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
@@ -1367,6 +1376,53 @@ export function createCloudflareStore(env) {
         ...(rows.length ? [touchProjectsOf(paperId)] : []),
       ]);
       return rows.map(readNote);
+    },
+
+    /** The film of a paper and what is there of one being made, both null when there is none. */
+    async getFilm(ownerId, paperId) {
+      await requirePaperOwner(ownerId, sanitizeId(paperId, 'paper ID'));
+      return readFilm(await db.prepare('SELECT * FROM paper_films WHERE paper_id = ? AND owner_id = ?').bind(paperId, ownerId).first());
+    },
+
+    /** Gives a request the next step of a film to do. Null while another one, as from a second device, is at it. */
+    async beginFilmTurn(ownerId, paperId, longest) {
+      const now = Date.now();
+      const row = await db
+        .prepare(
+          `INSERT INTO paper_films (paper_id, owner_id, busy_until, updated_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT(paper_id) DO UPDATE SET busy_until = excluded.busy_until
+           WHERE owner_id = excluded.owner_id AND busy_until < ?
+           RETURNING *`
+        )
+        .bind(paperId, ownerId, now + longest, now, now)
+        .first();
+      return row ? { ...readFilm(row), turn: Number(row.busy_until) } : null;
+    },
+
+    /** Keeps what a step came to. False when the turn went to someone else or the film was deleted in the meantime. */
+    async saveFilmWork(ownerId, paperId, turn, work) {
+      const text = JSON.stringify(work);
+      if (new TextEncoder().encode(text).byteLength > MAX_FILM_BYTES) throw new StoreError(413, 'This film is too long to save.');
+      const { meta } = await db
+        .prepare('UPDATE paper_films SET work_json = ?, updated_at = ? WHERE paper_id = ? AND owner_id = ? AND busy_until = ?')
+        .bind(text, Date.now(), paperId, ownerId, turn)
+        .run();
+      return meta.changes > 0;
+    },
+
+    /** Ends a turn, with the finished film if it is. */
+    async endFilmTurn(ownerId, paperId, turn, film = null) {
+      const change = film ? 'film_json = ?, work_json = NULL, ' : '';
+      await db
+        .prepare(`UPDATE paper_films SET ${change}busy_until = 0, updated_at = ? WHERE paper_id = ? AND owner_id = ? AND busy_until = ?`)
+        .bind(...(film ? [JSON.stringify(film)] : []), Date.now(), paperId, ownerId, turn)
+        .run();
+    },
+
+    async deleteFilm(ownerId, paperId) {
+      await requirePaperOwner(ownerId, sanitizeId(paperId, 'paper ID'));
+      await db.prepare('DELETE FROM paper_films WHERE paper_id = ? AND owner_id = ?').bind(paperId, ownerId).run();
+      return { deleted: true };
     },
 
     /** Saves a call as it stands. The app sends it again whenever something was said or found. */

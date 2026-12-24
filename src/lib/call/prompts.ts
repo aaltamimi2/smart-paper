@@ -32,6 +32,7 @@ BACKGROUND WORK
 
 THE READING
 - Use control_reading only when they ask to stop, go on, or go somewhere. Use look_at_figure when the answer is in a picture.
+- At times they watch a short film that explains the paper instead. A note before what they say then tells you what is on the screen. "This" and "here" mean what they see and just heard there. The film waits like the reading, and control_reading works on it: go_to shows where the film is about that passage.
 
 SOURCES
 - When you state something from the paper, end with one extra line that is not spoken, in exactly this form:
@@ -122,10 +123,10 @@ export const talkHistory = (turns: CallTurn[]): Message[] =>
   );
 
 /** What the model should know at this moment. It goes last, so that all before it can come from its cache. */
-export function nowNote(paper: PaperDocument, call: PaperCall, index: number, heard: string): string {
+export function nowNote(paper: PaperDocument, call: PaperCall, index: number, heard: string, stage?: string): string {
   const chapter = paper.segments[index]?.chapterTitle;
   return [
-    `[The reading is at passage ${index}${chapter ? `, in "${chapter}"` : ''}. The last words read were: "…${heard}"]`,
+    stage ? `[${stage}]` : `[The reading is at passage ${index}${chapter ? `, in "${chapter}"` : ''}. The last words read were: "…${heard}"]`,
     ...call.findings.map(findingNote),
   ].join('\n');
 }

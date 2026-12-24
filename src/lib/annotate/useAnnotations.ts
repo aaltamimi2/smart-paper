@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PaperDocument, PaperNote } from '../../types/paper';
 import { keytermsOf, transcribe } from '../call/hear';
 import { describeMicFailure, Microphone } from '../call/mic';
-import type { PaperPlayer } from '../playback/PaperPlayer';
+import type { Reading } from '../playback/PaperPlayer';
 import { noteHere } from '../reader/notes';
 import type { NoteDraft, PaperNotebook } from '../useNotebook';
 import { keepNote, keptNotes, letGoOfNote, sendKeptNote, type KeptNote } from './keptNotes';
@@ -88,7 +88,8 @@ interface Options {
   /** The reader's library, or null where nothing can be saved */
   library: PaperDocument[] | null;
   notebook: PaperNotebook;
-  player: PaperPlayer | null;
+  /** The reading, or the explainer film that is on instead */
+  player: Reading | null;
   /** The reader's keys for turning speech into text */
   voiceKeys: Record<string, string>;
 }

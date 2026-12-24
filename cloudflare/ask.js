@@ -46,57 +46,80 @@ function describeFailure(name, status, detail) {
   return `${name} could not answer (error ${status}).`;
 }
 
-/** `turns` alternate between the reader and the model, and end with the reader's question. `asJson` is for answers that code reads. */
-export async function askModel(model, instructions, turns, { asJson = false } = {}) {
+/** A question with pictures, each after its name, as OpenAI and OpenRouter take it */
+const withImages = ({ text, pictures }) => [
+  { type: 'text', text },
+  ...pictures.flatMap(({ name, mimeType, base64 }) => [
+    { type: 'text', text: name },
+    { type: 'image_url', image_url: { url: `data:${mimeType};base64,${base64}`, detail: 'high' } },
+  ]),
+];
+
+/**
+ * `turns` alternate between the reader and the model, and end with the reader's question. A turn can have `pictures`,
+ * as `{ name, mimeType, base64 }`. `asJson` is for answers that code reads, `most` the tokens an answer may have, and
+ * `within` the time in milliseconds that it may take. Errors that another try may not meet again have `isChance`.
+ */
+export async function askModel(model, instructions, turns, { asJson = false, most = MAX_OUTPUT_TOKENS, effort = 'low', within } = {}) {
   const { provider, maker, key } = model;
   const isGemini = provider === 'gemini';
   const messages = [
     { role: 'system', content: instructions },
-    ...turns.map((t) => ({ role: t.role === 'reader' ? 'user' : 'assistant', content: t.text })),
+    ...turns.map((t) => ({ role: t.role === 'reader' ? 'user' : 'assistant', content: t.pictures?.length ? withImages(t) : t.text })),
   ];
   const format = asJson ? { response_format: { type: 'json_object' } } : {};
   const request = {
     openrouter: () => ({
       url: 'https://openrouter.ai/api/v1/chat/completions',
       headers: { Authorization: `Bearer ${key}` },
-      body: { model: model.name, reasoning: { effort: 'low' }, max_tokens: MAX_OUTPUT_TOKENS, messages, ...format },
+      body: { model: model.name, reasoning: { effort }, max_tokens: most, messages, ...format },
     }),
     openai: () => ({
       url: 'https://api.openai.com/v1/chat/completions',
       headers: { Authorization: `Bearer ${key}` },
-      body: { model: model.name, reasoning_effort: 'low', max_completion_tokens: MAX_OUTPUT_TOKENS, messages, ...format },
+      body: { model: model.name, reasoning_effort: effort, max_completion_tokens: most, messages, ...format },
     }),
     gemini: () => ({
       url: `https://generativelanguage.googleapis.com/v1beta/models/${model.name}:generateContent`,
       headers: { 'x-goog-api-key': key },
       body: {
         systemInstruction: { parts: [{ text: instructions }] },
-        contents: turns.map((t) => ({ role: t.role === 'reader' ? 'user' : 'model', parts: [{ text: t.text }] })),
+        contents: turns.map((t) => ({
+          role: t.role === 'reader' ? 'user' : 'model',
+          parts: [{ text: t.text }, ...(t.pictures ?? []).flatMap(({ name, mimeType, base64 }) => [{ text: name }, { inlineData: { mimeType, data: base64 } }])],
+        })),
         generationConfig: {
-          maxOutputTokens: MAX_OUTPUT_TOKENS,
-          thinkingConfig: { thinkingLevel: 'low' },
+          maxOutputTokens: most,
+          thinkingConfig: { thinkingLevel: effort },
           ...(asJson ? { responseMimeType: 'application/json' } : {}),
         },
       },
     }),
   }[provider]();
+  const signal = within ? AbortSignal.timeout(within) : undefined;
+  const chance = (message) => Object.assign(new StoreError(502, message), { isChance: true });
+  const tooSlow = () => chance(`${maker} took too long to answer. Try again.`);
   const resp = await fetch(request.url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...request.headers },
     body: JSON.stringify(request.body),
+    ...(signal && { signal }),
   }).catch(() => {
-    throw new StoreError(502, `${maker} could not be reached. Try again in a moment.`);
+    throw signal?.aborted ? tooSlow() : chance(`${maker} could not be reached. Try again in a moment.`);
   });
   if (!resp.ok) {
     const detail = (await resp.text()).slice(0, 500);
     console.error(`${maker} refused a question (${resp.status})`);
-    throw new StoreError(502, describeFailure(maker, resp.status, detail));
+    const message = describeFailure(maker, resp.status, detail);
+    throw resp.status >= 500 ? chance(message) : new StoreError(502, message);
   }
-  const data = await resp.json();
+  const data = await resp.json().catch((err) => {
+    throw signal?.aborted ? tooSlow() : err;
+  });
   const answer = isGemini
     ? (data?.candidates?.[0]?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text || '').join('')
     : data?.choices?.[0]?.message?.content || '';
-  if (!answer.trim()) throw new StoreError(502, `${maker} sent back an empty answer. Try asking again.`);
+  if (!answer.trim()) throw chance(`${maker} sent back an empty answer. Try asking again.`);
   return answer.trim();
 }
 

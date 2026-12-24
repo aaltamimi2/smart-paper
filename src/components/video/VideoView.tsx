@@ -259,7 +259,7 @@ function Subtitles({ segment, index, player, range }: { segment: PaperSegment; i
 }
 
 /** The section and the time left, shown while the controls are hidden. */
-function Whereabouts({ paper, player }: { paper: PaperDocument; player: PaperPlayer }) {
+export function Whereabouts({ paper, player }: { paper: PaperDocument; player: PaperPlayer }) {
   const { segmentIndex } = usePlaybackPosition(player);
   const { currentMs, totalMs } = player.getTimeline();
   return (

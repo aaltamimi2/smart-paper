@@ -35,6 +35,8 @@ interface PaperPageProps {
   previewToken?: string | null;
   isPreview?: boolean;
   onDelete: (paper: PaperDocument) => void;
+  /** Opens the paper in Video, where its film is */
+  onWatch: (paper: PaperDocument) => void;
   errorMessage: string | null;
   onDismissError: () => void;
 }
@@ -80,6 +82,7 @@ function PaperOverview({
   previewToken,
   isPreview,
   onDelete,
+  onWatch,
   errorMessage,
   onDismissError,
 }: Omit<PaperPageProps, 'paper' | 'ready'> & { paper: PaperDocument }) {
@@ -229,6 +232,11 @@ function PaperOverview({
             <button type="button" className="btn btn-lg" onClick={read}>
               {playback.isPlaying ? 'Read along' : 'Read'}
             </button>
+            {!paper.isSample && !isPreview && (
+              <button type="button" className="btn btn-lg" onClick={() => onWatch(paper)}>
+                Watch
+              </button>
+            )}
             <QueueToggle paper={paper} />
           </div>
           {!paper.isSample && !isPreview && <YourReading paper={paper} />}

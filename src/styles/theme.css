@@ -59,7 +59,7 @@
 
 /* A dark page: its buttons, play bar and side panel go dark with it. */
 .watch-workspace:has(.rd-frame[data-theme='dark']),
-.watch-workspace:has(.vd[data-theme='dark']),
+.watch-workspace:has(:is(.vd, .fv)[data-theme='dark']),
 .vd-film:has(.vd[data-theme='dark']),
 .is-theater :is(.rd-toolbar, .vd-controls, .vd-back, .vd-live) {
   color-scheme: dark;
