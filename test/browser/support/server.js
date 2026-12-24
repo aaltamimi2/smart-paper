@@ -33,7 +33,8 @@ const current = new AsyncLocalStorage();
 
 /**
  * What the stand-in services do for one test, which changes these while it runs:
- * - `studio`: whether there is a recorded voice, `studioDelay`: how long it takes to answer
+ * - `studio`: whether there is a recorded voice, `studioDelay`: how long it takes to answer, and
+ *   `studioRefuses`: whether it turns the key down
  * - `hears`: what speech recognition hears, or null when it fails
  * - `answers`: what the AI answers, or a function that gets the messages and gives a text or `{ text, tools }`, the
  *   tools being pairs of a name and its arguments
@@ -47,6 +48,7 @@ function createServices() {
   return {
     studio: false,
     studioDelay: 0,
+    studioRefuses: false,
     hears: '',
     answers: 'An answer.',
     aiRefuses: 0,
@@ -194,6 +196,7 @@ function standInForServices() {
     }
     if (/elevenlabs\.io\/.*\/with-timestamps/.test(url)) {
       await wait(services.studioDelay);
+      if (services.studioRefuses) return Response.json({}, { status: 401 });
       return record(JSON.parse(options.body).text);
     }
     if (/openrouter\.ai\/.*\/audio\/speech/.test(url)) {
