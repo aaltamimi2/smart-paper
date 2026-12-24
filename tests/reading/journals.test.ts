@@ -308,3 +308,13 @@ test('methods as small as the captions are read, not taken for a part of the fig
   assert.match(of(doc, 'figure')[0].text, /^Figure 1\. Slow drops on glass.*beside them\.$/);
   assert.ok(of(doc, 'prose').some((b) => /the end of the first day\.$/.test(b.text)));
 });
+
+test('the charge of an ion is one with its number, and a note after a word stays a note', () => {
+  const doc = readPdfLayout([page([
+    ...body(12, 60, 700), item('It was lost when Ca', 60, 540), item('2', 146.5, 544, 6), item('+', 149.7, 544, 6), item('left the glass.', 158, 540),
+    item('So was the drop', 60, 528), item('9', 128.5, 532, 6), item('–', 131.5, 532, 6), item('11', 134.5, 532, 6), item('that followed.', 146, 528), ...body(12, 60, 516),
+  ])]);
+  const text = doc.blocks.map((b) => b.text).join('\n');
+  assert.match(text, /when \$\\text\{Ca\}\^\{2\+\}\$ left the glass/);
+  assert.match(text, /the drop\^9–11 that followed/);
+});
