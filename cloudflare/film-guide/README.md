@@ -12,7 +12,7 @@ Each step of the work gets the guides it needs:
 | weigh | finds what the authors conclude about each idea, without knowing what the plan made of it | – |
 | look | looks at each figure, and finds its panels and the spots worth pointing at | – |
 | study | works out what a listener has to be told: who is who, how to read each figure, what one would expect to see | study, figures, truth |
-| tell | writes the whole narration in one go | story, figures, voice, truth, example |
+| tell | writes the whole narration in one go | figures, voice, truth, example |
 | edit | reads it as a listener would, with what code counted, and rewrites what is stiff, chapter by chapter | editing, figures, voice, truth, example |
 | cover | reads the narration for what is missing from that list, and adds it | voice |
 | measure | looks at each panel from close by, and measures again where the spots are that the film may circle; small ones once more, from closer still | – |

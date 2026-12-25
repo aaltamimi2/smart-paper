@@ -1,6 +1,5 @@
 // Cloudflare D1 + Workers KV storage adapter for Smart Paper.
-// Keeps lightweight structured metadata in D1 and binary images/audio + large paper bodies in KV,
-// eliminating Firestore's 1 MiB document cap and 4 KiB read-unit metering.
+// Keeps lightweight structured metadata in D1 and binary images/audio + large paper bodies in KV.
 
 import { sourceRefOf } from '../src/lib/paperName.ts';
 import { readPosition } from '../src/lib/position.ts';
@@ -181,18 +180,18 @@ function readNote(row) {
     note: row.note,
     ...(place ? { place } : typeof kept?.wasIn === 'string' ? { wasIn: kept.wasIn } : {}),
     ...safeJsonParse(row.meta_json, {}),
-    createdAt: Number(row.created_at) || 0,
-    updatedAt: Number(row.updated_at) || 0,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }
 
 const readFilm = (row) => ({
   film: safeJsonParse(row?.film_json, null),
   work: safeJsonParse(row?.work_json, null),
-  isBusy: Number(row?.busy_until) > Date.now(),
+  isBusy: row?.busy_until > Date.now(),
 });
 
-const readLab = (row) => ({ lab: row.lab, readAt: Number(row.read_at) || 0, heardAt: Number(row.heard_at) || 0 });
+const readLab = (row) => ({ lab: row.lab, readAt: row.read_at, heardAt: row.heard_at });
 
 function readExchange(row) {
   return {
@@ -206,7 +205,7 @@ function readExchange(row) {
     ...(row.place_label ? { placeLabel: row.place_label } : {}),
     ...(row.quote ? { quote: row.quote } : {}),
     ...(row.sources_json ? { sources: safeJsonParse(row.sources_json, []) } : {}),
-    createdAt: Number(row.created_at) || 0,
+    createdAt: row.created_at,
   };
 }
 
@@ -217,9 +216,9 @@ function readCall(row) {
   return {
     id: row.id,
     paperId: row.paper_id,
-    startedAt: Number(row.started_at) || 0,
+    startedAt: row.started_at,
     ...(endedAt ? { endedAt } : {}),
-    updatedAt: Number(row.updated_at) || 0,
+    updatedAt: row.updated_at,
     summary,
     turns,
     findings,
@@ -263,8 +262,8 @@ function paperSummary(row, { rev, edition, readBy } = aboutText(row)) {
     pageCount: Number(row.page_count) || 1,
     estimatedDurationMs: Number(row.estimated_duration_ms) || 0,
     progressSegmentIndex: Number(row.progress_segment_index) || 0,
-    createdAt: Number(row.created_at) || 0,
-    updatedAt: Number(row.updated_at) || 0,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
     textRev: Number(rev) || 0,
     ...(isLaterEdition(edition) ? { edition } : {}),
     ...(cleanReadBy(readBy) ? { readBy: cleanReadBy(readBy) } : {}),
@@ -419,7 +418,7 @@ export function createCloudflareStore(env) {
         .prepare('SELECT * FROM papers WHERE owner_id = ? ORDER BY updated_at DESC, created_at DESC')
         .bind(ownerId)
         .all();
-      return Promise.all((results || []).map((row) => hydratePaperRow(row, blobs)));
+      return Promise.all(results.map((row) => hydratePaperRow(row, blobs)));
     },
 
     /** The library without the papers' texts: one D1 query and no KV reads. */
@@ -430,7 +429,7 @@ export function createCloudflareStore(env) {
           .bind(ownerId)
           .all()
       );
-      return (results || []).map((row) => paperSummary(row));
+      return results.map((row) => paperSummary(row));
     },
 
     async getPapersById(ownerId, paperIds) {
@@ -443,7 +442,7 @@ export function createCloudflareStore(env) {
         .prepare(`SELECT * FROM papers WHERE owner_id = ? AND id IN (${ids.map(() => '?').join(', ')})`)
         .bind(ownerId, ...ids)
         .all();
-      return Promise.all((results || []).map((row) => hydratePaperRow(row, blobs)));
+      return Promise.all(results.map((row) => hydratePaperRow(row, blobs)));
     },
 
     async getLatestPaper(ownerId) {
@@ -707,7 +706,7 @@ export function createCloudflareStore(env) {
     /** The notes, questions and calls that name places in a paper, as they are to be stored after it was read again. */
     async movedRecords(ownerId, paperId, to, edition, known = new Set()) {
       const all = async (table, columns) =>
-        ((await db.prepare(`SELECT * FROM ${table} WHERE owner_id = ? AND (paper_id = ? OR instr(${columns}, ?) > 0)`).bind(ownerId, paperId, paperId).all()).results || [])
+        (await db.prepare(`SELECT * FROM ${table} WHERE owner_id = ? AND (paper_id = ? OR instr(${columns}, ?) > 0)`).bind(ownerId, paperId, paperId).all()).results
           .filter((row) => !known.has(row.id));
       const [notes, exchanges, calls] = await Promise.all([all('paper_notes', 'meta_json'), all('exchanges', 'sources_json'), all('calls', 'body_json')]);
       const changes = [];
@@ -935,7 +934,7 @@ export function createCloudflareStore(env) {
         .bind(ownerId, paperId)
         .all();
       const assets = {};
-      for (const row of results || []) {
+      for (const row of results) {
         assets[row.asset_key] = {
           id: `${row.paper_id}__${row.asset_key}`,
           ownerId: row.owner_id,
@@ -948,7 +947,7 @@ export function createCloudflareStore(env) {
             : `/api/papers/${encodeURIComponent(row.paper_id)}/assets/${encodeURIComponent(row.asset_key)}`,
           width: Number(row.width) || 1,
           height: Number(row.height) || 1,
-          createdAt: Number(row.created_at) || 0,
+          createdAt: row.created_at,
         };
       }
       return assets;
@@ -978,7 +977,7 @@ export function createCloudflareStore(env) {
         .bind(ownerId, paperId, voiceId)
         .all();
       const map = {};
-      for (const row of results || []) {
+      for (const row of results) {
         map[row.segment_id] = {
           id: row.id,
           ownerId: row.owner_id,
@@ -990,7 +989,7 @@ export function createCloudflareStore(env) {
           audioBase64: '',
           durationMs: Number(row.duration_ms) || 0,
           wordTimings: safeJsonParse(row.word_timings_json, []),
-          createdAt: Number(row.created_at) || 0,
+          createdAt: row.created_at,
         };
       }
       return map;
@@ -1068,7 +1067,7 @@ export function createCloudflareStore(env) {
         .bind(ownerId)
         .all();
       const goals = {};
-      for (const row of results || []) {
+      for (const row of results) {
         goals[Number(row.year)] = Number(row.target);
       }
       return goals;
@@ -1163,15 +1162,15 @@ export function createCloudflareStore(env) {
           .bind(ownerId)
           .all(),
       ]);
-      return (projects.results || []).map((row) => {
-        const inside = (members.results || []).filter((m) => m.project_id === row.id);
+      return projects.results.map((row) => {
+        const inside = members.results.filter((m) => m.project_id === row.id);
         return {
           id: row.id,
           name: row.name,
           paperIds: inside.map((m) => m.paper_id),
-          addedAt: Object.fromEntries(inside.map((m) => [m.paper_id, Number(m.added_at) || 0])),
-          createdAt: Number(row.created_at) || 0,
-          updatedAt: Number(row.updated_at) || 0,
+          addedAt: Object.fromEntries(inside.map((m) => [m.paper_id, m.added_at])),
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
         };
       });
     },
@@ -1269,13 +1268,13 @@ export function createCloudflareStore(env) {
       return {
         id: project.id,
         name: project.name,
-        createdAt: Number(project.created_at) || 0,
-        updatedAt: Number(project.updated_at) || 0,
-        paperIds: (members.results || []).map((row) => row.paper_id),
-        notes: (notes.results || []).map(readNote),
-        paperExchanges: (asked.results || []).map(readExchange),
-        exchanges: (exchanges.results || []).map(readExchange),
-        calls: (calls.results || []).map(readCall),
+        createdAt: project.created_at,
+        updatedAt: project.updated_at,
+        paperIds: members.results.map((row) => row.paper_id),
+        notes: notes.results.map(readNote),
+        paperExchanges: asked.results.map(readExchange),
+        exchanges: exchanges.results.map(readExchange),
+        calls: calls.results.map(readCall),
       };
     },
 
@@ -1283,7 +1282,7 @@ export function createCloudflareStore(env) {
 
     async listGitFolders(ownerId) {
       const { results } = await db.prepare('SELECT * FROM git_folders WHERE owner_id = ?').bind(ownerId).all();
-      return (results || []).map((row) => ({
+      return results.map((row) => ({
         projectId: row.project_id,
         folder: row.folder,
         target: row.target,
@@ -1308,7 +1307,7 @@ export function createCloudflareStore(env) {
         )
         .bind(quietSince, target, triedBefore)
         .all();
-      return (results || []).map((row) => ({
+      return results.map((row) => ({
         id: row.id,
         ownerId: row.owner_id,
         name: row.name,
@@ -1348,7 +1347,7 @@ export function createCloudflareStore(env) {
         )
         .bind(triedBefore)
         .all();
-      return (results || []).map((row) => ({ id: row.project_id, ownerId: row.owner_id, name: '', folder: row.folder, isGone: true }));
+      return results.map((row) => ({ id: row.project_id, ownerId: row.owner_id, name: '', folder: row.folder, isGone: true }));
     },
 
     async forgetGitFolder(projectId) {
@@ -1401,7 +1400,7 @@ export function createCloudflareStore(env) {
 
     async listOriginals(ownerId) {
       const { results } = await db.prepare('SELECT paper_id FROM paper_files WHERE owner_id = ?').bind(ownerId).all();
-      return new Set((results || []).map((row) => row.paper_id));
+      return new Set(results.map((row) => row.paper_id));
     },
 
     /* ----------------------------------------------------------- Notes and questions */
@@ -1421,7 +1420,7 @@ export function createCloudflareStore(env) {
           .all(),
         this.listLabs(ownerId, paperId),
       ]);
-      return { ...(isLaterEdition(edition) ? { edition } : {}), notes: (notes.results || []).map(readNote), exchanges, calls: (calls.results || []).map(readCall), labs };
+      return { ...(isLaterEdition(edition) ? { edition } : {}), notes: notes.results.map(readNote), exchanges, calls: calls.results.map(readCall), labs };
     },
 
     /**
@@ -1451,7 +1450,7 @@ export function createCloudflareStore(env) {
         .prepare('SELECT * FROM paper_labs WHERE owner_id = ? AND paper_id = ?')
         .bind(ownerId, paperId)
         .all();
-      return (results || []).map(readLab);
+      return results.map(readLab);
     },
 
     /** Gives a lab its turn on a paper of the owner's. Null while another request, as from a second device, has it. */
@@ -1522,7 +1521,7 @@ export function createCloudflareStore(env) {
         )
         .bind(paperId, ownerId, now + longest, now, now)
         .first();
-      return row ? { ...readFilm(row), turn: Number(row.busy_until) } : null;
+      return row ? { ...readFilm(row), turn: row.busy_until } : null;
     },
 
     /** Keeps what a step came to. False when the turn went to someone else or the film was deleted in the meantime. */
@@ -1599,7 +1598,7 @@ export function createCloudflareStore(env) {
         .prepare('SELECT * FROM exchanges WHERE owner_id = ? AND paper_id = ? ORDER BY created_at')
         .bind(ownerId, paperId)
         .all();
-      return (results || []).map(readExchange);
+      return results.map(readExchange);
     },
 
     /** Adds a note, or changes what an earlier one says. What it is about stays the same. */

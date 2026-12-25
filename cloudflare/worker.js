@@ -35,14 +35,9 @@ function randomBase64UrlToken(byteCount = 24) {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-function getBaseOrigin(request) {
-  const url = new URL(request.url);
-  return url.origin;
-}
-
 function getPreviewOrigin(request, env) {
   const configured = String(env?.PREVIEW_ORIGIN || '').trim().replace(/\/+$/, '');
-  return configured || getBaseOrigin(request);
+  return configured || new URL(request.url).origin;
 }
 
 function getCookie(request, name) {
@@ -72,7 +67,7 @@ function lockPageHtml(title, message) {
 
 function formatLinkResponse(request, record, env) {
   const previewOrigin = getPreviewOrigin(request, env);
-  const apiOrigin = getBaseOrigin(request);
+  const apiOrigin = new URL(request.url).origin;
   const enc = encodeURIComponent(record.token);
   const url =
     record.scope === 'paper' && record.paperId
@@ -254,8 +249,6 @@ const fileResponse = ({ bytes, mimeType, name }) =>
     headers: { 'Content-Type': mimeType, 'Content-Disposition': `attachment; filename="${name}"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' },
   });
 
-/* ------------------------------------------- Preview API (strictly read-only) */
-
 async function handlePreviewRoute(request, url, store, env) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return json({ error: 'Preview links are strictly read-only.' }, 405);
@@ -272,10 +265,8 @@ async function handlePreviewRoute(request, url, store, env) {
   }
 
   const sub = segments.slice(2).map((s) => decodeURIComponent(s));
-  const origin = getBaseOrigin(request);
   const enc = encodeURIComponent(tok.token);
 
-  // GET /preview-api/:token/papers
   if (sub.length === 1 && sub[0] === 'papers') {
     if (tok.scope === 'paper' && tok.paperId) {
       const paper = await store.getPaper(tok.paperId);
@@ -296,7 +287,6 @@ async function handlePreviewRoute(request, url, store, env) {
     });
   }
 
-  // GET /preview-api/:token/latest
   if (sub.length === 1 && sub[0] === 'latest') {
     let paper = null;
     if (tok.scope === 'paper' && tok.paperId) {
@@ -309,7 +299,7 @@ async function handlePreviewRoute(request, url, store, env) {
     const assets = await store.listAssetsForPaper(
       tok.ownerId,
       paper.id,
-      (key) => `${origin}/preview-api/${enc}/papers/${encodeURIComponent(paper.id)}/assets/${encodeURIComponent(key)}`
+      (key) => `${url.origin}/preview-api/${enc}/papers/${encodeURIComponent(paper.id)}/assets/${encodeURIComponent(key)}`
     );
     const assetUrls = {};
     for (const [k, rec] of Object.entries(assets)) assetUrls[k] = rec.dataUrl;
@@ -375,8 +365,6 @@ async function handlePreviewRoute(request, url, store, env) {
 
   return json({ error: 'Preview route not found.' }, 404);
 }
-
-/* ------------------------------------------- Main Worker Handler */
 
 async function verifyAgentPreviewToken(request, env, store) {
   const allowedEmails = parseCsvSet(env?.ALLOWED_EMAILS);
@@ -643,7 +631,6 @@ export function createWorkerHandler(options = {}) {
           return json(body, status);
         }
 
-        // Raise Hand Q&A
         if (pathname === '/api/ask' && request.method === 'POST') {
           const body = await readJsonBody(request);
           return json(await askAboutPaper({ store, ownerId: user.uid, headers: request.headers, env, body, drawings: createDrawings(env.BLOBS) }));
@@ -859,12 +846,10 @@ export function createWorkerHandler(options = {}) {
           }
         }
 
-        // /api/git-folders: where each project's notes went in the notes repository
         if (segs.length === 2 && segs[1] === 'git-folders' && request.method === 'GET') {
           return json(await describeFolders(store, env, user.uid));
         }
 
-        // /api/reading-goals
         if (segs.length === 2 && segs[1] === 'reading-goals' && request.method === 'GET') {
           return json({ goals: await store.getReadingGoals(user.uid) });
         }
@@ -874,7 +859,6 @@ export function createWorkerHandler(options = {}) {
           return json(saved);
         }
 
-        // /api/queue
         if (segs.length === 2 && segs[1] === 'queue') {
           if (request.method === 'GET') {
             return json({ paperIds: await store.getQueue(user.uid) });
@@ -885,7 +869,6 @@ export function createWorkerHandler(options = {}) {
           }
         }
 
-        // /api/topics
         if (segs.length === 2 && segs[1] === 'topics') {
           if (request.method === 'GET') {
             return json({ topics: await store.getTopics(user.uid) });
@@ -896,7 +879,6 @@ export function createWorkerHandler(options = {}) {
           }
         }
 
-        // /api/preview-links
         if (segs.length === 2 && segs[1] === 'preview-links') {
           if (request.method === 'GET') {
             const tokens = await store.listTokensForOwner(user.uid);
@@ -1052,10 +1034,4 @@ export function createWorkerHandler(options = {}) {
   };
 }
 
-const defaultHandler = createWorkerHandler();
-
-export default {
-  fetch(request, env, ctx) {
-    return defaultHandler(request, env, ctx);
-  },
-};
+export default { fetch: createWorkerHandler() };
