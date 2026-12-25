@@ -16,10 +16,13 @@ function barsNear(l: Line): Bar[] {
 export function lineText(l: Line): { display: string } {
   type Part = { math: boolean; items: PdfTextItem[]; space: boolean; note?: boolean };
   const parts: Part[] = [];
-  const items = l.items;
+  const items = apart(l.items);
   let end: number | null = null;
   let pendingSpace = false;
   let out = '';
+  // What stands under a root is part of its formula, whatever its font
+  const roots = items.some((it) => /√/.test(it.str)) ? barsNear(l).filter((b) => items.some((it) => /√/.test(it.str) && Math.abs(it.x + it.width - b.x0) < 2 && Math.abs(it.y - b.y) < it.size * 0.5)) : [];
+  const isUnderRoot = (it: PdfTextItem) => roots.some((b) => it.x > b.x0 - 1 && it.x + it.width < b.x1 + 1 && it.y < b.y);
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     const s = decodeBig(it);
@@ -44,8 +47,8 @@ export function lineText(l: Line): { display: string } {
     // The charge of an ion, "Ca2+", in two pieces; "9−" at the end of a line can go on as "9−11"
     const isCharge = raised && /^\d$/.test(s.trim()) && next !== undefined && next.size < l.size * 0.88 && next.y - l.y > l.size * 0.18 && next.x - (it.x + it.width) < l.size * 0.3
       && (/^\+/.test(next.str.trim()) || (/^[−–-]$/.test(next.str.trim()) && prev !== undefined && /(?:^|[^\p{L}])\p{Lu}\p{Ll}?$|[\d\])]$/u.test(prev.str.trim()) && !isRaisedDigit(items, items.indexOf(next), l)));
-    const noteMark = raised && !isCharge && /^(?:[\d∗*†‡§¶,\s]+|\d[\d,\s−–-]*)$/.test(s) && !overDenominator && !(prev && isMathItem(prev)) && !(cur?.math && prev && (prev.size < l.size * 0.88 || /[\d)\]]$/.test(prev.str.trim())));
-    const mathy = !noteMark && ((small && Math.abs(dy) > l.size * 0.06) || isMathItem(it) || (cur?.math ? continuesMath(it, items, i, l.size) : opensMath(it, items, i)));
+    const noteMark = raised && !isCharge && !isUnderRoot(it) && !(cur?.math && prev && carriesAccent(prev, previousInk(items, items.indexOf(prev)))) && /^(?:[\d∗*†‡§¶,\s]+|\d[\d,\s−–-]*)$/.test(s) && !overDenominator && !(prev && isMathItem(prev)) && !(cur?.math && prev && (prev.size < l.size * 0.88 || /[\d)\]]$/.test(prev.str.trim())));
+    const mathy = !noteMark && ((small && Math.abs(dy) > l.size * 0.06) || isMathItem(it) || isUnderRoot(it) || carriesAccent(it, prev) || (cur?.math ? continuesMath(it, items, i, l.size) : opensMath(it, items, i)));
     // "4−11" can arrive in three pieces, and a table's notes are marked with letters
     const range = raised && cur?.note && prev !== undefined && prev.size < l.size * 0.88 && (/^\d[\d,\s−–-]*$/.test(s.trim()) || (/^[−–,-]$/.test(s.trim()) && next !== undefined && next.size < l.size * 0.88 && /^\d/.test(next.str.trim())));
     const letterMark = raised && /^[a-f]$/.test(s.trim()) && prev !== undefined && /\p{L}{4,}$/u.test(prev.str.trim()) && !isMathItem(prev) && !(next && next.size < l.size * 0.88);
@@ -98,6 +101,8 @@ export function lineText(l: Line): { display: string } {
     const core = ink.map((g) => decodeBig(g)).join('');
     if (lead) out = out.replace(/\s+$/, '');
     if (!ink.length) out += lead.trim() + trail;
+    // The dot before an entry of a list
+    else if (core.trim() === '•' && !/\S$/.test(out)) out += `${lead}•${trail}`;
     else if (/^[\d.,%\s()[\]+\-–−/:]*$/.test(core) && ink.every((g) => g.size > l.size * 0.88)) out += lead + plain.trim().replace(/^[,.;:]+/, '').replace(/[,.;:]+$/, '').trim() + trail;
     else if (ink[0].size < l.size * 0.88 && /^\+$/.test(core.trim()) && /\p{Lu}{2,}$/u.test(out)) out += core.trim(); // citation keys such as "RWC+19"
     else {
@@ -112,12 +117,31 @@ export function lineText(l: Line): { display: string } {
       if (tex === null) {
         // The layout can't be read safely: keep the characters, as plain text where KaTeX has no text form for them
         const chars = core.replace(/[\\{}$_^%#&\u0000-\u001f\ue100]/g, ' ').trim();
-        out += /[∑∏∫√⋃⋂\u0300-\u036f]/.test(chars) ? `${lead}${word}${chars}${trail}` : `${lead}$${base}\\text{${chars}}$${trail}`;
+        out += /[∑∏∫∬∭√⋃⋂⨁⨂≠∉≔\u0300-\u036f\u2110-\u2133\u{1d400}-\u{1d7ff}]/u.test(chars) ? `${lead}${word}${chars}${trail}` : `${lead}$${base}\\text{${chars}}$${trail}`;
       } else out += `${lead}$${base}${base ? tex.replace(/^\{\}/, '') : tex}$${trail}`;
     }
   }
   // "<S>" is an average
   return { display: tidy(joinAccents(out).replace(/\$<\$\s*(\p{L}{1,3})\s*\$>\$/gu, '$\\langle $1\\rangle$')) };
+}
+
+/** A letter with an accent above it that the PDF stores before the letter: "ˆ", "G" */
+function carriesAccent(it: PdfTextItem, accent: PdfTextItem | undefined): boolean {
+  if (!accent || !ACCENT_CHAR.test(accent.str.trim()) || it.str.trim().length !== 1 || !/\p{L}/u.test(it.str)) return false;
+  const middle = accent.x + accent.width / 2;
+  return middle > it.x - 1.2 && middle < it.x + it.width + 1.2;
+}
+
+/** Sets a letter under an accent apart from the words it is stored with: "˜", "n over time" */
+function apart(items: PdfTextItem[]): PdfTextItem[] {
+  return items.flatMap((it, i) => {
+    const accent = items.slice(0, i).reverse().find((x) => x.str.trim());
+    const [, letter, rest] = it.str.match(/^(\p{L})([\s,.;:()=<>−+-].*)$/u) ?? [];
+    if (!letter || !accent) return [it];
+    const width = it.width / Math.max(2, it.str.length);
+    const first = { ...it, str: letter, width };
+    return carriesAccent(first, accent) ? [first, { ...it, str: rest, x: it.x + width, width: it.width - width }] : [it];
+  });
 }
 
 function previousInk(items: PdfTextItem[], i: number): PdfTextItem | undefined {

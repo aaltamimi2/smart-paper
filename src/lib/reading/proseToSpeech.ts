@@ -1,4 +1,8 @@
 import { sayAtoms } from './elements.ts';
+import { sayMarks } from './marks.ts';
+import { sayRanges } from './ranges.ts';
+import { sayLeftSigns, saySigns } from './signs.ts';
+import { joinSplitFormulas } from './splitMath.ts';
 import { texToSpeech } from './texToSpeech.ts';
 import { typedMathToSpeech } from './typedMath.ts';
 import { markUnits, sayUnits } from './units.ts';
@@ -38,6 +42,11 @@ const YEAR = '(?:1[89]|20)\\d\\d[a-z]?';
 /** Whether the raised number after a bracket is a power: "(Δx)^2", "(x + y)^2", "= (0.34 nm)^3", but not "(PBS)^3" */
 function isPower(mark: string, before: string, after: string): boolean {
   if (!/^\^[2-4]$/.test(mark) || /^\d/.test(after)) return false;
+  // "0.81^2 = 0.65", "a + bN^3" and "bp^2/D"
+  if (/\d\.\d+$/.test(before)) return /^\s?=/.test(after);
+  if (/(?<!\p{L})(?!in|of|on|by|to|is|at|as|or|an)\p{L}{2}$/u.test(before)) return /(?:[=+/·×]\s?|\uE001\s|\s[−-]\s)\p{L}{2}$/u.test(before) || /^\s?\/\s?\p{L}(?!\p{L})/u.test(after);
+  // "x(t)^2", also behind a formula
+  if (/[\p{L}\uE001]\(\p{L}\)$/u.test(before) && !/\p{L}{3}\(\p{L}\)$/u.test(before)) return true;
   const bracket = before.match(/(^|.)\s?\(([^()]+)\)$/u);
   if (!bracket) return false;
   const [, lead, inside] = bracket;
@@ -55,7 +64,7 @@ function isPower(mark: string, before: string, after: string): boolean {
 export function proseToSpeech(text: string): string {
   const formulas: string[] = [];
   const vectors = /\b(?:dot|inner|scalar)[- ]products?\b/i.test(text);
-  let out = markUnits(sayAtoms(joinFormulas(text))).replace(/\$([^$]+)\$/g, (_m, tex: string, at: number) => {
+  let out = markUnits(sayAtoms(joinSplitFormulas(joinFormulas(sayMarks(sayRanges(saySigns(text))))))).replace(/\$([^$]+)\$/g, (_m, tex: string, at: number) => {
     // Where the authors speak of a dot product, "q · k" is "q dot k"
     const said = texToSpeech(/^H_\{?2\}?O$/.test(tex) ? '\\text{H2O}' : vectors ? tex.replace(/(?<![\\\w}])([a-z])\s*\\cdot\s*(?=[a-z](?![\w^({]))/g, '$1\\text{ dot }') : tex);
     // "with kernel width k less than n", but "if k is less than n"
@@ -65,7 +74,10 @@ export function proseToSpeech(text: string): string {
   });
   out = sayUnits(out.replace(LINK, 'the linked address'))
     // Raised citation and footnote marks: "skin.^12,13", "2.0^49", a table's "^a". "x^2", "2^10" and "(Δx)^2" are powers.
-    .replace(/(?<=\p{L}{2}|°[CF]|[.,;:)”"’%\]\uE001]|\d\.\d+|\b(?:19|20)\d\d)\^(?:\d+(?:\s?[,−–-]\s?\d+)*|[∗*†‡§¶]+|[a-f](?!\p{L}))|(?<=\d)\^\d+(?:[,−–-]\d+)+/gu, (mark, at: number, all: string) => (isPower(mark, all.slice(0, at), all.slice(at + mark.length)) ? mark : ' '));
+    .replace(/(?<=\p{L}{2}|°[CF]|[.,;:)”"’%\]\uE001]|\d\.\d+|\b(?:19|20)\d\d)\^(?:\d+(?:\s?[,−–-]\s?\d+)*|[∗*†‡§¶]+|[a-f](?!\p{L}))|(?<=\d)\^\d+(?:[,−–-]\d+)+/gu, (mark, at: number, all: string) => {
+      if (!isPower(mark, all.slice(0, at), all.slice(at + mark.length))) return ' ';
+      return /\p{L}{2}$/u.test(all.slice(0, at)) ? { '2': ' squared ', '3': ' cubed ' }[mark[1]] ?? ` to the ${mark[1]} ` : mark;
+    });
   // "Figure 5a−c" is a range, "lipid−water" a compound, and "x − y" is left to the mathematics
   out = out
     .replace(/(\d[a-z])[−–-](?=[a-z]\b)/g, '$1 to ')
@@ -84,7 +96,12 @@ export function proseToSpeech(text: string): string {
     // Keys such as [RNSS18, DCLT18]
     .replace(/\s*\[[A-Z][A-Za-z+]{1,7}\d\d[a-z]?(?:\s*[,;]\s*[A-Z][A-Za-z+]{1,7}\d\d[a-z]?)*\]/g, '')
     // (Vaswani et al., 2017; Devlin et al., 2018)
-    .replace(new RegExp(`\\s*[([](?:(?:see|e\\.g\\.,?|cf\\.)\\s+)?[^()[\\]]*?\\p{Lu}[^()[\\]]*?,?\\s${YEAR}(?:\\s*[,;]\\s*(?:[^()[\\]]*?\\s)?${YEAR})*[)\\]]`, 'gu'), (m) => (/\p{L}{3,}/u.test(m) && !/\b(?:in|since|from|during|until|published|released)\b/.test(m) ? '' : m))
+    .replace(new RegExp(`\\s*[([](?:(?:see|e\\.g\\.,?|cf\\.)\\s+)?[^()[\\]]*?\\p{Lu}[^()[\\]]*?,?\\s${YEAR}(?:\\s*[,;]\\s*(?:[^()[\\]]*?\\s)?${YEAR})*[)\\]]`, 'gu'), (m) => {
+      if (!/\p{L}{3,}/u.test(m) || /\b(?:in|since|from|during|until|published|released)\b/.test(m)) return m;
+      // "(R = 0.2; Heerklotz & Seelig, 2001)" keeps its value
+      const kept = m.trim().slice(1, -1).split(/\s*;\s*/).filter((part) => /[=\uE000]/.test(part));
+      return kept.length ? ` (${kept.join('; ')})` : '';
+    })
     .replace(new RegExp(`\\s*\\(${YEAR}\\)(?=\\s*(?:[.,;:]|\\p{L}))`, 'gu'), (m, at: number, all: string) => (/\bal\.$|\p{Lu}\p{Ll}+$/u.test(all.slice(0, at)) ? '' : m));
 
   out = out
@@ -104,7 +121,8 @@ export function proseToSpeech(text: string): string {
     .replace(/\bi\.i\.d\.?/g, 'i i d');
   for (const [from, to] of LABELS) out = out.replace(from, to);
   out = out
-    .replace(/\b(Equation|Equations|and|or)\s*\((\d+(?:\.\d+)*[a-z]?)\)/g, '$1 $2')
+    .replace(/\b(Equations?)\s*\((\d+(?:\.\d+)*[a-z]?)\)/g, '$1 $2')
+    .replace(/\b(Equations? \d[^.;()]{0,30}\b(?:and|or))\s*\((\d+(?:\.\d+)*[a-z]?)\)/g, '$1 $2')
     .replace(/(\d)\s*[–−-]\s*(?=\d)(?!\d+-)/g, '$1 to ')
     .replace(/(\d)\s*×\s*(?=\d|\uE000)/g, '$1 by ')
     .replace(/(\d)\s*×/g, '$1 times')
@@ -127,9 +145,11 @@ export function proseToSpeech(text: string): string {
     .replace(/_/g, ' ')
     .replace(/[*∗†‡^|\\{}]/g, ' ');
 
-  out = out.replace(/\s*\uE000(\d+)\uE001(?:-(?=\p{L}))?/gu, (_m, i: string) => ` ${formulas[Number(i)]} `);
+  out = sayLeftSigns(out).replace(/\s*\uE000(\d+)\uE001(?:-(?=\p{L}))?/gu, (_m, i: string) => ` ${formulas[Number(i)]} `);
   return out
     .replace(/([([“])\s+/g, '$1')
+    // "the •OH radicals"
+    .replace(/\bradical\s+(?=(?:\S+\s+)?radicals?\b)/g, '')
     .replace(/\(\s*\)/g, '')
     .replace(/\s+([.,;:!?)\]”])/g, '$1')
     .replace(/,\s*(?=[,.;:])/g, '')

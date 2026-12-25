@@ -5,7 +5,9 @@
  * `texToSpeech` never returns TeX syntax: unknown commands are dropped, not spelled out.
  */
 
+import { plainSigns } from './plainSigns.ts';
 import { ELEMENTS, sayIsotope } from './elements.ts';
+import { isRising } from './ranges.ts';
 import { sayTexUnits } from './units.ts';
 
 /** `bold` marks a letter set in bold, which is how most papers write a vector. */
@@ -49,16 +51,17 @@ const RELATIONS: Record<string, string> = {
   '≤': 'is at most', leq: 'is at most', le: 'is at most', leqslant: 'is at most',
   '≥': 'is at least', geq: 'is at least', ge: 'is at least', geqslant: 'is at least',
   '≪': 'is much less than', ll: 'is much less than', '≫': 'is much greater than', gg: 'is much greater than',
-  '∼': 'is drawn from', sim: 'is drawn from',
+  '≁': 'is not similar to', nsim: 'is not similar to', '∼': 'is drawn from', sim: 'is drawn from',
   '∝': 'is proportional to', propto: 'is proportional to',
   '∈': 'in', in: 'in', '∉': 'not in', notin: 'not in', '⊂': 'a subset of', subset: 'a subset of',
   '⊆': 'a subset of', subseteq: 'a subset of', supset: 'a superset of',
   '→': 'goes to', to: 'goes to', rightarrow: 'goes to', longrightarrow: 'goes to',
   '←': 'is set to', leftarrow: 'is set to', gets: 'is set to', '↦': 'maps to', mapsto: 'maps to',
   '⇒': 'which implies', Rightarrow: 'which implies', implies: 'which implies', Longrightarrow: 'which implies',
+  rightleftharpoons: 'is in equilibrium with', '⇌': 'is in equilibrium with',
   '⟹': 'which implies', '⇔': 'if and only if', iff: 'if and only if', Leftrightarrow: 'if and only if',
   '≻': 'is preferred to', succ: 'is preferred to', '⪰': 'is at least as good as', succeq: 'is at least as good as',
-  '≺': 'precedes', prec: 'precedes', perp: 'is independent of', '⊥': 'is independent of',
+  '≺': 'precedes', prec: 'precedes', '⪯': 'precedes or equals', preceq: 'precedes or equals', '⋠': 'does not precede', npreceq: 'does not precede', perp: 'is independent of', '⊥': 'is independent of',
   lesssim: 'is roughly at most', '≲': 'is roughly at most', gtrsim: 'is roughly at least', '≳': 'is roughly at least',
   '=:': 'which defines', eqqcolon: 'which defines', doteq: 'is defined as', leftrightarrow: 'corresponds to', '↔': 'corresponds to',
   supseteq: 'a superset of', '⟶': 'goes to', hookrightarrow: 'goes to', asymp: 'is on the order of', vdash: 'proves', models: 'models',
@@ -399,6 +402,8 @@ class Parser {
   private barOpens(tok: string): boolean {
     const set = NORM.has(tok) ? NORM : BAR;
     if (tok === '\\mid' || tok === '\\rvert' || tok === '\\rVert') return false;
+    // An index at a bar says where a derivative is taken: "f|_{x=0}"
+    if (this.k[this.p + 1] === '_') return false;
     let depth = 0;
     for (let i = this.p + 1; i < Math.min(this.k.length, this.p + LOOKAHEAD); i++) {
       const x = this.k[i];
@@ -712,6 +717,9 @@ function speakSup(items: Node[], base: Node | null, hasSub = false): string {
   if (/^(dagger|†)$/.test(v)) return 'dagger';
   if (/^(ddagger|‡)$/.test(v)) return 'double dagger';
   if (/^(perp|⊥)$/.test(v)) return 'perp';
+  // An unpaired electron: HO₂•, and BP•− with a charge
+  const [dot, charge] = items.map(val);
+  if (/^(bullet|•)$/.test(dot) && items.length < 3) return charge ? (/^\+$/.test(charge) ? 'radical cation' : 'radical anion') : 'radical';
   // ΔG° and E° are standard values; 90° is an angle
   if (/^(circ|∘|°)$/.test(v)) return root?.t === 'num' || !root ? 'degrees' : /^[EGHS]$/.test(val(root)) ? 'naught' : 'circle';
   // The charge of an ion: Ca^{2+}
@@ -746,6 +754,17 @@ function speakRange(items: Node[]): string {
   return parts.length === 3 && !hasRelation(parts.flat()) && !items.some((n) => val(n) === ',')
     ? `${speakList(parts[1])} from ${speakList(parts[0])} to ${speakList(parts[2])}`
     : '';
+}
+
+/** Whether the minus sign at a place means "to": "\\lambda\\approx 0.3-0.6" and "(170-180^{\\circ}C)", but not "4-2\\epsilon" */
+function isRange(items: Node[], at: number): boolean {
+  const [low, high, before, after] = [items[at - 1], items[at + 1], items[at - 2], items[at + 2]];
+  const isDegrees = high?.t === 'script' && high.base?.t === 'num' && /^(circ|∘|°)$/.test(plain(high.sup));
+  const top = isDegrees ? high.base : high;
+  if (low?.t !== 'num' || top?.t !== 'num' || !isRising(low.v, (top as { v: string }).v)) return false;
+  const starts = !before || before.t === 'break' || before.t === 'text' || (!!RELATIONS[val(before)] && !hasRelation(items.slice(at + 2))) || /^[,;]$/.test(val(before));
+  const ends = !after || after.t === 'break' || after.t === 'text' || isTimes(after) || !!RELATIONS[val(after)] || /^(?:[,;.]|%)$/.test(val(after));
+  return starts && ends;
 }
 
 /** "from i equals 1 to n", "over x in S" */
@@ -789,7 +808,7 @@ function isCondition(callee: string, items: Node[]): boolean {
 function looksLikeCall(base: Node | undefined, fence: Extract<Node, { t: 'fence' }>): boolean {
   if (!base || !['(', '[', '\\{', '\\lbrace', '\\lbrack'].includes(fence.open)) return false;
   const b = rootLetter(base) as Node;
-  if (b.t === 'group' || b.t === 'fence') return false;
+  if (!b || b.t === 'group' || b.t === 'fence') return false;
   if (b.t === 'text') return !PROSE.test(b.v) && (!/\s/.test(b.v.trim()) || b.v === b.v.trim());
   const v = val(b);
   // ℂ(y) is a tensor or a function; the complex numbers take no arguments. 𝕍(y) as well, where 𝕍[x] is a variance
@@ -859,10 +878,13 @@ function speakDerivative(a: Node[], b: Node[]): string | null {
   return `the ${order}${kind === 'd' ? '' : kind}derivative${of} with respect to ${variables.join(' and ')}${of ? '' : ' of'}`;
 }
 
+/** "over delta X, all squared" would square the fraction */
+const asDivisor = (said: string) => said.replace(/^(?!the quantity )(.*), all (squared|cubed|to the .*)$/, 'the quantity $1, $2');
+
 /** `afterSign`: in "x − (1−a)/b" the numerator has to be marked off from the x before it. */
 function speakFraction(a: Node[], b: Node[], afterSign: boolean): string {
   const top = speakList(a);
-  const bottom = speakList(b);
+  const bottom = b.length === 1 && b[0].t === 'script' ? asDivisor(speakList(b)) : speakList(b);
   const named = NAMED_FRACTIONS[`${top}/${bottom}`];
   if (named) return named;
   let link = ' over';
@@ -1298,7 +1320,7 @@ function speakList(items: Node[], terse = false, dims = false): string {
           push(`${said.text} of`, 'op', '', true);
           continue;
         }
-        push(said.text, /^, evaluated/.test(said.text) ? 'punct' : 'atom', said.tail, multiplies);
+        push(val(items[i - 1]) === '/' ? asDivisor(said.text) : said.text, /^, evaluated/.test(said.text) ? 'punct' : 'atom', said.tail, multiplies);
         continue;
       }
       case 'rows':
@@ -1351,7 +1373,7 @@ function speakList(items: Node[], terse = false, dims = false): string {
     else if (/^[-−–]$/.test(v)) {
       const range = items[i - 1]?.t === 'num' && next?.t === 'num' && (v === '–' || (i === 1 && items.length === 4 && /^(times|×|%)$/.test(val(items[3]))));
       const powers = isPowerOfTen(items[i - 1]) && isPowerOfTen(next) && (v === '–' || items.length === 3);
-      push(range || powers ? 'to' : prev === 'atom' || prev === 'prose' ? 'minus' : 'negative', 'bin');
+      push(range || powers || isRange(items, i) ? 'to' : prev === 'atom' || prev === 'prose' ? 'minus' : 'negative', 'bin');
     } else if (prev === 'atom' && /^(min|max)$/.test(v) && (!next || !isOperand(next))) push(v, 'atom');
     else if (v === '|' || v === 'mid') push('given', 'rel');
     else if (v === '‖') push('relative to', 'rel');
@@ -1427,16 +1449,26 @@ function tidy(s: string): string {
 /** Symbols that authors put alone between dollar signs, mostly in captions and tables. */
 const ALONE: Record<string, string> = {
   '\\sim': 'approximately', '\\approx': 'approximately', '-': 'minus', '+': 'plus', '*': 'star', '\\ast': 'star', '\\star': 'star',
-  '\\ell_2': 'L2', '\\ell_{2}': 'L2', '\\ell_1': 'L1', '\\ell_{1}': 'L1', '\\cdot': 'dot', '\\bullet': '', '|': 'bar', '/': 'slash', '\\circ': 'circle', '<': 'less than', '>': 'greater than',
+  '\\ell_2': 'L2', '\\ell_{2}': 'L2', '\\ell_1': 'L1', '\\ell_{1}': 'L1', '\\cdot': 'dot', '\\bullet': '', '\\rightleftharpoons': 'in equilibrium with', '|': 'bar', '/': 'slash', '\\circ': 'circle', '<': 'less than', '>': 'greater than',
 };
 
 /** Speaks a TeX expression. Returns an empty string when there is nothing to say. */
+/** An arrow that landed on a bracket or a sign, and a prime that shares its place with a power: "u^{'2}" */
+function settle(tex: string): string {
+  return tex
+    // Directions, not relations: "I_⊥" and "I_∥"
+    .replace(/([_^])\s*(?:\{\s*(?:\\perp|⊥|\\bot)\s*\}|\\perp(?![a-zA-Z]))/g, '$1{\\text{perpendicular}}')
+    .replace(/([_^])\s*(?:\{\s*(?:\\parallel|∥|\\\||\|\|)\s*\}|\\parallel(?![a-zA-Z]))/g, '$1{\\text{parallel}}')
+    .replace(/\\(?:vec|hat|tilde|dot|bar)\{\s*([^\p{L}\d\\{}\s]{1,2})\s*\}/gu, '$1')
+    .replace(/([a-zA-Z]|\})\s*\^\s*\{\s*(?:'|\\prime(?![a-zA-Z]))\s*(\d)\s*\}/g, "$1'^{$2}");
+}
+
 export function texToSpeech(tex: string): string {
-  const src = String(tex || '').trim().replace(/^\$+([\s\S]*?)(?<!\\)\$+$/, '$1');
+  const src = plainSigns(String(tex || '')).trim().replace(/^\$+([\s\S]*?)(?<!\\)\$+$/, '$1');
   const alone = ALONE[src.replace(/^\{(.*)\}$/, '$1')];
   if (alone !== undefined) return alone;
   // Three single dots written by hand mean an ellipsis
-  const tokens = tokenize(sayTexUnits(src).replace(/(?:\.\s*){3}|(?:\\cdot\s*){3}/g, '\\ldots '));
+  const tokens = tokenize(sayTexUnits(settle(src)).replace(/(?:\.\s*){3}|(?:\\cdot\s*){3}/g, '\\ldots '));
   labelT = SUB_T.test(src) && !TRANSPOSED.test(src);
   try {
     return speakList(new Parser(tokens).list(() => false));

@@ -14,7 +14,7 @@ const NAMES: Record<string, string> = {
 };
 const SAME_IN_PLURAL = /^(?:hertz|kilohertz|megahertz|gigahertz|kelvin|molar|millimolar|micromolar|nanomolar|rpm|bar|weight)$/;
 const UNIT = `(?:${Object.keys(NAMES).sort((a, b) => b.length - a.length).join('|')})`;
-const POWER: Record<string, string> = { a: '', b: ' squared', c: ' cubed' };
+const POWER: Record<string, string> = { a: '', b: ' squared', c: ' cubed', d: ' to the 4' };
 
 /** A unit with a power, set as a formula: "$\text{mol}^{-1}$" */
 const RAISED = new RegExp(`\\$(?:\\\\(?:text|mathrm|mathring)\\{\\s*)?(${UNIT})\\}?\\^\\{?(-?)([1-3])\\}?\\$`, 'gu');
@@ -31,9 +31,9 @@ const COMPOUND_NAMES: Record<string, string> = {
   dm: 'decimeter', fm: 'femtometer', N: 'newton', mN: 'millinewton', 'μN': 'micronewton', kN: 'kilonewton', A: 'amp', nA: 'nanoamp', pA: 'picoamp', kA: 'kiloamp',
   S: 'siemens', mS: 'millisiemens', 'μS': 'microsiemens', nS: 'nanosiemens', F: 'farad', mF: 'millifarad', 'μF': 'microfarad', mC: 'millicoulomb', 'μC': 'microcoulomb',
   Ω: 'ohm', mΩ: 'milliohm', kΩ: 'kilohm', MΩ: 'megohm', mAh: 'milliamp hour', Ah: 'amp hour', Wh: 'watt hour', kWh: 'kilowatt hour', kW: 'kilowatt', MW: 'megawatt', nW: 'nanowatt', nJ: 'nanojoule', pJ: 'picojoule', fJ: 'femtojoule', MJ: 'megajoule', erg: 'erg', dyn: 'dyne',
-  'μPa': 'micropascal', mPa: 'millipascal', hr: 'hour', yr: 'year', pmol: 'picomole', pg: 'picogram', dL: 'deciliter', dl: 'deciliter', nL: 'nanoliter', nl: 'nanoliter', pM: 'picomolar', rad: 'radian', '°C': 'degree Celsius', U: 'unit', Torr: 'torr', cal: 'calorie',
+  'μPa': 'micropascal', mPa: 'millipascal', hr: 'hour', yr: 'year', pmol: 'picomole', pg: 'picogram', dL: 'deciliter', dl: 'deciliter', nL: 'nanoliter', nl: 'nanoliter', pM: 'picomolar', rad: 'radian', '°C': 'degree Celsius', U: 'unit', Torr: 'torr', cal: 'calorie', px: 'pixel',
 };
-const LENGTH = /^(?:[fpnμmcdk]?m|Å)$/;
+const LENGTH = /^(?:[fpnμmcdk]?m|Å|px)$/;
 const PLURALS: Record<string, string> = { '°C': 'degrees Celsius', mAh: 'milliamp hours', erg: 'ergs' };
 const manyOf = (unit: string) => PLURALS[unit] ?? (/(?:siemens|torr)$/.test(COMPOUND_NAMES[unit]) ? COMPOUND_NAMES[unit] : plural(COMPOUND_NAMES[unit]));
 
@@ -41,12 +41,12 @@ const SYMBOL = `(?:${Object.keys(COMPOUND_NAMES).sort((a, b) => b.length - a.len
 /** A formula that holds nothing but units is written out between these, with its number in the text */
 const [OPEN, CLOSE] = ['\uE004', '\uE005'];
 const ENDS = '(?![\\p{L}\\d_^⁰¹²³⁴-⁹⁻{])';
-const RAISED_BY = '(?:\\^?[-−⁻–](?:[1-3]|[¹²³])|\\^[23]|[²³])(?![\\p{L}\\d⁰¹²³⁴-⁹]|[.,/–-]\\d)';
+const RAISED_BY = '(?:\\^?[-−⁻–](?:[1-3]|[¹²³])|\\^[234]|[²³])(?![\\p{L}\\d⁰¹²³⁴-⁹]|[.,/–-]\\d)';
 const ONE = `(?:${OPEN}\\d+:)?${SYMBOL}(?:${RAISED_BY}|${ENDS})${CLOSE}?`;
 const SPACE = `(?:\\s?(?:[·⋅∙]|\\$\\s*\\\\cdot\\s*\\$)\\s?|\\s|(?<=${CLOSE})(?=${OPEN}))`;
 const OVER = `\\s?\\/\\s?(?:${ONE}|\\(${ONE}(?:${SPACE}${ONE})+\\)|\\p{Ll}{3,}(?![\\p{L}\\d_^]))`;
 /** "μm^2/s", "kJ mol^−1 nm^−2", "J/(mol K)", and "/nm^2" after a word */
-const COMPOUND = new RegExp(`(?:(?<![\\p{L}_\\\\^°{/])${ONE}|(?<=\\p{L}{3}|\\d)\\s?\\/\\s?${ONE})(?:${OVER}|${SPACE}${ONE})*|\\$[^$]+\\$`, 'gu');
+const COMPOUND = new RegExp(`(?:(?<![\\p{L}_\\\\^°{/])${ONE}|(?<=\\p{L}{3}|\\d|\\$)\\s?\\/\\s?${ONE})(?:${OVER}|${SPACE}${ONE})*|\\$[^$]+\\$`, 'gu');
 const PART = new RegExp(`(${SPACE}|\\s?\\/\\s?\\(?|^)(?:${OPEN}\\d+:)?(?:(${SYMBOL})(${RAISED_BY}|${ENDS})|(\\p{Ll}{3,}))${CLOSE}?`, 'gu');
 
 const powerOf = (raised: string) => {
@@ -108,7 +108,8 @@ function sayCompound(all: string, text: string, at: number): string {
   let end = 0;
   for (const [i, part] of parts.entries()) {
     const power = powerOf(part.raised);
-    const cited = part.raised && power > 0 && !(LENGTH.test(part.unit!) || (part.unit === 's' && part.below));
+    const isLength = LENGTH.test(part.unit!) && (power < 4 || part.times || part.below);
+    const cited = part.raised && power > 0 && !(isLength || (part.unit === 's' && (part.below || (power > 1 && /^[-−⁻–]/.test(parts[i + 1]?.raised ?? '')))));
     if (cited) {
       if (i === 0 || part.below) return all;
       break;
@@ -130,6 +131,8 @@ function sayCompound(all: string, text: string, at: number): string {
   const quantity = /(?:[\d⁰¹²³⁴-⁹]|\d\s?\))\s?-?$/.test(lead) || (/[\d}]\s*(?:\\[,;:! ]|~)*\s*\$\s?$/.test(lead) && !/_\{?[^{}\s]*\}?\s*\$\s?$/.test(lead));
   if (quantity && /\b(?:Figs?\.?|Figures?|Tables?|Tab\.|Sections?|Eqs?\.?|Equations?|Panels?)\s*[\d.,\s]*$/i.test(lead)) return all;
   const isPlain = used.every((p) => !p.raised);
+  // "$N_{\text{eff}}$/N" divides by N
+  if (isPlain && all.startsWith('/') && lead.endsWith('$') && used[0].unit?.length === 1 && used[0].unit !== 'L') return all;
   // "p.R1205L/C" is a mutation, "2 S/L contacts" are kinds of contact
   if (isPlain && quantity && (/\p{L}[\d.,]+$/u.test(lead) || (/^.\/.$/u.test(all) && !/^(?:[mgKLVNJWAFCU]\/[shgm]|[gJU]\/L|[JW]\/K|S\/m)$/.test(all)))) return all;
   const lone = used.filter((p) => p.unit && p.unit.length === 1 && p.unit !== 'Å').length;
@@ -150,7 +153,7 @@ function sayCompound(all: string, text: string, at: number): string {
   const lastAbove = used.lastIndexOf(used.filter(isAbove).at(-1)!);
   const words = used.map((part, i) => {
     const power = powerOf(part.raised);
-    const size = POWER[' abc'[Math.abs(power)]];
+    const size = POWER[' abcd'[Math.abs(power)]];
     if (part.word) return `per ${part.word === 'vol' ? 'volume' : part.word}`;
     const name = COMPOUND_NAMES[part.unit!];
     if (!isAbove(part)) return `per ${name}${size}`;
@@ -165,6 +168,7 @@ function sayCompound(all: string, text: string, at: number): string {
 /** Brings "$\mu$m" and "$\text{mol}^{-1}$" into one form, before formulas are taken out of the text. */
 export function markUnits(text: string): string {
   const tidy = tidyMu(text)
+    .replace(/(\d)\\text\{-\}(?=\\mu)/g, '$1')
     .replace(/[°∘]\s?(?=C(?![\p{L}\d]))/gu, '°')
     .replace(/\$\s*\\mu\s*\$\s?\$(?=\s*(?:\\(?:text|mathrm)\{\s*)?[smgLlMAJWV]\}?\s*\^)/g, '$\\mu ')
     .replace(/(\\mu)\s*\$\s?\$\s*(?=(?:\\(?:text|mathrm)\{\s*)?[smgLlMAJWV]\}?\s*\^)/g, '$ $$$1 ')

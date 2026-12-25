@@ -22,6 +22,8 @@ export interface Bar {
   y: number;
 }
 
+import { TALL_SIGN_FONT } from './drawnSigns.ts';
+
 export const MATH_FONT = /CMMI|CMSY|CMEX|MSBM|MSAM|EUFM|EUSM|EURM|CMMIB|CMBSY|RSFS|STIX.?Math|Math(?!ew)|Symbol|MTMI|MTSY|MTEX|RMTMI|txsy|txmi|pxmi|pxsy|LMMath|NewTXMI|stmary|wasy|TeX_AMS|BBOLD|DSROM|ESINT/i;
 export const ROMAN_MATH_FONT = /^(CMR|LMRoman|SFRM|CMBX|LMMathRoman)\d/i;
 export const BIG_FONT = /CMEX|MTEX|LMMathExt|MathExtension/i;
@@ -37,17 +39,17 @@ const BIG_LOW = [...'()[]⌊⌋⌈⌉{}⟨⟩|‖/\\()()[]⌊⌋⌈⌉{}⟨⟩/\
 const TEX: Record<string, string> = {
   α: '\\alpha', β: '\\beta', γ: '\\gamma', δ: '\\delta', ϵ: '\\epsilon', ε: '\\varepsilon', ζ: '\\zeta', η: '\\eta', θ: '\\theta', ϑ: '\\vartheta', ι: '\\iota', κ: '\\kappa', λ: '\\lambda', μ: '\\mu', µ: '\\mu', ν: '\\nu', ξ: '\\xi', π: '\\pi', ϖ: '\\varpi', ρ: '\\rho', ϱ: '\\varrho', σ: '\\sigma', ς: '\\varsigma', τ: '\\tau', υ: '\\upsilon', φ: '\\varphi', ϕ: '\\phi', χ: '\\chi', ψ: '\\psi', ω: '\\omega',
   Γ: '\\Gamma', Δ: '\\Delta', '∆': '\\Delta', Θ: '\\Theta', Λ: '\\Lambda', Ξ: '\\Xi', Π: '\\Pi', Σ: '\\Sigma', Υ: '\\Upsilon', Φ: '\\Phi', Ψ: '\\Psi', Ω: '\\Omega',
-  '−': '-', '–': '-', '∗': '*', '∥': '\\|', '‖': '\\|', '∑': '\\sum', '∏': '\\prod', '∐': '\\coprod', '∫': '\\int', '∮': '\\oint', '⋃': '\\bigcup', '⋂': '\\bigcap', '⨁': '\\bigoplus', '⨂': '\\bigotimes',
-  '∼': '\\sim', '~': '\\sim', '⊤': '\\top', '⊥': '\\perp', '≤': '\\leq', '≥': '\\geq', '⩽': '\\leq', '⩾': '\\geq', '≈': '\\approx', '≠': '\\neq', '≡': '\\equiv', '≃': '\\simeq', '≅': '\\cong', '∝': '\\propto', '∈': '\\in', '∉': '\\notin', '∋': '\\ni', '⊂': '\\subset', '⊆': '\\subseteq', '⊃': '\\supset', '⊇': '\\supseteq', '∪': '\\cup', '∩': '\\cap', '∅': '\\emptyset', '∖': '\\setminus',
-  '∂': '\\partial', '∇': '\\nabla', '∞': '\\infty', '±': '\\pm', '∓': '\\mp', '×': '\\times', '÷': '\\div', '·': '\\cdot', '⋅': '\\cdot', '∙': '\\cdot', '∘': '\\circ', '◦': '\\circ', '⊙': '\\odot', '⊗': '\\otimes', '⊕': '\\oplus', '→': '\\to', '←': '\\leftarrow', '↔': '\\leftrightarrow', '↦': '\\mapsto', '⇒': '\\Rightarrow', '⇐': '\\Leftarrow', '⇔': '\\Leftrightarrow', '↑': '\\uparrow', '↓': '\\downarrow',
-  '∀': '\\forall', '∃': '\\exists', '¬': '\\neg', '∧': '\\wedge', '∨': '\\vee', '⟨': '\\langle', '⟩': '\\rangle', '〈': '\\langle', '〉': '\\rangle', '⌊': '\\lfloor', '⌋': '\\rfloor', '⌈': '\\lceil', '⌉': '\\rceil', 'ℓ': '\\ell', 'ℏ': '\\hbar', 'ℜ': '\\Re', 'ℑ': '\\Im', '†': '\\dagger', '‡': '\\ddagger', '′': "'", '″': "''", '…': '\\dots', '⋯': '\\cdots', '⋮': '\\vdots', '⋱': '\\ddots', '≪': '\\ll', '≫': '\\gg', '≺': '\\prec', '≻': '\\succ', '⪯': '\\preceq', '⪰': '\\succeq', '∣': '|', '≜': '\\triangleq', '△': '\\triangle', '★': '\\star', '⋆': '\\star', '⊢': '\\vdash', '⊨': '\\models', '°': '^{\\circ}',
+  '−': '-', '–': '-', '∗': '*', '∥': '\\|', '‖': '\\|', '∑': '\\sum', '∏': '\\prod', '∐': '\\coprod', '∫': '\\int', '∮': '\\oint', '∬': '\\iint', '∭': '\\iiint', '⋃': '\\bigcup', '⋂': '\\bigcap', '⨁': '\\bigoplus', '⨂': '\\bigotimes',
+  '∼': '\\sim', '≁': '\\nsim', '≲': '\\lesssim', '≳': '\\gtrsim', '~': '\\sim', '⊤': '\\top', '⊥': '\\perp', '≤': '\\leq', '≥': '\\geq', '⩽': '\\leq', '⩾': '\\geq', '≈': '\\approx', '≠': '\\neq', '≡': '\\equiv', '≃': '\\simeq', '≅': '\\cong', '∝': '\\propto', '∈': '\\in', '∉': '\\notin', '∋': '\\ni', '⊂': '\\subset', '⊆': '\\subseteq', '⊃': '\\supset', '⊇': '\\supseteq', '∪': '\\cup', '∩': '\\cap', '∅': '\\emptyset', '∖': '\\setminus',
+  '∂': '\\partial', '∇': '\\nabla', '∞': '\\infty', '±': '\\pm', '∓': '\\mp', '×': '\\times', '÷': '\\div', '·': '\\cdot', '⋅': '\\cdot', '∙': '\\cdot', '∘': '\\circ', '○': '\\circ', '•': '\\bullet', '●': '\\bullet', '⊖': '\\ominus', '≔': ':=', '∕': '/', '‑': '-', '⇌': '\\rightleftharpoons', '◦': '\\circ', '⊙': '\\odot', '⊗': '\\otimes', '⊕': '\\oplus', '→': '\\to', '←': '\\leftarrow', '↔': '\\leftrightarrow', '↦': '\\mapsto', '⇒': '\\Rightarrow', '⇐': '\\Leftarrow', '⇔': '\\Leftrightarrow', '↑': '\\uparrow', '↓': '\\downarrow',
+  '∀': '\\forall', '∃': '\\exists', '¬': '\\neg', '∧': '\\wedge', '∨': '\\vee', '⟨': '\\langle', '⟩': '\\rangle', '〈': '\\langle', '〉': '\\rangle', '⌊': '\\lfloor', '⌋': '\\rfloor', '⌈': '\\lceil', '⌉': '\\rceil', 'ℓ': '\\ell', 'ℏ': '\\hbar', 'ℜ': '\\Re', 'ℑ': '\\Im', '†': '\\dagger', '‡': '\\ddagger', '′': "'", '″': "''", '…': '\\dots', '⋯': '\\cdots', '⋮': '\\vdots', '⋱': '\\ddots', '≪': '\\ll', '≫': '\\gg', '≺': '\\prec', '≻': '\\succ', '⪯': '\\preceq', '⪰': '\\succeq', '⋠': '\\npreceq', '∣': '|', '≜': '\\triangleq', '△': '\\triangle', '★': '\\star', '⋆': '\\star', '⊢': '\\vdash', '⊨': '\\models', '°': '^{\\circ}',
   '{': '\\{', '}': '\\}', '%': '\\%', '#': '\\#', '&': '\\&', _: '\\_', $: '\\$', '“': '``', '”': "''", '’': "'",
 };
 const DIRECT = /^[a-zA-Z0-9=<>+\-*/()[\],.;:!?|'"`]$/;
-const ACCENT: Record<string, string> = { '˜': 'tilde', '̃': 'tilde', '~': 'tilde', 'ˆ': 'hat', '̂': 'hat', '^': 'hat', '¯': 'bar', '̄': 'bar', 'ˉ': 'bar', '⃗': 'vec', '˙': 'dot', '̇': 'dot', '¨': 'ddot', '̈': 'ddot', 'ˇ': 'check', '̌': 'check', '˘': 'breve' };
+const ACCENT: Record<string, string> = { '˜': 'tilde', '̃': 'tilde', '~': 'tilde', 'ˆ': 'hat', '̂': 'hat', '^': 'hat', '¯': 'bar', '̄': 'bar', 'ˉ': 'bar', '‾': 'bar', '⃗': 'vec', '˙': 'dot', '̇': 'dot', '¨': 'ddot', '̈': 'ddot', 'ˇ': 'check', '̌': 'check', '˘': 'breve' };
 const UPRIGHT_FONT = /(?:Regular|Roman|SR|Regu)$/;
 const FUNCTIONS = /^(?:log|ln|exp|sin|cos|tan|tanh|sinh|cosh|max|min|sup|inf|lim|det|dim|ker|arg|deg|gcd|Pr|cot|sec|csc|arcsin|arccos|arctan)$/;
-const LARGE = /^\\(?:sum|prod|coprod|int|oint|bigcup|bigcap|bigoplus|bigotimes)$/;
+const LARGE = /^\\(?:sum|prod|coprod|i{1,3}nt|oint|bigcup|bigcap|bigoplus|bigotimes)$/;
 
 /** A placed piece of the formula */
 interface Atom {
@@ -83,7 +85,7 @@ function toAtoms(g: Glyph): Atom[] {
     // Glyphs of TeX's extension font hang below their reference point
     const tall = kind === 'large' ? (/[XYZ]/.test(g.str) ? 1.4 : 1) : 1.2;
     return big
-      ? { tex, x0: g.x + step * i, x1: g.x + step * (i + n), y: g.y - (g.size * tall) / 2 - g.size * 0.25, top: g.y, bottom: g.y - g.size * tall, size: g.size, kind: kind === 'glyph' ? 'big' : kind }
+      ? { tex, x0: g.x + step * i, x1: g.x + step * (i + n), y: g.y - (g.size * tall) / 2 - g.size * 0.25, top: g.y, bottom: g.y - g.size * tall, size: kind === 'large' && g.font === TALL_SIGN_FONT ? g.size / (/∫/.test(g.str) ? 2.2 : 1.4) : g.size, kind: kind === 'glyph' ? 'big' : kind }
       : { tex, x0: g.x + step * i, x1: g.x + step * (i + n), y: g.y, top: g.y + g.size * 0.72, bottom: g.y - g.size * 0.21, size: g.size, kind };
   };
   const out: Atom[] = [];
@@ -93,12 +95,18 @@ function toAtoms(g: Glyph): Atom[] {
     if (ch === ' ' || ch === '\u00a0') continue;
     const code = ch.codePointAt(0) as number;
     if (code < 32) {
-      if (!ITALIC_FONT.test(g.font)) throw new Unreadable('unmapped glyph');
+      if (!ITALIC_FONT.test(g.font) || /^R?MTMI/.test(g.font)) throw new Unreadable('unmapped glyph');
       out.push(make(bold(ITALIC_LOW[code], g.font), i, 1, 'glyph'));
       continue;
     }
     if (ch === '√') {
       out.push({ ...make('', i, 1, 'root'), top: g.y + 1, bottom: g.y - g.size });
+      continue;
+    }
+    if (/[\u0300-\u036f]/.test(ch) && ACCENT[ch] && /[\p{L}\p{M}]/u.test(chars[i - 1] ?? '') && out.length) {
+      // An accent stored behind its letter
+      const letter = out[out.length - 1];
+      out[out.length - 1] = { ...letter, tex: `\\${ACCENT[ch]}{${letter.kind === 'word' ? `\\text{${letter.tex}}` : letter.tex}}`, kind: letter.kind === 'word' ? 'glyph' : letter.kind };
       continue;
     }
     if (big && ACCENT_CHAR.test(ch)) {
@@ -115,6 +123,12 @@ function toAtoms(g: Glyph): Atom[] {
       let j = i + 1;
       while (j < chars.length && /[\p{L}\-]/u.test(chars[j]) && !(chars[j] === '-' && !/\p{L}/u.test(chars[j + 1] ?? ''))) j++;
       const word = chars.slice(i, j).join('');
+      // Author manuscripts have one font for words and variables: "ka" is k times a, and "iα" are two indices
+      if (g.font === 'STIXMath' && (/[α-ωϕϵ]/.test(word) || (word.length === 2 && !/^(?:p[HK]|or|is|if|of|at|to|in|by|as|on|Re|Im|eq|ex|ln|nm|cm|ms|kg|Hz|[mn]M|eV|mV|kJ|kT)$/.test(word)))) {
+        for (let k = i; k < j; k++) out.push(make(TEX[chars[k]] ?? chars[k], k, 1, 'glyph'));
+        i = j - 1;
+        continue;
+      }
       // A label such as the "b" of "bulk", in a font that says it is upright
       out.push(make(word.length === 1 && /[a-z]/.test(word) && UPRIGHT_FONT.test(g.font) ? `\\mathrm{${word}}` : word.length === 1 ? bold(word, g.font, true) : word, i, j - i, word.length === 1 ? 'glyph' : 'word'));
       i = j - 1;
@@ -153,10 +167,49 @@ const box = (atoms: Atom[], tex: string, y: number, size: number): Atom => ({
   kind: 'box',
 });
 
+/** Anything in braces, up to five deep */
+const GROUP = '\\{(?:[^{}]|\\{(?:[^{}]|\\{(?:[^{}]|\\{(?:[^{}]|\\{[^{}]*\\})*\\})*\\})*\\})*\\}';
+const SPLIT_POWER = new RegExp(`\\^(${GROUP})('+)\\^(${GROUP})`);
+const SPLIT_INDEX = new RegExp(`_(${GROUP})('+)_(${GROUP})`);
+
+/** A prime stands as high as a power, so it can split one: "^{aj}'^{+bk}" is "^{aj'+bk}" */
+function joinAtPrimes(tex: string): string {
+  let out = tex;
+  for (let was = ''; was !== out; ) {
+    was = out;
+    out = out.replace(SPLIT_POWER, (_, a, primes, b) => `^${a.slice(0, -1)}${primes}${b.slice(1)}`).replace(SPLIT_INDEX, (_, a, primes, b) => `_${a.slice(0, -1)}${b.slice(1)}${primes}`);
+  }
+  return out;
+}
+
+/** A word whose letters were placed one by one */
+function joinLetters(tex: string): string {
+  // Micrometers, not μ times m
+  const units = tex
+    .replace(/(\d)-\\mu (?=m(?![a-zA-Z_=]))/g, '$1\\text{-}\\mu ')
+    .replace(/(^|\d|\\text\{-\})\\mu ([mMNLsg])(?![a-zA-Z_=])((?:\^\{-?\d\})?)(\/?)((?:[shm](?![a-zA-Z_]))?)/g, (_, before, unit, power, per, next) => `${before}\\mu\\mathrm{${unit}}${power}${per}${next && `\\mathrm{${next}}`}`);
+  return units.replace(/(?:\\mathrm\{[a-z]\}){2,}(?:\\text\{[a-z]+\})?|\\mathrm\{[a-z]\}\\text\{[a-z]+\}/g, (run) => {
+    const word = run.replace(/\\(?:mathrm|text)\{([a-z]+)\}/g, '$1');
+    if (FUNCTIONS.test(word)) return `\\${word} `;
+    return word.length > 2 ? `\\text{${word}}` : run;
+  });
+}
+
 /** Reads a formula. `base` gives the text size and baseline when the formula sits in a sentence. */
 export function layoutTex(glyphs: Glyph[], bars: Bar[], base?: { size: number; y: number }): string | null {
   try {
-    const tex = read(glyphs.flatMap(toAtoms), bars, base);
+    const tex = joinLetters(joinAtPrimes(read(glyphs.flatMap(toAtoms), bars, base)));
+    // Rows in an index, or an index at a root, belong to a sum inside that was not read as one
+    if (/(?<!\\(?:min|max|sup|inf|lim|sum|prod|bigcup|bigcap|bigoplus|int)|\\mathbb\{[EP]\})_\{\\begin|\\sqrt\{(?:[^{}]|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*\}_/.test(tex)) return null;
+    // Two indices in a row are pieces of something that was not understood
+    if (new RegExp(`_${GROUP}(?:\\^${GROUP})?_|\\^${GROUP}(?:_${GROUP})?\\^`).test(tex)) return null;
+    // An index "+" as large as the letters: "v++v-" for v₊ + v₋
+    if (/[^{]\+\+|[^{^_][+-]\}\{/.test(tex)) return null;
+    // Half of one sum's limits given to the next sum
+    if (/_\{=|\\(?:sum|prod)_\{\\(?:leq|geq|in|cap|cup)(?![a-z])|_\{(?:[^{}]|\{[^{}]*\})*(?:=|\\(?:leq|geq|in|cap|cup)) ?\}/.test(tex)) return null;
+    // Two equations below each other: the upper limit of the second sum is among the limits of the first
+    const limits = tex.match(/_\{\\begin\{aligned\}(.+?)\\end\{aligned\}\}\^(\{(?:[^{}]|\{[^{}]*\})*\})/);
+    if (limits && limits[1].split('\\\\').some((row) => row.trim() === limits[2].slice(1, -1))) return null;
     if (!tex || !balanced(tex) || (!base && !pairsUp(tex))) return null;
     // A star set as a full-size sign is a superscript too
     return tex.replace(/([A-Za-z])\*_(\{[^{}]*\})(?!\^)/g, '$1_$2^{*}');
@@ -175,7 +228,9 @@ function read(input: Atom[], bars: Bar[], base?: { size: number; y: number }): s
   }
   if (!atoms.length) return '';
   // Innermost bars first, so a fraction inside a root is already one piece when the root is read
-  for (const bar of [...bars].sort((a, b) => a.x1 - a.x0 - (b.x1 - b.x0))) atoms = applyBar(atoms, bar);
+  // and a fraction as wide as the root over it
+  const width = (b: Bar) => b.x1 - b.x0 + (rootOf(atoms, b) ? 3 : 0);
+  for (const bar of [...bars].sort((a, b) => width(a) - width(b))) atoms = applyBar(atoms, bar);
   if (atoms.some((a) => a.kind === 'root')) throw new Unreadable('root without a bar');
   return readRows(atoms, base);
 }
@@ -201,14 +256,17 @@ function applyAccents(atoms: Atom[]): Atom[] {
       .filter((a) => a.kind !== 'accent' && a.kind !== 'root' && a.x0 - 1.2 < mid && a.x1 + 1.2 > mid && Math.abs(a.y - accent.y) < accent.size * 0.8)
       .sort((a, b) => Math.abs((a.x0 + a.x1) / 2 - mid) - Math.abs((b.x0 + b.x1) / 2 - mid))[0];
     if (!under) throw new Unreadable('stray accent');
-    out[out.indexOf(under)] = { ...under, tex: `\\${accent.tex}{${under.tex}}`, top: under.top + accent.size * 0.2 };
+    const isWord = under.kind === 'word';
+    out[out.indexOf(under)] = { ...under, kind: isWord ? 'glyph' : under.kind, tex: `\\${accent.tex}{${isWord ? `\\text{${under.tex}}` : under.tex}}`, top: under.top + accent.size * 0.2 };
     out.splice(out.indexOf(accent), 1);
   }
   return out;
 }
 
+const rootOf = (atoms: Atom[], bar: Bar) => atoms.find((a) => a.kind === 'root' && Math.abs(a.x1 - bar.x0) < 2 && Math.abs(a.top - bar.y) < a.size * 0.35);
+
 function applyBar(atoms: Atom[], bar: Bar): Atom[] {
-  const root = atoms.find((a) => a.kind === 'root' && Math.abs(a.x1 - bar.x0) < 2 && Math.abs(a.top - bar.y) < a.size * 0.35);
+  const root = rootOf(atoms, bar);
   const within = (a: Atom) => a.kind !== 'root' && (a.x0 + a.x1) / 2 > bar.x0 - 0.5 && (a.x0 + a.x1) / 2 < bar.x1 + 0.5;
   if (root) {
     const inside = nearest(atoms.filter((a) => within(a) && a.top < bar.y + 2 && a.bottom > bar.y - a.size * 3.4), bar.y, false);
@@ -219,7 +277,12 @@ function applyBar(atoms: Atom[], bar: Bar): Atom[] {
   }
   const above = nearest(atoms.filter((a) => within(a) && (a.top + a.bottom) / 2 > bar.y), bar.y, true);
   const below = nearest(atoms.filter((a) => within(a) && (a.top + a.bottom) / 2 < bar.y), bar.y, false);
-  if (!above.length || !below.length) return atoms; // some other line, such as an underline
+  if (!above.length || !below.length) {
+    // A fraction whose numbers went to another line leaves a gap in this one
+    const row = atoms.filter((a) => bar.y > a.y + a.size * 0.1 && bar.y < a.y + a.size * 0.45);
+    if (!above.length && !below.length && row.some((a) => a.x1 < bar.x0 + 1) && row.some((a) => a.x0 > bar.x1 - 1) && !row.some((a) => a.x0 < bar.x1 - 1 && a.x1 > bar.x0 + 1)) throw new Unreadable('fraction without its numbers');
+    return atoms; // some other line, such as an underline
+  }
   const used = [...above, ...below];
   // A fraction inside a script or a sentence is set smaller than the text it stands in
   const inner = Math.max(mainSize(above), mainSize(below));
@@ -241,13 +304,14 @@ function nearest(atoms: Atom[], y: number, up: boolean): Atom[] {
   return got;
 }
 
-const mainSize = (atoms: Atom[]) => Math.max(...atoms.map((a) => a.size));
+/** A bracket can be as tall as what it holds, so it says nothing about the size of the letters */
+const mainSize = (atoms: Atom[]) => Math.max(...(atoms.some((a) => a.kind !== 'big') ? atoms.filter((a) => a.kind !== 'big') : atoms).map((a) => a.size));
 
 function mainBaseline(atoms: Atom[], size: number): number {
   const main = atoms.filter((a) => a.size > size * 0.9 && a.kind !== 'big' && a.kind !== 'large');
   const from = main.length ? main : atoms;
   const count = new Map<number, number>();
-  from.forEach((a) => count.set(Math.round(a.y * 2) / 2, (count.get(Math.round(a.y * 2) / 2) || 0) + (a.kind === 'box' ? 0.4 : 1)));
+  from.forEach((a) => count.set(Math.round(a.y * 2) / 2, (count.get(Math.round(a.y * 2) / 2) || 0) + (a.kind === 'box' ? 0.4 : /^(?:[=+]|-|\\(?:pm|approx|sim|leq|geq|equiv|to))$/.test(a.tex) ? 4 : 1)));
   return [...count].sort((a, b) => b[1] - a[1])[0][0];
 }
 
@@ -313,7 +377,7 @@ function readRow(input: Atom[], y: number, size: number, inText = false): string
   // Limits over and under large operators, and under "max" or "lim"
   for (const op of atoms.filter((a) => a.kind === 'large' || (a.kind === 'word' && a.size > size * 0.9 && /^(?:max|min|sup|inf|lim|argmax|argmin)$/.test(a.tex)))) {
     const mid = (op.x0 + op.x1) / 2;
-    const small = atoms.filter((a) => a !== op && a.size < size * 0.9);
+    const small = atoms.filter((a) => a !== op && (a.size < size * 0.9 || ((a.kind === 'glyph' || a.kind === 'word') && Math.abs(a.y - y) > size * 0.6)));
     const chain = (from: Atom[]): Atom[] => {
       const centre = from.length ? (Math.min(...from.map((a) => a.x0)) + Math.max(...from.map((a) => a.x1))) / 2 : 0;
       return from.length && Math.abs(centre - mid) < size * 0.6 ? from : [];
@@ -347,9 +411,13 @@ function readRow(input: Atom[], y: number, size: number, inText = false): string
   let tex = '';
   let end: number | null = null;
   let last: Atom | null = null;
+  // The star of "y*" as a full-size sign, a little higher than the letters
+  const isStar = (b: Atom) => b.tex === '*' && b.y - y > size * 0.12 && b.y - y < size * 0.6;
+  // Author manuscripts of the NIH set indices as large as the letters, so only their height tells
+  const isLargeScript = (b: Atom) => (b.kind === 'glyph' || b.kind === 'word') && ((b.y - y > size * 0.28 && b.y - y < size * (b.size < size * 0.95 ? 0.6 : 0.5)) || (y - b.y > size * (b.size < size * 0.95 ? 0.16 : 0.2) && y - b.y < size * 0.4));
   for (let i = 0; i < atoms.length; ) {
     const a = atoms[i];
-    const isScript = (b: Atom) => b.size < size * 0.88 && !(b.kind === 'box' && /^\\frac/.test(b.tex) && Math.abs(b.y - y) < size * 0.12) && !(/^[-+=]$/.test(b.tex) && b.size > size * 0.75 && Math.abs(b.y - y) < size * 0.2) && b.kind !== 'large' && b.kind !== 'big';
+    const isScript = (b: Atom) => (b.size < size * 0.88 || isLargeScript(b) || isStar(b)) && !(b.kind === 'box' && /^\\frac/.test(b.tex) && Math.abs(b.y - y) < size * 0.12) && !(/^[-+=]$/.test(b.tex) && b.size > size * 0.75 && Math.abs(b.y - y) < size * 0.2) && b.kind !== 'large' && b.kind !== 'big';
     if (isScript(a)) {
       // Everything small up to the next full-size piece, split into raised and lowered
       let j = i;
@@ -361,7 +429,7 @@ function readRow(input: Atom[], y: number, size: number, inText = false): string
       const down: Atom[] = [];
       for (const r of run) {
         // A script of a script goes with the closest piece on its left
-        const ref = r.size > top * 0.9 ? r : settled.filter((s) => s.x0 <= r.x0 + 0.5 && Math.abs(s.y - r.y) < top * 0.75).sort((p, q) => q.x1 - p.x1)[0] ?? r;
+        const ref = r.size > top * 0.9 ? r : settled.filter((s) => s.x0 <= r.x0 + 0.5 && Math.abs(s.y - r.y) < top * 0.75).sort((p, q) => Number(Math.abs(p.y - r.y) > top * 0.5) - Number(Math.abs(q.y - r.y) > top * 0.5) || q.x1 - p.x1)[0] ?? r;
         (ref.y - y > size * 0.12 ? up : down).push(r);
       }
       if (down.some((d) => d.size > top * 0.9 && y - d.y < -size * 0.02) || up.some((u) => u.y - y > size * 1.1)) throw new Unreadable('script position');
@@ -390,7 +458,7 @@ function readRow(input: Atom[], y: number, size: number, inText = false): string
         let phrase = piece;
         let j = i + 1;
         while (atoms[j]?.kind === 'word' && atoms[j].x0 - atoms[j - 1].x1 < size * 0.6 && !FUNCTIONS.test(atoms[j].tex)) phrase += (atoms[j].x0 - atoms[j - 1].x1 > size * 0.12 ? ' ' : '') + atoms[j++].tex;
-        piece = `\\text{${phrase}${atoms[j] && atoms[j].x0 - atoms[j - 1].x1 > size * 0.18 && atoms[j].size > size * 0.9 ? ' ' : ''}}`;
+        piece = `\\text{${phrase}${atoms[j] && atoms[j].x0 - atoms[j - 1].x1 > size * 0.18 && atoms[j].size > size * 0.85 ? ' ' : ''}}`;
         if (last && gap > size * 0.18 && last.kind !== 'word' && /[\w})]$/.test(tex)) piece = piece.replace('{', '{ ');
         i = j - 1;
       }

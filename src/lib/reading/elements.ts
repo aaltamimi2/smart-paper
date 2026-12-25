@@ -34,7 +34,7 @@ const digits = (s: string) => [...s].map((c) => (RAISED.includes(c) ? String(RAI
 
 const ISOTOPE = new RegExp(`(?<![\\p{L}\\p{N}^)\\]])(?:\\$\\^\\{?(\\d{1,3})\\}?\\$|([${RAISED}]{1,3})|(?<![.,;:”])\\^(\\d{1,3}))\\s?(${SYMBOL})(?![\\p{Ll}\\d])`, 'gu');
 /** "matched^13 C and^15 N": many PDFs lose the space before a raised number. After a word, only the usual isotopes are no citation marks. */
-const STUCK_ISOTOPE = /(?<=\p{L}|,)\^(?:(13|15|31|19) ?([CNPF])|(1) ?(H)(?=[,/–-]| (?:NMR|and|chemical|RF|spin)\b))(?![\p{Ll}\d])/gu;
+const STUCK_ISOTOPE = /(?<=\p{L}|,)\^(?:(13|15|31|19) ?([CNPF])|([12]) ?(H)(?=[,/–-]| (?:NMR|and|chemical|RF|spin)\b))(?![\p{Ll}\d])/gu;
 /** "13C NMR" in a journal whose PDF lost the raised numbers */
 const FLAT_ISOTOPE = /(?<![\p{L}\p{N}.])(1|13|15|19|31)(H|C|N|F|P)(?=(?:[ -]| ?\{1H\} ?)NMR\b|[-/](?:1[35][CN][- ])?labell?ed\b)/gu;
 /** Only metals and the two common salts: "C+" and "N-" mean other things. */
