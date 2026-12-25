@@ -49,7 +49,7 @@ import { go, goBack, openSource, useRoute } from './lib/route';
 import { NoFileError, type PaperFile } from './lib/oldTables';
 import { useOldTables } from './lib/useOldTables';
 import { isWordFile } from './lib/wordFile';
-import { fetchLaterParts, importTools, ProjectPage, ReadingScreen, ReadingWorkspace } from './parts';
+import { fetchLaterParts, importTools, ProjectPage, ReadingScreen, ResearchPage, ReadingWorkspace } from './parts';
 import { forgetKeptNotes } from './lib/annotate/keptNotes';
 import { useAnnotations } from './lib/annotate/useAnnotations';
 import { forgetPaperTexts } from './lib/paperTexts';
@@ -123,6 +123,8 @@ import { LABS } from './lib/readers/roster';
 import { useLabs } from './lib/readers/useLabs';
 import { useReaders } from './lib/readers/useReaders';
 import { readKept, writeKept } from './lib/kept';
+import { useFoundPapers } from './lib/research/useFoundPapers';
+import { useResearch } from './lib/research/useResearch';
 import { useNotebook } from './lib/useNotebook';
 
 const KEPT_HERE = 'Your library isn’t answering. The change is kept on this device and saved as soon as it does.';
@@ -1180,6 +1182,37 @@ export function App() {
     if (project && !project.paperIds.includes(paperId)) projects.setPaper(project, paperId, true);
   };
 
+  const research = useResearch({
+    ownerId: isPreview ? null : (user?.uid ?? null),
+    isNeeded: ['read', 'project', 'research'].includes(route.screen),
+    provider: settings.llmProvider,
+    keys: askKeys,
+  });
+  const found = useFoundPapers({
+    papers: () => papersRef.current,
+    importOpen: importPaper,
+    compile: async (file, onProgress) => {
+      const signedUser = await ensureSignedInUser();
+      if (!signedUser) throw new Error('Sign in to add papers.');
+      return compilePaper(signedUser, { pdfBytes: await file.arrayBuffer(), sourceType: 'pdf', sourceRef: file.name }, onProgress);
+    },
+    save: async (paper, assets, file) => {
+      await saveCompiledPaper(paper, assets).catch((err) => {
+        throw new Error(describeSaveFailure(err));
+      });
+      if (paper.sourceType !== 'arxiv') void saveOriginal(paper.id, file);
+    },
+    putInProject: (paperId, projectId) => putInProject.current(paperId, projectId),
+    link: research.link,
+  });
+  const openResearch = route.screen === 'research' ? research.runs.find((r) => r.id === route.researchId) : undefined;
+  /** Where found papers go, once the reader chose. Before that it is the project that the search came from. */
+  const [foundInto, setFoundInto] = useState<{ researchId: string; projectId: string | null } | null>(null);
+  const intoOfSearch =
+    foundInto && foundInto.researchId === openResearch?.id
+      ? foundInto.projectId
+      : (projects.projects.find((p) => p.id === openResearch?.projectId || (openResearch?.paperId && p.paperIds.includes(openResearch.paperId)))?.id ?? null);
+
   // Kept here, above the reading screen, because the play bar, the page and calls all use it
   const notebook = useNotebook(
     activePaper?.id ?? '',
@@ -1558,7 +1591,7 @@ export function App() {
   const canTrack = Boolean(user) || !libraryReady;
   // Without the library there is nothing to show, but it must not look as if the papers are gone.
   const noLibrary = libraryFailed && !libraryReady && Boolean(user) && !(isReading && routePaper);
-  const isShelf = ['shelf', 'tag', 'projects', 'project'].includes(route.screen);
+  const isShelf = ['shelf', 'tag', 'projects', 'project', 'research'].includes(route.screen);
 
   const exitPreview = useCallback(() => {
     clearPreviewToken();
@@ -1597,6 +1630,7 @@ export function App() {
             isBusy={() =>
               isAdding ||
               adding.some((p) => !p.failed) ||
+              found.arrivals.some((a) => !a.failed && !a.label.endsWith('.')) ||
               readAgain.isWorking ||
               Boolean(annotations.recording) ||
               call.active ||
@@ -1618,6 +1652,8 @@ export function App() {
                 annotations={annotations}
                 notebook={notebook}
                 labs={labs}
+                research={research}
+                canAsk={canAsk}
                 onOpenSettings={openSettings}
                 onOpenReaders={() => setSettingsTab('readers')}
                 extras={[callControls, voiceNote]}
@@ -1714,6 +1750,19 @@ export function App() {
               ready={libraryReady}
               ask={{ provider: settings.llmProvider, keys: askKeys, isReady: canAsk, onOpenSettings: openSettings }}
               onAddNew={() => setAddOpen(true)}
+              research={research}
+            />
+          )}
+          {!noLibrary && route.screen === 'research' && canTrack && (
+            <ResearchPage
+              key={route.researchId}
+              researchId={route.researchId}
+              research={research}
+              found={found}
+              papers={papers}
+              ready={libraryReady}
+              into={intoOfSearch}
+              onChangeInto={(projectId) => setFoundInto({ researchId: route.researchId, projectId })}
             />
           )}
           {!noLibrary && route.screen === 'challenge' && canTrack && (
@@ -1744,6 +1793,7 @@ export function App() {
             <DropAnywhere
               disabled={isAdding}
               onUploadFile={(file) => uploadFile(file, openProject?.id)}
+              onUploadFiles={openResearch?.result?.papers.length ? (files) => found.addFiles(openResearch, files, null, intoOfSearch) : undefined}
               onRefuse={setErrorMessage}
             />
           )}

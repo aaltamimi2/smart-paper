@@ -9,6 +9,7 @@ import { placeQuote } from '../../lib/readers/placeQuote';
 import { go, openSource } from '../../lib/route';
 import type { Annotations } from '../../lib/annotate/useAnnotations';
 import type { Labs } from '../../lib/readers/useLabs';
+import type { DeepResearch } from '../../lib/research/useResearch';
 import type { ChatDoor } from '../../lib/useChatDoor';
 import type { NoteDraft, PaperNotebook } from '../../lib/useNotebook';
 import { NoteStrip } from '../annotate/NoteStrip';
@@ -22,6 +23,7 @@ import { labsNews, LabsMenu, LabsRow } from '../labs/LabsMenu';
 import { FilmCard } from '../film/FilmCard';
 import { FilmView } from '../film/FilmView';
 import { ContentsIcon } from '../playbar/icons';
+import { ResearchMenu, researchNews, ResearchRow, ResearchStrip } from '../research/ResearchMenu';
 import { FinishButton } from '../site/FinishButton';
 import { ErrorContext } from '../site/PageHead';
 import { useQueue } from '../site/queue';
@@ -45,6 +47,9 @@ export interface PaperScreenProps {
   annotations: Annotations;
   /** The AI labs that read along */
   labs: Labs;
+  /** The reader's questions to the literature, and whether there is a key for them */
+  research: DeepResearch;
+  canAsk: boolean;
   onOpenSettings: () => void;
   onOpenReaders: () => void;
   /** What stays at hand in a phone's full screen, such as a call */
@@ -62,7 +67,7 @@ export interface PaperScreenProps {
 }
 
 /** An open paper: the full text by default, or its film, or its text as a video, with contents and notes beside it. */
-export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, onJump, notebook, annotations: allAnnotations, labs, onOpenSettings, onOpenReaders, extras, showAt, chat, playbackRate, onChangePlaybackRate, screen, saidIn, onBack }: PaperScreenProps) {
+export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, onJump, notebook, annotations: allAnnotations, labs, research, canAsk, onOpenSettings, onOpenReaders, extras, showAt, chat, playbackRate, onChangePlaybackRate, screen, saidIn, onBack }: PaperScreenProps) {
   const { shown: drawn, changeView: setView, isOn: isFilm, open: lookUp, visit: lookUpAt } = screen;
   const view = drawn === 'read' ? 'read' : 'video';
   const queue = useQueue();
@@ -74,6 +79,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
   const [look, changeLook] = looks[view];
   const [subtitles, setSubtitles] = useState(true);
   const [labsOpen, setLabsOpen] = useState(false);
+  const [researchOpen, setResearchOpen] = useState(false);
   const downloads = useDownloads({ paper, pictures, audioMap, player, theme: looks.video[0].theme });
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [isFullscreen, toggleFullscreen] = useFullscreen(rootRef);
@@ -208,6 +214,8 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
       }}
       onClose={dismissNews}
     />
+  ) : research.finished ? (
+    <ResearchStrip research={research} />
   ) : null;
 
   return (
@@ -309,11 +317,12 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
           !isTheater && (
             <>
               <FinishButton paper={paper} look="row" />
+              {!isVideo && <ResearchRow research={research} paperId={paper.id} onOpen={() => setResearchOpen(true)} />}
               {!isVideo && <LabsRow labs={labs} onOpen={() => setLabsOpen(true)} />}
             </>
           )
         }
-        news={isVideo ? undefined : labsNews(labs)}
+        news={isVideo ? undefined : (labsNews(labs) ?? researchNews(research, paper.id))}
         buttons={(isTight) => (
           <>
             {isFilm && (
@@ -322,6 +331,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
               </button>
             )}
             {!isTheater && !isTight && <FinishButton paper={paper} look="bar" />}
+            {!isVideo && <ResearchMenu {...{ research, paper, canAsk, onOpenSettings }} isOpen={researchOpen} onOpen={setResearchOpen} hasButton={!isTight} />}
             {!isVideo && <LabsMenu labs={labs} isOpen={labsOpen} onOpen={setLabsOpen} hasButton={!isTight} notes={notebook.notes} onOpenSettings={onOpenSettings} onOpenReaders={onOpenReaders} />}
             {(document.fullscreenEnabled || isTheater) && (
               <button type="button" className="rd-round vd-fullscreen" aria-label={isTheater ? 'Leave the video' : isFull ? 'Leave full screen' : 'Full screen'} title="Full screen (F)" onClick={toggleFull}>

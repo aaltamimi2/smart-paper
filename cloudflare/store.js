@@ -23,6 +23,8 @@ const MAX_NOTE_ORIGIN = 60_000;
 const MAX_CALL_BYTES = 1_500_000;
 /** A value in D1 can have 2 MB. A film has about 50 KB. */
 const MAX_FILM_BYTES = 1_500_000;
+/** Searches in the list */
+const MOST_RESEARCH = 100;
 const MAX_MOVES_BYTES = 5 * 1024 * 1024;
 /** A spot saved at the same moment makes a new text start over with it */
 const MOST_ATTEMPTS = 5;
@@ -184,6 +186,18 @@ function readNote(row) {
     updatedAt: row.updated_at,
   };
 }
+
+const readResearch = (row) => ({
+  id: row.id,
+  question: row.question,
+  paperId: row.paper_id ?? undefined,
+  projectId: row.project_id ?? undefined,
+  createdAt: Number(row.created_at),
+  result: safeJsonParse(row.result_json, null),
+  isDone: Boolean(row.result_json),
+  added: safeJsonParse(row.added_json, {}),
+  work: safeJsonParse(row.work_json, null),
+});
 
 const readFilm = (row) => ({
   film: safeJsonParse(row?.film_json, null),
@@ -1572,6 +1586,76 @@ export function createCloudflareStore(env) {
         .prepare(`UPDATE paper_films SET ${change}busy_until = 0, updated_at = ? WHERE paper_id = ? AND owner_id = ? AND busy_until = ?`)
         .bind(...(film ? [JSON.stringify(film)] : []), Date.now(), paperId, ownerId, turn)
         .run();
+    },
+
+    /* ------------------------------------------------------------ Research */
+
+    /** The questions to the literature, newest first, without what was found */
+    async listResearch(ownerId) {
+      const { results } = await db
+        .prepare(
+          `SELECT id, question, paper_id, project_id, created_at, result_json IS NOT NULL AS is_done
+           FROM research WHERE owner_id = ? ORDER BY created_at DESC LIMIT ${MOST_RESEARCH}`
+        )
+        .bind(ownerId)
+        .all();
+      return (results || []).map((row) => ({ ...readResearch(row), isDone: Boolean(row.is_done) })).map(({ work: _work, ...run }) => run);
+    },
+
+    async getResearch(ownerId, researchId) {
+      const row = await db.prepare('SELECT * FROM research WHERE id = ? AND owner_id = ?').bind(sanitizeId(researchId, 'search ID'), ownerId).first();
+      if (!row) throw new StoreError(404, 'This search was not found.');
+      return readResearch(row);
+    },
+
+    /** Keeps a new question. One that was sent twice stays as it is. */
+    async startResearch(ownerId, { id, question, paperId, projectId, work }) {
+      const researchId = sanitizeId(id, 'search ID');
+      await db
+        .prepare(
+          `INSERT INTO research (id, owner_id, question, paper_id, project_id, work_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO NOTHING`
+        )
+        .bind(researchId, ownerId, question, paperId ?? null, projectId ? sanitizeId(projectId, 'project ID') : null, JSON.stringify(work), Date.now())
+        .run();
+      return this.getResearch(ownerId, researchId);
+    },
+
+    /** Gives a request the next step to do. Null while another one, as from a second device, is at it. */
+    async beginResearchTurn(ownerId, id, longest) {
+      const now = Date.now();
+      const row = await db
+        .prepare('UPDATE research SET busy_until = ? WHERE id = ? AND owner_id = ? AND busy_until < ? RETURNING *')
+        .bind(now + longest, id, ownerId, now)
+        .first();
+      return row ? { ...readResearch(row), turn: Number(row.busy_until) } : null;
+    },
+
+    /** Keeps what a step came to, unless the turn went to someone else in the meantime. */
+    async saveResearch(ownerId, id, turn, work, result = null) {
+      await db
+        .prepare('UPDATE research SET work_json = ?, result_json = ? WHERE id = ? AND owner_id = ? AND busy_until = ?')
+        .bind(work && JSON.stringify(work), result && JSON.stringify(result), id, ownerId, turn)
+        .run();
+    },
+
+    async endResearchTurn(ownerId, id, turn) {
+      await db.prepare('UPDATE research SET busy_until = 0 WHERE id = ? AND owner_id = ? AND busy_until = ?').bind(id, ownerId, turn).run();
+    },
+
+    /** Remembers which paper of the library a found one became */
+    async linkFound(ownerId, researchId, key, paperId) {
+      const id = sanitizeId(researchId, 'search ID');
+      if (!/^S\d{1,3}$/.test(key)) throw new StoreError(400, 'Invalid paper.');
+      const paper = sanitizeId(paperId, 'paper ID');
+      await requirePaperOwner(ownerId, paper);
+      await db.prepare(`UPDATE research SET added_json = json_set(added_json, '$.${key}', ?) WHERE id = ? AND owner_id = ?`).bind(paper, id, ownerId).run();
+      return { saved: true };
+    },
+
+    async deleteResearch(ownerId, researchId) {
+      await db.prepare('DELETE FROM research WHERE id = ? AND owner_id = ?').bind(sanitizeId(researchId, 'search ID'), ownerId).run();
+      return { deleted: true };
     },
 
     /** Saves a call as it stands. The app sends it again whenever something was said or found. */

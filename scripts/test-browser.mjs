@@ -11,7 +11,7 @@ import { spec } from 'node:test/reporters';
  */
 const SECONDS = {
   film: 45, pausing: 43, spot: 41, calls: 40, queue: 31, stuck: 31, elsewhere: 31, moving: 30, notes: 29, playbar: 21,
-  voices: 20, pages: 20, margin: 18, labs: 17, speed: 16, readAgain: 11, adding: 10, silent: 10, projects: 10, sorting: 10,
+  voices: 20, pages: 20, margin: 18, labs: 17, speed: 16, readAgain: 11, adding: 10, silent: 10, projects: 10, research: 10, sorting: 10,
   phoneVideo: 9, chat: 7, agentNotes: 7, opening: 6, contents: 4, nosignal: 4, finished: 2,
 };
 const AVERAGE = 20;

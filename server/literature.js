@@ -23,7 +23,7 @@ export function queryWords(query) {
 
 const yearOf = (date) => Number(String(date ?? '').slice(0, 4)) || undefined;
 
-function readEurope(data) {
+export function readEurope(data) {
   return (data?.resultList?.result ?? []).flatMap((r) => {
     const record = europeRecord(r);
     const pmcid = /^PMC\d+$/.test(r.pmcid ?? '') ? r.pmcid : undefined;
@@ -33,8 +33,10 @@ function readEurope(data) {
       ref: doi ?? pmcid,
       ...record,
       year: yearOf(r.firstPublicationDate ?? r.pubYear),
-      venue: plainText(r.journalInfo?.journal?.title ?? r.bookOrReportDetails?.publisher ?? 'Europe PMC'),
+      venue: plainText(r.journalInfo?.journal?.title ?? r.journalTitle ?? r.bookOrReportDetails?.publisher ?? 'Europe PMC'),
       doi,
+      // Its place in the archive, for its citations
+      ...(r.source && r.id ? { epmc: `${r.source}/${r.id}` } : {}),
       url: doi ? `https://doi.org/${doi}` : `https://europepmc.org/article/PMC/${pmcid}`,
       // Its whole text can be read
       ...(pmcid && r.isOpenAccess === 'Y' ? { fullText: pmcid } : {}),
@@ -42,7 +44,7 @@ function readEurope(data) {
   });
 }
 
-function readCrossref(data) {
+export function readCrossref(data) {
   return (data?.message?.items ?? []).flatMap((item) => {
     const title = plainText([item.title].flat()[0]);
     if (!title || !item.DOI) return [];

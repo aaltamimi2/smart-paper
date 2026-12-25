@@ -14,6 +14,7 @@ import { askAboutPaper, askAcrossProject } from './ask.js';
 import { parseCsvSet, verifyAccessRequest } from './auth.js';
 import { handleCall } from './call.js';
 import { getFilm, takeFilmStep } from './film.js';
+import { getResearch, startResearch, takeResearchStep } from './research.js';
 import { readWithFish } from './fishVoice.js';
 import { applyPronunciationGlossary } from './glossary.js';
 import { json, readJsonBody } from './http.js';
@@ -761,6 +762,27 @@ export function createWorkerHandler(options = {}) {
         // /api/exchanges/:exchangeId: one question with its answer
         if (segs.length === 3 && segs[1] === 'exchanges' && request.method === 'DELETE') {
           return json(await store.deleteExchange(user.uid, segs[2]));
+        }
+
+        // /api/research...
+        if (segs[1] === 'research') {
+          const ownerId = user.uid;
+          if (segs.length === 2 && request.method === 'GET') return json({ research: await store.listResearch(ownerId) });
+          if (segs.length === 2 && request.method === 'POST') {
+            return json({ research: await startResearch({ store, ownerId, body: await readJsonBody(request) }) }, 201);
+          }
+          if (segs.length === 3 && request.method === 'GET') return json({ research: await getResearch({ store, ownerId, id: segs[2] }) });
+          if (segs.length === 3 && request.method === 'POST') {
+            const step = takeResearchStep({ store, ownerId, id: segs[2], headers: request.headers, env, body: await readJsonBody(request) });
+            // Lets it finish when the page closes in the meantime, as far as Cloudflare allows
+            ctx?.waitUntil?.(step.catch(() => {}));
+            return json({ research: await step });
+          }
+          if (segs.length === 3 && request.method === 'DELETE') return json(await store.deleteResearch(ownerId, segs[2]));
+          if (segs.length === 5 && segs[3] === 'papers' && request.method === 'PATCH') {
+            const body = await readJsonBody(request);
+            return json(await store.linkFound(ownerId, segs[2], segs[4], body?.paperId));
+          }
         }
 
         // /api/projects...

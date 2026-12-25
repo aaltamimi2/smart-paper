@@ -9,6 +9,8 @@ export type Route =
   | { screen: 'tag'; tag: string }
   | { screen: 'projects' }
   | { screen: 'project'; projectId: string }
+  /** What a search of the literature found */
+  | { screen: 'research'; researchId: string }
   | { screen: 'challenge' }
   | { screen: 'paper'; paperId: string }
   /** `at` is a passage to show first: a segment's number, or the key of a block */
@@ -21,6 +23,7 @@ const CHANGE = 'smart-paper-route';
 export function parseRoute(hash: string): Route {
   const [first, id, last, at] = hash.replace(/^#\/?/, '').split('/');
   if (first === 'challenge') return { screen: 'challenge' };
+  if (first === 'research' && id) return { screen: 'research', researchId: id };
   if (first === 'library') {
     if (SHELF_IDS.includes(id)) return { screen: 'shelf', shelf: id as Shelf };
     if (id === 'projects') return { screen: 'projects' };
@@ -53,6 +56,7 @@ function routeHash(route: Route): string {
   if (route.screen === 'projects') return '#/library/projects';
   if (route.screen === 'project') return `#/library/project/${route.projectId}`;
   if (route.screen === 'challenge') return '#/challenge';
+  if (route.screen === 'research') return `#/research/${route.researchId}`;
   if (route.screen === 'paper') return `#/paper/${encodeURIComponent(route.paperId)}`;
   if (route.screen === 'read') {
     const at = route.at ? `/${encodeURIComponent(route.at)}` : '';
