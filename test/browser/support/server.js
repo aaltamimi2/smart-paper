@@ -7,7 +7,6 @@ import http from 'node:http';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createWorkerHandler } from '../../../cloudflare/worker.js';
-import { pauses } from '../../../server/archives.js';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
 const DIST = path.join(ROOT, 'dist');
@@ -228,8 +227,6 @@ function kv() {
 
 /** For as long as the process lives, since the server may still have searches waiting when the tests are done */
 function standInForServices() {
-  // Cloudflare's worker makes no pauses between its requests to arXiv. Here all tests of a file would wait in one line.
-  pauses.wait = async () => {};
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (input, options) => {
     const url = String(input?.url ?? input);

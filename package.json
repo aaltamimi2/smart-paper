@@ -14,9 +14,6 @@
     "test": "node --test \"test/*.test.js\" \"tests/**/*.test.ts\" \"src/**/*.test.ts\"",
     "test:browser": "node scripts/test-browser.mjs"
   },
-  "dependencies": {
-    "express": "^4.21.2"
-  },
   "devDependencies": {
     "@fontsource-variable/instrument-sans": "^5.3.1",
     "@fontsource-variable/jetbrains-mono": "^5.3.1",

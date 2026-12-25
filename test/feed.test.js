@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import { after, afterEach, before, mock, test } from 'node:test';
-import express from 'express';
-import { gatherSoon, getTwice, pauses, plainTex, searchArxiv } from '../server/archives.js';
+import { createWorkerHandler } from '../cloudflare/worker.js';
+import { gatherSoon, getTwice, pauses, plainTex } from '../server/archives.js';
 import { readPmcFiles } from '../server/openPaper.js';
-import { firstFigure, onTopic, readArticles, readChemrxiv, readTopic, registerFeedRoutes, topicTerms, venueName } from '../server/feed.js';
+import { firstFigure, onTopic, readArticles, readChemrxiv, readTopic, topicTerms, venueName } from '../server/feed.js';
 
 const ABSTRACT = 'We run Martini simulations of lipid membranes. '.repeat(6);
 const article = (doi, title, extra = {}) => ({
@@ -49,29 +48,25 @@ function archives(url) {
   return new Response(BUCKET.filter((key) => key.startsWith(searchParams.get('prefix') ?? '')).map((key) => `<Key>${key}</Key>`).join(''));
 }
 
-let server;
-let base;
-before(async () => {
+before(() => {
   mock.method(pauses, 'wait', async () => {});
-  globalThis.fetch = async (url, options) => (String(url).startsWith(base) ? realFetch(url, options) : archives(String(url)));
-  const app = express();
-  app.use(express.json());
-  registerFeedRoutes(app);
-  server = http.createServer(app);
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  base = `http://127.0.0.1:${server.address().port}`;
+  globalThis.fetch = async (url) => archives(String(url));
 });
 after(() => {
   mock.restoreAll();
   globalThis.fetch = realFetch;
-  server.close();
 });
 afterEach(() => {
   down = new Set();
   asked = [];
 });
-const post = (path, body = {}) =>
-  fetch(`${base}/api/feed/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+const kept = new Map();
+const BLOBS = {
+  getWithMetadata: async (key) => kept.get(key) ?? { value: null, metadata: null },
+  put: async (key, value, { metadata }) => void kept.set(key, { value, metadata }),
+};
+const handle = createWorkerHandler({ store: {}, verifyAuth: async () => ({ ok: true, user: { uid: 'me' } }) });
+const post = (path, body = {}) => handle(new Request(`http://localhost/api/feed/${path}`, { method: 'POST', body: JSON.stringify(body) }), { BLOBS });
 
 test('news, comments and corrections are left out', () => {
   assert.deepEqual(readArticles(EUROPE).map((a) => a.title), ['Closed Sr2Ru', 'Open to all']);
@@ -119,18 +114,6 @@ test('words apart count only when few articles hold them side by side', () => {
   assert.deepEqual(onTopic([apart, make('Martini in a bar', 1)], ['martini', 'simulations']), [apart]);
   const many = Array.from({ length: 25 }, (_, i) => make('Martini simulations', i));
   assert.equal(onTopic([apart, ...many], ['martini', 'simulations']).length, 25);
-});
-
-test('arXiv gets three seconds between two requests', async (t) => {
-  const steps = asked;
-  t.mock.method(pauses, 'wait', async (ms) => {
-    steps.push(`pause of ${ms} ms`);
-    await new Promise(setImmediate);
-    steps.push('pause over');
-  });
-  const search = () => searchArxiv('all:water', { days: 1, max: 1, sortBy: 'relevance' }, Date.now());
-  await Promise.all([search(), search()]);
-  assert.deepEqual(steps.slice(0, 4).map((s) => s.split('?')[0]), ['export.arxiv.org', 'pause of 3000 ms', 'pause over', 'export.arxiv.org']);
 });
 
 test('a busy archive is asked a second time, after a pause', async (t) => {

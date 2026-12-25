@@ -1,4 +1,5 @@
 // Finds out when a paper was published, by its DOI or its number at PubMed Central.
+import { json } from '../cloudflare/http.js';
 import { plainText } from './archives.js';
 
 const REF = /^(?:PMC\d+|10\.\d{4,9}\/[^\s"<>]{1,200})$/i;
@@ -31,16 +32,16 @@ async function lookUp(ref) {
   return { title: plainText(found?.title), publishedOn: found?.firstPublicationDate ?? '' };
 }
 
-/** GET /api/published?ref=10.1016/j.bpj.2022.04.006 returns { title, publishedOn }, both empty when nothing is known */
-export function registerPublishedRoute(app, ...guards) {
-  app.get('/api/published', ...guards, async (req, res) => {
-    const ref = typeof req.query.ref === 'string' ? req.query.ref.trim() : '';
-    if (!REF.test(ref)) return res.status(400).json({ error: 'Send a DOI or a PubMed Central number.' });
+export const publishedRoutes = {
+  /** ?ref=10.1016/j.bpj.2022.04.006 answers { title, publishedOn }, both empty when nothing is known */
+  'GET /api/published': async ({ params }) => {
+    const ref = (params.get('ref') ?? '').trim();
+    if (!REF.test(ref)) return json({ error: 'Send a DOI or a PubMed Central number.' }, 400);
     try {
-      return res.json(await lookUp(ref));
+      return json(await lookUp(ref));
     } catch (err) {
       console.warn('A publication date could not be looked up:', err?.message);
-      return res.status(502).json({ error: 'Could not find out when this paper was published.' });
+      return json({ error: 'Could not find out when this paper was published.' }, 502);
     }
-  });
-}
+  },
+};

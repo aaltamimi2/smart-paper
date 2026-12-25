@@ -3,8 +3,6 @@ import { readPmcFiles } from './openPaper.js';
 
 export const DAY_MS = 86_400_000;
 const TIMEOUT_MS = 20_000;
-/** arXiv asks programs to leave three seconds between requests */
-const ARXIV_GAP_MS = 3000;
 const POPULAR_PAGES = 3;
 export const MAX_ABSTRACT = 1200;
 
@@ -60,23 +58,8 @@ export async function get(url) {
   return response;
 }
 
-const IS_WORKERS =
-  typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
-
-/** The pauses between requests. Tests replace `wait`, so that they don't sit through them. */
+/** The pause before a second try. Tests replace `wait`, so that they don't sit through it. */
 export const pauses = { wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
-
-/** Runs tasks one at a time, with a pause after each, however many are waiting. */
-export function createTurns(gapMs) {
-  if (IS_WORKERS) return (task) => Promise.resolve().then(task);
-  let last = Promise.resolve();
-  return (task) => {
-    const result = last.then(task);
-    const pause = () => pauses.wait(gapMs);
-    last = result.then(pause, pause);
-    return result;
-  };
-}
 
 /** A second try helps when an archive is busy for a moment; longer trouble must not hold up the page. */
 export async function getTwice(url, pauseMs) {
@@ -88,42 +71,19 @@ export async function getTwice(url, pauseMs) {
   }
 }
 
-/**
- * Answers by key, kept for a while. Each is `{ papers, complete }`. One with a failed search in it is
- * kept for `keepIncompleteMs` only, so that the search is tried again.
- */
-export function createAnswers(keepMs, entries, keepIncompleteMs = 0) {
+/** Answers by key, each `{ papers, complete }`, kept for a while. One with a failed search in it isn't, so that it is tried again. */
+export function createAnswers(keepMs, entries) {
   const kept = new Map();
-  if (IS_WORKERS) {
-    return async (key, collect) => {
-      const entry = kept.get(key);
-      if (entry && Date.now() - entry.at < entry.keepMs) return entry.value;
-      kept.delete(key);
-      const found = await collect();
-      const ttl = found.complete ? keepMs : keepIncompleteMs;
-      if (ttl > 0) {
-        kept.set(key, { at: Date.now(), keepMs: ttl, value: found });
-        if (kept.size > entries) kept.delete(kept.keys().next().value);
-      }
-      return found;
-    };
-  }
   return async (key, collect) => {
-    let entry = kept.get(key);
-    if (!entry || Date.now() - entry.at >= entry.keepMs) {
-      kept.delete(key);
-      entry = { at: Date.now(), keepMs, found: collect() };
-      kept.set(key, entry);
+    const entry = kept.get(key);
+    if (entry && Date.now() - entry.at < keepMs) return entry.found;
+    kept.delete(key);
+    const found = await collect();
+    if (found.complete) {
+      kept.set(key, { at: Date.now(), found });
       if (kept.size > entries) kept.delete(kept.keys().next().value);
     }
-    try {
-      const found = await entry.found;
-      if (!found.complete) entry.keepMs = keepIncompleteMs;
-      return found;
-    } catch (err) {
-      entry.keepMs = 0;
-      throw err;
-    }
+    return found;
   };
 }
 
@@ -204,9 +164,7 @@ export function readArxivFeed(xml) {
   });
 }
 
-const inArxivTurn = createTurns(ARXIV_GAP_MS);
-
-export function searchArxiv(query, { days, max, sortBy }, now) {
+export async function searchArxiv(query, { days, max, sortBy }, now) {
   const since = day(now - days * DAY_MS).replaceAll('-', '');
   const until = day(now + DAY_MS).replaceAll('-', '');
   const params = new URLSearchParams({
@@ -214,10 +172,8 @@ export function searchArxiv(query, { days, max, sortBy }, now) {
     sortBy,
     max_results: String(max),
   });
-  return inArxivTurn(async () => {
-    const response = await get(`https://export.arxiv.org/api/query?${params}`);
-    return readArxivFeed(await response.text());
-  });
+  const response = await get(`https://export.arxiv.org/api/query?${params}`);
+  return readArxivFeed(await response.text());
 }
 
 /* --------------------------------------------------------- Hugging Face */
@@ -254,7 +210,6 @@ export async function popularPapers(days, now) {
 
 /** Its gateway answers 503 for seconds at a time */
 const EUROPE_RETRY_MS = 800;
-const inEuropeTurn = createTurns(0);
 
 export async function searchEuropePmc(query, { days, max, sort }, now) {
   const params = new URLSearchParams({
@@ -264,9 +219,7 @@ export async function searchEuropePmc(query, { days, max, sort }, now) {
     pageSize: String(max),
     ...(sort && { sort }),
   });
-  const response = await inEuropeTurn(() =>
-    getTwice(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?${params}`, EUROPE_RETRY_MS)
-  );
+  const response = await getTwice(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?${params}`, EUROPE_RETRY_MS);
   return response.json();
 }
 

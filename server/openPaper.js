@@ -1,13 +1,28 @@
 // Downloads the PDF of an open-access paper from places that publish them for programs to use.
 
+import { json } from '../cloudflare/http.js';
+
 const TIMEOUT_MS = 30_000;
 const MAX_BYTES = 35 * 1024 * 1024;
 const PMC_BUCKET = 'https://pmc-oa-opendata.s3.amazonaws.com';
 
-class OpenPaperError extends Error {
+/** Why a paper can't be had, in words for the reader */
+export class SourceError extends Error {
   constructor(status, message) {
     super(message);
     this.status = status;
+  }
+}
+
+/** The Response that `work` gives, or one that says why there is none */
+export async function orRefusal(work, whenLate, whenFailed) {
+  try {
+    return await work();
+  } catch (err) {
+    if (err instanceof SourceError) return json({ error: err.message }, err.status);
+    if (err?.name === 'TimeoutError') return json({ error: whenLate }, 504);
+    console.error(whenFailed, err);
+    return json({ error: whenFailed }, 502);
   }
 }
 
@@ -21,7 +36,7 @@ const NOT_A_FIGURE = /_ESM\.|i?equ?\d|_si_|supp|thumb|logo/i;
  */
 export async function readPmcFiles(pmcid, signal = AbortSignal.timeout(TIMEOUT_MS)) {
   const response = await fetch(`${PMC_BUCKET}/?list-type=2&prefix=${pmcid}.`, { signal, redirect: 'error' });
-  if (!response.ok) throw new OpenPaperError(502, `PubMed Central answered with an error (${response.status}).`);
+  if (!response.ok) throw new SourceError(502, `PubMed Central answered with an error (${response.status}).`);
   const listing = await response.text();
   const address = (key) => (key ? `${PMC_BUCKET}/${key}` : null);
   // The article itself is named after its folder; other PDFs are supplements
@@ -41,35 +56,29 @@ const SOURCES = [{ pattern: /^PMC\d{1,10}$/, locate: locatePmcPdf }];
 
 async function downloadPdf(ref) {
   const source = SOURCES.find((s) => s.pattern.test(ref));
-  if (!source) throw new OpenPaperError(400, 'Invalid paper reference (example: PMC10009416).');
+  if (!source) throw new SourceError(400, 'Invalid paper reference (example: PMC10009416).');
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   const url = await source.locate(ref, signal);
-  if (!url) throw new OpenPaperError(404, 'This paper has no PDF that can be downloaded.');
+  if (!url) throw new SourceError(404, 'This paper has no PDF that can be downloaded.');
 
   const response = await fetch(url, { signal, redirect: 'error' });
-  if (!response.ok) throw new OpenPaperError(502, `The paper could not be downloaded (${response.status}).`);
+  if (!response.ok) throw new SourceError(502, `The paper could not be downloaded (${response.status}).`);
   if (Number(response.headers.get('content-length')) > MAX_BYTES) {
     await response.body?.cancel();
-    throw new OpenPaperError(413, 'PDF exceeds 35 MB limit.');
+    throw new SourceError(413, 'PDF exceeds 35 MB limit.');
   }
   const pdf = Buffer.from(await response.arrayBuffer());
-  if (pdf.byteLength > MAX_BYTES) throw new OpenPaperError(413, 'PDF exceeds 35 MB limit.');
-  if (!pdf.subarray(0, 1024).includes('%PDF-')) throw new OpenPaperError(502, 'The download was not a PDF.');
+  if (pdf.byteLength > MAX_BYTES) throw new SourceError(413, 'PDF exceeds 35 MB limit.');
+  if (!pdf.subarray(0, 1024).includes('%PDF-')) throw new SourceError(502, 'The download was not a PDF.');
   return pdf;
 }
 
-/** POST /api/fetch-open-paper { ref: 'PMC10009416' } answers with the PDF */
-export function registerOpenPaperRoute(app, ...guards) {
-  app.post('/api/fetch-open-paper', ...guards, async (req, res) => {
-    try {
-      const pdf = await downloadPdf(String(req.body?.ref || '').trim());
-      res.setHeader('Content-Type', 'application/pdf');
-      return res.send(pdf);
-    } catch (err) {
-      if (err instanceof OpenPaperError) return res.status(err.status).json({ error: err.message });
-      if (err?.name === 'TimeoutError') return res.status(504).json({ error: 'The download took too long.' });
-      console.error('Open-access download failed:', err);
-      return res.status(502).json({ error: 'Could not download this paper.' });
-    }
-  });
-}
+export const openPaperRoutes = {
+  /** { ref: 'PMC10009416' } answers with the PDF */
+  'POST /api/fetch-open-paper': ({ body }) =>
+    orRefusal(
+      async () => new Response(await downloadPdf(String(body?.ref || '').trim()), { headers: { 'Content-Type': 'application/pdf' } }),
+      'The download took too long.',
+      'Could not download this paper.'
+    ),
+};

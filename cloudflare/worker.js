@@ -3,12 +3,12 @@
 // binary figure/page images, audio chunks, and oversized paper bodies, and reuses the shared
 // open-archive route modules from `server/`.
 
-import { registerArxivSourceRoute } from '../server/arxivSource.js';
-import { registerFeedRoutes } from '../server/feed.js';
-import { registerOpenPaperRoute } from '../server/openPaper.js';
-import { registerPublishedRoute } from '../server/published.js';
+import { arxivRoutes } from '../server/arxivSource.js';
+import { feedRoutes } from '../server/feed.js';
+import { openPaperRoutes } from '../server/openPaper.js';
+import { publishedRoutes } from '../server/published.js';
 import { createDrawings } from '../server/structures.js';
-import { registerSuggestionRoute } from '../server/suggestions.js';
+import { suggestionRoutes } from '../server/suggestions.js';
 import { sendingOf } from './agentNotes.js';
 import { askAboutPaper, askAcrossProject } from './ask.js';
 import { parseCsvSet, verifyAccessRequest } from './auth.js';
@@ -113,77 +113,15 @@ function sanitizeAssetForPreview(asset) {
   return { ...rest, ownerId: 'preview' };
 }
 
-/* ------------------------------------------- Express-compatible adapter */
-
-function createMiniRouter() {
-  const routes = [];
-  const register = (method, routePath, ...handlers) => {
-    const handler = handlers[handlers.length - 1];
-    routes.push({ method, path: routePath, handler });
-  };
-  return {
-    get: (p, ...h) => register('GET', p, ...h),
-    post: (p, ...h) => register('POST', p, ...h),
-    async dispatch(request, url, body, extras = {}) {
-      const match = routes.find((r) => r.method === request.method && r.path === url.pathname);
-      if (!match) return null;
-
-      const query = {};
-      for (const [k, v] of url.searchParams.entries()) query[k] = v;
-      const headers = {};
-      request.headers.forEach((v, k) => {
-        headers[k.toLowerCase()] = v;
-      });
-      const req = { method: request.method, query, body, headers, params: {}, ...extras };
-
-      let statusCode = 200;
-      const resHeaders = new Headers();
-      let finalResponse = null;
-
-      const res = {
-        status(code) {
-          statusCode = code;
-          return res;
-        },
-        setHeader(name, value) {
-          resHeaders.set(name, String(value));
-          return res;
-        },
-        json(payload) {
-          if (!resHeaders.has('Content-Type')) {
-            resHeaders.set('Content-Type', 'application/json; charset=utf-8');
-          }
-          finalResponse = new Response(JSON.stringify(payload), {
-            status: statusCode,
-            headers: resHeaders,
-          });
-          return finalResponse;
-        },
-        send(payload) {
-          finalResponse = new Response(payload, {
-            status: statusCode,
-            headers: resHeaders,
-          });
-          return finalResponse;
-        },
-      };
-
-      await match.handler(req, res);
-      return finalResponse || new Response(null, { status: statusCode, headers: resHeaders });
-    },
-  };
-}
-
-const sharedRouter = createMiniRouter();
-registerArxivSourceRoute(sharedRouter);
-registerOpenPaperRoute(sharedRouter);
-registerPublishedRoute(sharedRouter);
-registerSuggestionRoute(sharedRouter);
-registerFeedRoutes(sharedRouter);
+/** By method and path, each a function of `{ params, body, store }` that gives a Response */
+const ARCHIVE_ROUTES = { ...arxivRoutes, ...openPaperRoutes, ...publishedRoutes, ...suggestionRoutes, ...feedRoutes };
 
 const KEEP_FEED_SECONDS = 30 * 86_400;
 
-/** The home page's articles in KV, where every instance of this Worker finds them. They are the same for every reader. */
+/**
+ * The home page's articles in KV, where every instance of this Worker finds them: `{ at, complete, body }` by key, the
+ * body as JSON. They are the same for every reader.
+ */
 function createAnswerStore(env, ctx) {
   const at = (key) => `feed/v1/${key}`;
   return {
@@ -516,19 +454,10 @@ export function createWorkerHandler(options = {}) {
           });
         }
 
-        // Open-archive & feed routes shared directly with server/
-        if (
-          pathname === '/api/arxiv-html' ||
-          pathname === '/api/arxiv-listing' ||
-          pathname === '/api/fetch-open-paper' ||
-          pathname === '/api/published' ||
-          pathname === '/api/suggestions' ||
-          pathname.startsWith('/api/feed/')
-        ) {
+        const archiveRoute = ARCHIVE_ROUTES[`${request.method} ${pathname}`];
+        if (archiveRoute) {
           const body = request.method === 'POST' ? await readJsonBody(request) : undefined;
-          const extras = pathname.startsWith('/api/feed/') && env.BLOBS ? { answerStore: createAnswerStore(env, ctx) } : {};
-          const sharedResp = await sharedRouter.dispatch(request, url, body, extras);
-          if (sharedResp) return sharedResp;
+          return await archiveRoute({ params: url.searchParams, body, store: createAnswerStore(env, ctx) });
         }
 
         // The drawing of a molecule that an answer shows
