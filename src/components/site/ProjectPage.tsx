@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, FolderOpen, Pencil, Plus, TextSearch, Trash2, X } from 'lucide-react';
 import type { Exchange, ExchangeSource, PaperDocument, Project } from '../../types/paper';
 import { hasPages, plural, searchPapers, shortAuthors } from '../../lib/paperView';
@@ -14,7 +14,7 @@ import { ResearchForm, ResearchList } from '../research/ResearchForm';
 import { labelOf, NoteRow } from '../NotesPanel';
 import { Cover } from './Cover';
 import { GitFolderLine } from './GitFolderLine';
-import { ErrorNote } from './PageHead';
+import { ErrorContext, ErrorNote } from './PageHead';
 import { ProjectAsk, type AskSetup } from './ProjectAsk';
 import { ProjectNameForm, useAllProjects } from './projects';
 import { LoadFailed } from './ProjectsPage';
@@ -29,21 +29,20 @@ interface ProjectPageProps {
   ready: boolean;
   ask: AskSetup;
   research: DeepResearch;
-  errorMessage: string | null;
-  onDismissError: () => void;
   /** Opens the sheet for a paper that isn't in the library yet */
   onAddNew: () => void;
 }
 
 const back = () => goBack({ screen: 'projects' });
 
-export function ProjectPage({ projectId, papers, ready, ask, research, errorMessage, onDismissError, onAddNew }: ProjectPageProps) {
+export function ProjectPage({ projectId, papers, ready, ask, research, onAddNew }: ProjectPageProps) {
   const { status, projects, retry } = useAllProjects();
   const project = projects.find((p) => p.id === projectId);
-  if (project && ready) return <OpenProject {...{ project, papers, ask, research, errorMessage, onDismissError, onAddNew }} />;
+  if (project && ready) return <OpenProject {...{ project, papers, ask, research, onAddNew }} />;
   return (
     <main className="page">
       <BackTitle title={project?.name ?? 'Project'} fallback={back} />
+      <ErrorNote />
       {status === 'error' ? (
         <LoadFailed what="This project" onRetry={retry} />
       ) : status === 'ready' && ready ? (
@@ -69,8 +68,6 @@ function OpenProject({
   papers,
   ask,
   research,
-  errorMessage,
-  onDismissError,
   onAddNew,
 }: Omit<ProjectPageProps, 'projectId' | 'ready'> & { project: Project }) {
   const { rename, remove } = useAllProjects();
@@ -85,13 +82,13 @@ function OpenProject({
     window.scrollTo(0, left.page);
   }, [isLoaded, left]);
   const [sheet, setSheet] = useState<'papers' | 'name' | 'research' | null>(null);
-  const [problem, setProblem] = useState('');
+  const { tell } = useContext(ErrorContext);
   const byId = useMemo(() => new Map(papers.map((p) => [p.id, p])), [papers]);
   const inside = project.paperIds.flatMap((id) => byId.get(id) ?? []);
 
   const handleRemove = () => {
     if (!window.confirm(`Delete the project “${project.name}” and the questions you asked across it? Its papers and notes stay in your library.`)) return;
-    remove(project).then(back, () => setProblem('This project could not be deleted. Check your connection and try again.'));
+    remove(project).then(back, () => tell('This project could not be deleted. Check your connection and try again.'));
   };
 
   return (
@@ -104,9 +101,7 @@ function OpenProject({
           <Trash2 size={18} />
         </button>
       </BackTitle>
-      {(errorMessage || problem) && (
-        <ErrorNote message={errorMessage || problem} onDismiss={() => (onDismissError(), setProblem(''))} />
-      )}
+      <ErrorNote />
 
       <GitFolderLine projectId={project.id} hasWordFile={inside.some((p) => !hasPages(p))} />
 

@@ -40,9 +40,8 @@ export function useReadAgain(options: Options): ReadAgain {
     working.current.add(paper.id);
     const show = (state: ReadAgainState) => setStates((all) => ({ ...all, [paper.id]: state }));
     show({ step: 'working', label: file ? 'Opening the file' : 'Getting the paper', percent: 0 });
-    const { nextEdition, OtherPaperError } = await importTools().catch(() => ({ nextEdition: null, OtherPaperError: null }));
     try {
-      if (!nextEdition) throw new Error('There is no connection.');
+      const { nextEdition } = await importTools();
       const read = await latest.current.read(paper, file, ({ label, percent }) => show({ step: 'working', label, percent: Math.min(95, percent) }));
       const next = nextEdition(paper, read.paper, read.assets);
       show({ step: 'working', label: 'Finding your spot and notes', percent: 96 });
@@ -55,7 +54,7 @@ export function useReadAgain(options: Options): ReadAgain {
       else {
         console.warn('Reading the paper again failed', err);
         const why = !navigator.onLine ? 'There is no connection.' : err instanceof Error ? err.message : 'The file could not be read.';
-        show({ step: 'failed', why, needsFile: Boolean(OtherPaperError && err instanceof OtherPaperError) || Boolean(file) });
+        show({ step: 'failed', why, needsFile: (err instanceof Error && err.name === 'OtherPaperError') || Boolean(file) });
       }
     } finally {
       working.current.delete(paper.id);

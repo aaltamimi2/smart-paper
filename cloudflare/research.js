@@ -8,9 +8,10 @@
 // from PaperQA. The README links them.
 
 import { addAbstracts, cleanSearches, findCopies, findWork, followWorks, inTime, mergeWorks, readWork, searchWorks } from '../server/scholar.js';
-import { findPassages, isQuoted, wordsOf } from '../src/lib/call/passages.ts';
+import { findPassages, isQuoted } from '../src/lib/call/passages.ts';
 import { hasPages, withoutVersion } from '../src/lib/paperView.ts';
 import { findInLibrary, isSameWork } from '../src/lib/research/sameWork.ts';
+import { searchWords } from '../src/lib/searchWords.ts';
 import { askModel, readJson, requireModel } from './ask.js';
 import { StoreError } from './store.js';
 
@@ -106,9 +107,9 @@ async function search({ model, work }) {
 
 /** How near a title is to the question, 0 to 2 */
 function closenessTo(work) {
-  const wanted = new Set(wordsOf([work.question, work.lookingFor, ...work.searches.flatMap((s) => s.all.flat())].join(' ')));
+  const wanted = new Set(searchWords([work.question, work.lookingFor, ...work.searches.flatMap((s) => s.all.flat())].join(' ')));
   return (title) => {
-    const words = new Set(wordsOf(title));
+    const words = new Set(searchWords(title));
     return (2 * [...words].filter((w) => wanted.has(w)).length) / Math.max(4, words.size);
   };
 }

@@ -12,7 +12,7 @@ interface AskedCardsProps {
   open: AskedTopic | null;
   figureAt?: FigureAt;
   onOpen: (topic: AskedTopic) => void;
-  onOpenSource?: (source: ExchangeSource) => void;
+  onOpenSource: (source: ExchangeSource) => void;
 }
 
 /** What was asked about the paper, in the margin beside the words it was about. Pictures always show in full. */

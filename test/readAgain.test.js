@@ -6,7 +6,7 @@ import { createWorkerHandler } from '../cloudflare/worker.js';
 import { nextEdition } from '../src/lib/again/edition.ts';
 import { createBlobs, createDatabase } from './support/storage.js';
 
-const PICTURE = 'data:image/png;base64,iVBORw0KGgo=';
+const PICTURE = Buffer.from('iVBORw0KGgo=', 'base64');
 
 let env, sqlite, beforeBatch, tasks;
 
@@ -46,7 +46,7 @@ const read = (more) =>
 const library = async () => (await api('papers?fields=summary')).papers.find((p) => p.id === 'p');
 const text = async () => (await api('papers?ids=p')).papers[0];
 const notebook = () => api('papers/p/notebook');
-const picture = (key) => api(`papers/p/assets/${key}`, 'PUT', { kind: 'figure', width: 9, height: 5, dataUrl: PICTURE });
+const picture = (key) => handler(new Request(`http://localhost/api/papers/p/assets/${key}`, { method: 'PUT', headers: { 'Content-Type': 'image/png' }, body: PICTURE }), env);
 const recording = (segmentId) => api('papers/p/audio', 'PUT', { segmentId, voiceId: 'v', modelId: 'm', mimeType: 'audio/mpeg', audioBase64: 'AAAA', durationMs: 900, wordTimings: [] });
 
 async function addPaper(paper = OLD) {

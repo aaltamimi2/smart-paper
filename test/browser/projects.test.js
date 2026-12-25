@@ -258,6 +258,21 @@ browserTests('Projects', () => {
     await assertKept(reader, later, { 'paper-one.pdf': 'Honey' });
   });
 
+  browserTest('have each of several new papers before its pictures are saved', async (reader) => {
+    reader.services.outside = madeUpArxiv(await makePdf());
+    await makeProject(reader, 'Honey');
+    const page = await (await reader.device({ desktop: true })).visit('library');
+    let letGo;
+    const seen = new Promise((resolve) => (letGo = resolve));
+    reader.services.refuses = async (req, pathname) => isPicture(req, pathname) && seen.then(() => false);
+    await addNew(page, 'Honey', { link: '2501.10000, 2501.10002' });
+    const { '2501.10000': first } = await assertKept(reader, page, { '2501.10000': 'Honey' });
+    assert.equal(first.pictures, 0, 'its pictures are still on their way');
+    letGo();
+    await page.getByText('2 papers added').waitFor({ timeout: 60_000 });
+    await assertKept(reader, page, { '2501.10000': 'Honey', '2501.10002': 'Honey' });
+  });
+
   browserTest('each get their own paper when a second is added while the pictures of the first are being saved', async (reader) => {
     for (const name of ['Honey', 'Water']) await makeProject(reader, name);
     const page = await (await reader.device({ desktop: true })).visit('library');

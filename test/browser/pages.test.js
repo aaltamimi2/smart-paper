@@ -94,8 +94,10 @@ browserTests('The pages', () => {
     const device = await reader.device();
     const start = await device.visit('library');
     for (const [key, [width, height]] of Object.entries(sizes)) {
-      const dataUrl = await start.evaluate((size) => Object.assign(document.createElement('canvas'), size).toDataURL('image/png'), { width, height });
-      await reader.api(`papers/${paper}/assets/${key}`, { method: 'PUT', body: { dataUrl, width, height } });
+      await start.evaluate(async ({ url, width, height }) => {
+        const body = await new Promise((done) => Object.assign(document.createElement('canvas'), { width, height }).toBlob(done));
+        await fetch(url, { method: 'PUT', headers: { 'X-Asset-Width': width, 'X-Asset-Height': height }, body });
+      }, { url: `/api/papers/${paper}/assets/${key}`, width, height });
     }
     const { page } = await device.open(paper);
     const pictures = page.locator('.rd-math img');

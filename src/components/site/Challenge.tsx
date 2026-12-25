@@ -31,16 +31,17 @@ export function GoalTrack({ read, target, pace }: { read: number; target: number
 }
 
 function useChallenge() {
-  const { papers, goals } = useReading();
+  const { papers, goals, hasGoals } = useReading();
   const today = new Date();
   const year = challengeYear(goals, today);
-  return { year, target: goals[year], read: readForYear(papers, year).length, upcoming: toDay(today) < challengeStart(year) };
+  return { hasGoals, year, target: goals[year], read: readForYear(papers, year).length, upcoming: toDay(today) < challengeStart(year) };
 }
 
 /** The challenge as a ring that fills up, for the top of Home on phones */
 export function ChallengeRing() {
-  const { year, target, read } = useChallenge();
+  const { hasGoals, year, target, read } = useChallenge();
   const [editing, setEditing] = useState(false);
+  if (!hasGoals) return null;
   const name = `${year} reading challenge`;
   return (
     <>
@@ -69,8 +70,9 @@ export function ChallengeRing() {
 
 /** The challenge in one line, for Home on wider screens. It opens the challenge, or asks for a goal when there is none. */
 export function ChallengeBar() {
-  const { year, target, read, upcoming } = useChallenge();
+  const { hasGoals, year, target, read, upcoming } = useChallenge();
   const [editing, setEditing] = useState(false);
+  if (!hasGoals) return null;
   return (
     <>
       <button
@@ -209,14 +211,8 @@ function paceLabel(target: number): string {
   return weekly === 1 ? 'one a week' : `${weekly} a week`;
 }
 
-interface ChallengePageProps {
-  ready: boolean;
-  errorMessage: string | null;
-  onDismissError: () => void;
-}
-
-export function ChallengePage({ ready, errorMessage, onDismissError }: ChallengePageProps) {
-  const { papers, goals } = useReading();
+export function ChallengePage({ ready }: { ready: boolean }) {
+  const { papers, goals, hasGoals } = useReading();
   const [planning, setPlanning] = useState(false);
   const today = new Date();
   const year = challengeYear(goals, today);
@@ -235,8 +231,8 @@ export function ChallengePage({ ready, errorMessage, onDismissError }: Challenge
   return (
     <main className="page">
       <BackTitle title="Reading challenge" fallback={() => goBack({ screen: 'home' })} />
-      {errorMessage && <ErrorNote message={errorMessage} onDismiss={onDismissError} />}
-      {!ready ? (
+      <ErrorNote />
+      {!ready || !hasGoals ? (
         <div className="card featured skeleton" aria-label="Loading your challenge" />
       ) : (
         <>
