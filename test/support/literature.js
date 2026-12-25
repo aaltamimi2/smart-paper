@@ -20,7 +20,7 @@ const record = (id, more) => ({
 });
 const PAGE = '<p>Bending moduli were computed from thermal undulations. In DOPC the bending modulus did not change with cholesterol, within the error of the runs.</p>';
 
-/** What the archives answer. Only paper b is open. `down` names hosts that fail. */
+/** What the archives answer. Only paper b is open, and a is free for people to read. `down` names hosts that fail. */
 export function askArchives(url, { down = [] } = {}) {
   const { hostname, pathname, searchParams } = new URL(url);
   const say = (data) => new Response(typeof data === 'string' ? data : JSON.stringify(data));
@@ -30,7 +30,7 @@ export function askArchives(url, { down = [] } = {}) {
   if (hostname === 'www.ebi.ac.uk') {
     const query = searchParams.get('query');
     if (/EXT_ID:99/.test(query)) return say({ resultList: { result: [record('c')] } });
-    if (/TITLE_ABS/.test(query)) return say({ resultList: { result: [record('a'), record('b', { pmcid: 'PMC7', isOpenAccess: 'Y' }), record('d')] } });
+    if (/TITLE_ABS/.test(query)) return say({ resultList: { result: [record('a', { pmcid: 'PMC5', isOpenAccess: 'N' }), record('b', { pmcid: 'PMC7', isOpenAccess: 'Y' }), record('d')] } });
     return say({ resultList: { result: [] } });
   }
   if (hostname === 'pmc-oa-opendata.s3.amazonaws.com') return say('<Key>PMC7.1/PMC7.1.pdf</Key>');
