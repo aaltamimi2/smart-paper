@@ -42,8 +42,6 @@ interface PaperPageProps {
   readAgain?: ReadAgain;
   /** Opens the paper in Watch, where its film is */
   onWatch: (paper: PaperDocument) => void;
-  errorMessage: string | null;
-  onDismissError: () => void;
 }
 
 /** Where it was published, for a paper that came from there */
@@ -69,6 +67,7 @@ export function PaperPage({ paper, ready, isOpening, ...rest }: PaperPageProps) 
           <ChevronLeft size={24} />
         </button>
       </div>
+      <ErrorNote />
       {ready ? (
         <div className="empty">
           <h2>This paper isn’t in your library</h2>
@@ -95,8 +94,6 @@ function PaperOverview({
   onDelete,
   readAgain,
   onWatch,
-  errorMessage,
-  onDismissError,
 }: Omit<PaperPageProps, 'paper' | 'ready'> & { paper: PaperDocument }) {
   const playback = usePaperPlayback(paper);
   const page = pageOfPaper(paper);
@@ -195,7 +192,7 @@ function PaperOverview({
         )}
       </div>
 
-      {errorMessage && <ErrorNote message={errorMessage} onDismiss={onDismissError} />}
+      <ErrorNote />
 
       <div className="paper-hero">
         <CoverImage paper={paper} cover={pickCover(paper, assets)} />

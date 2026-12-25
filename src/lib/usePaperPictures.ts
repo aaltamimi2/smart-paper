@@ -41,6 +41,8 @@ export function setFreshPictures(paperId: string, pictures: PaperAssetRecord[]):
   fresh = { paperId, pictures: byKey(pictures) };
 }
 
+export const freshPictures = (paperId: string): PictureMap => (fresh?.paperId === paperId ? fresh.pictures : NONE);
+
 export function usePaperPictures(paper: PaperDocument | null, { userId, previewToken, restore }: Options): PaperPictures {
   const [state, setState] = useState<{ paperId: string; edition?: number } & Omit<PaperPictures, 'retry'>>();
   const [attempt, setAttempt] = useState(0);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ExternalLink, FileUp, FolderPlus, Loader2, Plus, Trash2, X } from 'lucide-react';
 import type { ExchangeSource, PaperDocument, Project } from '../../types/paper';
 import type { FoundPaper, Research, ResearchStage } from '../../types/research';
@@ -9,7 +9,7 @@ import type { DeepResearch } from '../../lib/research/useResearch';
 import { go, goBack, type Route } from '../../lib/route';
 import { AnswerText } from '../AnswerText';
 import { Prose } from '../Prose';
-import { ErrorNote } from '../site/PageHead';
+import { ErrorContext, ErrorNote } from '../site/PageHead';
 import { ProjectNameForm, useAllProjects } from '../site/projects';
 import { LoadFailed } from '../site/ProjectsPage';
 import { BackTitle } from '../site/ShelfPage';
@@ -24,19 +24,17 @@ interface ResearchPageProps {
   /** The project that new papers go into, null for the library alone */
   into: string | null;
   onChangeInto: (projectId: string | null) => void;
-  errorMessage: string | null;
-  onDismissError: () => void;
 }
 
 const originOf = ({ paperId, projectId }: Pick<Research, 'paperId' | 'projectId'>): Route =>
   projectId ? { screen: 'project', projectId } : paperId ? { screen: 'read', paperId } : { screen: 'library' };
 
 /** What a search of the literature came to, and each paper with the way to have it in the library. */
-export function ResearchPage({ researchId, research, found, papers, ready, into, onChangeInto, errorMessage, onDismissError }: ResearchPageProps) {
+export function ResearchPage({ researchId, research, found, papers, ready, into, onChangeInto }: ResearchPageProps) {
   const { runs, problems, load, dismiss, finished } = research;
   const run = runs.find((r) => r.id === researchId);
   const [failure, setFailure] = useState<'gone' | 'failed' | null>(null);
-  const [problem, setProblem] = useState('');
+  const { tell } = useContext(ErrorContext);
   const isMissing = !run || (run.isDone && !run.result);
   useEffect(() => {
     if (!isMissing || failure || !research.enabled) return;
@@ -49,7 +47,7 @@ export function ResearchPage({ researchId, research, found, papers, ready, into,
   const back = () => goBack(run ? originOf(run) : { screen: 'library' });
   const remove = () => {
     if (!window.confirm('Delete this search? Papers that you added stay in your library.')) return;
-    research.remove(researchId).then(back, () => setProblem('This search could not be deleted. Check your connection and try again.'));
+    research.remove(researchId).then(back, () => tell('This search could not be deleted. Check your connection and try again.'));
   };
 
   return (
@@ -61,7 +59,7 @@ export function ResearchPage({ researchId, research, found, papers, ready, into,
           </button>
         )}
       </BackTitle>
-      {(errorMessage || problem) && <ErrorNote message={errorMessage || problem} onDismiss={() => (onDismissError(), setProblem(''))} />}
+      <ErrorNote />
       {isMissing || !run || !ready ? (
         failure === 'gone' ? (
           <p className="empty-line quiet">This search doesn’t exist any more.</p>
