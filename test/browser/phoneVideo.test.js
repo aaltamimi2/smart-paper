@@ -58,9 +58,9 @@ browserTests('The video on a phone', () => {
 
     await screen.show('Watch');
     await until(() => screen.page.locator('.is-theater .vd.on-stage').count(), 'the video fills the window');
-    assert(!(await screen.page.locator('.transport-bar').isVisible()), 'the play bar lies over the video');
     for (const size of [SIDEWAYS, upright, SIDEWAYS, upright]) {
       await screen.page.setViewportSize(size);
+      assert(!(await screen.page.locator('.transport-bar').isVisible()), 'the play bar lies over the video');
       await screen.assertSpot(spot, 'a turn moved the highlight');
       await screen.assertVisible('a turn took the page away from the voice');
     }

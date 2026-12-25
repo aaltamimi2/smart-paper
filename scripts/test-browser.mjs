@@ -10,15 +10,15 @@ import { spec } from 'node:test/reporters';
  * there and which go first, so rough is fine: a file that isn't here counts as an average one.
  */
 const SECONDS = {
-  film: 57, spot: 56, pausing: 52, stuck: 50, notes: 50, moving: 49, calls: 40, pages: 36, queue: 35, elsewhere: 34,
-  playbar: 34, margin: 28, labs: 21, voices: 21, readAgain: 20, speed: 19, adding: 13, silent: 13, projects: 12,
-  phoneVideo: 11, sorting: 10, chat: 9, agentNotes: 8, contents: 4, finished: 4, nosignal: 4,
+  film: 45, pausing: 43, spot: 41, calls: 40, queue: 31, stuck: 31, elsewhere: 31, moving: 30, notes: 29, playbar: 21,
+  voices: 20, pages: 20, margin: 18, labs: 17, speed: 16, readAgain: 11, adding: 10, silent: 10, projects: 10, sorting: 10,
+  phoneVideo: 9, chat: 7, agentNotes: 7, opening: 6, contents: 4, nosignal: 4, finished: 2,
 };
-const AVERAGE = 27;
+const AVERAGE = 20;
 
 // The tests mostly wait for a voice, so many more run at once than there are cores. With 60 at once on GitHub's four
 // cores the pages opened so slowly that some tests failed; with 24 none did.
-const FILES_TOGETHER = 3;
+const FILES_TOGETHER = 2;
 const TESTS_TOGETHER = 24;
 
 const root = path.resolve(import.meta.dirname, '..');

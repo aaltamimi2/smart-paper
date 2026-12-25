@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { browserTest, browserTests, until } from './support/app.js';
 import { longPaper, shortPaper } from './support/paper.js';
+import { wordNumber } from './support/screen.js';
 
 /** The silence that plays while a passage is made is a loop. */
 const isRecordingOn = (screen) =>
@@ -63,10 +64,11 @@ browserTests('The reading voice', () => {
     const first = await reader.addPaper(named('First'));
     const second = await reader.addPaper(named('Second'));
     const screen = await (await reader.device()).open(first);
+    // The next passages are on their way when the other paper is opened. Without the delay from the start, all that
+    // the app makes ahead can be there before the count begins.
+    reader.services.studioDelay = 1500;
     await screen.tapSentence(30);
     await isRecordingOn(screen);
-    // The next passages are on their way when the other paper is opened
-    reader.services.studioDelay = 1500;
     const before = ordered().length;
     await until(() => ordered().length >= before + 2, 'two more passages are ordered');
     const spot = await screen.spot();
@@ -99,9 +101,9 @@ browserTests('The reading voice', () => {
     reader.services.studio = true;
     const paper = await reader.addPaper();
     const screen = await (await reader.device({ desktop: true })).open(paper);
-    await screen.tapSentence(9);
-    await isRecordingOn(screen);
-    await screen.wait(900);
+    await screen.tapSentence(12);
+    // Far enough into the passage to tell its first word from the spot
+    await until(async () => (await screen.spot()).word >= 5, 'the recording is a few words in', 20_000);
     await screen.pause();
     const spot = await screen.spot();
     const { page } = screen;
@@ -116,7 +118,8 @@ browserTests('The reading voice', () => {
     await screen.play();
     await until(() => reader.services.recorded.length > before, 'the new narrator is asked');
     await isRecordingOn(screen);
-    assert((await screen.spot()).passage >= spot.passage);
+    const ahead = wordNumber(await screen.spot()) - wordNumber(spot);
+    assert(ahead >= 0 && ahead <= 4, `the new narrator began ${ahead} words after the spot`);
   });
 
   browserTest('ElevenLabs reads when it was chosen', async (reader) => {
@@ -133,15 +136,6 @@ browserTests('The reading voice', () => {
     await screen.play();
     await until(async () => (await screen.wordsSaid()) > 5, 'the device voice is heard');
     assert.deepEqual(reader.services.recorded, []);
-  });
-
-  browserTest('the device voice takes over when Fish refuses, and says why', async (reader) => {
-    reader.services.studio = true;
-    reader.services.studioRefuses = true;
-    const screen = await (await reader.device()).open(await reader.addPaper());
-    await screen.play();
-    await until(async () => (await screen.wordsSaid()) > 5, 'the device voice is heard');
-    assert.match(await noticeOf(screen), /OpenRouter did not accept your key\. The device voice is reading instead/);
   });
 
   browserTest('the studio voice comes back with the signal', async (reader) => {

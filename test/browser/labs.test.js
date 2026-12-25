@@ -232,16 +232,14 @@ browserTests('AI labs', () => {
       assert(box.y > 50 && box.height > 70, `the strip is at ${box.y}, ${box.height} high, ${where}`);
     };
     await seesWords('low on the page');
-    for (const [size, at] of [[{ width: 390, height: 664 }, 0.4], [{ width: 390, height: 664 }, 0.15]]) {
+    for (const at of [0.4, 0.15]) {
       await page.keyboard.press('Escape');
       await strip.waitFor({ state: 'detached' });
-      await page.setViewportSize(size);
-      await screen.wait(500);
       await scrollTo(at);
       await screen.wait(400);
       await words.click();
       await strip.waitFor();
-      await seesWords(`at ${at} of ${size.width} by ${size.height}`);
+      await seesWords(`at ${at} of the paper`);
     }
     // Going to the note leaves the strip, and the note opens on the page with its answers
     await page.keyboard.press('Escape');

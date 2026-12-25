@@ -57,7 +57,8 @@ browserTests('Projects', () => {
       const spot = reader.savedSpot(paper).spot;
       await page.locator('.project-ask .answer .cite').first().click();
       await page.waitForSelector('.rd-run');
-      await page.waitForTimeout(1500);
+      // The library has a moved spot a second and a half later
+      await page.waitForTimeout(2300);
       assert.deepEqual(reader.savedSpot(paper).spot, spot);
       await page.goBack();
       await page.waitForSelector('.project-page');

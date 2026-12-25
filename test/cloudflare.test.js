@@ -123,7 +123,7 @@ function signAccessJwt(claims, options = {}) {
   const signingInput = `${encode(header)}.${encode(payload)}`;
   const signature =
     options.tamperSignature ||
-    crypto.sign('RSA-SHA256', Buffer.from(signingInput), privateKey).toString('base64url');
+    crypto.sign('RSA-SHA256', Buffer.from(signingInput), options.key ?? privateKey).toString('base64url');
   return `${signingInput}.${signature}`;
 }
 
@@ -195,6 +195,18 @@ test('Cloudflare Access RS256 JWT verification enforces signatures, claims, and 
     ).status,
     401
   );
+
+  // Signed by somebody else, for another team, or not with the kind of signature that Access uses -> 401
+  const { privateKey: foreignKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const forged = {
+    'a foreign key': signAccessJwt({}, { key: foreignKey }),
+    'another issuer': signAccessJwt({ iss: 'https://other.cloudflareaccess.com' }),
+    'another algorithm': signAccessJwt({}, { alg: 'HS256' }),
+  };
+  for (const [what, token] of Object.entries(forged)) {
+    const request = new Request('https://smart-paper.pages.dev/api/auth/check', { headers: { 'Cf-Access-Jwt-Assertion': token } });
+    assert.equal((await worker(request, env)).status, 401, what);
+  }
 
   // Wrong audience -> 401
   const wrongAud = signAccessJwt({ aud: ['other-app'] });

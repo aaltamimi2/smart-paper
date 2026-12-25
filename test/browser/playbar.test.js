@@ -100,15 +100,14 @@ browserTests('The play bar', () => {
       }
     });
 
-    for (const view of ['Read', 'Watch']) {
+    // On a phone, Watch fills the window and has no play bar
+    for (const view of ['a tablet', 'a computer'].includes(name) ? ['Read', 'Watch'] : ['Read']) {
       browserTest(`leaves the line being read in the clear on ${name}, in ${view}`, async (reader) => {
         const screen = await (await reader.device(options)).open(await reader.addPaper());
         const { page } = screen;
         await closePanel(screen);
         await screen.tapSentence(12);
         if (view === 'Watch') await screen.show('Watch');
-        // A phone held sideways shows the video in a full screen of its own
-        if (await page.locator('.is-theater').count()) return assert.equal((await page.locator('.transport-bar').boundingBox())?.height ?? 0, 0);
         await screen.wait(900);
         await assertLineInTheClear(screen, 'reading');
         await page.mouse.move(size(page).width / 2, 130);

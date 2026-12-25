@@ -41,7 +41,7 @@ function makePaged() {
 /** The paper opens by itself, can be played, and is in the library after a reload */
 async function assertListens(reader, page, ...texts) {
   await page.waitForFunction(() => location.hash.startsWith('#/paper/'), null, { timeout: 30_000 });
-  if (!page.url().endsWith('/read')) await page.getByRole('button', { name: /^(listen|resume)/i }).first().click();
+  await page.getByRole('button', { name: /^(listen|resume)/i }).first().click();
   await page.waitForFunction(() => window.testSaid.length > 3);
   const shown = await page.locator('.rd-page').innerText();
   for (const text of texts) assert(shown.includes(text), `not on the page: ${text}`);
@@ -206,7 +206,7 @@ browserTests('Adding a paper', () => {
     await openAddSheet(page);
     await page.setInputFiles('#paper-file-input', { name: 'tiny.pdf', mimeType: 'application/pdf', buffer: await makePdf() });
     await page.waitForFunction(() => location.hash.startsWith('#/paper/'), null, { timeout: 30_000 });
-    if (!page.url().endsWith('/read')) await page.getByRole('button', { name: /^(listen|resume)/i }).first().click();
+    await page.getByRole('button', { name: /^(listen|resume)/i }).first().click();
     await page.locator('.rd-page img').first().tap();
     const opened = page.locator('.rd-zoom img');
     const whole = await opened.boundingBox();

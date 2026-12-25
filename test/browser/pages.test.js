@@ -277,6 +277,8 @@ browserTests('The pages', () => {
       const player = await boxOf(page, '.mini-player');
       assert(player.y > context.viewport.height - 80, 'the player is at the bottom');
       const tabs = await page.locator('.tabbar').boundingBox();
+      // A wider phone has them at the top
+      assert.equal(Boolean(tabs), context.viewport.width <= 760);
       if (tabs) {
         assert(tabs.y > context.viewport.height - 80, 'the tabs are at the bottom');
         assert(tabs.x + tabs.width <= player.x, 'they are side by side');
