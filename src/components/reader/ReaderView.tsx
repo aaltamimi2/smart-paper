@@ -19,7 +19,7 @@ import { useNoteLayout } from '../annotate/useNoteLayout';
 import { FinishButton } from '../site/FinishButton';
 import { ReturnButton } from './ReturnButton';
 import { SelectionBar } from './SelectionBar';
-import { useDrawnBlocks, type DrawnIn } from './useDrawnBlocks';
+import { EQUATIONS_FITTED, useDrawnBlocks, type DrawnIn } from './useDrawnBlocks';
 import { useFollowScroll } from './useFollowScroll';
 import { useMargin } from './useMargin';
 import { useAskedLines, useChatInSight, useMarginChat } from './useMarginChat';
@@ -611,6 +611,7 @@ const equationsResized = new ResizeObserver((entries) => {
     if (ratios[i] < 1) math.style.fontSize = `${Math.max(MIN_EQUATION_SCALE, ratios[i] * 0.98)}em`;
   });
   for (const math of all) fitted.set(math, sizeOf(math.getBoundingClientRect()));
+  if (ratios.some((ratio) => ratio < 1)) window.dispatchEvent(new Event(EQUATIONS_FITTED));
 });
 /** Letters in a picture of an equation are about 29 pixels high, and can still be read at 12 */
 const MIN_PICTURE_SCALE = 0.42;

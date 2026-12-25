@@ -9,11 +9,11 @@ const EQUATIONS = 40;
 /** Too wide for a phone, so that it is made smaller */
 const WIDE = String.raw`\mathcal{L}(\theta) = \sum_{i=1}^{N} \left( x_i - \mu_i \right)^2 + \lambda \sum_{j=1}^{M} w_j^2 + \gamma \log p(z) + \beta \int_0^1 f(t) \, dt`;
 
-/** Every fifth equation is short enough to keep its size */
-function paperOfEquations(id) {
-  const paper = longPaper(id);
+/** Every fifth equation is short enough to keep its size. The rest of the paper has none. */
+function paperOfEquations(id, more) {
+  const paper = longPaper(id, more);
   const equation = (i) => ({ ...paper.segments[5], id: `eq_${i}`, latex: i % 5 ? WIDE : 'E = mc^2' });
-  const segments = [...paper.segments.slice(0, 5), ...Array.from({ length: EQUATIONS }, (_, i) => equation(i)), ...paper.segments.slice(6)];
+  const segments = [...paper.segments.slice(0, 5), ...Array.from({ length: EQUATIONS }, (_, i) => equation(i)), ...paper.segments.slice(6).filter((s) => s.type !== 'equation')];
   return { ...paper, segments: segments.map((s, index) => ({ ...s, index })) };
 }
 
@@ -209,6 +209,47 @@ browserTests('Opening a paper', () => {
       assert(Math.abs((await line()) - before) < 3, `the line went from ${before} to ${await line()} in the end`);
     });
   }
+
+  browserTest('stays where it is in every frame while equations above it are made smaller', async (reader) => {
+    const id = await reader.addPaper(paperOfEquations, { progressSegmentIndex: 100 });
+    const device = await reader.device();
+    await device.context.addInitScript(() => {
+      // Safari tells the observers in the order in which they began to observe, Chromium in the order they were made
+      const Native = window.ResizeObserver;
+      window.ResizeObserver = class {
+        constructor(tell) {
+          this.make = () => new Native((entries) => tell(entries, this));
+        }
+        observe(element) {
+          (this.native ??= this.make()).observe(element);
+        }
+        unobserve(element) {
+          this.native?.unobserve(element);
+        }
+        disconnect() {
+          this.native?.disconnect();
+        }
+      };
+      window.testTops = [];
+      const look = () => {
+        const line = document.querySelector('.rd-scroll .is-now, .rd-scroll .is-word');
+        if (line && document.querySelector('[data-waits]')) window.testTops.push(line.getBoundingClientRect().top);
+        requestAnimationFrame(() => {
+          // The last thing before the frame is shown
+          const last = new Native(() => (last.disconnect(), look()));
+          last.observe(document.body);
+        });
+      };
+      requestAnimationFrame(look);
+    });
+    const page = await device.visit(`paper/${id}/read`);
+    await page.waitForFunction((n) => document.querySelectorAll('.rd-tex[style*="font-size"]').length >= n, EQUATIONS * 0.8);
+    await page.waitForFunction(() => !document.querySelector('[data-waits]'));
+    // Without the first frames, in which the page goes to its place
+    const tops = (await page.evaluate(() => window.testTops)).slice(3);
+    assert(tops.length > 5, `only ${tops.length} frames were seen while the paper was drawn`);
+    assert(Math.max(...tops) - Math.min(...tops) < 3, `the line was at ${tops.map(Math.round)}`);
+  });
 
   browserTest('shows the title at once to a reader who goes to the top before it is all drawn', async (reader) => {
     const id = await reader.addPaper(longPaper, { progressSegmentIndex: 70 });
