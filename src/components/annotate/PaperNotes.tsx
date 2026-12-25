@@ -13,7 +13,7 @@ import { LevelBars } from './LevelBars';
 export interface NotesOnPage extends Pick<Annotations, 'jot' | 'finish' | 'remove' | 'retry' | 'write' | 'speak' | 'recording'> {
   /** Plays the paper from a note's place */
   onListen: (note: PageNote) => void;
-  onOpenSource?: (source: ExchangeSource) => void;
+  onOpenSource: (source: ExchangeSource) => void;
   /** A note that was asked for, with its answers. A new object opens it again. */
   opened?: { id: string } | null;
   figureAt?: FigureAt;

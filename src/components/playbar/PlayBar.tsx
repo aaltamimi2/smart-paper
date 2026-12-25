@@ -21,7 +21,7 @@ export interface PlayBarProps {
   playbackRate: number;
   onChangePlaybackRate: (rate: number) => void;
   onOpenSettings: () => void;
-  chat: Pick<ChatPanelProps, 'notebook' | 'figureAt' | 'onAsk' | 'onShow' | 'onOpenExchange' | 'onKeep' | 'door'>;
+  chat: Pick<ChatPanelProps, 'notebook' | 'sent' | 'setSent' | 'figureAt' | 'onAsk' | 'onShow' | 'onOpenExchange' | 'onOpenSource' | 'onKeep' | 'door'>;
   call?: BarExtra;
   voiceNote?: BarExtra;
   /** The explainer film, while it is on the screen: its voice, its beats as a paper, and where they are in the real one */
@@ -234,22 +234,33 @@ function Notices({
   );
 }
 
-/** Space plays and pauses, and the arrow keys move by passage, unless something is being typed. */
+/** Space plays and pauses, and the arrow keys move by passage, unless something is being typed or the keyboard is on a button. */
 function useShortcuts(player: PaperPlayer, isOn: boolean) {
   useEffect(() => {
     if (!isOn) return;
+    // Asked when it gets the focus: after the first key, a button that was clicked matches too
+    let reached: EventTarget | null = null;
+    const onFocus = ({ target }: FocusEvent) => {
+      reached = target instanceof Element && target.matches(':is(button, summary):focus-visible') ? target : null;
+    };
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable) return;
       if (target.closest('dialog')) return;
+      if (e.code === 'Space' && target === reached) return;
       const by = { ArrowLeft: -1, ArrowRight: 1 }[e.code];
-      if (e.code === 'Space') player.toggle();
-      else if (by) player.seekTo(player.getSnapshot().segmentIndex + by);
+      if (e.code === 'Space') {
+        if (!e.repeat) player.toggle();
+      } else if (by) player.seekTo(player.getSnapshot().segmentIndex + by);
       else return;
       e.preventDefault();
     };
+    window.addEventListener('focusin', onFocus);
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('focusin', onFocus);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [player, isOn]);
 }

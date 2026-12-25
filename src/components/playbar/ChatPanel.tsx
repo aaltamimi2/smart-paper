@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUp, Check, ChevronDown, NotebookPen, Trash2, X } from 'lucide-react';
-import type { Exchange, PaperDocument, PaperSegment } from '../../types/paper';
+import type { Exchange, ExchangeSource, PaperDocument, PaperSegment } from '../../types/paper';
 import type { Reading } from '../../lib/playback/PaperPlayer';
 import { usePassageInView } from '../../lib/playback/usePaperPlayer';
 import { describeFailure } from '../../lib/noSignal';
@@ -21,6 +21,9 @@ export interface ChatPanelProps {
   player: Reading;
   notebook: PaperNotebook;
   door: ChatDoor;
+  /** Kept above the screen, which can close before an answer or a failure comes. It holds those of every paper. */
+  sent: Sent[];
+  setSent: Dispatch<SetStateAction<Sent[]>>;
   /** Null when the question went into a call, which adds it to the list itself */
   onAsk: (question: string, segmentIndex: number) => Promise<Exchange | null>;
   /** Shows a passage without moving the voice */
@@ -29,6 +32,7 @@ export interface ChatPanelProps {
   onKeep?: (exchange: Exchange) => void;
   /** Opens the full text of an entry that has more than fits here */
   onOpenExchange?: (exchange: Exchange) => void;
+  onOpenSource: (source: ExchangeSource) => void;
   onOpenSettings: () => void;
   figureAt?: FigureAt;
   /** An answer arrived while the chat was closed, to a question about this */
@@ -37,8 +41,9 @@ export interface ChatPanelProps {
 }
 
 /** A question on its way, or one that got no answer */
-interface Sent {
+export interface Sent {
   id: string;
+  paperId: string;
   question: string;
   segmentIndex: number;
   problem?: string;
@@ -62,7 +67,7 @@ const promptsFor = (s?: PaperSegment) => [
  * Questions about the paper. The voice reads on while one is asked and answered. Beside or under the
  * paper's text it holds what was asked about one place. In the play bar it has every question.
  */
-export function ChatPanel({ paper, player, notebook, door, figureAt, onAsk, onShow, onKeep, onOpenExchange, onOpenSettings, onNews, onClose }: ChatPanelProps) {
+export function ChatPanel({ paper, player, notebook, door, sent: allSent, setSent, figureAt, onAsk, onShow, onKeep, onOpenExchange, onOpenSource, onOpenSettings, onNews, onClose }: ChatPanelProps) {
   const { isOpen, quote, dropQuote, isOnPage, place } = door;
   const passageInView = usePassageInView(player);
   const topic = isOnPage ? door.topic : null;
@@ -71,8 +76,7 @@ export function ChatPanel({ paper, player, notebook, door, figureAt, onAsk, onSh
   const { enabled, status, retry, notes, addExchange, removeExchange } = notebook;
   const exchanges = notebook.exchanges.filter((e) => isHere(e.question, e.segmentIndex));
   const [draft, setDraft] = useState('');
-  const [allSent, setSent] = useState<Sent[]>([]);
-  const sent = allSent.filter((s) => isHere(s.question, s.segmentIndex));
+  const sent = allSent.filter((s) => s.paperId === paper.id && isHere(s.question, s.segmentIndex));
   const [removeFailed, setRemoveFailed] = useState(false);
   /** A question is about the passage the reader was at when its first letter was typed */
   const [aboutIndex, setAboutIndex] = useState<number | null>(null);
@@ -106,9 +110,15 @@ export function ChatPanel({ paper, player, notebook, door, figureAt, onAsk, onSh
     if (box && problems) box.scrollTop = box.scrollHeight;
   }, [isOpen, problems]);
 
+  // One that failed while the reader was elsewhere in the app
+  useEffect(() => {
+    const failed = allSent.find((s) => s.paperId === paper.id && s.problem);
+    if (failed && !isOpen) onNews(topicOf(failed));
+  }, []);
+
   const ask = async ({ question, segmentIndex: from }: Pick<Sent, 'question' | 'segmentIndex'>) => {
     const id = crypto.randomUUID();
-    setSent((all) => [...all, { id, question, segmentIndex: from }]);
+    setSent((all) => [...all, { id, paperId: paper.id, question, segmentIndex: from }]);
     const tell = () => {
       const { isHere, isOpen, onNews } = latest.current;
       if (!isOpen || !isHere(question, from)) onNews(topicOf({ question, segmentIndex: from }));
@@ -164,8 +174,8 @@ export function ChatPanel({ paper, player, notebook, door, figureAt, onAsk, onSh
             <div key={e.id} className="exchange">
               <Question text={e.question} isAlone={Boolean(topic)} place={e.placeLabel} onShow={e.segmentIndex === undefined ? undefined : () => onShow(String(e.segmentIndex))} />
               <div className="pb-answer">
-                <AnswerText answer={e.answer} sources={e.sources} figureAt={figureAt} />
-                <AgentNoteStatus note={notes.find((n) => n.exchangeId === e.id)} />
+                <AnswerText answer={e.answer} sources={e.sources} onOpenSource={onOpenSource} figureAt={figureAt} />
+                <AgentNoteStatus note={notes.find((n) => n.exchangeId === e.id)} onOpenSource={onOpenSource} />
                 <div className="pb-answer-foot">
                   {onOpenExchange && e.findingId ? (
                     <button type="button" className="text-btn" onClick={() => onOpenExchange(e)}>

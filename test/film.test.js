@@ -5,9 +5,10 @@ import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, test } from 'node:test';
 import { readJson } from '../cloudflare/ask.js';
-import { cleanLook, cleanPlan, closerLook, lettersIn, namedIn, placeOf, stiffSpots, takeFilmStep } from '../cloudflare/film.js';
+import { cleanLook, cleanPlan, closerLook, lettersIn, placeOf, stiffSpots, takeFilmStep } from '../cloudflare/film.js';
 import { createWorkerHandler } from '../cloudflare/worker.js';
 import { guideAsCode } from '../scripts/film-guide.mjs';
+import { namedIn } from '../src/lib/film/check.ts';
 import { filmAi, gelAnswers, gelPaper } from './support/gel.js';
 
 const SCHEMA = fs.readFileSync(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8');

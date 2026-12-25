@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { PaperAudioRecord, PaperDocument } from '../../types/paper';
+import { editionOf } from '../again/version';
 import { hasPages } from '../paperView';
 import type { PaperPlayer } from '../playback/PaperPlayer';
 import { usePaperPlayer } from '../playback/usePaperPlayer';
@@ -51,9 +52,10 @@ export function useFilm(paper: PaperDocument, { isPossible, isSaved, provider, k
   const maker = filmMakerFor(paper.id);
   maker.keys = { provider, headers: keys };
   const status = useSyncExternalStore(maker.subscribe, maker.getStatus);
+  const edition = editionOf(paper);
   useEffect(() => {
-    if (isPossible && isSaved) void maker.load();
-  }, [isPossible, isSaved, maker]);
+    if (isPossible && isSaved) void maker.load(edition);
+  }, [edition, isPossible, isSaved, maker]);
 
   const { film } = status;
   // The text of a paper can be read anew while it is open, and that must not start the film over

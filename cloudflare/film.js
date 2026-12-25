@@ -5,7 +5,7 @@
 // in between loses nothing.
 
 import { captionOf, isTable, tableForModel } from '../server/tableText.js';
-import { captionScene, checkClaims, checkFilm, checkScenes, cleanBox, figuresToShow, isEquation, isPicture, withoutFailed } from '../src/lib/film/check.ts';
+import { captionScene, checkClaims, checkFilm, checkScenes, cleanBox, figuresToShow, isEquation, isPicture, namedIn, withoutFailed } from '../src/lib/film/check.ts';
 import { hasPages } from '../src/lib/paperView.ts';
 import { askModel, chooseModel, readJson, unreadable } from './ask.js';
 import { COVER, EDIT, FIND, GATHER, INSIDE, LOOK, MATCH, MEASURE, MEND, PLAN, REVIEW, STUDY, TELL, WEIGH, WRITE } from './filmPrompts.js';
@@ -75,21 +75,6 @@ function passage(paper, at) {
   const text = isTable(s) ? tableForModel(s) : s.type === 'figure' ? captionOf(s) : isEquation(s) ? `$${s.latex}$` : s.type === 'equation' ? '(An equation that could not be read.)' : s.displayText;
   const kind = s.type === 'figure' || isTable(s) ? `caption of ${labelOf(paper, at)}` : `section "${s.chapterTitle || 'none'}"`;
   return `[${at}] (${kind}) ${text}`;
-}
-
-/** The figures or tables that a text names, as "f3" and "t1", with those in lists and ranges: "Figs. 2, 4 and 6-8" */
-export function namedIn(text) {
-  const names = new Set();
-  for (const { 1: kind, 2: list } of text.matchAll(/\b(fig|tab)\w*\.?((?:[\s\d.,()–-]|and\b|to\b|[A-Za-z](?![a-z]))*)/gi)) {
-    let before = null;
-    for (const { 0: number, index } of list.matchAll(/[A-Z]?\d+(?:\.\d+)*/g)) {
-      const isRange = before && /^[A-Z]?\s*(?:–|-|to)\s*$/.test(list.slice(before.end, index)) && Number(number) - before.number < 20;
-      if (isRange) for (let n = before.number + 1; n < Number(number); n++) names.add(`${kind[0]}${n}`.toLowerCase());
-      names.add(`${kind[0]}${number}`.toLowerCase());
-      before = { number: Number(number), end: index + number.length };
-    }
-  }
-  return names;
 }
 
 /** The passages that say something about a figure: those that name it, and what follows them */

@@ -25,7 +25,7 @@ const MOST = 2.4;
 /** A figure on its white sheet, and the camera that goes over it. */
 export function Figure({ scene, shown, segment, picture, layout, isDocked, word, words }: FigureProps) {
   const size = usePictureSize(picture);
-  const ink = useInk(picture?.dataUrl);
+  const ink = useInk(picture);
   const { window: room, em } = layout;
   // The sheet as the camera sees it. Boxes are fractions of the picture, which has white paper around it.
   const pad = size.w * PAPER;
@@ -187,14 +187,14 @@ function usePictureSize(picture?: PaperAssetRecord): Size {
   return loaded && loaded.src === src ? loaded : { w: 1200, h: 800 };
 }
 
-const inks = new Map<string, Ink>();
+const inks = new WeakMap<PaperAssetRecord, Ink>();
 const INK_COLS = 360;
 
 /** Where a picture is white, so that labels can stand there */
-function useInk(src?: string): Ink | null {
+function useInk(picture?: PaperAssetRecord): Ink | null {
   const [, setCount] = useState(0);
   useEffect(() => {
-    if (!src || inks.has(src)) return;
+    if (!picture || inks.has(picture)) return;
     const img = new Image();
     img.onload = () => {
       try {
@@ -212,14 +212,14 @@ function useInk(src?: string): Ink | null {
           const change = (to: number) => Math.max(...[0, 1, 2].map((c) => Math.abs(data[i * 4 + c] - (data[to * 4 + c] ?? data[i * 4 + c]))));
           return Math.max(change(i + 1), change(i + INK_COLS)) > 14 ? 1 : at[i] * 0.25;
         });
-        inks.set(src, { cols: INK_COLS, rows, at, busy });
+        inks.set(picture, { cols: INK_COLS, rows, at, busy });
         setCount((n) => n + 1);
       } catch {
         // A picture that can't be read back only makes the labels less well placed
       }
     };
-    img.src = src;
+    img.src = picture.dataUrl;
     return () => void (img.onload = null);
-  }, [src]);
-  return (src && inks.get(src)) || null;
+  }, [picture]);
+  return (picture && inks.get(picture)) || null;
 }

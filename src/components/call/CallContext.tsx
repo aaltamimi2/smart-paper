@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { PaperDocument, PaperNote } from '../../types/paper';
+import type { Exchange, PaperDocument, PaperNote } from '../../types/paper';
 import type { PaperCall } from '../../types/call';
-import type { PaperNotebook } from '../../lib/useNotebook';
+import { loadNotebook, type PaperNotebook } from '../../lib/useNotebook';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { FilmGuide } from '../../lib/film/FilmGuide';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
-import { CallRecord } from '../../lib/call/CallRecord';
+import { editionOf } from '../../lib/again/version';
+import { recordOf } from '../../lib/call/CallRecord';
 import { CallSession, type CallPaper, type CallSnapshot, type NoteToSave } from '../../lib/call/CallSession';
 import { keepCall, sendHeldCalls } from '../../lib/call/callStore';
 import { pictureForModel } from '../../lib/call/picture';
@@ -26,6 +27,8 @@ export interface CallValue {
   shown: string | null;
   /** Does failed background work of this or an earlier call again */
   retryWork: (findingId: string) => void;
+  /** Deletes something said in a call, with the answer to it, or a background result */
+  removeExchange: (exchange: Exchange) => void;
   show: (what: string | null) => void;
 }
 
@@ -37,6 +40,7 @@ const CallContext = createContext<CallValue>({
   toggle: () => {},
   shown: null,
   retryWork: () => {},
+  removeExchange: () => {},
   show: () => {},
 });
 export const CallProvider = CallContext.Provider;
@@ -82,7 +86,7 @@ export function useCallHost(options: CallHostOptions): CallValue {
       paper: of,
       player: with_,
       film: 'describe' in with_ ? with_ : undefined,
-      earlier: latest.current.paper?.id === of.id ? latest.current.notebook.calls : [],
+      earlier: () => (latest.current.paper?.id === of.id ? latest.current.notebook.calls : []),
       notes: () => (latest.current.paper?.id === of.id ? notesText(latest.current.notebook.notes as PaperNote[]) : ''),
       // Once another paper is open, its notebook is the one at hand
       saveNote: async (note, callId) =>
@@ -155,24 +159,23 @@ export function useCallHost(options: CallHostOptions): CallValue {
     looked.current = paper.id;
     for (const call of notebook.calls) {
       if (call.findings.some((f) => f.status === 'working')) {
-        new CallRecord(call, { paper, ...recordContext(latest, true) }).resumeWork();
+        recordOf(call, { paper, ...recordContext(latest, true) }).resumeWork();
       }
     }
   }, [notebook.calls, notebook.status, options.isReady, paper]);
 
-  const retryWork = useCallback(
-    (findingId: string) => {
-      const { paper: about, notebook: book } = latest.current;
-      if (session?.getSnapshot().call.findings.some((f) => f.id === findingId)) return session.retryWork(findingId);
-      const call = book.calls.find((c) => c.findings.some((f) => f.id === findingId));
-      if (call && about) new CallRecord(call, { paper: about, ...recordContext(latest, true) }).retry(findingId);
-    },
-    [session]
-  );
+  /** The record of the shown call that has this in it */
+  const recordWith = useCallback((has: (call: PaperCall) => boolean) => {
+    const { paper: about, notebook: book } = latest.current;
+    const call = book.calls.find(has);
+    return call && about ? recordOf(call, { paper: about, ...recordContext(latest, book.enabled) }) : undefined;
+  }, []);
+  const retryWork = useCallback((id: string) => recordWith((c) => c.findings.some((f) => f.id === id))?.retry(id), [recordWith]);
+  const removeExchange = useCallback(({ id, callId }: Exchange) => recordWith((c) => c.id === callId)?.removeExchange(id), [recordWith]);
 
   return useMemo(
-    () => ({ active: session !== null, session, problem, dismissProblem: () => setProblem(null), toggle, shown, show, retryWork }),
-    [problem, retryWork, session, shown, toggle]
+    () => ({ active: session !== null, session, problem, dismissProblem: () => setProblem(null), toggle, shown, show, retryWork, removeExchange }),
+    [problem, removeExchange, retryWork, session, shown, toggle]
   );
 }
 
@@ -180,6 +183,12 @@ function recordContext(latest: { current: CallHostOptions }, isSaved: boolean): 
   return {
     library: () => latest.current.papers,
     headers: () => latest.current.headers,
+    load: async (call) => {
+      const saved = await loadNotebook(call.paperId);
+      const now = editionOf(saved) === editionOf(call) ? saved.calls?.find((c) => c.id === call.id) : undefined;
+      if (now && now.updatedAt > call.updatedAt) latest.current.notebook.putCall(now);
+      return now;
+    },
     onChange: (call: PaperCall) => {
       if (isSaved) keepCall(call);
       latest.current.notebook.putCall(call);

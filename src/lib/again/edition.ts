@@ -7,7 +7,10 @@ import { editionOf } from './version.ts';
 /** The words that two readings of one paper have in common at least, as a share of the shorter one */
 const SAME_PAPER = 0.35;
 
-export class OtherPaperError extends Error {}
+/** Known by its name, because this file is only fetched when a paper is read again */
+export class OtherPaperError extends Error {
+  name = 'OtherPaperError';
+}
 
 export interface NextEdition {
   paper: PaperDocument;
