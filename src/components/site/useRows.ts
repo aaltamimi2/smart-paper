@@ -1,5 +1,5 @@
 import { startTransition, useEffect, useState, type RefObject } from 'react';
-import { isReturn, useLeftView } from '../../lib/route';
+import { forgetReturn, isReturn, useLeftView } from '../../lib/route';
 
 /** About as many papers as fit on a screen */
 export const FIRST_ROWS = 12;
@@ -16,6 +16,7 @@ const rowsDownTo = (list: Element | null, bottom: number) =>
 export function useRows(list: RefObject<Element | null>, total: number): number {
   const left = useLeftView(() => rowsDownTo(list.current, window.innerHeight));
   const [count, setCount] = useState(() => (left === null && isReturn() ? Infinity : FIRST_ROWS + (left ?? 0)));
+  useEffect(forgetReturn, []);
   useEffect(() => {
     if (count >= total) return;
     const timer = window.setTimeout(() => startTransition(() => setCount(count + MORE_ROWS)));

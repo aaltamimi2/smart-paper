@@ -102,6 +102,15 @@ export const isReturn = () => wasHere;
 // A link to a screen fires it too, but only a screen that was left has a state
 if (typeof window !== 'undefined') window.addEventListener('popstate', (e) => (wasHere = e.state !== null));
 
+/**
+ * How the screen was left counts once. A reader who then scrolls on and leaves by the browser's own buttons leaves
+ * no newer look behind, and the old one would bring them back to the wrong place.
+ */
+export function forgetReturn(): void {
+  wasHere = false;
+  if (history.state?.view != null) history.replaceState({ ...history.state, view: null }, '');
+}
+
 export function go(route: Route, options: { replace?: boolean } = {}): void {
   const hash = routeHash(route);
   if (hash === (location.hash || '#/')) return;

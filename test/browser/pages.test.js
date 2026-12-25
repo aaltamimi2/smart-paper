@@ -433,17 +433,28 @@ browserTests('The pages', () => {
       await last.scrollIntoViewIfNeeded();
       await until(async () => (await last.locator('.track-bar').count()) > 0, 'its track is drawn when it is near');
 
-      await page.locator('.paper-tile').nth(50).evaluate((card) => window.scrollTo(0, card.getBoundingClientRect().top + window.scrollY - 200));
+      await page.locator('.paper-tile').nth(25).evaluate((card) => window.scrollTo(0, card.getBoundingClientRect().top + window.scrollY - 200));
       await page.waitForTimeout(300);
       const seen = () => page.evaluate(() => [Math.round(window.scrollY), document.elementFromPoint(120, 330).closest('.paper-tile')?.querySelector('h3').textContent]);
       const before = await seen();
       assert.match(before[1], /Paper \d+/);
-      await page.locator('.paper-tile').nth(50).locator('.cover-link').click();
+      await page.locator('.paper-tile').nth(25).locator('.cover-link').click();
       await page.waitForFunction(() => location.hash.startsWith('#/paper/'));
       await page.goBack();
       await page.waitForSelector('.paper-tile');
       await page.waitForTimeout(500);
       assert.deepEqual(await seen(), before);
+
+      // Further down now, and away and back by the browser's own buttons
+      await page.locator('.paper-tile').nth(64).evaluate((card) => window.scrollTo(0, card.getBoundingClientRect().top + window.scrollY - 200));
+      await page.waitForTimeout(300);
+      const further = await seen();
+      await page.goBack();
+      await page.getByRole('heading', { name: 'Reading challenge', exact: true }).waitFor();
+      await page.goForward();
+      await page.waitForSelector('.paper-tile');
+      await page.waitForTimeout(500);
+      assert.deepEqual(await seen(), further);
     });
   }
 
