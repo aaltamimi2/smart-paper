@@ -1,12 +1,13 @@
-import type { ReadingBlock, ReadingDocument } from './blocks.ts';
+import { countWords, type ReadingBlock, type ReadingDocument } from './blocks.ts';
 import { mentionOf } from './mentions.ts';
 import { assignColumns, type Column, findColumns, lineLeading } from './pdfColumns.ts';
 import { mergeEquations } from './pdfEquations.ts';
+import { isLoneLabel } from './pdfCaptions.ts';
 import { findFloats } from './pdfFloats.ts';
 import { markAffiliations, markFrontMatter } from './pdfFront.ts';
 import { headingStyle, markContentsRuns, markHeadings } from './pdfHeadings.ts';
 import { markJournalFurniture, markSecondPage, openingPage, withoutMastheads } from './pdfJournal.ts';
-import { BACK_MATTER, buildLines, countWords, EQ_NUMBER, extent, type Float, type Line, makeLine, NAMED_HEADING, NUMBERED_HEADING, type PdfGraphic, type PdfPageText, type PdfTextItem, type Rect, startsWithMark, toBox, union } from './pdfLines.ts';
+import { BACK_MATTER, buildLines, EQ_NUMBER, extent, type Float, type Line, makeLine, mostOf, NAMED_HEADING, NUMBERED_HEADING, type PdfGraphic, type PdfPageText, type PdfTextItem, type Rect, REFERENCES, startsWithMark, toBox, union } from './pdfLines.ts';
 import { markReferences, readReferences } from './pdfReferences.ts';
 import { splitRunIns } from './pdfRunIn.ts';
 import { readPdfTable } from './pdfTable.ts';
@@ -51,15 +52,13 @@ function* analyse(printed: PdfPageText[]) {
   const all = pageLines.flat();
   const sizes = new Map<number, number>();
   // The list of references is in small print, and can hold more words than the text itself
-  const list = all.map((l) => /^(?:references|bibliography|literature cited|supporting citations)$/i.test(l.text.trim())).lastIndexOf(true);
+  const list = all.map((l) => REFERENCES.test(l.text)).lastIndexOf(true);
   for (const l of list > all.length * 0.3 ? all.slice(0, list) : all) sizes.set(l.size, (sizes.get(l.size) || 0) + l.text.length * (l.words > 2 ? 1 : 0.1));
   // So can the captions and the methods
   const most = Math.max(0, ...sizes.values());
   const bodySize = Math.max(0, ...[...sizes].filter(([, n]) => n > most * 0.4).map(([size]) => size)) || 10;
 
-  const fonts = new Map<string, number>();
-  for (const l of all) if (Math.abs(l.size - bodySize) < 0.6 && l.words > 2) fonts.set(l.font, (fonts.get(l.font) || 0) + l.text.length);
-  const bodyFont = [...fonts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const bodyFont = mostOf(all.filter((l) => Math.abs(l.size - bodySize) < 0.6 && l.words > 2), (l) => l.font, (l) => l.text.length);
   for (const l of all) l.styled = l.font !== bodyFont && l.math < 0.3;
 
   markRunningHeaders(pages, pageLines);
@@ -145,7 +144,7 @@ function joinFacingPages(floats: Float[], pages: PdfPageText[]): void {
 /** A manuscript can give the captions in its text and the pictures at its end, each with its number alone. */
 function joinPicturesAtEnd(floats: Float[]): void {
   for (const f of floats.filter((q) => q.kind === 'figure' && q.label && !q.box)) {
-    const picture = floats.find((o) => o !== f && o.label === f.label && o.box && o.page > f.page && o.caption.length === 1 && /^\S+\s*\S+$/.test(o.caption[0].text));
+    const picture = floats.find((o) => o !== f && o.label === f.label && o.box && o.page > f.page && isLoneLabel(o));
     if (!picture) continue;
     f.lines.forEach((l) => (l.role = 'body'));
     Object.assign(f, { box: picture.box, page: picture.page, lines: picture.lines, up: true });
@@ -277,9 +276,11 @@ function joinHyphen(before: string, after: string, vocabulary: Vocabulary): stri
   return l.length > 3 && r.length > 3 && count(l) && count(r) ? kept : joined;
 }
 
+type Paragraph = { text: string; page: number; last: Line };
+
 function* toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageColumns: Column[][], bodySize: number, vocabulary: Vocabulary, first: number): Steps<ReadingBlock[]> {
   const blocks: ReadingBlock[] = [];
-  let para: { text: string; page: number; last: Line } | null = null;
+  let para: Paragraph | null = null;
   let backMatter = false;
   let headingLine: Line | null = null;
   /** Footnotes wait until the paragraph they interrupt is complete */
@@ -359,9 +360,9 @@ function* toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageC
           display = display.slice(significance[0].length);
         }
         if (!display) continue;
-        const cur = para as { text: string; page: number; last: Line } | null;
+        const cur = para as Paragraph | null;
         if (cur && startsParagraph(l, cur.last, columns, pageColumns[cur.last.page - sizes[0].pageNumber] ?? columns, leading, cur.text)) flush();
-        const open = para as { text: string; page: number; last: Line } | null;
+        const open = para as Paragraph | null;
         if (open) {
           open.text = append(open.text, display);
           open.last = l;

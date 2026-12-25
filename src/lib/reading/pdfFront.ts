@@ -1,30 +1,33 @@
-import { readNames, tidyNames } from './authors.ts';
+import { NAME, readNames, tidyNames } from './authors.ts';
 import { AFFILIATION, type Line, NUMBERED_HEADING, type PdfPageText, plainText, plainWords, startsWithMark } from './pdfLines.ts';
+
+const isAbstractTitle = (l: Line) => /^(abstract|summary)\b/i.test(l.text);
+const inRows = (lines: Line[]) => lines.sort((a, b) => (Math.abs(a.y - b.y) < 2 ? a.x0 - b.x0 : b.y - a.y));
 
 export function markFrontMatter(first: Line[], bodySize: number, page: PdfPageText | undefined, overleaf: Line[] = []): { title: string; authors: string } {
   if (!page) return { title: '', authors: '' };
-  const start = first.findIndex((l) => /^(abstract|summary)\b/i.test(l.text) || /^(?:1|I)\.?\s+introduction\b/i.test(l.text) || /^introduction$/i.test(l.text));
+  const start = first.findIndex((l) => isAbstractTitle(l) || /^(?:1|I)\.?\s+introduction\b/i.test(l.text) || /^introduction$/i.test(l.text));
   const upper = first.filter((l, i) => l.role === 'body' && l.y > page.height * 0.45 && (start < 0 || i < start));
   const biggest = Math.max(0, ...upper.map((l) => l.size));
   const plainTitle = biggest < bodySize * 1.15;
-  const titleLines = plainTitle ? titleOfManuscript(first, start, page) : upper.filter((l) => l.size > biggest * 0.93 && (l.bold || !upper.some((o) => o.bold && o.size > biggest * 0.93 && o.y > l.y)));
+  const titleLines = plainTitle ? titleOfManuscript(upper, start, page) : upper.filter((l) => l.size > biggest * 0.93 && (l.bold || !upper.some((o) => o.bold && o.size > biggest * 0.93 && o.y > l.y)));
   if (!titleLines.length) return { title: '', authors: '' };
   const title = titleLines.map((l) => l.text).join(' ').replace(/\s+/g, ' ').trim();
   const titleEnd = Math.min(...titleLines.map((l) => l.y));
-  const between = upper.filter((l) => !titleLines.includes(l) && l.y < titleEnd).sort((a, b) => (Math.abs(a.y - b.y) < 2 ? a.x0 - b.x0 : b.y - a.y));
+  const between = inRows(upper.filter((l) => !titleLines.includes(l) && l.y < titleEnd));
   if (start >= 0) {
-    const abstract = /^(abstract|summary)\b/i.test(first[start].text) ? [] : unnamedAbstract(first.slice(0, start).filter((l) => l.y < titleEnd));
+    const label = first[start];
+    const abstract = isAbstractTitle(label) ? [] : unnamedAbstract(first.slice(0, start).filter((l) => l.y < titleEnd));
     if (abstract.length) abstract[0].opensAbstract = true;
     first.slice(0, start).forEach((l) => {
       if ((l.role === 'body' || l.role === 'equation') && !abstract.includes(l)) l.role = 'front';
     });
     // Buttons and notes beside the authors come later in reading order when the page has two columns
-    if (/^(abstract|summary)\b/i.test(first[start].text)) first.forEach((l) => {
-      if (l.role === 'body' && l.y > first[start].y + bodySize * 0.5 && Math.abs(l.size - bodySize) > 0.6) l.role = 'front';
+    if (isAbstractTitle(label)) first.forEach((l) => {
+      if (l.role === 'body' && l.y > label.y + bodySize * 0.5 && Math.abs(l.size - bodySize) > 0.6) l.role = 'front';
     });
     // Keywords in a narrow column beside the abstract
-    const label = first[start];
-    if (/^(abstract|summary)\b/i.test(label.text) && label.x0 > page.width * 0.25) first.forEach((l) => {
+    if (isAbstractTitle(label) && label.x0 > page.width * 0.25) first.forEach((l) => {
       if (l.role === 'body' && l.x1 < label.x0 - 3 && l.size < bodySize * 0.95 && first.some((o) => o.x0 >= label.x0 - 3 && o.y < l.y + 2 && o.words >= 4 && Math.abs(o.size - bodySize) > 0.6)) l.role = 'front';
     });
   } else {
@@ -58,7 +61,6 @@ export function markFrontMatter(first: Line[], bodySize: number, page: PdfPageTe
   // "Check for updates" and "eLife Assessment" stand among the names in some journals
   const names = found.some((s) => isNames(s)) ? found.filter(isNames) : found;
   const listed = names.slice(0, 12).reduce((all, name) => (!all ? name : /(?:^|[\s.,])\p{Lu}\.$/u.test(all) ? `${all} ${name}` : `${all}, ${name}`), '').replace(/\s+,/g, ',').replace(/,\s*,/g, ',');
-  const inRows = (lines: Line[]) => lines.sort((a, b) => (Math.abs(a.y - b.y) < 2 ? a.x0 - b.x0 : b.y - a.y));
   const below = inRows(first.filter((l, i) => !titleLines.includes(l) && l.y < titleEnd && (start < 0 || i < start)));
   const running = runningNames([...below, ...inRows([...overleaf])], new Set(between));
   return { title, authors: running.length > 1 && running.length >= readNames(listed).names.length ? running.join(', ') : tidyNames(listed.split(',')).join(', ') };
@@ -106,7 +108,6 @@ const isNameList = (text: string): boolean => {
   const names = text.replace(/[\d∗*†‡§¶]/g, '').split(/\s*,\s*(?:and\s+)?|\s+and\s+|\s+&\s+/).filter((n) => n.length > 2);
   return names.length > 1 && names.every((n) => NAME.test(n) && /\s/.test(n));
 };
-const NAME = /^\p{Lu}[\p{L}\p{M}.’'-]*(?:\s+(?:de|del|van|von|den|der|la|le|di|da|dos|\p{Lu}[\p{L}\p{M}.’'-]*)){0,4}$/u;
 /** A line that holds nothing but names, of which the first and last can go on in the next line */
 const isNames = (text: string, _i?: number, all: string[] = []): boolean => {
   const parts = text.replace(/[\s,]+(?:and|&)[\s,]*$/, '').split(/\s*[,;]\s*(?:(?:and|&)\s+)?|(?:^|\s+)(?:and|&)\s+/).map((n) => n.trim()).filter(Boolean);
@@ -135,8 +136,8 @@ function unnamedAbstract(lines: Line[]): Line[] {
 }
 
 /** A manuscript's title is as small as its text: the first lines of the page, up to a gap or the end of the bold. */
-function titleOfManuscript(first: Line[], start: number, page: PdfPageText): Line[] {
-  const upper = first.filter((l, i) => l.role === 'body' && l.y > page.height * 0.45 && (start < 0 || i < start)).sort((a, b) => b.y - a.y);
+function titleOfManuscript(found: Line[], start: number, page: PdfPageText): Line[] {
+  const upper = [...found].sort((a, b) => b.y - a.y);
   const top = upper[0];
   // Only a page that names its authors' institutions, or an abstract below, opens a paper
   if (!top || (top.words < 1 && !/\p{Lu}{4}/u.test(top.text)) || top.y < page.height * 0.7 || !(start > 0 || upper.some((l) => l !== top && AFFILIATION.test(l.text)))) return [];

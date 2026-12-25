@@ -1,10 +1,10 @@
-import { joinAccents } from './accents.ts';
+import { compose, joinAccents } from './accents.ts';
 import { joinPieces } from './bracketPieces.ts';
 import { closeSpaced, splitRaised, type TextRun } from './raisedPieces.ts';
 import { placeSigns, addDrawnSigns, type DrawnPath, isDrawnSign } from './drawnSigns.ts';
 import { orderFormulas, type RawText, splitFormulas } from './formulaForms.ts';
 import { MATHTYPE_FONT, readShapes } from './glyphShapes.ts';
-import type { PdfGraphic, PdfPageText } from './pdfLines.ts';
+import type { PdfGraphic, PdfPageText, PdfTextItem } from './pdfLines.ts';
 import { readSymbolFont } from './symbolFont.ts';
 
 /** The parts of pdf.js used here, so this file runs in the browser and in Node tests. */
@@ -86,8 +86,8 @@ const BIG_ALIAS = /^AdvP4C4E46/;
 const ROOT_BAR = '\ue100';
 
 /** TeX hangs its large brackets below the point they are written at and builds a bar from pieces: moves them onto the line they belong to. */
-function settleBigSigns<T extends PdfPageText['items'][number]>(signs: T[], items: T[]): T[] {
-  const settle = (sign: T, y: number): T => {
+function settleBigSigns(signs: PdfTextItem[], items: PdfTextItem[]): PdfTextItem[] {
+  const settle = (sign: PdfTextItem, y: number): PdfTextItem => {
     const near = items.filter((it) => it.str.trim() && Math.abs(it.y - y) < sign.size * 0.15 && it.x < sign.x + sign.width + sign.size && it.x + it.width > sign.x - sign.size);
     const line = near.sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0];
     return line ? { ...sign, y: line.y, font: line.font } : sign;
@@ -136,7 +136,7 @@ export async function readPageItems(page: PdfPageLike, OPS: Record<string, numbe
   };
   const signs = readShapes(page.commonObjs, operators, OPS, fontName);
   const { graphics, hidden, shown, paths, formulas, runs, blanks } = readGraphics(operators, OPS, viewport, ox, oy);
-  let items = splitFormulas(splitRaised(closeSpaced(content.items, runs), runs), formulas, new Set(paths.filter(isDrawnSign).map((p) => p.form)))
+  let items: PdfTextItem[] = splitFormulas(splitRaised(closeSpaced(content.items, runs), runs), formulas, new Set(paths.filter(isDrawnSign).map((p) => p.form)))
     // The round "S" and "sı" badges that ACS sets before "Supporting Information"
     .filter((it) => typeof it.str === 'string' && it.str !== 'sı' && !/PI_chars/.test(fontName(it.fontName)))
     .map((it) => {
@@ -290,14 +290,6 @@ export async function readPageItems(page: PdfPageLike, OPS: Record<string, numbe
   return { pageNumber: page.pageNumber, width: viewport.width, height: viewport.height, items: orderFormulas(drawn.items, drawn.graphics), graphics: drawn.graphics };
 }
 
-const COMBINING: Record<string, string> = { '˜': '\u0303', '´': '\u0301', '`': '\u0300', 'ˆ': '\u0302', '¨': '\u0308', 'ˇ': '\u030c', '˚': '\u030a', '¸': '\u0327' };
-
-/** "n" and "˜" as "ñ", or null when no such letter exists */
-function compose(letter: string, accent: string): string | null {
-  const whole = `${letter}${COMBINING[accent] ?? ''}`.normalize('NFC');
-  return COMBINING[accent] && [...whole].length === 1 ? whole : null;
-}
-
 function decode(raw: string, font: string): string {
   const base = font.replace(/[+.].*$/, '');
   const legacy = LEGACY_FONTS[base];
@@ -375,13 +367,12 @@ function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record
     for (const g of glyphs) {
       if (typeof g?.unicode === 'string') str += g.unicode;
       else if (typeof g === 'number' && g < -180 && str) str += ' ';
-      if (letters && typeof g?.unicode === 'string') {
-        const [a, b, c, d, e, f] = multiply(at, [1, 0, 0, 1, width * stretch, rise]);
-        letters.push({ str: g.unicode, transform: [a * size, b * size, c * size, d * size, e, f], width: (g.width * size * Math.hypot(a, b) * stretch) / 1000, fontName: fontId, form: forms.at(-1) });
-      }
-      if (/^[\t\n\v\f\r]$/.test(g?.unicode ?? '')) {
-        const [a, b, c, d, e, f] = multiply(at, [1, 0, 0, 1, width * stretch, rise]);
-        blanks.push({ str: g.unicode, transform: [a * size, b * size, c * size, d * size, e, f], width: (g.width * size * Math.hypot(a, b) * stretch) / 1000, fontName: fontId });
+      const isBlank = /^[\t\n\v\f\r]$/.test(g?.unicode ?? '');
+      if (isBlank || (letters && typeof g?.unicode === 'string')) {
+        const start = multiply(at, [1, 0, 0, 1, width * stretch, rise]);
+        const piece = { str: g.unicode, transform: [a * size, b * size, c * size, d * size, start[4], start[5]], width: (g.width * size * Math.hypot(a, b) * stretch) / 1000, fontName: fontId };
+        letters?.push({ ...piece, form: forms.at(-1) });
+        if (isBlank) blanks.push(piece);
       }
       if (typeof g === 'number') width -= (g * size) / 1000;
       else if (g) width += (g.width * size) / 1000 + spacing + (g.isSpace ? wordSpacing : 0);

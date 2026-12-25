@@ -1,5 +1,5 @@
-import type { ReadingBlock, ReadingDocument, TableCells } from './blocks.ts';
-import { ommlToTex } from './ommlToTex.ts';
+import { countWords, FLOATS, READ, type ReadingBlock, type ReadingDocument, type TableCells } from './blocks.ts';
+import { child, kids, ommlToTex, tag } from './ommlToTex.ts';
 import { readSymbolFont } from './symbolFont.ts';
 import type { ZipFiles } from './zip.ts';
 
@@ -99,9 +99,6 @@ export async function openWordParts(zip: ZipFiles, parse: (xml: string) => Node)
   return { document, styles, numbering, footnotes, endnotes, relationships, core };
 }
 
-const kids = (n: Node | undefined | null): Element[] => (n ? (Array.from(n.childNodes).filter((k) => k.nodeType === 1) as Element[]) : []);
-const tag = (n: Node) => (n as Element).nodeName.replace(/^.*:/, '');
-const child = (n: Node | undefined | null, name: string) => kids(n).find((k) => tag(k) === name);
 const at = (n: Node | undefined | null, ...path: string[]) => path.reduce<Element | undefined>((e, name) => child(e, name), n as Element | undefined);
 const val = (n: Node | undefined | null, name: string) => child(n, name)?.getAttribute('w:val') ?? null;
 const isOn = (n: Node | undefined | null, name: string): boolean | undefined => {
@@ -117,8 +114,6 @@ function find(n: Node | undefined | null, names: string[], out: Element[] = []):
   }
   return out;
 }
-
-const countWords = (s: string) => (s.match(/\S+/g) || []).length;
 
 interface Look {
   bold?: boolean;
@@ -360,8 +355,6 @@ function assemble(pieces: Piece[]): string {
 
 const tidy = (s: string) => s.replace(/[\u200b\u2060\u00ad\ufeff]/g, '').replace(/\s+/g, ' ').trim();
 
-const READ = 'read';
-const FLOATS = 'inside figures and tables';
 const CAPTION = /^((?:Supplementary|Supporting|Extended Data)\s+)?(Figure|Fig\.?|Scheme|Chart|Graph|Plate|Table|Tab\.?|Algorithm|Listing)\s*((?:[A-Z]\.?)?\d+(?:[.-]\d+)*[a-z]?|[IVXL]+)\b\s*([.:|–—-])?/i;
 const REFERENCES = /^(?:[\dIVX]+(?:\.\d+)*\.?\s+)?(?:references|bibliography|literature cited|works cited|reference list|references and notes|notes and references|references cited)\s*:?$/i;
 const BACK_MATTER = /^(?:[\dIVX]+(?:\.\d+)*\.?\s+)?(?:acknowled?ge?ments?|author contributions?|competing interests?|(?:declaration of )?(?:competing|conflicts?) (?:of )?interests?|funding|credit authorship.*|(?:data|code) availability.*)\s*:?$/i;

@@ -1,6 +1,8 @@
-import { findCaptions } from './pdfCaptions.ts';
+import { findCaptions, isLoneLabel } from './pdfCaptions.ts';
 import { type Column, isProseLine, looksLikeHeading } from './pdfColumns.ts';
 import { EQ_NUMBER, extent, type Float, type Line, median, type PdfGraphic, type PdfPageText, type Rect, startsWithMark, toBox, union } from './pdfLines.ts';
+
+const isAlgorithm = (f: Float) => /^Algorithm|^Listing/.test(f.label);
 
 /**
  * Finds figures, tables and algorithms by their captions, then claims the text around each one
@@ -43,14 +45,13 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
     const zone = beside ? { x0, x1 } : f.col === 0 ? { x0: Math.min(x0, c.x0), x1: Math.max(x1, c.x1) } : wide;
     let edge = up ? Math.max(...cap.map((l) => l.top)) : Math.min(...cap.map((l) => l.bottom));
     const got: Line[] = [];
-    const isAlgorithm = /^Algorithm|^Listing/.test(f.label);
     const cands = lines
       .filter((l) => !cap.includes(l) && overlapsX(l, zone.x0, zone.x1) && (up ? l.y > edge - 1 : l.y < edge + 1))
       .sort((a, b) => (up ? a.y - b.y : b.y - a.y));
     for (const l of cands) {
       const gap = up ? l.bottom - edge : edge - l.top;
       if (l.role === 'caption' || l.role === 'float') break;
-      if (isAlgorithm) {
+      if (isAlgorithm(f)) {
         if (gap > leading * 1.1 || looksLikeHeading(l, columns, bodySize)) break;
         if (got.length > 0 && isProseLine(l, columns, bodySize) && !/^\d+:/.test(l.text) && l.x0 <= c.x0 + 1 && gap > leading * 0.45) break;
       } else {
@@ -79,7 +80,6 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
   for (const f of floats) {
     const own = claimed.get(f) || [];
     const c = columns[f.col];
-    const algorithm = /^Algorithm|^Listing/.test(f.label);
     const cap = extent(f.caption);
     if (own.length) {
       const art = f.kind === 'figure' ? withDrawnLabels(own.reduce(union), page, lines, isBoundary, drawings.filter((d) => !own.includes(d))) : own.reduce(union);
@@ -102,11 +102,11 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
         if (found > 3 || (found > 0 && isFull)) art.y0 = edge - 2;
       }
       // The axes of plots side by side look like the rules of a table
-      const ruled = (f.kind === 'table' || algorithm) && (art.rules ?? 0) > 1;
+      const ruled = (f.kind === 'table' || isAlgorithm(f)) && (art.rules ?? 0) > 1;
       // A panel made of letters and thin lines, such as a molecule, beside the drawing that was found
       const zone = { x0: Math.min(c.x0, cap.x0), x1: Math.max(c.x1, cap.x1) };
       const besideArt = lines.filter((l) => l.y > art.y0 && l.y < art.y1 && l.x0 < zone.x1 && l.x1 > zone.x0 && (l.x1 < art.x0 || l.x0 > art.x1));
-      const hasPanel = f.kind === 'figure' && !algorithm && !f.beside && besideArt.length > 5 && besideArt.every((l) => l.role === 'body' && !isBoundary(l) && l.words < 4 && !EQ_NUMBER.test(l.text))
+      const hasPanel = f.kind === 'figure' && !isAlgorithm(f) && !f.beside && besideArt.length > 5 && besideArt.every((l) => l.role === 'body' && !isBoundary(l) && l.words < 4 && !EQ_NUMBER.test(l.text))
         && ![...claimed].some(([o, ds]) => o !== f && ds.some((d) => d.y0 < art.y1 && d.y1 > art.y0));
       if (hasPanel) {
         const parts = drawings.filter((d) => !own.includes(d) && !d.rules && d.y0 < art.y1 && d.y1 > art.y0 && d.x0 > zone.x0 - 5 && d.x1 < zone.x1 + 5);
@@ -128,7 +128,7 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
       });
       // Panel titles and legends can sit just outside the drawing, on the far side of the caption
       const loose: Line[] = [];
-      if (f.kind === 'figure' && !algorithm && !f.beside) {
+      if (f.kind === 'figure' && !isAlgorithm(f) && !f.beside) {
         let reach = inside.length ? union(art, extent(inside)) : art;
         const near = (l: Line) => Math.max(l.bottom - reach.y1, reach.y0 - l.top) < 24 && l.x0 > art.x0 - 45 && l.x1 < art.x1 + 45;
         for (const l of neighbours(f, f.up)) {
@@ -148,11 +148,11 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
       const over = beside ? 0 : 60;
       const side = !ruled ? 5 : beside ? -1.2 : 3;
       // The rules of a table are its edges; a figure's labels may stick out of the drawing
-      const names = f.kind === 'figure' && !algorithm ? axisNames(page, art, lines.filter((l) => !f.lines.includes(l)), drawings.filter((d) => !own.includes(d))) : [];
+      const names = f.kind === 'figure' && !isAlgorithm(f) ? axisNames(page, art, lines.filter((l) => !f.lines.includes(l)), drawings.filter((d) => !own.includes(d))) : [];
       const all = ruled ? { ...art, x0: Math.max(art.x0 - over, Math.min(art.x0, text.x0)), x1: Math.min(art.x1 + over, Math.max(art.x1, text.x1)) } : names.reduce(union, union(art, text));
       const textAbove = lines.filter((l) => f.kind === 'figure' && l.role === 'body' && !f.lines.includes(l) && l.bottom < all.y1 + 4 && l.bottom > all.y1 - leading * 2 && l.x1 > all.x0 && l.x0 < all.x1);
       // "Figure 4" in the corner of a page that holds nothing else
-      const isInCorner = f.kind === 'figure' && f.caption.length === 1 && /^\S+\s*\S+$/.test(f.caption[0].text) && cap.y0 < all.y1 && cap.y1 > all.y1 - 30;
+      const isInCorner = f.kind === 'figure' && isLoneLabel(f) && cap.y0 < all.y1 && cap.y1 > all.y1 - 30;
       const yTop = f.beside || isInCorner ? all.y1 : f.up ? Math.min(all.y1, ...textAbove.map((l) => l.bottom - 5)) : Math.min(all.y1, cap.y0 - (ruled ? 4 : 3));
       const yBottom = f.beside || isInCorner ? all.y0 : f.up ? Math.max(all.y0, cap.y1 + 2.5) : all.y0;
       // Drawings often carry empty margins that reach a little into the next column's text
@@ -166,12 +166,12 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
       const above = neighbours(f, true);
       const below = neighbours(f, false);
       const xs = { x0: Math.min(c.x0, cap.x0), x1: Math.max(c.x1, cap.x1) };
-      if (algorithm || f.kind === 'table') f.up = !algorithm && above.length > below.length;
+      if (isAlgorithm(f) || f.kind === 'table') f.up = !isAlgorithm(f) && above.length > below.length;
       else f.up = above.length > 0 || !below.length;
       f.lines = f.up ? above : below;
       // Running text or a lone page number is not the figure; its whole page is shown instead
       const prose = f.lines.filter((l) => l.words >= 5 && l.x0 < c.x0 + 3 && l.math < 0.2).length;
-      if ((algorithm && prose * 2 > f.lines.length) || f.lines.every((l) => /^\d+$/.test(l.text))) f.lines = [];
+      if ((isAlgorithm(f) && prose * 2 > f.lines.length) || f.lines.every((l) => /^\d+$/.test(l.text))) f.lines = [];
       if (f.lines.length) {
         const e = extent(f.lines);
         f.box = toBox(page, Math.min(xs.x0, e.x0) - 4, f.up ? e.y1 + 4 : cap.y0 - 1, Math.max(xs.x1, e.x1) + 4, f.up ? cap.y1 + 1 : e.y0 - 5);

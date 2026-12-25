@@ -1,8 +1,8 @@
-import type { HtmlDocument, ReadingBlock, ReadingDocument } from './blocks.ts';
+import { countWords, FLOATS, type HtmlDocument, READ, type ReadingBlock, type ReadingDocument } from './blocks.ts';
 import { tidyNames } from './authors.ts';
 import { attr, classes, ELEMENT, find, has, isInvisible, isMath, kids, leaves, tag, TEXT } from './dom.ts';
 import { pairFloats } from './floatPairs.ts';
-import { cellText, isGrid, plainCell, readHtmlTable } from './htmlTable.ts';
+import { cellText, isGrid, isTabular, plainCell, readHtmlTable } from './htmlTable.ts';
 import type { PdfPageText } from './pdfLines.ts';
 import { allAtOnce, type Steps } from './steps.ts';
 
@@ -15,14 +15,10 @@ import { allAtOnce, type Steps } from './steps.ts';
  * the page is ever inserted into the app's own document.
  */
 
-const READ = 'read';
-const FLOATS = 'inside figures and tables';
 const EQUATIONS = 'displayed equations';
 const FRONT = 'title and authors';
 const MARKS = 'footnote marks';
 const CODE = 'code listings';
-
-const countWords = (s: string) => (s.match(/\S+/g) || []).length;
 
 /* ------------------------------------------------------------------ TeX */
 
@@ -160,7 +156,6 @@ const BREAKS_TEXT = (n: Node): boolean => isEquation(n) || isFloat(n) || isTabul
 
 const isEquation = (n: Node) => has(n, 'ltx_equation', 'ltx_equationgroup', 'ltx_eqn_table') || (isMath(n) && attr(n, 'display') === 'block');
 const isFloat = (n: Node) => tag(n) === 'figure' || has(n, 'ltx_figure', 'ltx_table', 'ltx_float');
-const isTabular = (n: Node) => has(n, 'ltx_tabular');
 const isListing = (n: Node) => has(n, 'ltx_listing', 'ltx_lstlisting') || tag(n) === 'pre';
 const isPicture = (n: Node) => ['svg', 'img', 'object', 'picture', 'canvas', 'video', 'iframe'].includes(tag(n)) || has(n, 'ltx_picture', 'ltx_graphics');
 const isNote = (n: Node) => has(n, 'ltx_note');

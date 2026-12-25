@@ -1,5 +1,11 @@
 import type { HtmlTable } from './htmlTable.ts';
 
+/** Two of the roles that text can have: it is read, or it is in a picture */
+export const READ = 'read';
+export const FLOATS = 'inside figures and tables';
+
+export const countWords = (s: string) => (s.match(/\S+/g) || []).length;
+
 /** Page position as fractions of the page: [x, y, w, h], with y measured from the top. */
 export type Box = [number, number, number, number];
 

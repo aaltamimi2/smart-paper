@@ -1,11 +1,10 @@
-import { type Line, median } from './pdfLines.ts';
+import { type Line, median, REFERENCES } from './pdfLines.ts';
 
 /**
  * Finds the list of references by its heading or by its entries, which run 1, 2, 3 … and name
  * years. Journals title the list in many ways, and Physical Review doesn't title it at all.
  */
 
-const TITLE = /^(?:(?:\d+|[IVX]+|[A-Z])\.?\s+)?(?:references(?: cited| and notes)?|notes and references|bibliography|literature cited)\s*[:.]?$/i;
 const YEAR = /(?<!\d)(?:1[89]|20)\d\d[a-z]?(?!\d)|doi|arxiv|\bin press\b/i;
 
 type Kind = 'square' | 'round' | 'dot' | 'raised' | 'bare';
@@ -54,7 +53,7 @@ export function markReferences(pages: Line[][], bodySize: number): void {
     const list = chain(lines, entries, first);
     // The numbered compound "1" in the text above is not the first entry
     if (entries.some((e) => e.n === 1 && e.kind === first.kind && e.at > first.at && e.at < (list[1]?.at ?? 0))) continue;
-    const title = [1, 2, 3].map((d) => lines[first.at - d]).find((l) => l && TITLE.test(l.text));
+    const title = [1, 2, 3].map((d) => lines[first.at - d]).find((l) => l && REFERENCES.test(l.text));
     if (list.length < (title ? 2 : 6) || (!title && first.at < lines.length * 0.25)) continue;
     const dated = list.filter((e, i) => YEAR.test(lines.slice(e.at, list[i + 1]?.at ?? e.at + 4).map((l) => l.text).join(' '))).length;
     if (dated < list.length * 0.6) continue;
@@ -85,7 +84,7 @@ function lastLine(lines: Line[], list: Entry[]): number {
 
 /** Names and years without numbers: everything in the small print of the entries, from the heading on. */
 function markUnnumbered(lines: Line[], bodySize: number): void {
-  const titles = lines.map((_, i) => i).filter((i) => TITLE.test(lines[i].text) && i > lines.length * 0.3 && lines.slice(i + 1, i + 12).filter((o) => YEAR.test(o.text)).length >= 2);
+  const titles = lines.map((_, i) => i).filter((i) => REFERENCES.test(lines[i].text) && i > lines.length * 0.3 && lines.slice(i + 1, i + 12).filter((o) => YEAR.test(o.text)).length >= 2);
   if (!titles.length) return;
   const at = titles[titles.length - 1];
   lines[at].role = 'references';
@@ -116,7 +115,7 @@ function markUnnumbered(lines: Line[], bodySize: number): void {
 /** The reference list, one string per entry. */
 export function readReferences(pages: Line[][], join: (before: string, after: string) => string): string[] {
   const entries: string[] = [];
-  const lines = pages.flat().filter((l) => l.role === 'references' && !TITLE.test(l.text));
+  const lines = pages.flat().filter((l) => l.role === 'references' && !REFERENCES.test(l.text));
   // "2015." and "12" also begin lines in the middle of an entry
   const kinds = new Map<Kind, number>();
   const numbers = lines.map((l) => entryNumber(l));

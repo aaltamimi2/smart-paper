@@ -46,7 +46,7 @@ export const TEX: Record<string, string> = {
   '{': '\\{', '}': '\\}', '%': '\\%', '#': '\\#', '&': '\\&', _: '\\_', $: '\\$', '“': '``', '”': "''", '’': "'",
 };
 const DIRECT = /^[a-zA-Z0-9=<>+\-*/()[\],.;:!?|'"`]$/;
-const ACCENT: Record<string, string> = { '˜': 'tilde', '̃': 'tilde', '~': 'tilde', 'ˆ': 'hat', '̂': 'hat', '^': 'hat', '¯': 'bar', '̄': 'bar', 'ˉ': 'bar', '‾': 'bar', '⃗': 'vec', '˙': 'dot', '̇': 'dot', '¨': 'ddot', '̈': 'ddot', 'ˇ': 'check', '̌': 'check', '˘': 'breve' };
+export const ACCENT: Record<string, string> = { '˜': 'tilde', '̃': 'tilde', '~': 'tilde', 'ˆ': 'hat', '̂': 'hat', '^': 'hat', '¯': 'bar', '̄': 'bar', 'ˉ': 'bar', '‾': 'bar', '⃗': 'vec', '˙': 'dot', '̇': 'dot', '¨': 'ddot', '̈': 'ddot', 'ˇ': 'check', '̌': 'check', '˘': 'breve' };
 const ITALIC_NAME = /-It$|\.I(?:\+\d+)?$/;
 const UPRIGHT_FONT = /(?:Regular|Roman|SR|Regu)$/;
 const FUNCTIONS = /^(?:log|ln|exp|sin|cos|tan|tanh|sinh|cosh|max|min|sup|inf|lim|det|dim|ker|arg|deg|gcd|Pr|cot|sec|csc|arcsin|arccos|arctan)$/;

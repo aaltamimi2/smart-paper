@@ -1,4 +1,4 @@
-import type { PdfGraphic } from './pdfLines.ts';
+import { mostOf, type PdfGraphic, type PdfTextItem } from './pdfLines.ts';
 
 /**
  * The publishers behind ACS, APS, AIP and NIH manuscripts leave Greek letters, minus signs, roots and
@@ -164,34 +164,23 @@ export interface DrawnPath {
 /** Whether an outline is one of a sign that means something by itself */
 export const isDrawnSign = (p: DrawnPath): boolean => (BY_OUTLINE.get(p.outline)?.sign ?? '−') !== '−' || p.outline in PAIRS || ROOTS.has(p.outline);
 
-interface Item {
-  str: string;
-  x: number;
-  y: number;
-  width: number;
-  size: number;
-  font: string;
-  rotated?: boolean;
-  form?: number;
-}
-
 export const SIGN_FONT = 'DrawnMath';
 /** Tall signs hang from their top, like those of TeX's extension font */
 export const TALL_SIGN_FONT = 'DrawnMathExtension';
 
 /** Puts the signs that are drawn on a page among its text, and takes them out of its drawings */
-export function addDrawnSigns<T extends Item>(items: T[], graphics: PdfGraphic[], paths: DrawnPath[]): { items: T[]; graphics: PdfGraphic[] } {
+export function addDrawnSigns(items: PdfTextItem[], graphics: PdfGraphic[], paths: DrawnPath[]): { items: PdfTextItem[]; graphics: PdfGraphic[] } {
   const isTheirs = paths.some((p) => (BY_OUTLINE.get(p.outline)?.sign ?? '−') !== '−' || p.outline === 'mcclcclz' || ROOTS.has(p.outline));
   if (!isTheirs) return { items, graphics };
   const text = items.filter((it) => it.str.trim() && !it.rotated);
   const used = new Set<PdfGraphic>();
   const bars: PdfGraphic[] = [];
-  const signs: Item[] = [];
+  const signs: PdfTextItem[] = [];
   const nextTo = (b: DrawnPath['box'], reach: number) =>
     [...text, ...signs].filter((it) => (it.font === TALL_SIGN_FONT ? it.y - it.size * 1.2 < b.y1 && it.y > b.y0 : it.y < b.y1 && it.y + it.size * 0.7 > b.y0) && (Math.abs(b.x0 - it.x - it.width) < reach || Math.abs(it.x - b.x1) < reach || (it.x < b.x1 && it.x + it.width > b.x0)));
   const written = new Set(items.flatMap((it) => it.form ?? []));
   const isAlone = (p: DrawnPath, reach: number) => !(p.form && written.has(p.form)) && !nextTo(p.box, reach).length;
-  const add = (p: DrawnPath, sign: Item) => {
+  const add = (p: DrawnPath, sign: PdfTextItem) => {
     signs.push({ ...sign, ...(p.form && { form: p.form }) });
     used.add(p.graphic);
   };
@@ -220,7 +209,7 @@ export function addDrawnSigns<T extends Item>(items: T[], graphics: PdfGraphic[]
     else add(p, { str: sign, x: x0, y: y0 - known.rise * size, width: w, size, font: SIGN_FONT });
   }
   const isInDrawing = (p: DrawnPath) => paths.some((q) => q !== p && q.box.x0 < p.box.x0 && q.box.x1 > p.box.x1 && q.box.y0 < p.box.y0 && q.box.y1 > p.box.y1);
-  const size = sizeOf(text);
+  const size = mostOf(text, (it) => Math.round(it.size), (it) => it.str.length) ?? 10;
   for (const p of paths) {
     const over = OVER[p.outline];
     if (!over) continue;
@@ -259,14 +248,14 @@ export function addDrawnSigns<T extends Item>(items: T[], graphics: PdfGraphic[]
     if (isHollow) add(p, { str, x: x0, y: y0, width: w, size: h / 0.66, font: SIGN_FONT });
     else if (h < size * 1.25) {
       const middle = (y0 + y1) / 2;
-      const off = (it: Item) => Math.abs(it.y + it.size * 0.25 - middle);
+      const off = (it: PdfTextItem) => Math.abs(it.y + it.size * 0.25 - middle);
       const beside = isBar && nextTo(p.box, size * 0.6).filter((it) => it.str.trim() && it.font !== TALL_SIGN_FONT).sort((a, b) => off(a) - off(b))[0];
       add(p, beside && off(beside) < 1 ? { str, x: x0, y: beside.y, width: w, size: beside.size, font: SIGN_FONT } : { str, x: x0, y: y0 + h / 4, width: w, size: h, font: SIGN_FONT });
     }
     else add(p, { str, x: x0, y: y1, width: w, size: h / 1.2, font: TALL_SIGN_FONT });
   }
   if (!signs.length) return { items, graphics };
-  return { items: placeSigns(items, signs as T[]), graphics: [...graphics.filter((g) => !used.has(g)), ...bars] };
+  return { items: placeSigns(items, signs), graphics: [...graphics.filter((g) => !used.has(g)), ...bars] };
 }
 
 /** Whether the middle of a shape lies further left than its ends, as in "(", "[", "{", "⟨" and "≤" */
@@ -281,14 +270,8 @@ function pointsLeft({ points, box }: DrawnPath): boolean {
   return mean(inner) < mean(ends);
 }
 
-function sizeOf(text: Item[]): number {
-  const count = new Map<number, number>();
-  for (const it of text) count.set(Math.round(it.size), (count.get(Math.round(it.size)) ?? 0) + it.str.length);
-  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 10;
-}
-
 /** Each sign goes behind the piece of text on its left, or before the one on its right */
-export function placeSigns<T extends Item>(items: T[], signs: T[]): T[] {
+export function placeSigns(items: PdfTextItem[], signs: PdfTextItem[]): PdfTextItem[] {
   const out = [...items];
   // A sign inside of a formula's own drawing is sorted in with its letters later
   const forms = new Set(items.flatMap((it) => it.form ?? []));

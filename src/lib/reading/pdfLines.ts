@@ -14,6 +14,8 @@ export interface PdfTextItem {
   rotated?: boolean;
   /** Rotated text that runs down the page, as the name of an axis on the right often does */
   isDown?: boolean;
+  /** The drawing it is in */
+  form?: number;
 }
 
 /** The box of a drawn shape or image, y pointing up */
@@ -93,15 +95,20 @@ export const MATH_CHAR = /[\ue100=<>≤≥≈≠≡⋠⪯∼≃∝∈∉⊂⊆�
 export const EQ_NUMBER = /\(\s*(?:[A-Z]\.?)?\d+(?:\.\d+)*[a-z]?\s*\)\s*$/;
 export const NUMBERED_HEADING = /^(?!I\s)(?:\d+(?:\.\d+)*\.?|[A-Z](?:\.\d+)+\.?|[A-Z]\.?|[IVX]+\.|S\d+(?:\.\d+)*\.?)\s+\S/;
 export const NAMED_HEADING = /^(abstract|summary|introduction|background|related works?|preliminaries|methods?|materials and methods|(?:computational|experimental) (?:methods?|details|section|procedures?)|methodology|approach|experiments?|results(?: and discussion)?|discussion|conclusions?|conclusions? and future work|limitations|references|bibliography|literature cited|acknowledge?ments?|author contributions?|competing interests?|conflicts? of interest|data availability|code availability|funding|supplementary (?:material|information)|appendix|appendices|contents|table of contents|checklist|broader impacts?|ethics statement|reproducibility statement)\s*:?\.?$/i;
-export const REFERENCES = /^(?:\d+\.?\s*|[IVX]+\.\s*)?(references|bibliography|literature cited|references and notes)\s*:?$/i;
+export const REFERENCES = /^(?:(?:\d+|[IVX]+|[A-Z])\.?\s+|\d+\.?|[IVX]+\.)?(?:references(?: cited| and notes)?|notes and references|bibliography|literature cited)\s*[:.]?$/i;
 export const AFFILIATION = /universit|institut|department|laborator|\bschool\b|college|faculty|\bresearch\b|hospital|\bcent(?:er|re)s?\b|academy|corresponding author|\binc\b|\bltd\b|e-?mail|@/i;
 export const BACK_MATTER = /^(?:(?:\d+|[A-Z])\.?\s*)?(acknowledge?ments?|declaration of (?:conflicts? of )?(?:competing )?interests?|additional information|author contributions?|competing interests?|conflicts? of interest|funding|checklist|neurips paper checklist|associated content|author information|supporting information|data availability)\b/i;
 
 export const median = (v: number[]) => (v.length ? [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] : 0);
 /** Ordinary words in small letters, which names and addresses hardly have */
 export const plainWords = (s: string) => (s.match(/(?<![\p{L}\d])\p{Ll}{3,}(?![\p{L}])/gu) || []).length;
-export const isSentenceEnd = (s: string) => /[.!?:]\^?[\d,–-]*["”’)\]]*\s*$/.test(s);
-export const countWords = (s: string) => (s.match(/\S+/g) || []).length;
+/** The value that most of the text has; of two as common, the one that comes first */
+export function mostOf<T, K>(all: T[], valueOf: (it: T) => K, weight: (it: T) => number): K | undefined {
+  const count = new Map<K, number>();
+  for (const it of all) count.set(valueOf(it), (count.get(valueOf(it)) ?? 0) + weight(it));
+  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
+}
+export const isSentenceEnd = (s: string) => /[.!?:]\^?[\d,–-]*["”’)\]]*\^?[\d,–-]*\s*$/.test(s);
 
 export function isMathItem(it: PdfTextItem): boolean {
   return MATH_FONT.test(it.font) || ACCENT_CHAR.test(it.str.trim()) || (it.str.trim().length <= 3 && MATH_CHAR.test(it.str));
@@ -122,19 +129,20 @@ export function buildLines(page: PdfPageText): Line[] {
   let base: { y: number; size: number; end: number } | null = null;
   /** Where the last full-size glyph ended; small ones never start left of it */
   let mainEnd = -Infinity;
+  const close = () => {
+    if (cur.some((c) => c.str.trim())) runs.push(cur);
+    cur = [];
+    base = null;
+  };
   const margin = marginNumbers(page);
   for (const it of page.items) {
     if (margin.has(it)) {
-      if (cur.some((c) => c.str.trim())) runs.push(cur);
-      cur = [];
-      base = null;
+      close();
       continue;
     }
     // The square before a section title is an ornament, and often far larger than the title
     if (/^[■◼]$/.test(it.str.trim())) {
-      if (cur.some((c) => c.str.trim())) runs.push(cur);
-      cur = [];
-      base = null;
+      close();
       squares.push(it);
       continue;
     }
@@ -142,9 +150,7 @@ export function buildLines(page: PdfPageText): Line[] {
     if (!cur.length && !it.str.trim()) continue;
     // Table cells are set apart by one very wide space
     if (!it.str.trim() && it.width > it.size * 1.25) {
-      if (cur.some((c) => c.str.trim())) runs.push(cur);
-      cur = [];
-      base = null;
+      close();
       continue;
     }
     if (base && cur.length) {
@@ -187,12 +193,12 @@ export function buildLines(page: PdfPageText): Line[] {
         continue;
       }
     }
-    if (cur.some((c) => c.str.trim())) runs.push(cur);
+    close();
     cur = [it];
     base = { y: it.y, size: it.size, end: isWideAccent(it) ? it.x : it.x + it.width };
     mainEnd = it.x + (it.str.trim() && !isWideAccent(it) ? it.width : 0);
   }
-  if (cur.some((c) => c.str.trim())) runs.push(cur);
+  close();
   const lines = runs.map((r) => makeLine(r, page));
   for (const it of margin) lines.push(Object.assign(makeLine([it], page), { role: 'header' as Role }));
   for (const q of squares) {
@@ -221,21 +227,16 @@ export function makeLine(raw: PdfTextItem[], sheet: PdfPageText): Line {
   while (items.length && !items[0].str.trim()) items.shift();
   while (items.length && !items[items.length - 1].str.trim()) items.pop();
   const chars = (it: PdfTextItem) => it.str.trim().length;
-  const bySize = new Map<number, number>();
-  for (const it of items) bySize.set(Math.round(it.size * 2) / 2, (bySize.get(Math.round(it.size * 2) / 2) || 0) + chars(it));
-  const size = [...bySize].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] || 10;
+  // Of two sizes as common, the larger
+  const size = mostOf([...items].sort((a, b) => b.size - a.size), (it) => Math.round(it.size * 2) / 2, chars) || 10;
   const level = items.filter((it) => it.size > size * 0.9 && it.str.trim() && !BIG_FONT.test(it.font) && !/^√/.test(it.str));
   const main = level.length ? level : items;
-  const yCount = new Map<number, number>();
-  for (const it of main) yCount.set(it.y, (yCount.get(it.y) || 0) + chars(it));
-  const y = [...yCount].sort((a, b) => b[1] - a[1])[0]?.[0] ?? items[0].y;
+  const y = mostOf(main, (it) => it.y, chars)!;
   const total = items.reduce((n, it) => n + chars(it), 0) || 1;
   // Some journals set a square before each section title
   const plain = plainText(items, size).replace(/^[■◼]\s*/, '');
   // Letterspaced titles: "A B S T R A C T"
   const text = /^(?:\p{Lu}\s+){5,}\p{Lu}$/u.test(plain) ? plain.replace(/\s+/g, '') : plain;
-  const byFont = new Map<string, number>();
-  for (const it of items) byFont.set(it.font, (byFont.get(it.font) || 0) + chars(it));
   const wordy = items.filter((it) => !MATH_FONT.test(it.font) && it.size > size * 0.88).map((it) => it.str).join('');
   // Small capitals: "1 INTRODUCTION" with full-size initials is as large as its initials
   const largest = Math.max(...items.filter((it) => it.str.trim()).map((it) => it.size));
@@ -253,7 +254,7 @@ export function makeLine(raw: PdfTextItem[], sheet: PdfPageText): Line {
     text,
     col: 0,
     role: 'body',
-    font: [...byFont].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '',
+    font: mostOf(items, (it) => it.font, chars) ?? '',
     bold: smallCaps || items.filter((it) => BOLD_FONT.test(it.font)).reduce((n, it) => n + chars(it), 0) / total > 0.7,
     math: items.filter(isMathItem).reduce((n, it) => n + chars(it), 0) / total,
     words: (wordy.match(/(?<![\p{L}(])\p{Ll}{3,}(?![\p{L}(])|\b\p{Lu}\p{Ll}{2,}(?=[\s,.])/gu) || []).length,

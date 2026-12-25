@@ -1,7 +1,7 @@
 /* Names of people, told apart from everything else that stands around them on a title page. */
 
 const PARTICLE = "de|del|della|van|von|den|der|la|le|di|da|dos|du|el|al|bin|ibn|ten|ter|y";
-const NAME = new RegExp(`^(?:(?:${PARTICLE}|d['’])\\s*)?\\p{Lu}[\\p{L}\\p{M}.’'\`‑-]*(?:\\s+(?:${PARTICLE}|\\(?\\p{Lu}[\\p{L}\\p{M}.’'\`‑-]*\\)?)){0,5}$`, 'u');
+export const NAME = new RegExp(`^(?:(?:${PARTICLE}|d['’])\\s*)?\\p{Lu}[\\p{L}\\p{M}.’'\`‑-]*(?:\\s+(?:${PARTICLE}|\\(?\\p{Lu}[\\p{L}\\p{M}.’'\`‑-]*\\)?)){0,5}$`, 'u');
 /** "Jr." and "III" belong to the name before them */
 const SUFFIX = /^(?:jr|sr|i{2,3}|iv)\.?$/i;
 /** Degrees and memberships that stand after a name */

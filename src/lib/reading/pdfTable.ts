@@ -1,5 +1,5 @@
 import type { Box, TableCells } from './blocks.ts';
-import type { PdfGraphic, PdfPageText, PdfTextItem } from './pdfLines.ts';
+import { mostOf, type PdfGraphic, type PdfPageText, type PdfTextItem } from './pdfLines.ts';
 
 /**
  * Reads the cells of a table from where its text stands on the page.
@@ -13,6 +13,7 @@ import type { PdfGraphic, PdfPageText, PdfTextItem } from './pdfLines.ts';
 /** Stands for something printed that the PDF doesn't name, such as a minus sign drawn as a shape */
 export const UNREAD = '[?]';
 const PICTURE = '[picture]';
+const isMark = (it: PdfTextItem) => it.str === UNREAD || it.str === PICTURE;
 
 interface Span {
   x0: number;
@@ -78,7 +79,7 @@ export function readPdfTable(page: PdfPageText, box: Box, textOf: (items: PdfTex
     return (it.str.trim() || UNNAMED.test(it.str)) && x > area.x0 && x < area.x1 && y > area.y0 && y < area.y1;
   });
   if (inside.length < 4 || inside.some((it) => it.rotated)) return null;
-  const size = commonSize(inside);
+  const size = mostOf(inside, (it) => Math.round(it.size * 4) / 4, (it) => it.str.trim().length)!;
   const near = page.graphics.filter((g) => g.x1 > area.x0 - 4 && g.x0 < area.x1 + 4 && g.y1 > area.y0 - 4 && g.y0 < area.y1 + 4);
   const pictures = near.filter((g) => g.image && g.x1 - g.x0 > size * 0.8 && g.y1 - g.y0 > size * 0.8);
   if (pictures.some((g) => (g.x1 - g.x0) * (g.y1 - g.y0) > width(area) * (area.y1 - area.y0) * 0.3)) return null;
@@ -120,12 +121,11 @@ function write(page: PdfPageText, headLines: Line[], top: PdfTextItem[][][], bod
     const parts: string[] = [];
     let run: PdfTextItem[] = [];
     for (const it of items) {
-      const isMark = it.str === UNREAD || it.str === PICTURE;
-      if (isMark || UNNAMED.test(it.str)) {
+      if (isMark(it) || UNNAMED.test(it.str)) {
         if (run.length) parts.push(textOf(run));
         run = [];
-        const known = isMark ? '' : it.str.replace(ALL_UNNAMED, '').trim();
-        parts.push(isMark ? it.str : UNREAD);
+        const known = isMark(it) ? '' : it.str.replace(ALL_UNNAMED, '').trim();
+        parts.push(isMark(it) ? it.str : UNREAD);
         if (known) parts.push(known);
       } else run.push(it);
     }
@@ -153,15 +153,6 @@ const spaced = (items: PdfTextItem[], size: number) =>
     return text + (before && it.x - (before.x + before.width) > size * 0.16 ? ' ' : '') + it.str;
   }, '');
 
-function commonSize(items: PdfTextItem[]): number {
-  const chars = new Map<number, number>();
-  for (const it of items) {
-    const s = Math.round(it.size * 4) / 4;
-    chars.set(s, (chars.get(s) ?? 0) + it.str.trim().length);
-  }
-  return [...chars].sort((a, b) => b[1] - a[1])[0][0];
-}
-
 /** Some PDFs print bold text twice in the same place */
 function withoutDoubles(items: PdfTextItem[]): PdfTextItem[] {
   return items.filter((it, i) => !items.slice(0, i).some((o) => o.str === it.str && Math.abs(o.x - it.x) < 0.8 && Math.abs(o.y - it.y) < 0.8));
@@ -171,7 +162,6 @@ const asItem = (str: string, g: PdfGraphic, size: number): PdfTextItem => ({ str
 
 /** Lines of text from the top, each cut at every gap wider than a word space. Null when text overlaps. */
 function findLines(items: PdfTextItem[], size: number): Line[] | null {
-  const isMark = (it: PdfTextItem) => it.str === UNREAD || it.str === PICTURE;
   const full = items.filter((it) => it.size > size * 0.82 && !isMark(it)).sort((a, b) => b.y - a.y);
   const rows: { y: number; items: PdfTextItem[] }[] = [];
   for (const it of full) {
