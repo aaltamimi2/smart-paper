@@ -39,12 +39,12 @@ browserTests('Coming back to a paper', () => {
     });
   }
 
-  browserTest('when it closed without warning', async (reader) => {
+  for (const round of [1, 2]) browserTest(`when it closed without warning, round ${round}`, async (reader) => {
     const paper = await reader.addPaper();
     const device = await reader.device();
     let screen = await device.open(paper);
     await screen.tapSentence(20);
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 3; i++) {
       await screen.wait(reader.random(2500, 5000));
       const last = (await screen.said({ passage: 20, word: 0 })).at(-1);
       if (i % 2 === 0) {

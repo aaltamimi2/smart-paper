@@ -18,7 +18,7 @@ const AVERAGE = 27;
 
 // The tests mostly wait for a voice, so many more run at once than there are cores. With 60 at once on GitHub's four
 // cores the pages opened so slowly that some tests failed; with 24 none did.
-const FILES_TOGETHER = 3;
+const FILES_TOGETHER = 2;
 const TESTS_TOGETHER = 24;
 
 const root = path.resolve(import.meta.dirname, '..');
