@@ -106,7 +106,8 @@ function formatLinkResponse(request, record, env) {
   };
 }
 
-function sanitizePaperForPreview(paper) {
+/** A link to one paper is for visitors. One to the library is for the owner's agents, which may know how far they read. */
+function sanitizePaperForPreview(paper, scope) {
   const {
     ownerId: _omitOwner,
     shelf: _shelf,
@@ -117,7 +118,8 @@ function sanitizePaperForPreview(paper) {
     openedAt: _openedAt,
     ...rest
   } = paper;
-  return { ...rest, ownerId: 'preview' };
+  const visited = scope === 'paper' ? { position: undefined, progressSegmentIndex: 0 } : {};
+  return { ...rest, ...visited, ownerId: 'preview' };
 }
 
 function sanitizeAssetForPreview(asset) {
@@ -439,14 +441,14 @@ async function handlePreviewRoute(request, url, store, env) {
       return json({
         scope: 'paper',
         paperId: paper.id,
-        papers: [sanitizePaperForPreview(paper)],
+        papers: [sanitizePaperForPreview(paper, tok.scope)],
       });
     }
     const papers = await store.listPapersForOwner(tok.ownerId);
     return json({
       scope: 'library',
       paperId: null,
-      papers: papers.map(sanitizePaperForPreview),
+      papers: papers.map((paper) => sanitizePaperForPreview(paper, tok.scope)),
     });
   }
 
@@ -472,7 +474,7 @@ async function handlePreviewRoute(request, url, store, env) {
       scope: tok.scope,
       liveUrl: `${previewOrigin}/?preview=${enc}#/paper/${encodeURIComponent(paper.id)}`,
       liveReadUrl: `${previewOrigin}/?preview=${enc}#/paper/${encodeURIComponent(paper.id)}/read`,
-      paper: sanitizePaperForPreview(paper),
+      paper: sanitizePaperForPreview(paper, tok.scope),
       assetKeys: Object.keys(assets),
       assetUrls,
     });
@@ -513,7 +515,7 @@ async function handlePreviewRoute(request, url, store, env) {
     if (sub.length === 2) {
       const paper = await store.getPaper(paperId);
       if (!paper || paper.ownerId !== tok.ownerId) return json({ error: 'Paper not found.' }, 404);
-      return json({ paper: sanitizePaperForPreview(paper) });
+      return json({ paper: sanitizePaperForPreview(paper, tok.scope) });
     }
     if (!(await store.ownsPaper(tok.ownerId, paperId))) return json({ error: 'Paper not found.' }, 404);
 
