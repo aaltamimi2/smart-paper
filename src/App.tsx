@@ -502,8 +502,7 @@ export function App() {
         .map((pick): QueueItem => {
           const now = adding.find((p) => p.ref === pick.ref);
           const held = waiting.held.find((h) => h.paper.id === pick.paperId);
-          // Its pictures are still being saved while it is being added.
-          const paper = now && !now.failed ? undefined : (papers.find((p) => p.id === pick.paperId) ?? held?.paper);
+          const paper = papers.find((p) => p.id === pick.paperId) ?? (now && !now.failed ? undefined : held?.paper);
           return { key: refEntry(pick.ref), paper, pick, adding: paper ? undefined : now, isHeld: Boolean(held) };
         }),
     [activePaper?.id, adding, papers, queue, upNext.picks, waiting.held]
@@ -714,6 +713,8 @@ export function App() {
   /** Downloads for later use alone, by reference. Asking for the paper takes it off this list, and then it is saved. */
   const aheadOfTurn = useRef(new Set<string>());
   const { hold, save: saveHeld, now: heldNow } = waiting;
+  /** Called as soon as an import is in the library, while its pictures are still being sent */
+  const onImported = useRef<(ref: string, paper: PaperDocument) => void>(() => {});
   const heldAs = useCallback((id: string) => heldNow().find((h) => withoutVersion(h.ref) === id), [heldNow]);
   /** Brings a paper into the library, or with `ahead` only onto this device, for when its turn comes. */
   const importPaper = useCallback(
@@ -721,7 +722,7 @@ export function App() {
       const id = withoutVersion(ref);
       if (!ahead) aheadOfTurn.current.delete(id);
       const owned = papersRef.current.find((p) => withoutVersion(p.sourceRef) === id);
-      const known = downloads.current.get(id) ?? (owned && Promise.resolve(owned));
+      const known = owned ? Promise.resolve(owned) : downloads.current.get(id);
       if (known) return known;
       const signedUser = auth.currentUser;
       if (!signedUser) return Promise.reject(new Error('Sign in to add papers.'));
@@ -750,8 +751,12 @@ export function App() {
             return entry.paper;
           }
           show('Saving to your library');
-          const paper = await saveHeld(entry);
+          const { paper, pictures } = await saveHeld(entry);
+          setFreshPictures(paper.id, entry.assets);
           changeQueue((q) => arrived(q, ref, paper.id));
+          onImported.current(ref, paper);
+          // The next download waits for this, so that papers come one at a time
+          await pictures;
           isHere();
           return paper;
         } catch (err) {
@@ -813,25 +818,31 @@ export function App() {
       }),
     [importPaper]
   );
-  /** The article from Home that opens as soon as it is in the library */
+  /** The article from Home that opens as soon as its text is in the library */
   const [opening, setOpening] = useState<Article | null>(null);
   const openingRef = useRef<string | null>(null);
+  const openIfAwaited = useCallback((ref: string, paperId: string) => {
+    if (!openingRef.current || withoutVersion(openingRef.current) !== withoutVersion(ref)) return;
+    openingRef.current = null;
+    setOpening(null);
+    go({ screen: 'paper', paperId });
+  }, []);
+  onImported.current = (ref, paper) => {
+    openIfAwaited(ref, paper.id);
+    if (wantedRef.current === ref) switchTo(paper);
+  };
   const openArticle = useCallback(
     (article: Article) => {
       openingRef.current = article.ref;
       setOpening(article);
       importPaper(article).then(
-        ({ id }) => {
-          if (openingRef.current !== article.ref) return;
-          openingRef.current = null;
-          setOpening(null);
-          go({ screen: 'paper', paperId: id });
-        },
+        // One that was in the library already
+        ({ id }) => openIfAwaited(article.ref, id),
         // The sheet says so
         () => {}
       );
     },
-    [importPaper]
+    [importPaper, openIfAwaited]
   );
   const closeOpening = useCallback(() => {
     openingRef.current = null;
@@ -877,7 +888,7 @@ export function App() {
       if (!auth.currentUser) return;
       const id = withoutVersion(wanted.ref);
       const owned = papersRef.current.find((p) => withoutVersion(p.sourceRef) === id);
-      changeQueue((q) => enqueue(q, owned && !downloads.current.has(id) ? owned.id : refEntry(wanted.ref)));
+      changeQueue((q) => enqueue(q, owned ? owned.id : refEntry(wanted.ref)));
       void importRequested(wanted);
     },
     [changeQueue, importRequested]
@@ -1026,8 +1037,13 @@ export function App() {
     if (!userId) return;
     const save = () => void saveHeldPictures(userId).catch((err) => console.warn('Some pictures are not saved yet', err));
     save();
+    const onVisible = () => document.visibilityState === 'visible' && save();
     window.addEventListener('online', save);
-    return () => window.removeEventListener('online', save);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('online', save);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [userId]);
 
   const activeVoice = activePaper && !activePaper.isSample ? readingVoiceFor(activePaper, settings, serverKeys) : null;
