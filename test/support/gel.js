@@ -164,6 +164,7 @@ export const gelAnswers = () => ({
     },
     14: { panels: [{ id: '1', ...box(0, 0, 1000, 1000), name: 'Difference in bonds', axes: '', colours: 'red: more bonds with salt' }], marks: [{ panel: '1', ...box(400, 400, 600, 600), label: 'more with salt', shows: 'Red along a strand.' }], doubts: '' },
   },
+  measured: { things: [{ number: 1, where: 'at the left', seen: true, ...box(100, 100, 400, 500) }, { number: 2, where: 'at the right', seen: true, ...box(700, 400, 900, 600) }] },
   chapters: [
     [
       {
@@ -274,7 +275,10 @@ export function filmStepOf([system, user]) {
   if (is('You read the finished narration')) return { step: 'cover', text, pictures };
   if (is('what its authors make of their own results')) return { step: 'weigh', text, pictures };
   if (is('You look at one figure')) return { step: 'look', at: Number(text.match(/CAPTION\n\[(\d+)\]/)[1]), text, pictures };
-  if (is('You measure where things are')) return { step: 'find', at: Number(user.content[1].text.match(/passage (\d+)/)[1]), text, pictures };
+  if (is('You measure where things are in a picture')) return { step: 'find', at: Number(user.content[1].text.match(/passage (\d+)/)[1]), text, pictures };
+  if (is('so that a circle can be drawn around')) return { step: 'measure', text, pictures };
+  if (is('a pink ellipse was drawn')) return { step: 'inside', text, pictures };
+  if (is('Did the circles hit?')) return { step: 'match', numbers: [...text.matchAll(/^(\d+)\. Meant for/gm)].map((m) => Number(m[1])), text, pictures };
   if (is('You study the paper for the narrator')) return { step: 'study', text, pictures };
   if (is('You are the editor of such a film')) return { step: 'edit', at: Number(text.match(/Rewrite chapter (\d+)/)[1]) - 1, text, pictures };
   if (is('You write all that the narrator says')) return { step: 'tell', text, pictures };
@@ -306,6 +310,9 @@ export function filmAi({ answers = gelAnswers(), verdicts = () => null, changes 
         const named = [...panels.map((p) => [`panel ${p.id}`, p]), ...marks.map((m, i) => [`spot ${i + 1}`, m])];
         return { boxes: named.map(([id, { left, top, right, bottom }]) => ({ id, seen: true, left, top, right, bottom })) };
       },
+      measure: () => answers.measured,
+      inside: () => ({ pictures: Array.from({ length: asked.pictures }, (_, i) => ({ number: i + 1, inside: 'Two curves on top of each other.', empty: 20 })) }),
+      match: () => ({ circles: asked.numbers.map((number) => ({ number, why: '', hit: answers.hits?.[number] ?? 'yes' })) }),
       study: () => answers.notes,
       edit: () => {
         const first = answers.chapters.slice(0, asked.at).flat().length;

@@ -338,6 +338,52 @@ test('a spot that isn’t found again is not pointed at, and the second look say
   assert.deepEqual([...lettersIn('(A and B) Maps. (D)–(F) Cells (blue).')].sort(), ['a', 'b', 'd', 'e', 'f']);
 });
 
+/** Makes a film as the app does, which draws what it is asked for */
+async function makeDrawing(data = () => 'QUJD') {
+  const asked = [];
+  let drawn = {};
+  for (let i = 0; i < 30; i++) {
+    const answer = await step({ drawn });
+    assert.equal(answer.status, 200, answer.error);
+    if (answer.film) return { film: answer.film, asked };
+    asked.push(...(answer.draw ?? []));
+    drawn = Object.fromEntries((answer.draw ?? []).map((d) => [d.id, data(d)]));
+  }
+  throw new Error('No film after 30 steps');
+}
+const pointsOf = (made) => made.scenes.filter((s) => s.kind === 'figure').map((s) => s.beats.flatMap((b) => (b.cues ?? []).filter((c) => c.do === 'point')));
+
+test('every circle is measured from close by, and one that misses goes', async () => {
+  await addPaper();
+  ai = filmAi({ answers: { ...gelAnswers(), hits: { 2: 'no' } } });
+  const { film: made, asked } = await makeDrawing();
+  const [panel, ring] = [asked.find((d) => d.id === '11 panel A'), asked.find((d) => d.id === '11 circle 1')];
+  assert.deepEqual([panel.asset, panel.ring, panel.crop.map((n) => Math.round(n * 100))], ['figure_1', null, [0, 0, 62, 100]], 'with a little of what is around it');
+  assert.ok(ring.ring[0] > 0.06 && ring.ring[0] < 0.063, 'the box is one of the whole picture');
+  const spots = asked.filter((d) => d.id.includes('spot'));
+  assert.deepEqual(spots.map((d) => d.id), ['11 spot 2'], 'only a small one is measured twice');
+  assert.match(stepsOf('measure').find((s) => s.pictures === 1 && !s.text.includes('1. in')).text, /^THE THINGS\n2\. in picture 1: /);
+  const [x, y, w] = spots[0].crop;
+  const { ring: found } = asked.find((d) => d.id === '11 circle 2');
+  assert.ok(Math.abs(found[0] - (x + 0.7 * w)) < 0.001 && w < 0.5 && y > 0, 'its place in there is one in the picture');
+  const [first, second] = pointsOf(made);
+  assert.deepEqual(first.map((c) => [c.label, c.box.map((n) => Math.round(n * 100))]), [['together', [10, 10, 31, 40]]]);
+  assert.equal(second.length, 1);
+  assert.doesNotMatch(stepsOf('inside').map((s) => s.text).join(), /together|heavier/, 'whoever looks isn’t told what it should be');
+  assert.doesNotMatch(stepsOf('write').map((s) => s.text).join(), /slightly heavier": /, 'the writer can’t point there any more');
+});
+
+test('a film doesn’t wait for circles that nobody can draw', async () => {
+  await addPaper();
+  const { film: made } = await makeDrawing(() => '');
+  assert.deepEqual(pointsOf(made).map((p) => p.length), [2, 1]);
+  assert.equal(stepsOf('measure').length + stepsOf('inside').length, 0);
+
+  await film('DELETE');
+  ai = filmAi({ before: (asked) => (asked.step === 'inside' ? 'no idea' : undefined) });
+  assert.deepEqual(pointsOf((await makeDrawing()).film).map((p) => p.length), [0, 0], 'and one that can’t be judged isn’t shown');
+});
+
 test('the narration is written as a whole, and every chapter gets its own part of it', async () => {
   await addPaper();
   await make();

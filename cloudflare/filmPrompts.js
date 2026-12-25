@@ -90,7 +90,7 @@ You get the picture, its caption, the passages of the paper that mention it, and
 
 - "panels": every panel, each with its printed letter as "id", or "1", "2" and so on where there are no letters. One panel "1" with the whole picture when it isn't divided. A panel's box takes in its letter, axis labels, ticks, legend and colour bar, and none of its neighbours.
 - "axes": what runs along the bottom and what goes up, in words, as printed. "colours": what each colour, line or symbol stands for, from the legend or the caption. For a difference: what is subtracted from what, and what each colour therefore means. Empty where there is none. "of": the sample, condition or method that the panel shows, if the caption or the picture names it, such as "without salt". Empty if they don't.
-- "marks": 1 to 6 spots where the finding can be seen, such as a peak, a gap between two curves, a region of a map or a part of a drawing. Each has a tight box around the whole feature, a "label" of at most three plain words for what is seen there, as one says it while pointing ("first peak", "lower with salt"), and "shows", one sentence without values read off the axes. Only spots you can see clearly. None is better than a wrong one.
+- "marks": 1 to 6 spots where the finding can be seen, such as a peak, a gap between two curves, a region of a map or a part of a drawing. Each has a tight box around the whole feature, a "label" of at most three plain words for what is seen there, as one says it while pointing ("first peak", "lower with salt"), and "shows", one sentence without values read off the axes. Say what a peak, a curve or a region is only if the caption, a passage or the print says so of this very one; otherwise name it by where it stands ("early peak", "upper curve"), and never guess which of two is which. Only spots you can see clearly. None is better than a wrong one.
   In a scheme or a map the marks are its stations: the boxes, branches or forks that one goes through, in their order, each with its printed name in the box.
 - "doubts": where the picture doesn't show what the text or the caption says of it, or what can't be read. Empty if all fits.
 - All boxes are in thousandths of the whole picture: "left" and "right" from its left edge, "top" and "bottom" from its top edge, each from 0 to 1000.
@@ -104,6 +104,26 @@ export const FIND = `You measure where things are in a picture from a research p
 
 ${ONLY_JSON}
 {"boxes": [{"id": "<as on the list>", "seen": true, "left": 0, "top": 0, "right": 0, "bottom": 0}]}`;
+
+export const MEASURE = `You measure where things are, so that a circle can be drawn around each of them. You get parts of a figure from a research paper, enlarged, and a list of things with the picture that each is in.
+
+For each thing, first say in words where it is, by what is printed around it: which curve, by its colour in the legend, between which values of the axes, or which part of a drawing. Then give the box that holds the whole thing and as little else as possible, in thousandths of that picture: "left" and "right" from its left edge, "top" and "bottom" from its top edge, each from 0 to 1000. A thing on a curve is only that stretch of the curve, and not the empty paper beside it. If you can't see it clearly, set "seen" to false.
+
+${ONLY_JSON}
+{"things": [{"number": 1, "where": "", "seen": true, "left": 0, "top": 0, "right": 0, "bottom": 0}]}`;
+
+export const INSIDE = `You get pictures from a research paper. Into each of them a pink ellipse was drawn. For each picture, say what is inside its ellipse, by looking only at the inside: which curves, by colour, and which part of them, such as a peak, a rise or a flat stretch, which points, words or parts of a drawing, or empty paper. Two sentences at most, about what is there and not about what it might mean.
+
+${ONLY_JSON}
+{"pictures": [{"number": 1, "inside": "", "empty": <how much of the inside is blank, from 0 to 100>}]}`;
+
+export const MATCH = `Somebody wanted to circle a few things in a figure. Somebody else, who didn't know what they were, wrote down what is inside each circle. Did the circles hit?
+- "yes": what was seen inside is that thing, or has it as its main part.
+- "partly": it is only a part of the thing, or the thing is one among several.
+- "no": something else was seen, or hardly anything but empty paper, or the thing lies beside it.
+
+${ONLY_JSON}
+{"circles": [{"number": 1, "why": "<a few words>", "hit": "yes" | "partly" | "no"}]}`;
 
 export const STUDY = `${FILM}
 You study the paper for the narrator of such a film. The plan is made, and the pictures were looked at. You write the notes that the narrator tells it from: what a listener has to know, how to read each figure, and how one thing leads to the next. Where these notes are plain and exact, the film will be.

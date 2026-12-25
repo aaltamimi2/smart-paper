@@ -15,6 +15,8 @@ Each step of the work gets the guides it needs:
 | tell | writes the whole narration in one go | story, figures, voice, truth, example |
 | edit | reads it as a listener would, with what code counted, and rewrites what is stiff, chapter by chapter | editing, figures, voice, truth, example |
 | cover | reads the narration for what is missing from that list, and adds it | voice |
+| measure | looks at each panel from close by, and measures again where the spots are that the film may circle; small ones once more, from closer still | – |
+| circle | looks at each finished circle without knowing what it is for, then compares: one that misses is dropped | – |
 | write | finds the proof for each sentence, and moves the stage | truth, sources, voice, stage |
 | review | judges each sentence against the paper | – |
 | mend | corrects what didn't hold up | truth, sources, voice, stage |

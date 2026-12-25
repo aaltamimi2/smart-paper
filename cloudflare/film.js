@@ -8,7 +8,7 @@ import { captionOf, isTable, tableForModel } from '../server/tableText.js';
 import { captionScene, checkClaims, checkFilm, checkScenes, cleanBox, figuresToShow, isEquation, isPicture, withoutFailed } from '../src/lib/film/check.ts';
 import { hasPages } from '../src/lib/paperView.ts';
 import { askModel, chooseModel } from './ask.js';
-import { COVER, EDIT, FIND, GATHER, LOOK, MEND, PLAN, REVIEW, STUDY, TELL, WEIGH, WRITE } from './filmPrompts.js';
+import { COVER, EDIT, FIND, GATHER, INSIDE, LOOK, MATCH, MEASURE, MEND, PLAN, REVIEW, STUDY, TELL, WEIGH, WRITE } from './filmPrompts.js';
 import { numbered } from './labs.js';
 import { StoreError } from './store.js';
 
@@ -492,7 +492,113 @@ async function look(job, at) {
   const seen = cleanLook(raw, again, picture, captionOf(paper.segments[at]));
   const lost = asList(raw.marks).length - seen.marks.length;
   if (lost > 0) work.caught.push({ step: 'look', where: labelOf(paper, at), kind: 'figure', what: `${lost} of ${asList(raw.marks).length} spots were not found again` });
-  work.looks[at] = seen;
+  work.looks[at] = { ...seen, ...(seen.marks.length ? { aim: 'measure' } : {}) };
+}
+
+/* ------------------------------------------------------- The circles */
+
+/** White around a panel that the model measures in, as a share of the picture: its box may cut a little off */
+const AROUND_PANEL = 0.02;
+const MOST_DRAWING = 900_000;
+/** A model is off by some hundredths of what it sees. A spot that is small in its panel is measured once more from closer by. */
+const SMALL_SPOT = 0.3;
+/** So many times its size is seen around it, because the first measure may lie beside it */
+const AROUND_SPOT = 4;
+const SMALLEST_VIEW = 0.3;
+
+const aimed = (work) => [...new Set(work.plan.chapters.flatMap(figuresOf))].filter((at) => work.looks[at]?.aim);
+
+const cropOf = ([x, y, w, h]) => {
+  const [left, top] = [Math.max(0, x - AROUND_PANEL), Math.max(0, y - AROUND_PANEL)];
+  return [left, top, Math.min(1, x + w + AROUND_PANEL) - left, Math.min(1, y + h + AROUND_PANEL) - top];
+};
+const inPicture = ([x, y, w, h], [left, top, width, height]) => [left + x * width, top + y * height, w * width, h * height];
+
+const isSmall = ({ box: [, , w, h] }) => w < SMALL_SPOT && h < SMALL_SPOT;
+
+/** The part of a panel around a spot, in the shape of the panel, both as shares of the panel */
+function aroundSpot([x, y, w, h]) {
+  const size = Math.min(1, Math.max(SMALLEST_VIEW, AROUND_SPOT * Math.max(w, h)));
+  const from = (start, length) => Math.min(1 - size, Math.max(0, start + length / 2 - size / 2));
+  return [from(x, w), from(y, h), size, size];
+}
+
+/** The parts of a figure that a model measures in, each with the spots to look for there: whole panels first, then what is around each small spot */
+function viewsOf({ panels, marks, aim }) {
+  if (aim === 'measure') return panels.map((p) => ({ name: `panel ${p.id}`, crop: cropOf(p.box), spots: marks.filter((m) => m.panel === p.id) })).filter((v) => v.spots.length);
+  return marks.filter(isSmall).map((m) => ({ name: `spot ${marks.indexOf(m) + 1}`, crop: inPicture(aroundSpot(m.box), panels.find((p) => p.id === m.panel).box), spots: [m] }));
+}
+
+/** What has to be drawn for a figure: what is measured in, and then every circle */
+function drawingsFor(paper, work, at) {
+  const { panels, marks, aim } = work.looks[at];
+  const asset = paper.segments[at].assetKey;
+  if (aim !== 'circle') return viewsOf(work.looks[at]).map(({ name, crop }) => ({ id: `${at} ${name}`, asset, crop, ring: null }));
+  return marks.map((m, i) => {
+    const { box } = panels.find((p) => p.id === m.panel);
+    return { id: `${at} circle ${i + 1}`, asset, crop: cropOf(box), ring: inPicture(m.box, box) };
+  });
+}
+
+/** The figures whose drawings can come with the next request, as many as there will be room for */
+const nextDrawings = (paper, work) => (work.plan ? aimed(work).slice(0, Math.max(0, AT_ONCE - storyTasks(work).length)).flatMap((at) => drawingsFor(paper, work, at)) : []);
+
+const isDrawn = (paper, work, at, drawn) => drawingsFor(paper, work, at).every(({ id }) => typeof drawn[id] === 'string');
+
+const jpeg = (name, base64) => ({ name, mimeType: 'image/jpeg', base64 });
+
+/** The drawings of a figure as pictures for the model. Null when one could not be made. */
+function drawnFor({ paper, work, drawn }, at) {
+  const pictures = drawingsFor(paper, work, at).map(({ id }) => drawn[id]);
+  return pictures.every((data) => data && data.length < MOST_DRAWING && /^[A-Za-z0-9+/]+=*$/.test(data)) ? pictures : null;
+}
+
+/** Looks for each spot again from close by, where a model measures much better: in its panel, and a small one in what is around it */
+async function measure(job, at) {
+  const { work } = job;
+  const look = work.looks[at];
+  const pictures = drawnFor(job, at);
+  if (!pictures) return void delete look.aim;
+  const views = viewsOf(look);
+  const viewWith = (m) => views.findIndex((v) => v.spots.includes(m));
+  const nameOf = (m) => look.panels.find((p) => p.id === m.panel).name || 'a part of the figure';
+  const things = look.marks.map((m, i) => (viewWith(m) < 0 ? '' : `${i + 1}. in picture ${viewWith(m) + 1}: "${m.label}". ${m.shows}`)).filter(Boolean);
+  const raw = await ask(job, MEASURE, `THE THINGS\n${things.join('\n')}`, { pictures: views.map((v, i) => jpeg(`Picture ${i + 1}, from panel ${v.spots[0].panel}, ${nameOf(v.spots[0])}:`, pictures[i])), most: 8000 });
+  const found = asList(raw.things);
+  const scale = scaleOf(found, { width: 0, height: 0 });
+  const isFirst = look.aim === 'measure';
+  look.marks = look.marks.flatMap((m, i) => {
+    const view = views[viewWith(m)];
+    if (!view) return [m];
+    const thing = found.find((t) => numberOf(t.number) === i + 1);
+    // Out of a view that is too narrow, it may still be where it was
+    if (thing?.seen === false) return isFirst ? [] : [m];
+    const { box: panel } = look.panels.find((p) => p.id === m.panel);
+    const close = thing && boxOf(thing, scale);
+    const box = close && withinBox(inPicture(close, view.crop), panel);
+    return [box ? { ...m, box } : m];
+  });
+  if (!look.marks.length) delete look.aim;
+  else look.aim = isFirst && look.marks.some(isSmall) ? 'closer' : 'circle';
+}
+
+/** Has somebody who doesn't know what a circle is for say what is in it, and keeps only the circles that hit */
+async function circle(job, at) {
+  const { paper, work } = job;
+  const look = work.looks[at];
+  const pictures = drawnFor(job, at);
+  if (!pictures) return void delete look.aim;
+  const { marks } = look;
+  const seen = asList((await ask(job, INSIDE, 'THE PICTURES', { pictures: pictures.map((data, i) => jpeg(`Picture ${i + 1}:`, data)), most: 8000, within: 45_000 })).pictures);
+  const lines = marks.map((m, i) => {
+    const { inside, empty } = seen.find((s) => numberOf(s.number) === i + 1) ?? {};
+    return `${i + 1}. Meant for: "${m.label}". ${m.shows}\n   Seen inside: ${cleanText(inside) || 'nothing'}${empty !== undefined ? ` (${numberOf(empty)} percent of it is blank)` : ''}`;
+  });
+  const hits = asList((await ask(job, MATCH, `THE CIRCLES\n${lines.join('\n')}`, { most: 4000, within: 30_000 })).circles);
+  const missed = marks.filter((_, i) => cleanText(hits.find((h) => numberOf(h.number) === i + 1)?.hit) === 'no');
+  look.marks = marks.filter((m) => !missed.includes(m));
+  delete look.aim;
+  if (missed.length) work.caught.push({ step: 'circle', where: labelOf(paper, at), kind: 'figure', what: `circles beside what they mean: ${missed.map((m) => `"${m.label}"`).join(', ')}` });
 }
 
 /* -------------------------------------------------------- The chapters */
@@ -1354,10 +1460,17 @@ function withCaptions(film, paper, work, leftOut) {
 
 /* ----------------------------------------------------------- The steps */
 
-const DO = { plan, gather, weigh, look, study, tell, edit, cover, write, review, mend, again: reviewAgain };
+/** These need drawings from the app */
+const CIRCLE_STEPS = ['measure', 'closer', 'circle'];
+const DO = { plan, gather, weigh, look, study, tell, edit, cover, measure, closer: measure, circle, write, review, mend, again: reviewAgain };
 
-/** What can be done next, all at the same time */
+/** What can be done next, all at the same time. The circles need drawings from the app, and are looked at while the story is written. */
 export function nextTasks(work) {
+  const aims = work.plan ? aimed(work).map((at) => ({ step: work.looks[at].aim, at, doing: `Pointing at ${work.labels[at] || 'a figure'}` })) : [];
+  return [...storyTasks(work), ...aims];
+}
+
+function storyTasks(work) {
   const list = work.needed ? [] : [{ step: 'gather', doing: 'Reading the paper' }];
   if (!work.plan) return [{ step: 'plan', doing: 'Reading the paper' }, ...list];
   const unseen = [...new Set(work.plan.chapters.flatMap(figuresOf))].filter((at) => !work.looks[at]);
@@ -1368,6 +1481,8 @@ export function nextTasks(work) {
   if (!work.told) return [{ step: 'tell', doing: 'Writing the story' }];
   if (!work.isEdited) return work.plan.chapters.flatMap((c, at) => (work.edited[at] ? [] : [{ step: 'edit', at, doing: `Reading “${c.name}” aloud` }]));
   if (!work.isCovered) return [{ step: 'cover', doing: 'Looking for what is still missing' }];
+  // The writer has to know what can be pointed at
+  if (aimed(work).length) return [];
   const name = (i) => `“${work.plan.chapters[i].name}”`;
   const doing = { write: 'Finding the proof for', review: 'Checking', mend: 'Correcting', again: 'Checking' };
   return work.chapters.flatMap(({ stage }, i) => (stage === 'done' ? [] : [{ step: stage, at: i, doing: `${doing[stage]} ${name(i)}` }]));
@@ -1386,6 +1501,12 @@ export function progressOf(work) {
 }
 
 const stateOf = ({ film, work }) => (work ? { film: null, progress: progressOf(work) } : { film, progress: null });
+
+/** The same for the app that makes the film, with what it has to draw for the next step */
+function askingFor(paper, work, drawn) {
+  const draw = drawn ? nextDrawings(paper, work) : [];
+  return { ...stateOf({ work }), ...(draw.length ? { draw } : {}) };
+}
 
 /** Goes up when steps that were kept can't be gone on with any more */
 const FORMAT = 4;
@@ -1457,6 +1578,7 @@ export async function takeFilmStep({ store, ownerId, paperId, headers, env, body
   if (!before.work && !hasPages(paper) && body?.ownDocument !== true) {
     throw new StoreError(403, 'This is your own document. It is sent to an AI only when you say so.');
   }
+  const drawn = body?.drawn && typeof body.drawn === 'object' ? body.drawn : null;
   const turn = await store.beginFilmTurn(ownerId, paper.id, LONGEST_TURN_MS);
   if (!turn) return waitForOthers({ store, ownerId, paperId, wait });
 
@@ -1466,9 +1588,9 @@ export async function takeFilmStep({ store, ownerId, paperId, headers, env, body
     if (turn.film && !turn.work && !before.film) return stateOf(turn);
     const isUsable = turn.work?.format === FORMAT && turn.work.passages === paper.segments.length;
     const work = isUsable ? turn.work : newWork(paper, model);
-    const isOurs = await takeSteps({ store, ownerId, paper, model, work, turn: turn.turn });
+    const isOurs = await takeSteps({ store, ownerId, paper, model, work, drawn, turn: turn.turn });
     if (!isOurs) return stateOf(await store.getFilm(ownerId, paper.id));
-    if (nextTasks(work).length) return stateOf({ work });
+    if (nextTasks(work).length) return askingFor(paper, work, drawn);
     try {
       film = finishFilm(paper, work);
     } catch (err) {
@@ -1487,23 +1609,28 @@ export async function takeFilmStep({ store, ownerId, paperId, headers, env, body
 }
 
 /** Does what can be done now, and keeps each result as it comes. False when the turn was lost in the meantime. */
-async function takeSteps({ store, ownerId, paper, model, work, turn }) {
+async function takeSteps({ store, ownerId, paper, model, work, drawn, turn }) {
   let isOurs = true;
   let saving = Promise.resolve();
   const save = () => (saving = saving.then(async () => (isOurs &&= await store.saveFilmWork(ownerId, paper.id, turn, work))));
-  const tasks = nextTasks(work).slice(0, AT_ONCE);
+  // Whoever can't draw, such as an app from before, gets a film whose circles weren't looked at
+  if (!drawn) for (const look of Object.values(work.looks)) delete look.aim;
+  const tasks = nextTasks(work).filter(({ step, at }) => !CIRCLE_STEPS.includes(step) || isDrawn(paper, work, at, drawn)).slice(0, AT_ONCE);
   const done = await Promise.allSettled(
     tasks.map(async ({ step, at }) => {
       const key = `${step} ${at ?? ''}`.trim();
       try {
-        await DO[step]({ store, ownerId, paper, model, work, tries: work.tries[key] ?? 0 }, at);
+        await DO[step]({ store, ownerId, paper, model, work, drawn, tries: work.tries[key] ?? 0 }, at);
       } catch (err) {
         if (!err.isChance) throw err;
+        const isCircle = CIRCLE_STEPS.includes(step);
         const tries = (work.tries[key] ?? 0) + 1;
         if (tries < MOST_TRIES) work.tries[key] = tries;
         else delete work.tries[key];
+        // No circle is worth a film
+        if (isCircle && tries >= MOST_TRIES) Object.assign(work.looks[at], { marks: [], aim: undefined });
         await save();
-        if (tries >= MOST_TRIES) throw err;
+        if (tries >= MOST_TRIES && !isCircle) throw err;
         return;
       }
       delete work.tries[key];
