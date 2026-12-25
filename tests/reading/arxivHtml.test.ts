@@ -3,54 +3,9 @@ import assert from 'node:assert/strict';
 import { assignPages, cleanTex, findArxivId, htmlLooksComplete, parseArxivHtml } from '../../src/lib/reading/arxivHtml.ts';
 import type { HtmlDocument, ReadingBlock, ReadingDocument } from '../../src/lib/reading/blocks.ts';
 import type { PdfPageText, PdfTextItem } from '../../src/lib/reading/pdfLines.ts';
+import { parseHtml } from './support.ts';
 
-/* A DOM just large enough for the reader, so these tests need no package. Tags must be balanced. */
-
-class FakeNode {
-  nodeType: number;
-  tagName: string;
-  attributes: Record<string, string>;
-  text: string;
-  childNodes: FakeNode[] = [];
-  parentNode: FakeNode | null = null;
-  constructor(nodeType: number, tagName: string, attributes: Record<string, string>, text: string) {
-    this.nodeType = nodeType;
-    this.tagName = tagName;
-    this.attributes = attributes;
-    this.text = text;
-  }
-  getAttribute(name: string): string | null {
-    return this.attributes[name] ?? null;
-  }
-  get textContent(): string {
-    return this.nodeType === 3 ? this.text : this.childNodes.map((c) => c.textContent).join('');
-  }
-}
-
-const decode = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, '\u00a0').replace(/&amp;/g, '&');
-
-function fakeParse(html: string): Document {
-  const root = new FakeNode(1, 'HTML', {}, '');
-  let at = root;
-  const add = (n: FakeNode) => {
-    n.parentNode = at;
-    at.childNodes.push(n);
-    return n;
-  };
-  for (const [piece] of html.matchAll(/<[^>]+>|[^<]+/g)) {
-    if (piece.startsWith('</')) at = at.parentNode as FakeNode;
-    else if (piece.startsWith('<')) {
-      const name = (piece.match(/^<([a-z0-9]+)/) as RegExpMatchArray)[1];
-      const attributes = Object.fromEntries([...piece.matchAll(/([a-z]+)="([^"]*)"/g)].map((m) => [m[1], decode(m[2])]));
-      const n = add(new FakeNode(1, name.toUpperCase(), attributes, ''));
-      if (!['br', 'img'].includes(name)) at = n;
-    } else add(new FakeNode(3, '', {}, decode(piece)));
-  }
-  assert.equal(at, root, 'the test snippet has unbalanced tags');
-  return { documentElement: root } as unknown as Document;
-}
-
-const read = (body: string) => parseArxivHtml(`<body><article class="ltx_document">${body}</article></body>`, fakeParse);
+const read = (body: string) => parseArxivHtml(`<body><article class="ltx_document">${body}</article></body>`, parseHtml);
 const para = (inner: string) => `<div class="ltx_para"><p class="ltx_p">${inner}</p></div>`;
 const math = (tex: string) => `<math alttext="${tex}"><mi>x</mi></math>`;
 const note = (mark: string, inner: string) =>
@@ -81,7 +36,7 @@ test('title, author names and headings', () => {
   assert.equal(d.audit.unaccounted, 0);
 });
 
-test('a note inside the title is no part of it, and links are no authors', () => {
+test('a note inside the title is no part of it', () => {
   const d = read(
     `<h1 class="ltx_title ltx_title_document">On Widgets<span class="ltx_note ltx_role_pubnotes ltx_pubnotes"><span class="ltx_note_type">Thanks: </span>A. Lee is with the lab.</span></h1>
      <div class="ltx_authors"><span class="ltx_creator"><span class="ltx_personname">Ada B. Lee</span></span>
@@ -155,7 +110,7 @@ test('references are left out, acknowledgements are marked, conversion errors ar
 });
 
 test('a page that is not a paper gives an empty document', () => {
-  assert.deepEqual(parseArxivHtml('<body><p>No HTML for this paper</p></body>', fakeParse).blocks, []);
+  assert.deepEqual(parseArxivHtml('<body><p>No HTML for this paper</p></body>', parseHtml).blocks, []);
 });
 
 test('a label in a formula does not turn the sign of the same name into a word', () => {
@@ -198,7 +153,7 @@ test('words that only the PDF has twice, or runs together, do not count against 
 });
 
 test('a page without a title is not named after a section, and starts at its abstract', () => {
-  const d = parseArxivHtml(`<head><title>1 Introduction</title></head><body><article class="ltx_document">${para('Ada Example, Institute of Water')}<div class="ltx_abstract"><h6 class="ltx_title ltx_title_abstract">Abstract</h6><p class="ltx_p">We hold a drop.</p></div><section class="ltx_section"><h2 class="ltx_title ltx_title_section">1 Introduction</h2>${para('Drops are slow.')}</section></article></body>`, fakeParse);
+  const d = parseArxivHtml(`<head><title>1 Introduction</title></head><body><article class="ltx_document">${para('Ada Example, Institute of Water')}<div class="ltx_abstract"><h6 class="ltx_title ltx_title_abstract">Abstract</h6><p class="ltx_p">We hold a drop.</p></div><section class="ltx_section"><h2 class="ltx_title ltx_title_section">1 Introduction</h2>${para('Drops are slow.')}</section></article></body>`, parseHtml);
   assert.equal(d.title, '');
   assert.deepEqual(show(d), ['heading: Abstract', 'prose: We hold a drop.', 'heading: 1 Introduction', 'prose: Drops are slow.']);
 });

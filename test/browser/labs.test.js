@@ -38,7 +38,6 @@ function lively() {
   return labs;
 }
 
-const notebookOf = (reader, paper) => reader.api(`papers/${paper}/notebook`);
 
 /** Waits until the labs have had nothing to do for a while */
 async function untilQuiet(labs) {
@@ -71,7 +70,7 @@ browserTests('AI labs', () => {
       assert.deepEqual(labs.read.toSorted(), NAMES.toSorted(), 'each reads the paper once');
       assert(labs.answered.length <= 9, `${labs.answered.length} turns to answer`);
       assert.equal(await page.locator('.rd-thread').count(), 6);
-      const { notes } = await notebookOf(reader, paper);
+      const { notes } = await reader.notebook(paper);
       const own = notes.find((n) => n.lab === 'dft' && !n.replyTo);
       assert.deepEqual(own.place, { from: [12, 2], to: [12, 7] });
       assert.equal(await page.locator('mark[data-lab="dft"]').first().innerText(), quoteOf(12));
@@ -86,7 +85,7 @@ browserTests('AI labs', () => {
       await thread.getByRole('button', { name: 'Done' }).click();
       await until(() => labs.answered.length > before, 'a lab answers the reader');
       await untilQuiet(labs);
-      const answers = (await notebookOf(reader, paper)).notes.filter((n) => n.replyTo === own.id);
+      const answers = (await reader.notebook(paper)).notes.filter((n) => n.replyTo === own.id);
       const mine = answers.findIndex((n) => !n.by);
       assert.equal(answers[mine].note, 'Is the functional really the problem?');
       const after = answers.length - mine - 1;
@@ -232,16 +231,14 @@ browserTests('AI labs', () => {
       assert(box.y > 50 && box.height > 70, `the strip is at ${box.y}, ${box.height} high, ${where}`);
     };
     await seesWords('low on the page');
-    for (const [size, at] of [[{ width: 390, height: 664 }, 0.4], [{ width: 390, height: 664 }, 0.15]]) {
+    for (const at of [0.4, 0.15]) {
       await page.keyboard.press('Escape');
       await strip.waitFor({ state: 'detached' });
-      await page.setViewportSize(size);
-      await screen.wait(500);
       await scrollTo(at);
       await screen.wait(400);
       await words.click();
       await strip.waitFor();
-      await seesWords(`at ${at} of ${size.width} by ${size.height}`);
+      await seesWords(`at ${at} of the paper`);
     }
     // Going to the note leaves the strip, and the note opens on the page with its answers
     await page.keyboard.press('Escape');

@@ -1,56 +1,25 @@
 // A question about a paper or a project against a database: how often it goes there, and what it reads and keeps
 
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, test } from 'node:test';
 import { createWorkerHandler } from '../cloudflare/worker.js';
 import { nextEdition } from '../src/lib/again/edition.ts';
+import { createBlobs, createDatabase } from './support/storage.js';
 
-const SCHEMA = fs.readFileSync(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8');
 const realFetch = globalThis.fetch;
 let env, sqlite, beforeTrip, trips, told, whileAnswering;
 
 beforeEach(() => {
-  sqlite = new DatabaseSync(':memory:');
-  sqlite.exec(SCHEMA);
   beforeTrip = async () => {};
   trips = 0;
-  const trip = async (work) => {
+  const database = createDatabase(() => {
     trips += 1;
-    await beforeTrip();
-    return work();
-  };
-  const runNow = (sql, bound) => {
-    const prepared = sqlite.prepare(sql);
-    return /^SELECT/.test(sql) ? { results: prepared.all(...bound) } : { meta: { changes: prepared.run(...bound).changes } };
-  };
-  const statement = (sql, bound = []) => ({
-    now: () => runNow(sql, bound),
-    bind: (...args) => statement(sql, args),
-    first: () => trip(() => sqlite.prepare(sql).get(...bound) ?? null),
-    all: () => trip(() => ({ results: sqlite.prepare(sql).all(...bound) })),
-    run: () => trip(() => runNow(sql, bound)),
+    return beforeTrip();
   });
-  const kept = new Map();
+  sqlite = database.sqlite;
   env = {
-    DB: {
-      prepare: (sql) => statement(sql),
-      // One trip, and all or nothing, as on Cloudflare
-      batch: (list) =>
-        trip(() => {
-          sqlite.exec('BEGIN');
-          try {
-            const results = list.map((s) => s.now());
-            sqlite.exec('COMMIT');
-            return results;
-          } catch (err) {
-            sqlite.exec('ROLLBACK');
-            throw err;
-          }
-        }),
-    },
-    BLOBS: { get: async (key) => kept.get(key) ?? null, put: async (key, value) => void kept.set(key, value), delete: async (key) => void kept.delete(key) },
+    DB: database.DB,
+    BLOBS: createBlobs(),
     OPENROUTER_API_KEY: 'stand-in',
   };
   told = [];

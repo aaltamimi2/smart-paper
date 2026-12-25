@@ -22,7 +22,7 @@ async function pauseOften(reader, options, times) {
     await screen.wait(reader.random(50, 900));
     await screen.assertSpot(spot, 'the highlight moved while it was paused');
     if (spot.word >= 0) highlightOff = Math.max(highlightOff, Math.abs(last - wordNumber(spot)));
-    if (i % 7 === 3) {
+    if (i % 4 === 3) {
       await screen.changeSpeed();
       await screen.assertSpot(spot, 'a change of speed moved the highlight');
     }
@@ -36,9 +36,9 @@ async function pauseOften(reader, options, times) {
 
 browserTests('Pausing', () => {
   for (const desktop of [false, true]) {
-    for (const round of [1, 2]) {
+    for (const round of [1, 2, 3, 4]) {
       browserTest(`the device's voice on a ${desktop ? 'computer' : 'phone'}, round ${round}`, async (reader) => {
-        const { highlightOff, saidTwice, leftOut } = await pauseOften(reader, { desktop }, 20);
+        const { highlightOff, saidTwice, leftOut } = await pauseOften(reader, { desktop }, 10);
         // Between two sentences the highlight is already on the next one
         assert(highlightOff <= 1, `the highlight was ${highlightOff} words from the voice`);
         // The word it was in is said again
@@ -48,21 +48,21 @@ browserTests('Pausing', () => {
     }
   }
 
-  for (const round of [1, 2]) {
+  for (const round of [1, 2, 3]) {
     browserTest(`a voice that does not say which word it is at, round ${round}`, async (reader) => {
-      const off = await pauseOften(reader, { desktop: true, reportsWords: false, slower: 1.25 }, 15);
+      const off = await pauseOften(reader, { desktop: true, reportsWords: false, slower: 1.25 }, 10);
       // The place can only be judged by the time that has passed
       for (const [what, words] of Object.entries(off)) assert(words <= 7, `${what}: ${words} words`);
     });
   }
 
-  browserTest('the recorded voice', async (reader) => {
+  for (const round of [1, 2]) browserTest(`the recorded voice, round ${round}`, async (reader) => {
     reader.services.studio = true;
     const paper = await reader.addPaper();
     const screen = await (await reader.device()).open(paper);
     await screen.tapSentence(2);
-    await until(async () => (await screen.sound()).time > 0, 'the recording plays');
-    for (let i = 0; i < 25; i++) {
+    await screen.recordingPlays(0);
+    for (let i = 0; i < 13; i++) {
       await screen.wait(reader.random(150, 1500));
       await screen.pause();
       await screen.wait(60);
@@ -72,7 +72,7 @@ browserTests('Pausing', () => {
       await screen.wait(reader.random(50, 600));
       await screen.assertSpot(spot, 'the highlight moved while it was paused');
       assert.equal((await screen.sound()).time, time, 'the sound moved while it was paused');
-      if (i % 6 === 2) await screen.changeSpeed();
+      if (i % 5 === 2) await screen.changeSpeed();
       await screen.play();
       const next = await screen.sound();
       if (next.file === file) {
@@ -84,12 +84,20 @@ browserTests('Pausing', () => {
         assert(now.passage === spot.passage + 1 && ahead >= 1 && ahead <= 4, `the next recording began ${ahead} words after the spot`);
       }
     }
+  });
+
+  browserTest('the recorded voice, and going on where its sound takes long to arrive', async (reader) => {
+    reader.services.studio = true;
+    const paper = await reader.addPaper();
+    const screen = await (await reader.device()).open(paper);
+    await screen.tapSentence(2);
+    await screen.recordingPlays(0);
+    await screen.wait(reader.random(1500, 4000));
     await screen.pause();
     await screen.wait(100);
     const spot = await screen.spot();
     await reader.waitUntilSaved(paper, spot);
 
-    // Another device, where the sound takes long to arrive
     reader.services.studioDelay = 2500;
     reader.forgetRecordings(paper);
     const other = await (await reader.device()).open(paper);
@@ -97,15 +105,8 @@ browserTests('Pausing', () => {
     await other.play();
     await other.wait(900);
     await other.assertSpot(spot, 'while the sound is prepared');
-    const began = await until(async () => {
-      const isSounding = await other.page.evaluate(() => {
-        const sound = window.testAudio;
-        // A silent loop holds the place of the sound until it is there
-        return sound && !sound.loop && !sound.paused && sound.currentTime > 0;
-      });
-      return isSounding && other.spot();
-    }, 'the sound begins');
-    const ahead = wordNumber(began) - wordNumber(spot);
+    await other.recordingPlays(0);
+    const ahead = wordNumber(await other.spot()) - wordNumber(spot);
     assert(ahead >= 0 && ahead <= 4, `the sound began ${ahead} words after the spot`);
   });
 
@@ -133,8 +134,9 @@ browserTests('Pausing', () => {
     await screen.waitUntilStopped();
     assert.match(await screen.page.locator('.transport-notice').innerText(), /device voice stopped/);
     await screen.page.evaluate(() => (window.testVoiceFailures = 0));
+    const before = await screen.wordsSaid();
     await screen.play();
-    await screen.wait(400);
+    await until(async () => (await screen.wordsSaid()) > before + 2, 'the voice reads again');
     const all = await screen.said({ passage: 15, word: 0 });
     for (const [i, word] of all.entries()) assert(i === 0 || word - all[i - 1] <= 1, 'words were left out');
   });
