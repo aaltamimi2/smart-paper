@@ -34,11 +34,9 @@ function sortProjects(projects: Project[], papersOf: (project: Project) => Paper
 interface ProjectsPageProps {
   papers: PaperDocument[];
   ready: boolean;
-  errorMessage: string | null;
-  onDismissError: () => void;
 }
 
-export function ProjectsPage({ papers, ready, errorMessage, onDismissError }: ProjectsPageProps) {
+export function ProjectsPage({ papers, ready }: ProjectsPageProps) {
   const { status, projects, retry } = useAllProjects();
   const [naming, setNaming] = useState(false);
   const byId = new Map(papers.map((p) => [p.id, p]));
@@ -56,7 +54,7 @@ export function ProjectsPage({ papers, ready, errorMessage, onDismissError }: Pr
           </button>
         )}
       </BackTitle>
-      {errorMessage && <ErrorNote message={errorMessage} onDismiss={onDismissError} />}
+      <ErrorNote />
       {!loaded && status !== 'error' && <div className="card featured skeleton" aria-label="Loading your projects" />}
       {status === 'error' && <LoadFailed what="Your projects" onRetry={retry} />}
 

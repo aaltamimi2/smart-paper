@@ -25,7 +25,7 @@ export function AuthNotice({ notice, onDismiss }: AuthNoticeProps) {
 }
 
 /** Accepts a PDF or a Word file dropped anywhere on the page. */
-export function DropAnywhere({ disabled, onUploadFile, onRefuse }: { disabled: boolean; onUploadFile: (file: File) => void; onRefuse: () => void }) {
+export function DropAnywhere({ disabled, onUploadFile, onRefuse }: { disabled: boolean; onUploadFile: (file: File) => void; onRefuse: (why: string) => void }) {
   const [dragging, setDragging] = useState(false);
   const handlers = useRef({ disabled, onUploadFile, onRefuse });
   handlers.current = { disabled, onUploadFile, onRefuse };
@@ -49,12 +49,14 @@ export function DropAnywhere({ disabled, onUploadFile, onRefuse }: { disabled: b
       e.preventDefault();
       depth = 0;
       setDragging(false);
-      const file = Array.from(e.dataTransfer?.files ?? []).find(
+      const [file, ...more] = Array.from(e.dataTransfer?.files ?? []).filter(
         (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf') || isWordFile(f)
       );
-      if (handlers.current.disabled) return;
-      if (file) handlers.current.onUploadFile(file);
-      else handlers.current.onRefuse();
+      const { disabled, onUploadFile, onRefuse } = handlers.current;
+      if (!file) onRefuse('Smart Paper takes PDF and Word files. That file is neither.');
+      else if (disabled) onRefuse('Another paper is still being added. Drop this one again when that is done.');
+      else if (more.length > 0) onRefuse('Smart Paper takes one file at a time. Drop them one after another.');
+      else onUploadFile(file);
     };
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragleave', leave);

@@ -11,6 +11,7 @@ import {
 import {
   audioCacheKey,
   deletePaperCascade,
+  forgetCachedAudio,
   getCachedAudioLocal,
   loadSavedAudio,
   noteSavedAudio,
@@ -77,7 +78,7 @@ import { CallSheet } from './components/call/CallSheet';
 import { forgetHeldCalls } from './lib/call/callStore';
 import type { NoteToSave } from './lib/call/CallSession';
 import { answerNote, noteHere } from './lib/reader/notes';
-import { NO_SIGNAL } from './lib/noSignal';
+import { describeFailure, NO_SIGNAL } from './lib/noSignal';
 import { useChatDoor } from './lib/useChatDoor';
 import type { Sent } from './components/playbar/ChatPanel';
 import type { PaperView } from './components/reader/ReaderToolbar';
@@ -96,6 +97,7 @@ import { LibraryTrouble } from './components/site/LibraryTrouble';
 import { MiniPlayer } from './components/site/MiniPlayer';
 import { NowPlayingContext } from './components/site/nowPlaying';
 import { OpeningSheet } from './components/site/OpeningSheet';
+import { ErrorContext } from './components/site/PageHead';
 import { PaperPage } from './components/site/PaperPage';
 import { ProjectsPage } from './components/site/ProjectsPage';
 import { ProjectsContext } from './components/site/projects';
@@ -241,7 +243,7 @@ export function App() {
   /** What a tap on another paper asked for: to carry on there, or to play it from a passage */
   const [playWhenReady, setPlayWhenReady] = useState<{ from?: number } | null>(null);
   const [papers, setPapers] = useState<PaperDocument[]>([]);
-  const [goals, setGoals] = useState<Record<number, number>>({});
+  const [goals, setGoals] = useState<Record<number, number> | null>(null);
   /** `undo` is there for a paper that was marked by hand just now */
   const [finished, setFinished] = useState<{ id: string; byHand?: boolean; undo?: ReadingPatch } | null>(null);
   const [activePaper, setActivePaper] = useState<PaperDocument | null>(null);
@@ -265,21 +267,29 @@ export function App() {
     percent: 0,
   });
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const problem = useMemo(() => ({ message: errorMessage, tell: setErrorMessage }), [errorMessage]);
   const [authNotice, setAuthNotice] = useState<{
     message: string;
     showStandaloneLink?: boolean;
   } | null>(null);
 
+  /** Whether the server has said which keys it has. Until then it is asked again whenever the library arrives. */
+  const keysKnown = useRef(Promise.resolve(false));
+  const askForServerKeys = useCallback(() => {
+    const ask = async () => {
+      const resp = await fetch('/api/health');
+      const { serverKeys: keys } = await resp.json();
+      if (keys) setServerKeys(keys);
+      return Boolean(keys);
+    };
+    keysKnown.current = keysKnown.current.then((known) => known || ask().catch(() => false));
+  }, []);
+
   // Normalize 127.0.0.1 -> localhost on initial load for Google Sign-In origin compatibility
   useEffect(() => {
     ensureLocalhostOrigin();
-    fetch('/api/health')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data?.serverKeys) setServerKeys(data.serverKeys);
-      })
-      .catch(() => {});
-  }, []);
+    askForServerKeys();
+  }, [askForServerKeys]);
 
   const verifyOwnerAccess = useCallback(async (candidate: User): Promise<boolean> => {
     try {
@@ -322,7 +332,7 @@ export function App() {
       unsubGoals = null;
       if (!nextUser) {
         setUser(null);
-        setGoals({});
+        setGoals(null);
         setAuthResolved(true);
         if (!previewToken) {
           setPapers([]);
@@ -365,7 +375,10 @@ export function App() {
             // When the sign-in has run out, AppBanner says so.
             if ((await checkApp()) !== 'signedOut') setLibraryFailed(true);
           },
-          (saved) => onLibraryArrived.current(saved)
+          (saved) => {
+            askForServerKeys();
+            onLibraryArrived.current(saved);
+          }
         );
       })();
     });
@@ -375,7 +388,7 @@ export function App() {
       unsubGoals?.();
       unsubAuth();
     };
-  }, [previewToken, verifyOwnerAccess]);
+  }, [askForServerKeys, previewToken, verifyOwnerAccess]);
 
   // Read-only preview mode loader when visiting `?preview=<token>` (e.g. single-paper share link) without a full session
   useEffect(() => {
@@ -395,9 +408,7 @@ export function App() {
       } catch (err) {
         if (cancelled) return;
         setPapers([]);
-        setErrorMessage(
-          err instanceof Error ? err.message : 'Preview link is invalid or has been revoked.'
-        );
+        setErrorMessage(describeFailure(err, 'Preview link is invalid or has been revoked.'));
         setLibraryReady(true);
       }
     })();
@@ -444,6 +455,14 @@ export function App() {
     }
     return null;
   }, [verifyOwnerAccess]);
+
+  /** Before a paper is added. Without an answer about the sign-in it says so. */
+  const signInToAdd = useCallback(async (): Promise<User | null> => {
+    setErrorMessage(null);
+    const signedUser = await ensureSignedInUser();
+    if (!signedUser && auth.currentUser) setErrorMessage(NO_SIGNAL);
+    return signedUser;
+  }, [ensureSignedInUser]);
 
   const handleOpenPaper = useCallback(
     (paper: PaperDocument, start = latestPosition(paper)) => {
@@ -629,13 +648,11 @@ export function App() {
     [settings.figureInterludes, settings.mathMode, settings.skipBoilerplate]
   );
 
-  /** The project that the paper being added goes into, and what puts it there once it is in the library */
-  const addInto = useRef<string | null>(null);
-  const putInProject = useRef<(paperId: string, projectId?: string | null) => void>(() => {});
+  /** Puts a paper that was added into the project it was added from, once it is in the library */
+  const putInProject = useRef<(paperId: string, projectId: string | null) => void>(() => {});
   const runCompilationPipeline = useCallback(
-    async (bytes: ArrayBuffer, sourceType: 'pdf' | 'arxiv', sourceRef: string, upload?: File) => {
-      setErrorMessage(null);
-      const signedUser = await ensureSignedInUser();
+    async (bytes: ArrayBuffer, sourceType: 'pdf' | 'arxiv', sourceRef: string, projectId: string | null, upload?: File) => {
+      const signedUser = await signInToAdd();
       if (!signedUser) return;
 
       try {
@@ -655,7 +672,7 @@ export function App() {
         const owned = paper.sourceType === 'arxiv' ? ownedCopy(papersRef.current, paper.sourceRef) : undefined;
         if (owned) {
           setCompileProgress({ stage: 'idle', label: '', detail: '', percent: 0 });
-          putInProject.current(owned.id);
+          putInProject.current(owned.id, projectId);
           go({ screen: 'paper', paperId: owned.id });
           return;
         }
@@ -680,7 +697,7 @@ export function App() {
         // The paper is already open; a failed save must never take it away
         void saveCompiledPaper(paper, assets).then(
           () => {
-            putInProject.current(paper.id);
+            putInProject.current(paper.id, projectId);
             return upload && paper.sourceType !== 'arxiv' ? saveOriginal(paper.id, upload) : undefined;
           },
           (err) => {
@@ -694,13 +711,13 @@ export function App() {
         setCompileProgress({ stage: 'error', label: 'This paper could not be opened', detail: msg, percent: 0 });
       }
     },
-    [compilePaper, ensureSignedInUser, settings.figureInterludes, settings.mathMode, settings.skipBoilerplate]
+    [compilePaper, settings.figureInterludes, settings.mathMode, settings.skipBoilerplate, signInToAdd]
   );
 
   const handleUploadFile = useCallback(
-    async (file: File) => {
+    async (file: File, projectId: string | null) => {
       const buffer = await file.arrayBuffer();
-      await runCompilationPipeline(buffer, 'pdf', file.name, file);
+      await runCompilationPipeline(buffer, 'pdf', file.name, projectId, file);
     },
     [runCompilationPipeline]
   );
@@ -769,9 +786,8 @@ export function App() {
     [changeQueue, compilePaper, heldAs, hold, nextArrived, saveHeld]
   );
   const handleSubmitArxiv = useCallback(
-    async (input: string) => {
-      setErrorMessage(null);
-      const signedUser = await ensureSignedInUser();
+    async (input: string, projectId: string | null) => {
+      const signedUser = await signInToAdd();
       if (!signedUser) return;
       try {
         const arxivId = readArxivId(input) ?? input;
@@ -780,7 +796,7 @@ export function App() {
           setCompileProgress({ stage: 'reading', label: 'Adding this paper', detail: 'It is on its way to your queue already.', percent: 30 });
           const { id: paperId } = await importPaper({ ref: arxivId, title: `arXiv ${arxivId}` });
           setCompileProgress({ stage: 'idle', label: '', detail: '', percent: 0 });
-          putInProject.current(paperId);
+          putInProject.current(paperId, projectId);
           go({ screen: 'paper', paperId });
           return;
         }
@@ -791,14 +807,14 @@ export function App() {
           percent: 6,
         });
         const file = await downloadPaper(signedUser, input);
-        await runCompilationPipeline(file.pdfBytes, file.sourceType, file.sourceRef);
+        await runCompilationPipeline(file.pdfBytes, file.sourceType, file.sourceRef, projectId);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to import arXiv paper.';
         setErrorMessage(msg);
         setCompileProgress({ stage: 'error', label: 'Import failed', detail: msg, percent: 0 });
       }
     },
-    [ensureSignedInUser, heldAs, importPaper, runCompilationPipeline]
+    [heldAs, importPaper, runCompilationPipeline, signInToAdd]
   );
 
   /** For papers the reader asked for. A recommendation that fails on its own is passed over quietly. */
@@ -838,9 +854,8 @@ export function App() {
   const [added, setAdded] = useState<AddedPapers | null>(null);
   const addSeveral = useCallback(
     async (ids: string[], projectId: string | null) => {
-      setErrorMessage(null);
       setAdded(null);
-      if (!(await ensureSignedInUser())) return;
+      if (!(await signInToAdd())) return;
       const failed: string[] = [];
       for (const [i, id] of ids.entries()) {
         setCompileProgress({
@@ -867,7 +882,7 @@ export function App() {
         setErrorMessage(`${failed.join(', ')} could not be added. Check the ${failed.length > 1 ? 'numbers' : 'number'}, or try again in a moment.`);
       }
     },
-    [ensureSignedInUser, importPaper]
+    [importPaper, signInToAdd]
   );
   const handleQueueByRef = useCallback(
     (wanted: { ref: string; title: string }) => {
@@ -1239,9 +1254,8 @@ export function App() {
     setErrorMessage('That change to your project could not be saved. Check your connection and try again.')
   );
   const openProject = route.screen === 'project' ? projects.projects.find((p) => p.id === route.projectId) : undefined;
-  putInProject.current = (paperId, projectId = addInto.current) => {
+  putInProject.current = (paperId, projectId) => {
     const project = projects.projects.find((p) => p.id === projectId);
-    if (projectId === addInto.current) addInto.current = null;
     if (project && !project.paperIds.includes(paperId)) projects.setPaper(project, paperId, true);
   };
 
@@ -1477,7 +1491,7 @@ export function App() {
     [handleChangeReading]
   );
   const reading = useMemo(
-    () => ({ papers, goals, onChange: handleChangeReading, onSetGoal: handleSetGoal, onFinish: user ? finishByHand : undefined }),
+    () => ({ papers, goals: goals ?? {}, hasGoals: goals !== null, onChange: handleChangeReading, onSetGoal: handleSetGoal, onFinish: user ? finishByHand : undefined }),
     [finishByHand, goals, handleChangeReading, handleSetGoal, papers, user]
   );
   const playItem = useCallback(
@@ -1600,7 +1614,7 @@ export function App() {
     forgetUnsent();
     forgetLeftInVideo();
     go({ screen: 'home' });
-    void Promise.all([forgetHeldPictures(), forgetKeptNotes(), forgetPaperTexts()]).then(signOutUser);
+    void Promise.all([forgetHeldPictures(), forgetKeptNotes(), forgetPaperTexts(), forgetCachedAudio()]).then(signOutUser);
   }, [waiting.clear]);
 
   const importArxiv = useCallback(
@@ -1611,23 +1625,21 @@ export function App() {
         void addSeveral(ids, projectId);
         return;
       }
-      addInto.current = projectId;
       const owned = ownedCopy(papersRef.current, ids[0] ?? input);
       if (owned) {
-        putInProject.current(owned.id);
+        putInProject.current(owned.id, projectId);
         go({ screen: 'paper', paperId: owned.id });
         return;
       }
       goToProgress();
-      void handleSubmitArxiv(ids[0] ?? input);
+      void handleSubmitArxiv(ids[0] ?? input, projectId);
     },
     [addSeveral, handleSubmitArxiv]
   );
   const uploadFile = useCallback(
     (file: File, projectId: string | null = null) => {
-      addInto.current = projectId;
       goToProgress();
-      void handleUploadFile(file);
+      void handleUploadFile(file, projectId);
     },
     [handleUploadFile]
   );
@@ -1650,6 +1662,7 @@ export function App() {
 
   return (
     <ReadingContext.Provider value={reading}>
+      <ErrorContext.Provider value={problem}>
       <ProjectsContext.Provider value={projects}>
       <NowPlayingContext.Provider value={nowPlaying}>
         <QueueContext.Provider value={queueValue}>
@@ -1760,8 +1773,6 @@ export function App() {
               isAdding={isAdding}
               added={added}
               onDismissAdded={() => setAdded(null)}
-              errorMessage={errorMessage}
-              onDismissError={() => setErrorMessage(null)}
               onImportArxiv={importArxiv}
               onAdd={() => setAddOpen(true)}
               onOpenSettings={openSettings}
@@ -1774,8 +1785,6 @@ export function App() {
               notesWaitingIn={annotations.waitingIn}
               ready={libraryReady}
               user={user}
-              errorMessage={errorMessage}
-              onDismissError={() => setErrorMessage(null)}
               onImportArxiv={importArxiv}
               onAdd={() => setAddOpen(true)}
               onOpenSettings={openSettings}
@@ -1789,12 +1798,10 @@ export function App() {
               ready={libraryReady}
               shelf={route.screen === 'shelf' ? route.shelf : undefined}
               tag={route.screen === 'tag' ? route.tag : undefined}
-              errorMessage={errorMessage}
-              onDismissError={() => setErrorMessage(null)}
             />
           )}
           {!noLibrary && route.screen === 'projects' && canTrack && (
-            <ProjectsPage papers={papers} ready={libraryReady} errorMessage={errorMessage} onDismissError={() => setErrorMessage(null)} />
+            <ProjectsPage papers={papers} ready={libraryReady} />
           )}
           {!noLibrary && route.screen === 'project' && canTrack && (
             <ProjectPage
@@ -1803,17 +1810,11 @@ export function App() {
               papers={papers}
               ready={libraryReady}
               ask={{ provider: settings.llmProvider, keys: askKeys, isReady: canAsk, onOpenSettings: openSettings }}
-              errorMessage={errorMessage}
-              onDismissError={() => setErrorMessage(null)}
               onAddNew={() => setAddOpen(true)}
             />
           )}
           {!noLibrary && route.screen === 'challenge' && canTrack && (
-            <ChallengePage
-              ready={libraryReady}
-              errorMessage={errorMessage}
-              onDismissError={() => setErrorMessage(null)}
-            />
+            <ChallengePage ready={libraryReady} />
           )}
           {!noLibrary && (route.screen === 'paper' || (isReading && !routePaper)) && (
             <PaperPage
@@ -1830,8 +1831,6 @@ export function App() {
                 keepLeftInVideo(paper.id, true);
                 go({ screen: 'read', paperId: paper.id });
               }}
-              errorMessage={errorMessage}
-              onDismissError={() => setErrorMessage(null)}
             />
           )}
 
@@ -1842,7 +1841,7 @@ export function App() {
             <DropAnywhere
               disabled={isAdding}
               onUploadFile={(file) => uploadFile(file, openProject?.id)}
-              onRefuse={() => setErrorMessage('Smart Paper takes PDF and Word files. That file is neither.')}
+              onRefuse={setErrorMessage}
             />
           )}
 
@@ -1909,6 +1908,7 @@ export function App() {
         </QueueContext.Provider>
       </NowPlayingContext.Provider>
       </ProjectsContext.Provider>
+      </ErrorContext.Provider>
     </ReadingContext.Provider>
   );
 }
