@@ -229,6 +229,115 @@ browserTests('Opening the app', () => {
     assert.equal(await signInButton(page).count(), 0);
   });
 
+  for (const [name, isLate] of [
+    ['the list of papers', (url) => !url.searchParams.has('ids')],
+    ['the text of a paper', (url) => url.searchParams.has('ids')],
+  ]) {
+    browserTest(`${name} that never comes is said, and asked for again`, async (reader) => {
+      await reader.addPaper(shortPaper, { title: TITLE });
+      const device = await reader.device();
+      let isStuck = true;
+      let stuck = 0;
+      await device.context.route((url) => url.pathname === '/api/papers' && isLate(url), (route) => (isStuck ? (stuck++, never()) : route.fallback()));
+      await device.context.clock.install();
+      const page = await device.visit('library');
+      await until(() => stuck === 1, 'it is asked for');
+      await page.clock.runFor(10_000);
+      assert.equal(await page.getByText('Your papers couldn’t be loaded').count(), 0, 'it gives up on a slow connection');
+      await page.clock.runFor(6000);
+      await page.getByText('Your papers couldn’t be loaded').waitFor();
+      isStuck = false;
+      await page.clock.runFor(4000);
+      await paperTile(page).waitFor();
+    });
+  }
+
+  for (const [who, slowDown] of [
+    ['a library that takes 20 seconds before it answers', answerLate],
+    ['a device that takes 20 seconds to read the texts it has', readTextsLate],
+  ]) {
+    browserTest(`${who} is slow, but shows its papers`, async (reader) => {
+      await reader.addPaper(shortPaper, { title: TITLE });
+      const device = await reader.device();
+      await device.context.clock.install();
+      await device.context.addInitScript(slowDown);
+      const page = await device.visit('library');
+      for (let s = 0; s < 150 && (await paperTile(page).count()) === 0; s += 5) {
+        await page.clock.runFor(5000);
+        await page.waitForTimeout(100);
+      }
+      await paperTile(page).waitFor({ timeout: 1000 });
+    });
+  }
+
+  browserTest('a load that fails while a newer one is on its way asks for nothing more', async (reader) => {
+    await reader.addPaper(shortPaper, { title: TITLE });
+    const device = await reader.device();
+    const lists = [];
+    await device.context.route((url) => url.pathname === '/api/papers' && !url.searchParams.has('ids'), (route) => void lists.push(route));
+    await device.context.clock.install();
+    const page = await device.visit('library');
+    await until(() => lists.length === 1, 'the list is asked for');
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await until(() => lists.length === 2, 'it is asked for again when the signal is back');
+    const failed = page.waitForEvent('requestfailed');
+    await lists[0].abort();
+    await failed;
+    await page.clock.runFor(5000);
+    await page.waitForTimeout(300);
+    assert.equal(lists.length, 2, 'it is asked for a third time');
+    assert.equal(await page.getByText('Your papers couldn’t be loaded').count(), 0);
+    await lists[1].fallback();
+    await paperTile(page).waitFor();
+  });
+
+  browserTest('a text that arrives slowly is waited for, and one that stops halfway is asked for again', async (reader) => {
+    await reader.addPaper(shortPaper, { title: TITLE });
+    const device = await reader.device();
+    await device.context.clock.install();
+    // Texts come in ten pieces with ten seconds between them. The first one stops after three.
+    await device.context.addInitScript(() => {
+      const realFetch = window.fetch;
+      window.textsAsked = 0;
+      window.fetch = async (url, init) => {
+        const response = await realFetch(url, init);
+        if (!String(url).includes('/api/papers?ids=')) return response;
+        const isBroken = ++window.textsAsked === 1;
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        const size = Math.ceil(bytes.length / 10);
+        let at = 0;
+        const body = new ReadableStream({
+          start(controller) {
+            init.signal?.addEventListener('abort', () => controller.error(init.signal.reason));
+            const send = () => {
+              if (init.signal?.aborted || (isBroken && at >= 3 * size)) return;
+              if (at >= bytes.length) return controller.close();
+              controller.enqueue(bytes.slice(at, (at += size)));
+              setTimeout(send, 10_000);
+            };
+            send();
+          },
+        });
+        return new Response(body);
+      };
+    });
+    const page = await device.visit('library');
+    const asked = () => page.evaluate(() => window.textsAsked);
+    const pass = async (seconds) => {
+      for (let s = 0; s < seconds; s += 5) await page.clock.runFor(5000);
+    };
+    await until(async () => (await asked()) === 1, 'the text is asked for');
+    await pass(30);
+    assert.equal(await asked(), 1);
+    await pass(15);
+    await until(async () => (await asked()) === 2, 'the text is asked for again');
+    await pass(90);
+    assert.equal(await paperTile(page).count(), 0, 'all of it is there already');
+    await pass(20);
+    await paperTile(page).waitFor();
+    assert.equal(await asked(), 2, 'a slow download is cut off');
+  });
+
   browserTest('a sign-in that runs out later leaves the papers on the screen', async (reader) => {
     await reader.addPaper(shortPaper, { title: TITLE });
     let over = false;
@@ -302,3 +411,29 @@ browserTests('Opening the app', () => {
     });
   }
 });
+
+/** In the page: the library is silent for 20 seconds before each answer */
+function answerLate() {
+  const realFetch = window.fetch;
+  window.fetch = async (url, init) => {
+    if (/\/api\/papers($|\?ids=)/.test(String(url))) {
+      await new Promise((resolve, reject) => {
+        setTimeout(resolve, 20_000);
+        init.signal?.addEventListener('abort', () => reject(init.signal.reason));
+      });
+    }
+    return realFetch(url, init);
+  };
+}
+
+/** In the page: the texts kept on the device are read or written 20 seconds after they are asked for */
+function readTextsLate() {
+  const { prototype } = IDBTransaction;
+  const done = Object.getOwnPropertyDescriptor(prototype, 'oncomplete');
+  Object.defineProperty(prototype, 'oncomplete', {
+    ...done,
+    set(fn) {
+      done.set.call(this, this.objectStoreNames.contains('texts') ? (e) => setTimeout(() => fn(e), 20_000) : fn);
+    },
+  });
+}
