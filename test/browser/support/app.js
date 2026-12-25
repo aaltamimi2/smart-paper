@@ -21,6 +21,16 @@ const SEED = Number(process.env.SEED) || Math.floor(Math.random() * 1e9);
 /** Tests of one file at a time. They mostly wait for the voice, so there can be more than the machine has cores. */
 const TOGETHER = Number(process.env.TOGETHER) || 5;
 
+const BROWSER_ARGS = [
+  '--autoplay-policy=no-user-gesture-required',
+  // Nothing on the page may need the network. The browser finds no other site, also where a proxy would look for it.
+  // Asking a test about every request costs more.
+  '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost',
+  '--proxy-server=direct://',
+  // Each test has a new page that lives for seconds, too short to win back the time spent on optimizing its code
+  '--js-flags=--no-turbofan --no-maglev',
+];
+
 const server = await startServer();
 const browser = await launch();
 after(async () => {
@@ -29,7 +39,7 @@ after(async () => {
 });
 
 function launch() {
-  const options = { args: ['--autoplay-policy=no-user-gesture-required'] };
+  const options = { args: BROWSER_ARGS };
   const own = fs.existsSync(chromium.executablePath());
   return chromium.launch(own || !fs.existsSync(SANDBOX_CHROMIUM) ? options : { ...options, executablePath: SANDBOX_CHROMIUM });
 }
@@ -165,11 +175,6 @@ class Reader {
       });
     }
     if (aWeekLater) await device.clock.install({ time: Date.now() + WEEK_MS });
-    // Nothing on the page may need the network
-    await device.route(
-      (url) => url.origin !== server.origin && !/^(data|blob):$/.test(url.protocol),
-      (route) => route.abort()
-    );
     device.on('page', (page) => page.on('pageerror', (err) => this.pageErrors.push(err.message)));
     return new Device(device);
   }
