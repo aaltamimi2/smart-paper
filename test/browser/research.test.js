@@ -1,9 +1,13 @@
 // Deep research: a question from an open paper, what it finds, and the ways from there into the library.
 
 import assert from 'node:assert/strict';
+import { pauses } from '../../server/archives.js';
 import { askAi, askArchives, TITLES } from '../support/literature.js';
 import { browserTest, browserTests, makePdf, until } from './support/app.js';
 import { longPaper, shortPaper } from './support/paper.js';
+
+// The made-up archives don't have to be spared
+pauses.wait = async () => {};
 
 const QUESTION = 'Does cholesterol stiffen membranes?';
 
