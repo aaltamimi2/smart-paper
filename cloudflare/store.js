@@ -1,8 +1,8 @@
-// Cloudflare D1 + Workers KV (or optional R2) storage adapter for Smart Paper.
-// Keeps lightweight structured metadata in D1 and binary images/audio + large paper bodies in KV,
-// eliminating Firestore's 1 MiB document cap and 4 KiB read-unit metering.
+// Cloudflare D1 + Workers KV storage adapter for Smart Paper.
+// Keeps lightweight structured metadata in D1 and binary images/audio + large paper bodies in KV.
 
 import { sourceRefOf } from '../src/lib/paperName.ts';
+import { readPosition } from '../src/lib/position.ts';
 import { READER_LIMITS } from '../src/lib/readers/roster.ts';
 import { mover, through } from '../src/lib/again/moves.ts';
 import { movedCall, movedFilm, movedPlace, movedSources, movedText, picturesOfFilm } from './again.js';
@@ -30,8 +30,6 @@ const MOST_ATTEMPTS = 5;
 const VALID_SHELVES = new Set(['want', 'reading', 'read', 'dropped']);
 const VALID_RATINGS = new Set([0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]);
 const VALID_SOURCE_TYPES = new Set(['pdf', 'arxiv']);
-const VALID_STATUSES = new Set(['compiling', 'ready', 'error']);
-const VALID_MATH_MODES = new Set(['professor', 'guided', 'strict']);
 const VALID_ASSET_KINDS = new Set(['page', 'figure', 'table']);
 const VALID_IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 const VALID_AUDIO_MIMES = new Set(['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/ogg']);
@@ -57,19 +55,6 @@ function safeJsonParse(raw, fallback) {
   }
 }
 
-export function decodeImageDataUrl(dataUrl) {
-  const match = String(dataUrl || '').match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
-  if (!match) return null;
-  const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
-  if (!VALID_IMAGE_MIMES.has(mimeType)) return null;
-  const binary = atob(match[2]);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return { mimeType, bytes };
-}
-
 /** Every reading of a paper has a key of its own, since KV can answer with what a key had before for a minute. */
 function paperBodyKvKey(ownerId, paperId, edition = 1) {
   return `paper_body:${ownerId}:${paperId}${edition > 1 ? `:${edition}` : ''}`;
@@ -92,50 +77,6 @@ function audioKvKey(ownerId, audioId) {
   return `audio:${ownerId}:${audioId}`;
 }
 
-function createBlobBackend(env) {
-  if (env.R2) {
-    return {
-      async putBytes(key, bytes, contentType) {
-        await env.R2.put(key, bytes, { httpMetadata: contentType ? { contentType } : undefined });
-      },
-      async getBytes(key) {
-        const obj = await env.R2.get(key);
-        return obj ? await obj.arrayBuffer() : null;
-      },
-      async putText(key, text) {
-        await env.R2.put(key, text, { httpMetadata: { contentType: 'application/json; charset=utf-8' } });
-      },
-      async getText(key) {
-        const obj = await env.R2.get(key);
-        return obj ? await obj.text() : null;
-      },
-      async remove(key) {
-        await env.R2.delete(key);
-      },
-    };
-  }
-  if (!env.BLOBS) {
-    throw new StoreError(503, 'Blob storage (BLOBS KV or R2) is not bound.');
-  }
-  return {
-    async putBytes(key, bytes) {
-      await env.BLOBS.put(key, bytes);
-    },
-    async getBytes(key) {
-      return env.BLOBS.get(key, 'arrayBuffer');
-    },
-    async putText(key, text) {
-      await env.BLOBS.put(key, text);
-    },
-    async getText(key) {
-      return env.BLOBS.get(key, 'text');
-    },
-    async remove(key) {
-      await env.BLOBS.delete(key);
-    },
-  };
-}
-
 /** Phones and computers set their clocks themselves, so honest ones are this close */
 const CLOCK_DRIFT_MS = 60_000;
 
@@ -145,26 +86,18 @@ const editionOf = (input) => (isLaterEdition(input?.edition) ? input.edition : 1
 
 /** The reader's place as sent by the app, or null when there is none. */
 function cleanPosition(input) {
-  const { segmentIndex, word, at, page, leftAt, edition } = input && typeof input === 'object' ? input : {};
-  if (![segmentIndex, word, at].every((n) => Number.isInteger(n) && n >= 0)) return null;
-  const position = {
-    segmentIndex: Math.min(10_000, segmentIndex),
-    word: Math.min(100_000, word),
+  const position = readPosition(input);
+  if (!position) return null;
+  const { page, leftAt, ...rest } = position;
+  const capped = ({ segmentIndex, word }) => ({ segmentIndex: Math.min(10_000, segmentIndex), word: Math.min(100_000, word) });
+  return {
+    ...rest,
+    ...capped(rest),
     // A device whose clock is ahead must not block the places that come after
-    at: Math.min(at, Date.now() + CLOCK_DRIFT_MS),
+    at: Math.min(rest.at, Date.now() + CLOCK_DRIFT_MS),
+    ...(page?.block.length <= 128 ? { page } : {}),
+    ...(leftAt ? { leftAt: { ...leftAt, ...capped(leftAt) } } : {}),
   };
-  if (page && typeof page.block === 'string' && page.block.length <= 128 && Number.isFinite(page.offset)) {
-    position.page = { block: page.block, offset: page.offset };
-  }
-  if ([leftAt?.segmentIndex, leftAt?.word].every((n) => Number.isInteger(n) && n >= 0)) {
-    position.leftAt = {
-      segmentIndex: Math.min(10_000, leftAt.segmentIndex),
-      word: Math.min(100_000, leftAt.word),
-      ...(leftAt.elsewhere === true ? { elsewhere: true } : {}),
-    };
-  }
-  if (isLaterEdition(edition)) position.edition = edition;
-  return position;
 }
 
 /** Columns of `papers` that older databases lack */
@@ -247,18 +180,18 @@ function readNote(row) {
     note: row.note,
     ...(place ? { place } : typeof kept?.wasIn === 'string' ? { wasIn: kept.wasIn } : {}),
     ...safeJsonParse(row.meta_json, {}),
-    createdAt: Number(row.created_at) || 0,
-    updatedAt: Number(row.updated_at) || 0,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }
 
 const readFilm = (row) => ({
   film: safeJsonParse(row?.film_json, null),
   work: safeJsonParse(row?.work_json, null),
-  isBusy: Number(row?.busy_until) > Date.now(),
+  isBusy: row?.busy_until > Date.now(),
 });
 
-const readLab = (row) => ({ lab: row.lab, readAt: Number(row.read_at) || 0, heardAt: Number(row.heard_at) || 0 });
+const readLab = (row) => ({ lab: row.lab, readAt: row.read_at, heardAt: row.heard_at });
 
 function readExchange(row) {
   return {
@@ -272,7 +205,7 @@ function readExchange(row) {
     ...(row.place_label ? { placeLabel: row.place_label } : {}),
     ...(row.quote ? { quote: row.quote } : {}),
     ...(row.sources_json ? { sources: safeJsonParse(row.sources_json, []) } : {}),
-    createdAt: Number(row.created_at) || 0,
+    createdAt: row.created_at,
   };
 }
 
@@ -283,9 +216,9 @@ function readCall(row) {
   return {
     id: row.id,
     paperId: row.paper_id,
-    startedAt: Number(row.started_at) || 0,
+    startedAt: row.started_at,
     ...(endedAt ? { endedAt } : {}),
-    updatedAt: Number(row.updated_at) || 0,
+    updatedAt: row.updated_at,
     summary,
     turns,
     findings,
@@ -295,8 +228,8 @@ function readCall(row) {
 
 // Everything about a paper except its text, which can be megabytes. `rev` says when the text was saved,
 // so that a device can tell whether the copy it keeps is current. A text in KV leaves these three in D1.
-const SUMMARY_COLUMNS = `id, owner_id, title, authors, venue, abstract, source_type, source_ref, page_count, status,
-  math_mode, figure_interludes, estimated_duration_ms, progress_segment_index, position_json, shelf, rating,
+const SUMMARY_COLUMNS = `id, owner_id, title, authors, venue, abstract, source_type, source_ref, page_count,
+  estimated_duration_ms, progress_segment_index, position_json, shelf, rating,
   started_on, finished_on, tags_json, opened_at, published_on, created_at, updated_at,
   json_extract(body_json, '$.rev', '$.edition', '$.readBy') AS about_text`;
 
@@ -327,13 +260,10 @@ function paperSummary(row, { rev, edition, readBy } = aboutText(row)) {
     sourceType: row.source_type,
     sourceRef: refOf(row),
     pageCount: Number(row.page_count) || 1,
-    status: row.status,
-    mathMode: row.math_mode,
-    figureInterludes: Boolean(row.figure_interludes),
     estimatedDurationMs: Number(row.estimated_duration_ms) || 0,
     progressSegmentIndex: Number(row.progress_segment_index) || 0,
-    createdAt: Number(row.created_at) || 0,
-    updatedAt: Number(row.updated_at) || 0,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
     textRev: Number(rev) || 0,
     ...(isLaterEdition(edition) ? { edition } : {}),
     ...(cleanReadBy(readBy) ? { readBy: cleanReadBy(readBy) } : {}),
@@ -367,11 +297,10 @@ function cleanTable(table) {
 }
 
 /** What a paper says, in the form in which it is kept */
-function textFrom(input, rev) {
+function textFrom(input) {
   const list = (value) => (Array.isArray(value) ? value : []);
   const readBy = cleanReadBy(input.readBy);
   return {
-    rev,
     ...(readBy ? { readBy } : {}),
     chapters: list(input.chapters),
     symbolRegistry: list(input.symbolRegistry),
@@ -381,38 +310,37 @@ function textFrom(input, rev) {
   };
 }
 
-export function withoutText(paper) {
-  const { chapters, symbolRegistry, pronunciationGlossary, segments, unread, ...summary } = paper;
-  return summary;
-}
-
 /** The text of a paper from its row, or from KV when it is a long one */
 async function readBody(row, blobs) {
   const inRow = safeJsonParse(row.body_json, {});
   if (!row.body_in_kv) return inRow;
-  return safeJsonParse(await blobs.getText(paperBodyKvKey(row.owner_id, row.id, inRow.edition)), {});
+  return safeJsonParse(await blobs.get(paperBodyKvKey(row.owner_id, row.id, inRow.edition), 'text'), {});
 }
 
 async function hydratePaperRow(row, blobs) {
   const body = await readBody(row, blobs);
-  const list = (value) => (Array.isArray(value) ? value : []);
-  return {
-    // KV can answer with an older text for a minute, so what is said about it comes from the text itself
-    ...paperSummary(row, body),
-    chapters: list(body.chapters),
-    symbolRegistry: list(body.symbolRegistry),
-    pronunciationGlossary: list(body.pronunciationGlossary),
-    segments: list(body.segments),
-    ...(Array.isArray(body.unread) ? { unread: body.unread } : {}),
-  };
+  // KV can answer with an older text for a minute, so what is said about it comes from the text itself
+  return { ...paperSummary(row, body), ...textFrom(body) };
 }
+
+const isDay = (value) => typeof value === 'string' && DAY_RE.test(value);
+/** What a reader can set and clear: its column, what is allowed, and what they are told otherwise */
+const READING_FIELDS = {
+  shelf: ['shelf', (value) => VALID_SHELVES.has(value), 'Invalid shelf value.'],
+  rating: ['rating', (value) => VALID_RATINGS.has(value), 'Rating must be 0.5 to 5 in halves.'],
+  startedOn: ['started_on', isDay, 'Invalid startedOn date.'],
+  finishedOn: ['finished_on', isDay, 'Invalid finishedOn date.'],
+};
 
 export function createCloudflareStore(env) {
   const db = env.DB;
   if (!db) {
     throw new StoreError(503, 'D1 database (DB) is not bound.');
   }
-  const blobs = createBlobBackend(env);
+  const blobs = env.BLOBS;
+  if (!blobs) {
+    throw new StoreError(503, 'Blob storage (BLOBS KV) is not bound.');
+  }
 
   async function requirePaperOwner(ownerId, paperId) {
     const row = await db
@@ -442,7 +370,7 @@ export function createCloudflareStore(env) {
     const size = new TextEncoder().encode(text).byteLength;
     if (size > MAX_PAPER_BODY_BYTES) throw new StoreError(413, 'Compiled paper exceeds maximum supported size.');
     if (!alwaysInKv && size <= D1_BODY_THRESHOLD_BYTES) return { bodyInKv: 0, bodyJson: text };
-    await blobs.putText(paperBodyKvKey(ownerId, paperId, body.edition), text);
+    await blobs.put(paperBodyKvKey(ownerId, paperId, body.edition), text);
     const { rev, edition, readBy } = body;
     return { bodyInKv: 1, bodyJson: JSON.stringify({ rev, edition, readBy }) };
   }
@@ -453,7 +381,7 @@ export function createCloudflareStore(env) {
    */
   async function moverBetween(ownerId, paperId, from, to) {
     if (from >= to) return null;
-    const steps = await Promise.all(Array.from({ length: to - from }, (_, i) => blobs.getText(movesKvKey(ownerId, paperId, from + i))));
+    const steps = await Promise.all(Array.from({ length: to - from }, (_, i) => blobs.get(movesKvKey(ownerId, paperId, from + i), 'text')));
     const moves = steps.map((text) => safeJsonParse(text, null));
     return moves.every(Boolean) ? through(moves.map(mover)) : null;
   }
@@ -490,7 +418,7 @@ export function createCloudflareStore(env) {
         .prepare('SELECT * FROM papers WHERE owner_id = ? ORDER BY updated_at DESC, created_at DESC')
         .bind(ownerId)
         .all();
-      return Promise.all((results || []).map((row) => hydratePaperRow(row, blobs)));
+      return Promise.all(results.map((row) => hydratePaperRow(row, blobs)));
     },
 
     /** The library without the papers' texts: one D1 query and no KV reads. */
@@ -501,7 +429,7 @@ export function createCloudflareStore(env) {
           .bind(ownerId)
           .all()
       );
-      return (results || []).map((row) => paperSummary(row));
+      return results.map((row) => paperSummary(row));
     },
 
     async getPapersById(ownerId, paperIds) {
@@ -514,7 +442,7 @@ export function createCloudflareStore(env) {
         .prepare(`SELECT * FROM papers WHERE owner_id = ? AND id IN (${ids.map(() => '?').join(', ')})`)
         .bind(ownerId, ...ids)
         .all();
-      return Promise.all((results || []).map((row) => hydratePaperRow(row, blobs)));
+      return Promise.all(results.map((row) => hydratePaperRow(row, blobs)));
     },
 
     async getLatestPaper(ownerId) {
@@ -554,9 +482,6 @@ export function createCloudflareStore(env) {
       const sourceType = VALID_SOURCE_TYPES.has(input.sourceType) ? input.sourceType : 'pdf';
       const sourceRef = String(input.sourceRef || '').slice(0, 300);
       const pageCount = Math.min(2000, Math.max(1, Math.round(Number(input.pageCount) || 1)));
-      const status = VALID_STATUSES.has(input.status) ? input.status : 'ready';
-      const mathMode = VALID_MATH_MODES.has(input.mathMode) ? input.mathMode : 'professor';
-      const figureInterludes = input.figureInterludes ? 1 : 0;
       const estimatedDurationMs = Math.min(36_000_000, Math.max(0, Math.round(Number(input.estimatedDurationMs) || 0)));
       const progressSegmentIndex = Math.min(10_000, Math.max(0, Math.round(Number(input.progressSegmentIndex) || 0)));
       const now = Date.now();
@@ -574,27 +499,23 @@ export function createCloudflareStore(env) {
         tagsJson = JSON.stringify(cleanTags);
       }
 
-      const body = textFrom(input, now);
+      const body = { rev: now, ...textFrom(input) };
       const { bodyInKv, bodyJson } = await keepBody(ownerId, id, body);
 
       const insert = db
         .prepare(
           `INSERT INTO papers (
             id, owner_id, title, authors, venue, abstract,
-            source_type, source_ref, page_count, status, math_mode,
-            figure_interludes, estimated_duration_ms, progress_segment_index,
+            source_type, source_ref, page_count, estimated_duration_ms, progress_segment_index,
             shelf, rating, started_on, finished_on, tags_json, published_on,
             body_in_kv, body_json, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             title = excluded.title,
             authors = excluded.authors,
             venue = excluded.venue,
             abstract = excluded.abstract,
             page_count = excluded.page_count,
-            status = excluded.status,
-            math_mode = excluded.math_mode,
-            figure_interludes = excluded.figure_interludes,
             estimated_duration_ms = excluded.estimated_duration_ms,
             shelf = excluded.shelf,
             rating = excluded.rating,
@@ -616,9 +537,6 @@ export function createCloudflareStore(env) {
           sourceType,
           sourceRef,
           pageCount,
-          status,
-          mathMode,
-          figureInterludes,
           estimatedDurationMs,
           progressSegmentIndex,
           shelf,
@@ -637,8 +555,7 @@ export function createCloudflareStore(env) {
       const row = await withNewColumns(db, () =>
         db.prepare(`SELECT ${SUMMARY_COLUMNS} FROM papers WHERE id = ?`).bind(id).first()
       );
-      const { rev: _rev, ...text } = body;
-      return { ...paperSummary(row), ...text };
+      return paperSummary(row);
     },
 
     /** Adds the text of tables to a paper that was saved before tables were read. The rest of it stays as it is. */
@@ -698,8 +615,8 @@ export function createCloudflareStore(env) {
         if (isBusy) throw new StoreError(409, 'The film of this paper is being made right now. Read the paper again when it is ready.');
 
         const rev = Date.now();
-        const body = { ...textFrom(text, rev), edition: from + 1 };
-        await blobs.putText(movesKvKey(ownerId, paperId, from), movesText);
+        const body = { rev, ...textFrom(text), edition: from + 1 };
+        await blobs.put(movesKvKey(ownerId, paperId, from), movesText);
         const { bodyInKv, bodyJson } = await keepBody(ownerId, paperId, body);
 
         const old = await readBody(row, blobs);
@@ -781,7 +698,7 @@ export function createCloudflareStore(env) {
         return {
           answer: { paper: paperSummary(summary), lostNotes: lost + late.lost, lostFilm: Boolean(work) },
           /** Takes away what only the old text used. Nothing waits for it. */
-          cleanUp: () => Promise.allSettled(gone.map((key) => blobs.remove(key))),
+          cleanUp: () => Promise.allSettled(gone.map((key) => blobs.delete(key))),
         };
       }
     },
@@ -789,7 +706,7 @@ export function createCloudflareStore(env) {
     /** The notes, questions and calls that name places in a paper, as they are to be stored after it was read again. */
     async movedRecords(ownerId, paperId, to, edition, known = new Set()) {
       const all = async (table, columns) =>
-        ((await db.prepare(`SELECT * FROM ${table} WHERE owner_id = ? AND (paper_id = ? OR instr(${columns}, ?) > 0)`).bind(ownerId, paperId, paperId).all()).results || [])
+        (await db.prepare(`SELECT * FROM ${table} WHERE owner_id = ? AND (paper_id = ? OR instr(${columns}, ?) > 0)`).bind(ownerId, paperId, paperId).all()).results
           .filter((row) => !known.has(row.id));
       const [notes, exchanges, calls] = await Promise.all([all('paper_notes', 'meta_json'), all('exchanges', 'sources_json'), all('calls', 'body_json')]);
       const changes = [];
@@ -878,45 +795,11 @@ export function createCloudflareStore(env) {
       const sets = [];
       const values = [];
 
-      if ('shelf' in patch) {
-        if (patch.shelf === null) {
-          sets.push('shelf = NULL');
-        } else if (typeof patch.shelf === 'string' && VALID_SHELVES.has(patch.shelf)) {
-          sets.push('shelf = ?');
-          values.push(patch.shelf);
-        } else {
-          throw new StoreError(400, 'Invalid shelf value.');
-        }
-      }
-      if ('rating' in patch) {
-        if (patch.rating === null) {
-          sets.push('rating = NULL');
-        } else if (typeof patch.rating === 'number' && VALID_RATINGS.has(patch.rating)) {
-          sets.push('rating = ?');
-          values.push(patch.rating);
-        } else {
-          throw new StoreError(400, 'Rating must be 0.5 to 5 in halves.');
-        }
-      }
-      if ('startedOn' in patch) {
-        if (patch.startedOn === null) {
-          sets.push('started_on = NULL');
-        } else if (typeof patch.startedOn === 'string' && DAY_RE.test(patch.startedOn)) {
-          sets.push('started_on = ?');
-          values.push(patch.startedOn);
-        } else {
-          throw new StoreError(400, 'Invalid startedOn date.');
-        }
-      }
-      if ('finishedOn' in patch) {
-        if (patch.finishedOn === null) {
-          sets.push('finished_on = NULL');
-        } else if (typeof patch.finishedOn === 'string' && DAY_RE.test(patch.finishedOn)) {
-          sets.push('finished_on = ?');
-          values.push(patch.finishedOn);
-        } else {
-          throw new StoreError(400, 'Invalid finishedOn date.');
-        }
+      for (const [field, [column, isValid, refusal]] of Object.entries(READING_FIELDS)) {
+        if (!(field in patch)) continue;
+        if (patch[field] !== null && !isValid(patch[field])) throw new StoreError(400, refusal);
+        sets.push(`${column} = ?`);
+        values.push(patch[field]);
       }
       if ('tags' in patch) {
         if (patch.tags === null) {
@@ -981,7 +864,7 @@ export function createCloudflareStore(env) {
         ...(audioRows || []).map((r) => r.kv_key),
         originalKvKey(ownerId, paperId),
       ];
-      await Promise.allSettled(kvKeys.map((k) => blobs.remove(k)));
+      await Promise.allSettled(kvKeys.map((k) => blobs.delete(k)));
 
       await db.batch([
         touchProjectsOf(paperId),
@@ -1014,17 +897,7 @@ export function createCloudflareStore(env) {
       const createdAt = Math.max(1, Math.round(Number(input.createdAt) || Date.now()));
 
       let mimeType = String(input.mimeType || '').toLowerCase();
-      let bytes = input.bytes;
-
-      if (!bytes && input.dataUrl) {
-        const decoded = decodeImageDataUrl(input.dataUrl);
-        if (!decoded) {
-          throw new StoreError(400, 'Asset image must be a valid JPEG, PNG, or WebP data URL.');
-        }
-        mimeType = decoded.mimeType;
-        bytes = decoded.bytes;
-      }
-
+      const { bytes } = input;
       if (mimeType === 'image/jpg') mimeType = 'image/jpeg';
       if (!VALID_IMAGE_MIMES.has(mimeType) || !(bytes instanceof Uint8Array) || bytes.byteLength === 0) {
         throw new StoreError(400, 'Invalid image asset payload.');
@@ -1034,7 +907,7 @@ export function createCloudflareStore(env) {
       }
 
       const key = assetKvKey(ownerId, paperId, assetKey);
-      await blobs.putBytes(key, bytes, mimeType);
+      await blobs.put(key, bytes);
 
       await db
         .prepare(
@@ -1061,7 +934,7 @@ export function createCloudflareStore(env) {
         .bind(ownerId, paperId)
         .all();
       const assets = {};
-      for (const row of results || []) {
+      for (const row of results) {
         assets[row.asset_key] = {
           id: `${row.paper_id}__${row.asset_key}`,
           ownerId: row.owner_id,
@@ -1074,23 +947,19 @@ export function createCloudflareStore(env) {
             : `/api/papers/${encodeURIComponent(row.paper_id)}/assets/${encodeURIComponent(row.asset_key)}`,
           width: Number(row.width) || 1,
           height: Number(row.height) || 1,
-          createdAt: Number(row.created_at) || 0,
+          createdAt: row.created_at,
         };
       }
       return assets;
     },
 
-    async getAssetMeta(ownerId, paperId, assetKey) {
-      return db
+    async getAssetBinary(ownerId, paperId, assetKey) {
+      const meta = await db
         .prepare('SELECT * FROM paper_assets WHERE owner_id = ? AND paper_id = ? AND asset_key = ?')
         .bind(ownerId, paperId, assetKey)
         .first();
-    },
-
-    async getAssetBinary(ownerId, paperId, assetKey) {
-      const meta = await this.getAssetMeta(ownerId, paperId, assetKey);
       if (!meta) return null;
-      const buffer = await blobs.getBytes(meta.kv_key);
+      const buffer = await blobs.get(meta.kv_key, 'arrayBuffer');
       if (!buffer) return null;
       return {
         mimeType: meta.mime_type || 'image/jpeg',
@@ -1108,7 +977,7 @@ export function createCloudflareStore(env) {
         .bind(ownerId, paperId, voiceId)
         .all();
       const map = {};
-      for (const row of results || []) {
+      for (const row of results) {
         map[row.segment_id] = {
           id: row.id,
           ownerId: row.owner_id,
@@ -1120,7 +989,7 @@ export function createCloudflareStore(env) {
           audioBase64: '',
           durationMs: Number(row.duration_ms) || 0,
           wordTimings: safeJsonParse(row.word_timings_json, []),
-          createdAt: Number(row.created_at) || 0,
+          createdAt: row.created_at,
         };
       }
       return map;
@@ -1131,7 +1000,7 @@ export function createCloudflareStore(env) {
         .prepare('SELECT kv_key FROM paper_audio WHERE id = ? AND owner_id = ? AND paper_id = ?')
         .bind(audioId, ownerId, paperId)
         .first();
-      return row ? blobs.getText(row.kv_key) : null;
+      return row ? blobs.get(row.kv_key, 'text') : null;
     },
 
     async saveAudioChunk(ownerId, record) {
@@ -1158,7 +1027,7 @@ export function createCloudflareStore(env) {
 
       const id = `${paperId}__${segmentId}__${voiceId}__${modelId}`.replace(/[^a-zA-Z0-9_-]/g, '_');
       const key = audioKvKey(ownerId, id);
-      await blobs.putText(key, audioBase64);
+      await blobs.put(key, audioBase64);
 
       await db
         .prepare(
@@ -1198,7 +1067,7 @@ export function createCloudflareStore(env) {
         .bind(ownerId)
         .all();
       const goals = {};
-      for (const row of results || []) {
+      for (const row of results) {
         goals[Number(row.year)] = Number(row.target);
       }
       return goals;
@@ -1213,16 +1082,15 @@ export function createCloudflareStore(env) {
       if (!Number.isInteger(t) || t < 1 || t > 1000) {
         throw new StoreError(400, 'Reading goal target must be between 1 and 1000.');
       }
-      const updatedAt = Date.now();
       await db
         .prepare(
           `INSERT INTO reading_goals (owner_id, year, target, updated_at)
            VALUES (?, ?, ?, ?)
            ON CONFLICT(owner_id, year) DO UPDATE SET target = excluded.target, updated_at = excluded.updated_at`
         )
-        .bind(ownerId, y, t, updatedAt)
+        .bind(ownerId, y, t, Date.now())
         .run();
-      return { year: y, target: t, updatedAt };
+      return { year: y, target: t };
     },
 
     /* ----------------------------------------------------------- Queue */
@@ -1240,16 +1108,15 @@ export function createCloudflareStore(env) {
         throw new StoreError(400, 'Queue must contain up to 100 paper IDs.');
       }
       const clean = paperIds.map((id) => sanitizeId(id, 'paper ID'));
-      const updatedAt = Date.now();
       await db
         .prepare(
           `INSERT INTO queues (owner_id, paper_ids_json, updated_at)
            VALUES (?, ?, ?)
            ON CONFLICT(owner_id) DO UPDATE SET paper_ids_json = excluded.paper_ids_json, updated_at = excluded.updated_at`
         )
-        .bind(ownerId, JSON.stringify(clean), updatedAt)
+        .bind(ownerId, JSON.stringify(clean), Date.now())
         .run();
-      return { paperIds: clean, updatedAt };
+      return { paperIds: clean };
     },
 
     /* ----------------------------------------------------------- Followed Topics */
@@ -1274,16 +1141,15 @@ export function createCloudflareStore(env) {
       if (clean.join('').length > 1200) {
         throw new StoreError(400, 'Followed topics exceed maximum length.');
       }
-      const updatedAt = Date.now();
       await db
         .prepare(
           `INSERT INTO followed_topics (owner_id, topics_json, updated_at)
            VALUES (?, ?, ?)
            ON CONFLICT(owner_id) DO UPDATE SET topics_json = excluded.topics_json, updated_at = excluded.updated_at`
         )
-        .bind(ownerId, JSON.stringify(clean), updatedAt)
+        .bind(ownerId, JSON.stringify(clean), Date.now())
         .run();
-      return { topics: clean, updatedAt };
+      return { topics: clean };
     },
 
     /* ----------------------------------------------------------- Projects */
@@ -1296,15 +1162,15 @@ export function createCloudflareStore(env) {
           .bind(ownerId)
           .all(),
       ]);
-      return (projects.results || []).map((row) => {
-        const inside = (members.results || []).filter((m) => m.project_id === row.id);
+      return projects.results.map((row) => {
+        const inside = members.results.filter((m) => m.project_id === row.id);
         return {
           id: row.id,
           name: row.name,
           paperIds: inside.map((m) => m.paper_id),
-          addedAt: Object.fromEntries(inside.map((m) => [m.paper_id, Number(m.added_at) || 0])),
-          createdAt: Number(row.created_at) || 0,
-          updatedAt: Number(row.updated_at) || 0,
+          addedAt: Object.fromEntries(inside.map((m) => [m.paper_id, m.added_at])),
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
         };
       });
     },
@@ -1402,13 +1268,13 @@ export function createCloudflareStore(env) {
       return {
         id: project.id,
         name: project.name,
-        createdAt: Number(project.created_at) || 0,
-        updatedAt: Number(project.updated_at) || 0,
-        paperIds: (members.results || []).map((row) => row.paper_id),
-        notes: (notes.results || []).map(readNote),
-        paperExchanges: (asked.results || []).map(readExchange),
-        exchanges: (exchanges.results || []).map(readExchange),
-        calls: (calls.results || []).map(readCall),
+        createdAt: project.created_at,
+        updatedAt: project.updated_at,
+        paperIds: members.results.map((row) => row.paper_id),
+        notes: notes.results.map(readNote),
+        paperExchanges: asked.results.map(readExchange),
+        exchanges: exchanges.results.map(readExchange),
+        calls: calls.results.map(readCall),
       };
     },
 
@@ -1416,7 +1282,7 @@ export function createCloudflareStore(env) {
 
     async listGitFolders(ownerId) {
       const { results } = await db.prepare('SELECT * FROM git_folders WHERE owner_id = ?').bind(ownerId).all();
-      return (results || []).map((row) => ({
+      return results.map((row) => ({
         projectId: row.project_id,
         folder: row.folder,
         target: row.target,
@@ -1441,7 +1307,7 @@ export function createCloudflareStore(env) {
         )
         .bind(quietSince, target, triedBefore)
         .all();
-      return (results || []).map((row) => ({
+      return results.map((row) => ({
         id: row.id,
         ownerId: row.owner_id,
         name: row.name,
@@ -1481,7 +1347,7 @@ export function createCloudflareStore(env) {
         )
         .bind(triedBefore)
         .all();
-      return (results || []).map((row) => ({ id: row.project_id, ownerId: row.owner_id, name: '', folder: row.folder, isGone: true }));
+      return results.map((row) => ({ id: row.project_id, ownerId: row.owner_id, name: '', folder: row.folder, isGone: true }));
     },
 
     async forgetGitFolder(projectId) {
@@ -1506,7 +1372,7 @@ export function createCloudflareStore(env) {
       if (bytes.byteLength === 0 || bytes.byteLength > MAX_ORIGINAL_BYTES) {
         throw new StoreError(413, 'This file is too large to keep.');
       }
-      await blobs.putBytes(originalKvKey(ownerId, paperId), bytes, mimeType);
+      await blobs.put(originalKvKey(ownerId, paperId), bytes);
       await db.batch([
         db
           .prepare(
@@ -1527,14 +1393,14 @@ export function createCloudflareStore(env) {
         )
         .bind(sanitizeId(paperId, 'paper ID'), ownerId)
         .first();
-      const bytes = row && (await blobs.getBytes(originalKvKey(ownerId, paperId)));
+      const bytes = row && (await blobs.get(originalKvKey(ownerId, paperId), 'arrayBuffer'));
       if (!bytes) return null;
       return { mimeType: row.mime_type, bytes, name: refOf(row) };
     },
 
     async listOriginals(ownerId) {
       const { results } = await db.prepare('SELECT paper_id FROM paper_files WHERE owner_id = ?').bind(ownerId).all();
-      return new Set((results || []).map((row) => row.paper_id));
+      return new Set(results.map((row) => row.paper_id));
     },
 
     /* ----------------------------------------------------------- Notes and questions */
@@ -1554,7 +1420,7 @@ export function createCloudflareStore(env) {
           .all(),
         this.listLabs(ownerId, paperId),
       ]);
-      return { ...(isLaterEdition(edition) ? { edition } : {}), notes: (notes.results || []).map(readNote), exchanges, calls: (calls.results || []).map(readCall), labs };
+      return { ...(isLaterEdition(edition) ? { edition } : {}), notes: notes.results.map(readNote), exchanges, calls: calls.results.map(readCall), labs };
     },
 
     /**
@@ -1614,7 +1480,7 @@ export function createCloudflareStore(env) {
         .prepare('SELECT * FROM paper_labs WHERE owner_id = ? AND paper_id = ?')
         .bind(ownerId, paperId)
         .all();
-      return (results || []).map(readLab);
+      return results.map(readLab);
     },
 
     /** Gives a lab its turn on a paper of the owner's. Null while another request, as from a second device, has it. */
@@ -1685,7 +1551,7 @@ export function createCloudflareStore(env) {
         )
         .bind(paperId, ownerId, now + longest, now, now)
         .first();
-      return row ? { ...readFilm(row), turn: Number(row.busy_until) } : null;
+      return row ? { ...readFilm(row), turn: row.busy_until } : null;
     },
 
     /** Keeps what a step came to. False when the turn went to someone else or the film was deleted in the meantime. */
@@ -1706,12 +1572,6 @@ export function createCloudflareStore(env) {
         .prepare(`UPDATE paper_films SET ${change}busy_until = 0, updated_at = ? WHERE paper_id = ? AND owner_id = ? AND busy_until = ?`)
         .bind(...(film ? [JSON.stringify(film)] : []), Date.now(), paperId, ownerId, turn)
         .run();
-    },
-
-    async deleteFilm(ownerId, paperId) {
-      await requirePaperOwner(ownerId, sanitizeId(paperId, 'paper ID'));
-      await db.prepare('DELETE FROM paper_films WHERE paper_id = ? AND owner_id = ?').bind(paperId, ownerId).run();
-      return { deleted: true };
     },
 
     /** Saves a call as it stands. The app sends it again whenever something was said or found. */
@@ -1768,7 +1628,7 @@ export function createCloudflareStore(env) {
         .prepare('SELECT * FROM exchanges WHERE owner_id = ? AND paper_id = ? ORDER BY created_at')
         .bind(ownerId, paperId)
         .all();
-      return (results || []).map(readExchange);
+      return results.map(readExchange);
     },
 
     /** Adds a note, or changes what an earlier one says. What it is about stays the same. */

@@ -53,7 +53,8 @@ export function thingOf(scene: FilmScene, sceneIndex: number): string {
 const findPanel = (scene: FilmScene, id: string): FilmPanel | undefined =>
   scene.kind === 'figure' ? scene.panels?.find((p) => p.id.toLowerCase() === String(id).toLowerCase()) : undefined;
 
-const within = ([x, y, w, h]: Box, [px, py, pw, ph]: Box): Box => [x + px * w, y + py * h, pw * w, ph * h];
+/** The place in a picture of a box that is measured in one of its panels */
+export const within = ([x, y, w, h]: Box, [px, py, pw, ph]: Box): Box => [x + px * w, y + py * h, pw * w, ph * h];
 
 /** Applies a cue. One that names something the scene doesn't have changes nothing. */
 function act(shown: Shown, scene: FilmScene, cue: FilmCue): Shown {
