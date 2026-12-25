@@ -60,7 +60,7 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
   color: var(--text-primary);
 }
-.watch-workspace:has([data-theme='dark']) .cp-tabs [aria-selected='true'] {
+.watch-workspace:has(:is(.rd-frame, .vd, .fv)[data-theme='dark']) .cp-tabs [aria-selected='true'] {
   background: var(--border-strong);
 }
 .cp-close {
@@ -148,7 +148,7 @@
 .cp-equations .cp-picture img {
   max-height: 72px;
 }
-.watch-workspace:has([data-theme='dark']) .cp-picture:has(img) {
+.watch-workspace:has(:is(.rd-frame, .vd, .fv)[data-theme='dark']) .cp-picture:has(img) {
   background: #fff;
 }
 @media (hover: hover) {
