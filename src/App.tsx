@@ -214,6 +214,7 @@ const DOWNLOAD_AGAIN_MS = 2 * 60_000;
 const PREPARE_AGAIN_MS = 10_000;
 /** The part of the app that cuts pictures could not be downloaded */
 const IMPORT_AGAIN_MS = 5000;
+const KNOWN_WITHIN_MS = 5000;
 /** ElevenLabs voices that the AI speaks with in calls: Sarah, or George where Sarah reads the papers */
 const CALL_VOICE = 'EXAVITQu4vr4xnSDxMaL';
 const OTHER_CALL_VOICE = 'JBFqnCBsd6RMkjVDRZzb';
@@ -712,10 +713,9 @@ export function App() {
   const [knowsUnfinished, setKnowsUnfinished] = useState(false);
   useEffect(() => {
     if (!readerId) return;
-    void unfinishedPapers(readerId).then((papers) => {
-      papers.forEach((p) => latestFinish.current(p));
-      setKnowsUnfinished(true);
-    });
+    const finishing = unfinishedPapers(readerId).then((papers) => papers.forEach((p) => latestFinish.current(p)));
+    // An iPhone sometimes doesn't answer at all
+    void Promise.race([finishing, pause(KNOWN_WITHIN_MS)]).then(() => setKnowsUnfinished(true));
   }, [readerId]);
 
   // Downloads one paper at a time, leaving the open paper and what is playing alone.
