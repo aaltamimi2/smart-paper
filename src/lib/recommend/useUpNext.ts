@@ -38,7 +38,6 @@ interface UpNextOptions {
 /** The recommended papers that play once the reader's own picks run out, kept on this device. */
 export function useUpNext({ ownerId, papers, queue, activeId, enabled, frozen }: UpNextOptions) {
   const [owned, setOwned] = useState<{ ownerId: string | null; list: UpNextList }>({ ownerId: null, list: EMPTY_LIST });
-  if (owned.ownerId !== ownerId) setOwned({ ownerId, list: ownerId ? readStored(ownerId) : EMPTY_LIST });
   const { list } = owned;
   const change = useCallback(
     (fn: (list: UpNextList) => UpNextList) =>
@@ -54,11 +53,16 @@ export function useUpNext({ ownerId, papers, queue, activeId, enabled, frozen }:
   const [library, setLibrary] = useState<PaperDocument[] | null>(null);
   const [basis, setBasis] = useState('');
   const wanted = enabled ? `${ownerId} ${activeId} ${frozen}` : '';
-  if (wanted && wanted !== basis) {
+  if (owned.ownerId !== ownerId) {
+    setOwned({ ownerId, list: ownerId ? readStored(ownerId) : EMPTY_LIST });
+    // Nothing is searched for with the papers of another account
+    setLibrary(null);
+    setBasis('');
+  } else if (wanted && wanted !== basis) {
     setBasis(wanted);
     setLibrary(papers);
   }
-  const { status, picks: ranked, retry } = useRecommendations(library ?? papers, enabled && library !== null);
+  const { status, picks: ranked, retry } = useRecommendations(library, enabled);
 
   // The list is filled a moment after the search ends. Until then it isn't empty, only not ready.
   const [listed, setListed] = useState<Recommendation[] | null>(null);
