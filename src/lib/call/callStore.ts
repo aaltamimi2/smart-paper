@@ -1,6 +1,7 @@
 import type { Exchange } from '../../types/paper';
 import type { PaperCall } from '../../types/call';
 import { editionOf } from '../again/version';
+import { dropKept, readKept, writeKept } from '../kept';
 import { apiJson } from '../paperStore';
 
 // A call is kept on the device until the library has it, so that a lost signal or a closed page loses nothing.
@@ -9,22 +10,12 @@ const HELD_KEY = 'smart_paper_unsaved_calls';
 const SAVE_AFTER_MS = 700;
 const RETRY_MS = 15_000;
 
-function heldCalls(): Record<string, PaperCall> {
-  try {
-    return JSON.parse(localStorage.getItem(HELD_KEY) ?? '{}');
-  } catch {
-    return {};
-  }
-}
+const heldCalls = () => readKept<Record<string, PaperCall>>(HELD_KEY, {});
 
 function hold(change: (held: Record<string, PaperCall>) => void): void {
-  try {
-    const held = heldCalls();
-    change(held);
-    localStorage.setItem(HELD_KEY, JSON.stringify(held));
-  } catch {
-    // The device keeps nothing, as in some private windows
-  }
+  const held = heldCalls();
+  change(held);
+  writeKept(HELD_KEY, held);
 }
 
 const timers = new Map<string, number>();
@@ -72,7 +63,7 @@ export function sendHeldCalls(): void {
 
 export function forgetHeldCalls(): void {
   timers.forEach((t) => window.clearTimeout(t));
-  localStorage.removeItem(HELD_KEY);
+  dropKept(HELD_KEY);
 }
 
 export async function deleteCall(call: PaperCall): Promise<void> {

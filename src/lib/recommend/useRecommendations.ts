@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { PaperDocument } from '../../types/paper';
 import { postAsReader } from '../feed/useFeed';
+import { dropKept, readKept, writeKept } from '../kept';
 import { rankPapers, searchGroups, type Candidate, type Recommendation } from './rank';
 
 const STORAGE_KEY = 'smart_paper_suggestions_v1';
@@ -14,34 +15,20 @@ interface Found {
 }
 
 function readStored(key: string): Found | null {
-  try {
-    const found = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Found | null;
-    return found?.key === key && Date.now() - found.at < KEEP_MS ? found : null;
-  } catch {
-    return null;
-  }
+  const found = readKept<Found | null>(STORAGE_KEY, null);
+  return found?.key === key && Date.now() - found.at < KEEP_MS ? found : null;
 }
 
 /** The stored searches come from the library, so they must not outlive the sign-in. */
 export function forgetSuggestions(): void {
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Storage is switched off, so nothing was kept
-  }
+  dropKept(STORAGE_KEY);
 }
 
 async function fetchCandidates(key: string): Promise<Found> {
   const resp = await postAsReader('/api/suggestions', { groups: JSON.parse(key) });
   const { papers, complete } = (await resp.json()) as { papers: Candidate[]; complete: boolean };
   const found = { key, at: Date.now(), papers };
-  if (complete) {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(found));
-    } catch {
-      // A full or switched-off storage only means they are fetched again
-    }
-  }
+  if (complete) writeKept(STORAGE_KEY, found);
   return found;
 }
 

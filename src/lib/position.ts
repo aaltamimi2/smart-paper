@@ -8,6 +8,7 @@
 
 import type { LeftPlace, PagePlace, PaperDocument, ReadingPosition } from '../types/paper';
 import { editionOf } from './again/version.ts';
+import { dropKept, readKept, writeKept } from './kept.ts';
 
 const KEY_PREFIX = 'smart_paper_position_';
 const DEVICE_EVERY_MS = 1000;
@@ -48,13 +49,9 @@ export function readPosition(value: unknown): ReadingPosition | null {
 
 /** This device's own copy, and whether the library may be without it. */
 export function deviceCopy(paperId: string): { position: ReadingPosition; unsent: boolean } | null {
-  try {
-    const value = JSON.parse(localStorage.getItem(KEY_PREFIX + paperId) ?? 'null');
-    const position = readPosition(value);
-    return position && { position, unsent: value.unsent === true };
-  } catch {
-    return null;
-  }
+  const value = readKept<{ unsent?: unknown } | null>(KEY_PREFIX + paperId, null);
+  const position = readPosition(value);
+  return position && { position, unsent: value?.unsent === true };
 }
 
 export function devicePosition(paperId: string): ReadingPosition | null {
@@ -63,11 +60,7 @@ export function devicePosition(paperId: string): ReadingPosition | null {
 
 /** `unsent` marks a place that the library may not have yet. */
 export function keepOnDevice(paperId: string, position: ReadingPosition, unsent = false): void {
-  try {
-    localStorage.setItem(KEY_PREFIX + paperId, JSON.stringify(unsent ? { ...position, unsent } : position));
-  } catch {
-    // Storage is full or turned off. The library still has the place.
-  }
+  writeKept(KEY_PREFIX + paperId, unsent ? { ...position, unsent } : position);
 }
 
 /** The library has the place that was written at `at` here, and gave it the time `storedAt`. */
@@ -77,11 +70,7 @@ export function markSent(paperId: string, at: number, storedAt = at): void {
 }
 
 export function forgetOnDevice(paperId: string): void {
-  try {
-    localStorage.removeItem(KEY_PREFIX + paperId);
-  } catch {
-    // Storage is turned off, so there is nothing to remove.
-  }
+  dropKept(KEY_PREFIX + paperId);
 }
 
 /** Calls back with the place that another tab of this browser keeps for the paper. */

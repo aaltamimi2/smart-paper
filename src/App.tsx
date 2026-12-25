@@ -114,20 +114,13 @@ import { useNewText } from './lib/again/useNewText';
 import { useReadAgain } from './lib/again/useReadAgain';
 import { editionOf } from './lib/again/version';
 import { useLabs } from './lib/readers/useLabs';
+import { readKept, writeKept } from './lib/kept';
 import { useNotebook } from './lib/useNotebook';
 
 const KEPT_HERE = 'Your library isn’t answering. The change is kept on this device and saved as soon as it does.';
 const SETTINGS_STORAGE_KEY = 'smart_paper_user_settings_v1';
 
-function loadStoredSettings(): UserSettings {
-  try {
-    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
-  } catch {
-    return DEFAULT_SETTINGS;
-  }
-}
+const loadStoredSettings = (): UserSettings => ({ ...DEFAULT_SETTINGS, ...readKept(SETTINGS_STORAGE_KEY, {}) });
 
 /** What ElevenLabs answered, for the listener. Fish's failures come from our server already in such words. */
 function describeVoiceFailure(status: number, detail: string): AudioUnavailableError {
@@ -388,11 +381,7 @@ export function App() {
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     setSettings((prev) => {
       const next = { ...prev, ...patch };
-      try {
-        localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore storage quota errors
-      }
+      writeKept(SETTINGS_STORAGE_KEY, next);
       return next;
     });
   }, []);

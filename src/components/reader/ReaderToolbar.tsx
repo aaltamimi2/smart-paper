@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AArrowDown, AArrowUp, ChevronLeft, Ellipsis, Type } from 'lucide-react';
+import { readKept, writeKept } from '../../lib/kept';
 import { ContentsIcon } from '../playbar/icons';
 import { useDismiss } from '../useDismiss';
 
@@ -33,20 +34,12 @@ export function useReaderLook(view: PaperView): [ReaderLook, (patch: Partial<Rea
   const [look, setLook] = useState<ReaderLook>(() => {
     const { key, small, wide } = LOOKS[view];
     const standard: ReaderLook = { theme: 'white', size: window.matchMedia(WIDE_SCREEN).matches ? wide : small };
-    try {
-      return { ...standard, ...JSON.parse(localStorage.getItem(key) ?? '{}') };
-    } catch {
-      return standard;
-    }
+    return { ...standard, ...readKept(key, {}) };
   });
   const change = (patch: Partial<ReaderLook>) => {
     const next = { ...look, ...patch };
     setLook(next);
-    try {
-      localStorage.setItem(LOOKS[view].key, JSON.stringify(next));
-    } catch {
-      // Private browsing: the choice lasts until the page closes
-    }
+    writeKept(LOOKS[view].key, next);
   };
   return [look, change];
 }
