@@ -11,8 +11,7 @@ import { addAbstracts, cleanSearches, findCopies, findWork, followWorks, inTime,
 import { findPassages, isQuoted, wordsOf } from '../src/lib/call/passages.ts';
 import { hasPages, withoutVersion } from '../src/lib/paperView.ts';
 import { findInLibrary, isSameWork } from '../src/lib/research/sameWork.ts';
-import { askModel, requireModel } from './ask.js';
-import { readJson } from './film.js';
+import { askModel, readJson, requireModel } from './ask.js';
 import { StoreError } from './store.js';
 
 const MAX_QUESTION = 1000;
