@@ -52,6 +52,11 @@
   inset: 0;
   background: radial-gradient(75% 85% at 56% 44%, #1a2523, rgba(18, 26, 25, 0.65) 48%, transparent 100%);
 }
+/* Clear of the chapters, whose names it would blur */
+.fs-floats {
+  position: absolute;
+  inset: 0;
+}
 .fs-float {
   position: absolute;
   color: #dcefeb;
@@ -62,7 +67,7 @@
 .fs-float .katex {
   font-size: 1em;
 }
-.fs.is-upright .fs-float:nth-child(odd) {
+.fs.is-upright .fs-float:nth-child(even) {
   display: none;
 }
 @keyframes fs-float {
@@ -137,7 +142,7 @@
   font-size: 1em;
 }
 .fs-rail > * {
-  font-size: 0.82em;
+  font-size: max(13px, 0.82em);
 }
 .fs-rail ol {
   flex: 1;

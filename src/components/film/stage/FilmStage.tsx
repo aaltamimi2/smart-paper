@@ -109,7 +109,7 @@ export function FilmStage({ film, paper, pictures, beat, word, isPlaying, captio
   }
   return (
     <div className={`fs is-${layout?.shape ?? 'wide'} is-kind-${state?.scene.kind ?? 'none'}${isPlaying ? '' : ' is-still'}`} style={{ fontSize: layout?.em }}>
-      <Backdrop paper={paper} />
+      <Backdrop paper={paper} top={layout ? layout.rail.y + layout.rail.h : 0} />
       <div className="fs-free" ref={free}>
         {stage}
       </div>
