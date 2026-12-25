@@ -55,12 +55,17 @@ function isPower(mark: string, before: string, after: string): boolean {
   return /^[\d.]+\s?\p{L}{1,2}[\p{Ll}\s]*$/u.test(inside) && (/[=×·≈/∼~]/.test(lead) || /^\s?[=×·/]/.test(after));
 }
 
+/** "(⇐) Conversely, suppose": the mark says which half of a proof begins, and the sentence after it stands by itself */
+const PROOF_ARROW = '\\s*(?:\\\\(?:Left|Right|Longleft|Longright)arrow|[⇐⇒])\\s*';
+const PROOF_MARK = new RegExp(`(?:(^\\s*)\\$?${PROOF_ARROW}\\$?|(^\\s*|[.:;]\\s+)(?:\\$\\(${PROOF_ARROW}\\)\\$|\\(\\$?${PROOF_ARROW}\\$?\\))):?\\s+(?=\\p{Lu})`, 'gu');
+
 /**
  * How the authors' sentence sounds when read aloud. The words stay theirs. Only what the eye
  * skips changes: citation marks fall silent, abbreviations are said in full, and mathematics is
  * put into words.
  */
-export function proseToSpeech(text: string): string {
+export function proseToSpeech(written: string): string {
+  const text = written.replace(PROOF_MARK, '$1$2');
   const formulas: string[] = [];
   const vectors = /\b(?:dot|inner|scalar)[- ]products?\b/i.test(text);
   let out = markUnits(sayAtoms(joinSplitFormulas(joinFormulas(sayMarks(sayRanges(saySigns(text))))))).replace(/\$([^$]+)\$/g, (_m, tex: string, at: number) => {

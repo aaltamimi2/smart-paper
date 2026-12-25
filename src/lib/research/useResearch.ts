@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Research } from '../../types/research';
+import type { Research, ResearchOrigin } from '../../types/research';
 import { apiJson } from '../paperStore';
 
 /** The reader's questions to the literature. They go on while a paper is read, and on the next visit if need be. */
@@ -11,7 +11,7 @@ export interface DeepResearch {
   runs: Research[];
   /** Why a search stopped, by its id */
   problems: Record<string, string>;
-  start: (question: string, from: { paperId?: string; projectId?: string }) => Promise<Research>;
+  start: (question: string, from: ResearchOrigin) => Promise<Research>;
   /** Brings what a finished search found */
   load: (id: string) => Promise<void>;
   /** Goes on with a search that stopped */
