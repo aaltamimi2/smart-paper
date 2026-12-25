@@ -59,7 +59,7 @@ async function readCapped(response) {
   return Buffer.concat(chunks);
 }
 
-async function fetchArxivHtml(id) {
+export async function fetchArxivHtml(id) {
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   let url = new URL(`https://arxiv.org/html/${id}`);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
