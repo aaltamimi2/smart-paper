@@ -146,7 +146,7 @@ export function ReaderView({ paper, pictures, player, look, annotations, page: n
   useLayoutEffect(() => (isWriting ? hold() : undefined), [hold, isWriting]);
   // One thing at a time
   const isNoting = isWriting || notes.some((n) => n.state === 'listening');
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (isNoting && wasOnPage.current) closeChat();
   }, [closeChat, isNoting]);
 
