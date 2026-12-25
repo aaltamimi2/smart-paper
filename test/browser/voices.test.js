@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { browserTest, browserTests, until } from './support/app.js';
-import { shortPaper } from './support/paper.js';
+import { longPaper, shortPaper } from './support/paper.js';
 
 /** The silence that plays while a passage is made is a loop. */
 const isRecordingOn = (screen) =>
@@ -50,6 +50,49 @@ browserTests('The reading voice', () => {
     await until(async () => Object.keys((await savedWith(reader, paper)).audio).length === 3, 'all passages are saved');
     assert.equal(sent.length, 3);
     assert.equal(reader.services.recorded.length, 3);
+  });
+
+  browserTest('opening another paper orders nothing more until play is pressed there', async (reader) => {
+    reader.services.studio = true;
+    // Passages say which paper they are from. Those of the long paper are the same in each.
+    const named = (name) => (id) => {
+      const paper = longPaper(id);
+      return { ...paper, segments: paper.segments.map((s) => ({ ...s, spokenText: `${name}${s.index} ${s.spokenText}` })) };
+    };
+    const ordered = () => reader.services.recorded.map(([, text]) => text.split(' ')[0]);
+    const first = await reader.addPaper(named('First'));
+    const second = await reader.addPaper(named('Second'));
+    const screen = await (await reader.device()).open(first);
+    await screen.tapSentence(30);
+    await isRecordingOn(screen);
+    // The next passages are on their way when the other paper is opened
+    reader.services.studioDelay = 1500;
+    const before = ordered().length;
+    await until(() => ordered().length >= before + 2, 'two more passages are ordered');
+    const spot = await screen.spot();
+    const open = async (id) => {
+      await screen.page.evaluate((id) => (location.hash = `#/paper/${id}/read`), id);
+      await screen.ready();
+    };
+    await open(second);
+    const atSwitch = ordered();
+    assert(atSwitch.every((name) => name.startsWith('First')), atSwitch.join(' '));
+    const isSaved = async () => Object.keys((await savedWith(reader, first)).audio).length === atSwitch.length;
+    await until(isSaved, 'what was on its way is saved with the paper it was ordered for');
+    await screen.wait(1500);
+    assert.deepEqual(ordered(), atSwitch, 'more was ordered after the first paper was left');
+
+    // Each paper is read from its own place
+    await screen.play();
+    await isRecordingOn(screen);
+    assert.deepEqual(ordered().slice(atSwitch.length, atSwitch.length + 2), ['Second0', 'Second1']);
+    await screen.pause();
+    await open(first);
+    const back = await screen.spot();
+    assert(back.passage > spot.passage || (back.passage === spot.passage && back.word >= spot.word), JSON.stringify({ spot, back }));
+    await screen.play();
+    await isRecordingOn(screen);
+    assert.equal(new Set(ordered()).size, ordered().length, 'a passage was ordered twice');
   });
 
   browserTest('a change of narrator keeps the spot', async (reader) => {
