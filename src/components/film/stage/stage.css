@@ -139,7 +139,6 @@
   align-items: flex-start;
   gap: 2em;
   color: var(--fs-quiet);
-  font-size: 1em;
 }
 .fs-rail > * {
   font-size: max(13px, 0.82em);
@@ -214,22 +213,18 @@
   background: var(--fs-gold);
   color: #1b1503;
 }
-.fs.is-low .fs-rail,
 .fs.is-upright .fs-rail {
   flex-wrap: wrap;
   gap: 0;
 }
-.fs.is-upright .fs-rail ol,
-.fs.is-low .fs-rail ol {
+.fs.is-upright .fs-rail ol {
   flex: 0 0 100%;
 }
 .fs.is-low .fs-rail {
-  flex-wrap: nowrap;
   align-items: center;
   gap: 1.2em;
 }
 .fs.is-low .fs-rail ol {
-  flex: 1;
   order: 1;
 }
 .fs.is-low .fs-claims {
@@ -370,9 +365,6 @@
   font-family: var(--font-sans);
   font-size: 0.8em;
   font-weight: 600;
-}
-.fs.is-upright .fs-side {
-  justify-content: flex-start;
 }
 .fs.is-upright .fs-kicker,
 .fs.is-low .fs-kicker {
@@ -542,7 +534,7 @@
 }
 .fs-board .fs-heading {
   margin-bottom: 0.85em;
-  font-size: 2.1em;
+  font-size: 2em;
   text-align: center;
 }
 .fs-board ol {
@@ -560,7 +552,6 @@
 .fs-board li {
   position: relative;
   border-radius: 1em;
-  opacity: 1;
 }
 /* The place that an item will take */
 .fs-board li::before {
@@ -643,8 +634,7 @@
   flex-direction: column;
   padding: 1.5em;
 }
-.fs-board.is-row.is-questions .fs-card,
-.fs-board.is-row.is-steps .fs-card {
+.fs-board.is-row.is-questions .fs-card {
   min-height: 15em;
 }
 .fs-board.is-row.is-steps .fs-card {
@@ -730,7 +720,6 @@
   border-radius: 50%;
   color: var(--fs-quiet);
   font-weight: 700;
-  font-size: 1em;
   line-height: 1;
 }
 .fs-verdict-mark svg {
@@ -799,9 +788,6 @@
 .fs.is-wide .fs-board {
   font-size: 1.14em;
 }
-.fs.is-wide .fs-board .fs-heading {
-  font-size: 2em;
-}
 
 /* The same board, small at the side */
 .fs-small-board {
@@ -826,7 +812,6 @@
   align-items: center;
   margin-top: 0.5em;
   color: var(--fs-soft);
-  font-size: 1em;
   line-height: 1.25;
 }
 .fs-small-board li > span:last-child {
