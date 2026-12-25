@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { browserTest, browserTests, makePdf, until } from './support/app.js';
 import { longPaper } from './support/paper.js';
+import { isInSight } from './support/screen.js';
 
 const TITLES = ['Coarse simulations of lipid membranes', 'Learned force fields for proteins'];
 
