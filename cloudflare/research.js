@@ -162,7 +162,7 @@ Leave out papers below 6. Answer with JSON only: {"papers": [{"n": <number>, "fi
 async function read({ work, store, ownerId }) {
   if (!work.kept.length) return;
   const copies = await findCopies(work.kept);
-  const texts = await readFound({ store, ownerId, papers: copies, most: MOST_READ, within: LONGEST_READ_MS });
+  const texts = await readFound({ store, ownerId, papers: copies, most: MOST_READ, within: LONGEST_READ_MS, isNew: true });
   work.kept = copies.map((p) => ({ ...p, passages: passagesFor(texts.get(p) ?? [], `${work.question} ${work.lookingFor} ${p.why}`, PASSAGES_EACH) }));
 }
 
