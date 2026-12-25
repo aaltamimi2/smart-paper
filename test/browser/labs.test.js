@@ -312,4 +312,74 @@ browserTests('AI labs', () => {
     await untilQuiet(labs);
     assert.equal(labs.read.length, 3);
   });
+
+  for (const desktop of [true, false]) {
+    browserTest(`can be described, read, changed and removed in Settings on a ${desktop ? 'computer' : 'phone'}`, async (reader) => {
+      const persona = '## Who they are\nThey run **NMR** and nothing else.\n\n## What they ask\n- Was it measured?';
+      const asked = [];
+      reader.services.answers = (messages) => {
+        const [{ content }] = messages;
+        if (content.startsWith('A researcher has AI readers')) return JSON.stringify({ name: 'NMR lab', about: 'What can be measured in a tube', persona });
+        asked.push(messages);
+        if (!isReading(messages)) return JSON.stringify({ answers: [] });
+        return JSON.stringify({ notes: [{ passage: 3, quote: quoteOf(3), note: 'Nobody measured this.' }] });
+      };
+      const paper = await reader.addPaper();
+      const device = await reader.device({ desktop, settings: { labsOn: true, labs: [] } });
+      const screen = await device.open(paper);
+      const { page } = screen;
+      const dialog = page.getByRole('dialog', { name: 'Settings' });
+      const button = (name) => dialog.getByRole('button', { name });
+
+      await openLabs(screen);
+      assert.equal(await page.locator('.labs-row input:checked').count(), 0);
+      await page.getByRole('button', { name: 'Add or edit readers' }).click();
+      // The three that come with the app have a persona to read
+      await button(/DFT lab/).click();
+      await dialog.getByRole('heading', { name: 'What they ask' }).waitFor();
+      await dialog.getByText('Which functional, basis set').waitFor();
+      await button('All readers').click();
+
+      // What was typed isn't lost by a slip
+      await button('Describe a new reader').click();
+      await dialog.getByRole('textbox').fill('An NMR spectroscopist');
+      page.once('dialog', (d) => d.dismiss());
+      await page.keyboard.press('Escape');
+      assert.equal(await dialog.getByRole('textbox').inputValue(), 'An NMR spectroscopist');
+      await button('Add reader').click();
+      await dialog.getByRole('heading', { name: 'NMR lab' }).waitFor();
+      assert.equal(await dialog.locator('strong', { hasText: 'NMR' }).count(), 1, 'the persona is set as text');
+      const colour = await dialog.getByRole('heading', { name: 'NMR lab' }).evaluate((el) => getComputedStyle(el).color);
+
+      // It reads the open paper at once, in the same colour, and every later one
+      const note = page.locator('.rd-thread', { hasText: 'Nobody measured this.' });
+      await note.waitFor({ state: 'attached' });
+      assert.match(asked[0][0].content, /They run \*\*NMR\*\*/);
+      await button('Edit').click();
+      await dialog.getByLabel('Name').fill('Spectroscopy');
+      await dialog.getByLabel('Persona, in Markdown').fill('They only ask.');
+      await button('Save').click();
+      await dialog.getByText('They only ask.').waitFor();
+      await button('Close').click();
+      await note.getByText('Spectroscopy').waitFor();
+      assert.equal(await note.locator('.rd-note-by').first().evaluate((el) => getComputedStyle(el).color), colour);
+
+      const second = await reader.addPaper();
+      const elsewhere = await (await reader.device({ desktop: !desktop, settings: { labsOn: true, labs: [] } })).open(second);
+      await elsewhere.page.locator('.rd-thread', { hasText: 'Spectroscopy' }).waitFor({ state: 'attached' });
+      assert.match(asked.at(-1)[0].content, /They only ask\./);
+      const before = asked.length;
+
+      // Removed, it takes its notes from sight and costs nothing more, and it can come back
+      await openLabs(screen);
+      await page.getByRole('button', { name: 'Add or edit readers' }).click();
+      await button(/Spectroscopy/).click();
+      await button('Remove').click();
+      await button('Bring back Spectroscopy').waitFor();
+      await note.waitFor({ state: 'detached' });
+      await button('Bring back Spectroscopy').click();
+      await note.waitFor({ state: 'attached' });
+      assert.equal(asked.length, before);
+    });
+  }
 });

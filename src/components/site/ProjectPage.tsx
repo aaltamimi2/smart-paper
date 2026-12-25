@@ -1,5 +1,5 @@
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, FolderOpen, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Check, FolderOpen, Pencil, Plus, TextSearch, Trash2, X } from 'lucide-react';
 import type { Exchange, ExchangeSource, PaperDocument, Project } from '../../types/paper';
 import { hasPages, plural, searchPapers, shortAuthors } from '../../lib/paperView';
 import { inPaperOrder } from '../../lib/reader/notes';
@@ -7,8 +7,10 @@ import { notesWith } from '../../lib/readers/threads';
 import { go, goBack, useLeftView } from '../../lib/route';
 import { ALL_SORTS, SORT_LABELS, sortLine, sortPapers } from '../../lib/shelves';
 import { useProjectNotebook, type ProjectNotebook } from '../../lib/useProjects';
+import type { DeepResearch } from '../../lib/research/useResearch';
 import { useSort } from '../../lib/useSort';
 import { AnswerText } from '../AnswerText';
+import { ResearchForm, ResearchList } from '../research/ResearchForm';
 import { labelOf, NoteRow } from '../NotesPanel';
 import { Cover } from './Cover';
 import { GitFolderLine } from './GitFolderLine';
@@ -26,16 +28,17 @@ interface ProjectPageProps {
   papers: PaperDocument[];
   ready: boolean;
   ask: AskSetup;
+  research: DeepResearch;
   /** Opens the sheet for a paper that isn't in the library yet */
   onAddNew: () => void;
 }
 
 const back = () => goBack({ screen: 'projects' });
 
-export function ProjectPage({ projectId, papers, ready, ask, onAddNew }: ProjectPageProps) {
+export function ProjectPage({ projectId, papers, ready, ask, research, onAddNew }: ProjectPageProps) {
   const { status, projects, retry } = useAllProjects();
   const project = projects.find((p) => p.id === projectId);
-  if (project && ready) return <OpenProject {...{ project, papers, ask, onAddNew }} />;
+  if (project && ready) return <OpenProject {...{ project, papers, ask, research, onAddNew }} />;
   return (
     <main className="page">
       <BackTitle title={project?.name ?? 'Project'} fallback={back} />
@@ -64,6 +67,7 @@ function OpenProject({
   project,
   papers,
   ask,
+  research,
   onAddNew,
 }: Omit<ProjectPageProps, 'projectId' | 'ready'> & { project: Project }) {
   const { rename, remove } = useAllProjects();
@@ -77,7 +81,7 @@ function OpenProject({
     answers.current?.scrollTo(0, left.answers);
     window.scrollTo(0, left.page);
   }, [isLoaded, left]);
-  const [sheet, setSheet] = useState<'papers' | 'name' | null>(null);
+  const [sheet, setSheet] = useState<'papers' | 'name' | 'research' | null>(null);
   const { tell } = useContext(ErrorContext);
   const byId = useMemo(() => new Map(papers.map((p) => [p.id, p])), [papers]);
   const inside = project.paperIds.flatMap((id) => byId.get(id) ?? []);
@@ -114,13 +118,26 @@ function OpenProject({
           {tab === 'notes' ? (
             <ProjectNotes notebook={notebook} papers={inside} onRetry={notebook.retry} />
           ) : (
-            <ProjectPapers project={project} papers={inside} notebook={notebook} onAdd={() => setSheet('papers')} />
+            <ProjectPapers project={project} papers={inside} notebook={notebook} onAdd={() => setSheet('papers')} onFind={() => setSheet('research')} />
           )}
         </div>
         <ProjectAsk project={project} papers={inside} notebook={notebook} setup={ask} onOpenSource={openSource} list={answers} isBack={left !== null} isShown={tab === 'ask'} />
       </div>
 
       {sheet === 'papers' && <AddPapersSheet project={project} papers={papers} onAddNew={() => (setSheet(null), onAddNew())} onClose={() => setSheet(null)} />}
+      {sheet === 'research' && (
+        <Sheet title="Deep research" onClose={() => setSheet(null)}>
+          <ResearchForm
+            research={research}
+            from={{ projectId: project.id }}
+            canAsk={ask.isReady}
+            onOpenSettings={ask.onOpenSettings}
+            onStarted={(run) => go({ screen: 'research', researchId: run.id })}
+          />
+          <ResearchList research={research} from={{ projectId: project.id }} />
+          <p className="quiet">It searches Europe PMC, arXiv and Crossref, and takes one to two minutes and less than 1 cent of your AI credit.</p>
+        </Sheet>
+      )}
       {sheet === 'name' && (
         <Sheet title="Rename project" onClose={() => setSheet(null)}>
           <ProjectNameForm label="Project name" name={project.name} onSave={async (name) => (await rename(project, name), setSheet(null))} />
@@ -140,9 +157,11 @@ interface PapersProps {
   papers: PaperDocument[];
   notebook: ProjectNotebook;
   onAdd: () => void;
+  /** Looks for papers in the literature */
+  onFind: () => void;
 }
 
-function ProjectPapers({ project, papers, notebook, onAdd }: PapersProps) {
+function ProjectPapers({ project, papers, notebook, onAdd, onFind }: PapersProps) {
   const { setPaper } = useAllProjects();
   const choice = useSort('project', ALL_SORTS);
   if (papers.length === 0) {
@@ -156,15 +175,25 @@ function ProjectPapers({ project, papers, notebook, onAdd }: PapersProps) {
         <button type="button" className="btn btn-primary btn-lg" onClick={onAdd}>
           Add papers
         </button>
+        <button type="button" className="btn" onClick={onFind}>
+          <TextSearch size={18} />
+          Find papers
+        </button>
       </div>
     );
   }
   return (
     <>
-      <button type="button" className="btn project-add" onClick={onAdd}>
-        <Plus size={18} />
-        Add papers
-      </button>
+      <div className="project-add">
+        <button type="button" className="btn" onClick={onAdd}>
+          <Plus size={18} />
+          Add papers
+        </button>
+        <button type="button" className="btn" onClick={onFind}>
+          <TextSearch size={18} />
+          Find papers
+        </button>
+      </div>
       {papers.length > 1 && <SortRow choice={choice} labels={SORT_LABELS} />}
       <ul className="shelf-list">
         {sortPapers(papers, choice.sort, choice.reversed, project.addedAt).map((paper) => {

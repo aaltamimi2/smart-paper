@@ -152,7 +152,7 @@ browserTests('The queue', () => {
     assert(page.url().includes(first), 'the first paper ended too early to tell');
     assert.equal((await reader.api('papers')).papers.length, TITLES.length, 'it joined before it was played');
     assert.equal(refused, 0, 'it was sent to the library before it was played');
-    assert.deepEqual([...new Set(named)], [first, undefined], 'only the paper in the library can have its passages saved by the server');
+    assert.deepEqual(new Set(named), new Set([first, undefined]), 'only the paper in the library can have its passages saved by the server');
 
     await page.waitForFunction((id) => !location.hash.includes(id), first, { timeout: 60_000 });
     const joined = await until(async () => (await reader.api('papers')).papers.find((p) => p.title === DOWNLOADED), 'it joins the library', 20_000);

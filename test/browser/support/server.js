@@ -190,7 +190,8 @@ function d1(sqlite) {
     bind: (...args) => statement(sql, args),
     first: async () => sqlite.prepare(sql).get(...values) ?? null,
     all: async () => ({ results: sqlite.prepare(sql).all(...values) }),
-    run: async () => ({ success: true, meta: { changes: sqlite.prepare(sql).run(...values).changes } }),
+    // Rows too, since a batch can read
+    run: async () => (/^SELECT/.test(sql) ? statement(sql, values).all() : { success: true, meta: { changes: sqlite.prepare(sql).run(...values).changes } }),
   });
   return {
     prepare: (sql) => statement(sql),

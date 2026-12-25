@@ -33,10 +33,12 @@ export function readEurope(data) {
       title,
       authors: plainText(r.authorString).replace(/\.$/, ''),
       year: yearOf(r.firstPublicationDate ?? r.pubYear),
-      venue: plainText(r.journalInfo?.journal?.title ?? r.bookOrReportDetails?.publisher ?? 'Europe PMC'),
+      venue: plainText(r.journalInfo?.journal?.title ?? r.journalTitle ?? r.bookOrReportDetails?.publisher ?? 'Europe PMC'),
       abstract: shorten(plainText(r.abstractText)),
       citations: Number(r.citedByCount) || 0,
       doi,
+      // Its place in the archive, for its citations
+      ...(r.source && r.id ? { epmc: `${r.source}/${r.id}` } : {}),
       url: doi ? `https://doi.org/${doi}` : `https://europepmc.org/article/PMC/${pmcid}`,
       // Its whole text can be read
       ...(pmcid && r.isOpenAccess === 'Y' ? { fullText: pmcid } : {}),

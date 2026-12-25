@@ -14,10 +14,12 @@ import { askAboutPaper, askAcrossProject } from './ask.js';
 import { parseCsvSet, verifyAccessRequest } from './auth.js';
 import { handleCall } from './call.js';
 import { getFilm, takeFilmStep } from './film.js';
+import { getResearch, startResearch, takeResearchStep } from './research.js';
 import { readWithFish } from './fishVoice.js';
 import { applyPronunciationGlossary } from './glossary.js';
 import { takeLabTurn } from './labs.js';
 import { afterRequest, describeFolders } from './notesSync.js';
+import { addReader, changeReader, listReaders, removeReader } from './readers.js';
 import { createCloudflareStore, StoreError, withoutText } from './store.js';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{24,96}$/;
@@ -1072,6 +1074,27 @@ export function createWorkerHandler(options = {}) {
           return json(await store.deleteExchange(user.uid, segs[2]));
         }
 
+        // /api/research...
+        if (segs[1] === 'research') {
+          const ownerId = user.uid;
+          if (segs.length === 2 && request.method === 'GET') return json({ research: await store.listResearch(ownerId) });
+          if (segs.length === 2 && request.method === 'POST') {
+            return json({ research: await startResearch({ store, ownerId, body: await readJsonBody(request) }) }, 201);
+          }
+          if (segs.length === 3 && request.method === 'GET') return json({ research: await getResearch({ store, ownerId, id: segs[2] }) });
+          if (segs.length === 3 && request.method === 'POST') {
+            const step = takeResearchStep({ store, ownerId, id: segs[2], headers: request.headers, env, body: await readJsonBody(request) });
+            // Lets it finish when the page closes in the meantime, as far as Cloudflare allows
+            ctx?.waitUntil?.(step.catch(() => {}));
+            return json({ research: await step });
+          }
+          if (segs.length === 3 && request.method === 'DELETE') return json(await store.deleteResearch(ownerId, segs[2]));
+          if (segs.length === 5 && segs[3] === 'papers' && request.method === 'PATCH') {
+            const body = await readJsonBody(request);
+            return json(await store.linkFound(ownerId, segs[2], segs[4], body?.paperId));
+          }
+        }
+
         // /api/projects...
         if (segs[1] === 'projects') {
           const { method } = request;
@@ -1115,6 +1138,18 @@ export function createWorkerHandler(options = {}) {
           const body = await readJsonBody(request);
           const saved = await store.saveReadingGoal(user.uid, Number(segs[2]), body?.target);
           return json(saved);
+        }
+
+        // /api/readers: the AI readers and their personas
+        if (segs[1] === 'readers' && segs.length <= 3) {
+          const id = segs[2];
+          const ofOwner = { store, ownerId: user.uid, id };
+          if (!id && request.method === 'GET') return json({ readers: await listReaders(store, user.uid) });
+          if (!id && request.method === 'POST') {
+            return json(await addReader({ ...ofOwner, headers: request.headers, env, body: await readJsonBody(request) }), 201);
+          }
+          if (id && request.method === 'PUT') return json(await changeReader({ ...ofOwner, body: await readJsonBody(request) }));
+          if (id && request.method === 'DELETE') return json(await removeReader(ofOwner));
         }
 
         // /api/queue

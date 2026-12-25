@@ -175,10 +175,9 @@ export async function askAboutPaper({ store, ownerId, headers, env, body, drawin
   const model = requireModel(headers, env, body?.provider);
   const { paperTitle = '', currentSegment = null, symbolRegistry = [], surroundingContext = '' } = body;
   const paperId = body.paperId && (await store.ownsPaper(ownerId, String(body.paperId))) ? String(body.paperId) : null;
-  const { notes, calls, exchanges: earlier } = paperId
-    ? await store.getPaperNotebook(ownerId, paperId)
+  const { paper, notes, calls, exchanges: earlier } = paperId
+    ? await store.getPaperToAsk(ownerId, paperId)
     : { notes: [], calls: [], exchanges: [] };
-  const [paper] = paperId ? await store.getPapersById(ownerId, [paperId]) : [];
   // The device can still show the text from before the paper was read again
   const segmentIndex = paper ? await store.passageNow(ownerId, paper, body.edition, body.segmentIndex) : body.segmentIndex;
 
@@ -457,9 +456,9 @@ export function layOutSources(papers, question, previousQuestion = '') {
 /** The place of a note as the reading page knows it: a passage's number, or the key of a block. */
 const placeOf = (place) => place?.from?.[0] ?? place?.block;
 
-function describeNote({ quote, note, via, by, lab, forAgents }) {
+function describeNote({ quote, note, via, by, lab, labName: name, forAgents }) {
   if (forAgents) return `the reader left this for their coding agents: "${note}"${quote ? ` on "${quote}"` : ''}`;
-  if (by === 'ai') return `${lab ? `an AI in the role of the ${labName(lab)}` : 'the AI'} noted "${asAsked(note)}"${quote ? ` on "${quote}"` : ''}`;
+  if (by === 'ai') return `${lab ? `an AI in the role of the ${labName({ lab, labName: name })}` : 'the AI'} noted "${asAsked(note)}"${quote ? ` on "${quote}"` : ''}`;
   return [quote && `highlighted "${quote}"`, note && `${via ? 'said' : 'wrote'} "${note}"`].filter(Boolean).join(' and ');
 }
 
