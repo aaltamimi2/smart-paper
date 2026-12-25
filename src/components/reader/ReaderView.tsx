@@ -552,7 +552,9 @@ function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom
         {segment.latex ? (
           <EquationTex segment={segment} index={index} isActive={isActive} player={player} />
         ) : image ? (
-          <Picture image={image} alt={segment.spokenText} />
+          <div className="rd-drawn" style={{ '--least': `${Math.round((image.width || 0) * MIN_PICTURE_SCALE)}px` } as React.CSSProperties}>
+            <Picture image={image} alt={segment.spokenText} />
+          </div>
         ) : (
           (missing ?? <span>{segment.displayText}</span>)
         )}
@@ -592,6 +594,8 @@ function EquationTex({ segment, index, isActive, player }: { segment: PaperSegme
 }
 
 const MIN_EQUATION_SCALE = 0.7;
+/** Letters in a picture of an equation are about 29 pixels high, and can still be read at 12 */
+const MIN_PICTURE_SCALE = 0.42;
 
 /** Slides an equation that is still too wide, so the part being said is on screen. */
 function PanWithVoice({ target, segment, index, player }: { target: React.RefObject<HTMLDivElement | null>; segment: PaperSegment; index: number; player: PaperPlayer }) {

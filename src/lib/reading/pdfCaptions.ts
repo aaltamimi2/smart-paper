@@ -197,6 +197,8 @@ export function findCaptions(lines: Line[], page: PdfPageText, columns: Column[]
       if (l.x1 <= x0 + 2 || l.x0 >= Math.max(right, x0 + 60) - 2 || (l.col !== f.col && f.col !== 0 && !(last === start && l.col === 0 && (isAlone || ((l.font === start.font || isTitled(l)) && Math.abs(l.x0 - x0) < 2))))) continue;
       // The pieces of a formula are gathered afterwards
       if (l.size < size * 0.85 && l.words < 2 && last !== start && last.y - l.y < size * 0.85) continue;
+      // Nor does a small fraction within the next line end the caption: "where k = K/(K + 1)"
+      if (l.size < size * 0.85 && l.x0 > x0 + size * 4 && byTop.some((o) => Math.abs(o.y - l.y) < size * 0.6 && Math.abs(o.x0 - x0) < 2 && o.x1 < l.x0 + size && Math.abs(o.size - size) < size * 0.08 && o.y < last.y - size * 0.6)) continue;
       if (l.words === 0 && l.x0 > x0 + size && l.x1 - l.x0 < size * 6 && !/\p{L}{3}/u.test(l.text)) continue;
       const gap = last.y - l.y;
       const isFirst = last === start && isAlone;
@@ -244,7 +246,7 @@ function withPieces(f: Float, lines: Line[]): Line[] {
       const row = [base, ...(pieces.get(base) as Line[])];
       const isBeside = row.some((o) => l.x0 < o.x1 + base.size * 2.5 && l.x1 > o.x0 - base.size * 2.5);
       const isOnLine = Math.abs(l.y - base.y) < 1.5;
-      const isPiece = l.words === 0 && l.x1 - l.x0 < base.size * 8 && l.x1 < x1 + base.size * 2 && f.caption.length > 1;
+      const isPiece = l.words <= (l.size < base.size * 0.85 ? 1 : 0) && l.x1 - l.x0 < base.size * 8 && l.x1 < x1 + base.size * 2 && f.caption.length > 1;
       if (!isBeside || !(isPiece || (isOnLine && l.x0 > base.x0))) continue;
       own.add(l);
       row.push(l);

@@ -89,6 +89,32 @@ browserTests('The pages', () => {
     assert.equal((await reader.api('papers')).papers.length, 1);
   });
 
+  browserTest('pictures of equations keep their shape, and a very wide one slides sideways', async (reader) => {
+    const sizes = { long: [1165, 162], short: [420, 100] };
+    const paper = await reader.addPaper((id) => {
+      const made = longPaper(id);
+      const equation = (assetKey) => ({ type: 'equation', equationLabel: '(19)', latex: undefined, displayText: 'Equation (19)', spokenText: 'Equation 19 is shown on screen.', assetKey });
+      return { ...made, segments: made.segments.map((s, i) => (i === 1 ? { ...s, ...equation('long') } : i === 2 ? { ...s, ...equation('short') } : s)) };
+    });
+    const device = await reader.device();
+    const start = await device.visit('library');
+    for (const [key, [width, height]] of Object.entries(sizes)) {
+      const dataUrl = await start.evaluate((size) => Object.assign(document.createElement('canvas'), size).toDataURL('image/png'), { width, height });
+      await reader.api(`papers/${paper}/assets/${key}`, { method: 'PUT', body: { dataUrl, width, height } });
+    }
+    const { page } = await device.open(paper);
+    const pictures = page.locator('.rd-math img');
+    await until(async () => (await pictures.count()) === 2 && (await pictures.evaluateAll((all) => all.every((img) => img.naturalWidth > 0))), 'both pictures are shown');
+    for (const [i, [width, height]] of Object.values(sizes).entries()) {
+      const box = await pictures.nth(i).boundingBox();
+      assert(Math.abs(box.width / box.height - width / height) < 0.1, `it is ${box.width} by ${box.height}`);
+    }
+    const [long, short] = await page.locator('.rd-drawn').evaluateAll((all) => all.map((el) => ({ seen: el.clientWidth, all: el.scrollWidth })));
+    assert(long.all > 480 && long.seen < 400, 'the long one keeps letters that can be read');
+    assert.equal(short.all, short.seen, 'the short one fits');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), page.viewportSize().width, 'and the page itself stays put');
+  });
+
   browserTest('an article with a figure stays in its column, however long its authors’ names are', async (reader) => {
     const wide = `<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="300"><rect width="2400" height="300" fill="red"/></svg>`;
     const papers = [1, 2, 3, 4].map((n) => ({

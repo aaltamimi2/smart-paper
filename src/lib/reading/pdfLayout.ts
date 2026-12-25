@@ -333,9 +333,11 @@ function* toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageC
         waiting = held;
         const next = equationBlock(l, sizes[p], backMatter);
         const before = blocks[blocks.length - 1];
-        // The second line of an equation that is shown as a picture belongs to the same picture
-        if (before?.kind === 'equation' && !before.tex && !next.tex && before.label === 'Equation' && before.page === next.page && before.box && next.box
-          && Math.abs(before.box[1] + before.box[3] - next.box[1]) < 0.02 && before.box[0] < next.box[0] + next.box[2] && next.box[0] < before.box[0] + before.box[2]) {
+        const overlap = before?.box && next.box ? before.box[1] + before.box[3] - next.box[1] : 0;
+        // The second line of an equation that is shown as a picture belongs to the same picture. So do two equations
+        // of which one reaches into the other, as each would be cut by the edge of its own
+        if (before?.kind === 'equation' && !before.tex && !next.tex && before.page === next.page && before.box && next.box
+          && Math.abs(overlap) < 0.02 && (before.label === 'Equation' || overlap * sizes[p].height > l.size) && before.box[0] < next.box[0] + next.box[2] && next.box[0] < before.box[0] + before.box[2]) {
           const x = Math.min(before.box[0], next.box[0]);
           const right = Math.max(before.box[0] + before.box[2], next.box[0] + next.box[2]);
           Object.assign(before, { text: `${before.text} ${next.text}`, label: next.label, box: [x, before.box[1], right - x, next.box[1] + next.box[3] - before.box[1]] });
@@ -437,30 +439,36 @@ function leavesOut(l: Line, page: PdfPageText): boolean {
   });
 }
 
-/** PNAS sets the numbers of its equations in square brackets, at the right edge: "[1]", here as "(1)" */
-function squareNumber(l: Line): string | undefined {
+/** The number of an equation in square brackets at the right edge, as PNAS sets it: "[1]" */
+function squareNumber(l: Line): PdfTextItem[] {
   const items = (l.parts ?? [l]).flatMap((p) => p.items).filter((it) => it.str.trim()).sort((a, b) => b.x - a.x);
   for (let n = 1; n <= 3 && n < items.length; n++) {
     const tail = items.slice(0, n);
-    const number = [...tail].reverse().map((it) => it.str.trim()).join('').match(/^\[([1-9]\d{0,2}[a-z]?)\]$/)?.[1];
-    if (number && tail[n - 1].x - Math.max(...items.slice(n).map((it) => it.x + it.width)) > l.size) return `(${number})`;
+    if (!/^\[[1-9]\d{0,2}[a-z]?\]$/.test([...tail].reverse().map((it) => it.str.trim()).join(''))) continue;
+    const row = items.slice(n).filter((it) => Math.abs(it.y - tail[0].y) < l.size * 0.6);
+    // Behind a long formula there is little room left
+    if (tail[n - 1].x - Math.max(...row.map((it) => it.x + it.width)) > l.size * (n === 1 ? 0.25 : 1)) return tail.reverse();
   }
-  return undefined;
+  return [];
 }
 
 function equationBlock(l: Line, page: PdfPageText, isBackMatter: boolean): ReadingBlock {
   const drawn = drawnSymbols(l);
   // The number is shown next to the picture, so it stays out of it
-  const formula = l.parts?.filter((q) => !(q.x1 > l.x1 - 1 && q.text.replace(/\s/g, '') === q.text.match(EQ_NUMBER)?.[0].replace(/\s/g, ''))) ?? [];
+  const isNumber = (q: Line) => q.x1 > l.x1 - 1 && q.text.replace(/\s/g, '') === q.text.match(EQ_NUMBER)?.[0].replace(/\s/g, '');
+  const formula = l.parts?.filter((q) => !isNumber(q)) ?? [];
   const art = drawn.reduce((a: Rect, g) => union(a, g), extent(formula.length ? formula : [l]));
-  const number = l.text.match(EQ_NUMBER)?.[0].replace(/\s/g, '') ?? squareNumber(l);
+  const square = EQ_NUMBER.test(l.text) ? [] : squareNumber(l);
+  // A denominator can come after the number that stands above it
+  const numbers = l.parts?.filter(isNumber) ?? [];
+  const number = (l.text.match(EQ_NUMBER)?.[0] ?? (numbers.length === 1 ? numbers[0].text : square.map((it) => it.str).join('').replace('[', '(').replace(']', ')'))).replace(/\s/g, '');
   const pad = l.size * 0.45;
   return {
     kind: 'equation',
     page: l.page,
     text: l.text,
     label: number ? `Equation ${number}` : 'Equation',
-    tex: (drawn.length || leavesOut(l, page) ? null : displayTex(l)) ?? undefined,
+    tex: (drawn.length || leavesOut(l, page) ? null : displayTex(l, square)) ?? undefined,
     box: toBox(page, art.x0 - pad, art.y1 + pad, art.x1 + pad, art.y0 - pad),
     isBackMatter,
   };
