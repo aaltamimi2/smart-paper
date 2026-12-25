@@ -77,13 +77,13 @@ browserTests('The play bar', () => {
       }
     });
 
-    for (const view of ['Read', 'Video']) {
+    for (const view of ['Read', 'Watch']) {
       browserTest(`leaves the line being read in the clear on ${name}, in ${view}`, async (reader) => {
         const screen = await (await reader.device(options)).open(await reader.addPaper());
         const { page } = screen;
         await closePanel(screen);
         await screen.tapSentence(12);
-        if (view === 'Video') await screen.show('Video');
+        if (view === 'Watch') await screen.show('Watch');
         // A phone held sideways shows the video in a full screen of its own
         if (await page.locator('.is-theater').count()) return assert.equal((await page.locator('.transport-bar').boundingBox())?.height ?? 0, 0);
         await screen.wait(900);
@@ -106,7 +106,7 @@ browserTests('The play bar', () => {
     const screen = await (await reader.device({ desktop: true, context: { viewport: WINDOW } })).open(await reader.addPaper());
     const { page } = screen;
     const opacity = () => page.evaluate(() => Number(getComputedStyle(document.querySelector('.transport-bar')).opacity));
-    await screen.show('Video');
+    await screen.show('Watch');
     await screen.button('Full screen').click();
     await page.waitForFunction(() => document.fullscreenElement);
     await screen.play();

@@ -1,3 +1,5 @@
+import { useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import type { User } from '../../lib/firebase';
 import { ArrowRight, Search, X } from 'lucide-react';
 import { plural, readArxivIds, readChemrxivLink } from '../../lib/paperView';
@@ -12,6 +14,10 @@ interface PageHeadProps {
   onQuery: (query: string) => void;
   /** The reader pressed enter on words that are no link */
   onSearch?: () => void;
+  /** On a phone the field is behind a button, which leaves its room to the page */
+  folds?: boolean;
+  /** One more button beside the title on phones */
+  action?: ReactNode;
   onImportArxiv: (input: string) => void;
   onOpenSettings: () => void;
   onSignIn: () => void;
@@ -24,18 +30,35 @@ export function PageHead({
   query,
   onQuery,
   onSearch,
+  folds = false,
+  action,
   onImportArxiv,
   onOpenSettings,
   onSignIn,
 }: PageHeadProps) {
+  const [unfolded, setUnfolded] = useState(false);
+  const input = useRef<HTMLInputElement | null>(null);
+  const isOpen = unfolded || Boolean(query);
+  const toggle = () => {
+    // iPhones bring up the keyboard only for a field that gets the focus within the tap
+    flushSync(() => setUnfolded(!isOpen));
+    if (isOpen) onQuery('');
+    else input.current?.focus();
+  };
   const chemrxiv = readChemrxivLink(query);
   const arxivIds = chemrxiv ? [] : readArxivIds(query);
   const isLink = arxivIds.length > 0;
   return (
-    <div className="page-head">
+    <div className={`page-head ${folds && !isOpen ? 'is-folded' : ''}`}>
       <div className="page-title">
         <h1>{title}</h1>
         <span className="only-phone head-actions">
+          {folds && (
+            <button type="button" className="round-btn" aria-expanded={isOpen} aria-label={isOpen ? 'Close search' : 'Search or paste an arXiv link'} onClick={toggle}>
+              {isOpen ? <X size={20} /> : <Search size={20} />}
+            </button>
+          )}
+          {action}
           <QueueButton />
           <AccountButton user={user} onOpenSettings={onOpenSettings} onSignIn={onSignIn} />
         </span>
@@ -53,6 +76,7 @@ export function PageHead({
         <label className="search-field">
           <Search size={20} aria-hidden="true" />
           <input
+            ref={input}
             type="text"
             autoCapitalize="off"
             autoCorrect="off"

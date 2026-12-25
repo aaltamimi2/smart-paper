@@ -6,7 +6,7 @@ import { browserTest, browserTests, until } from './support/app.js';
 const SIDEWAYS = { context: { viewport: { width: 750, height: 340 } } };
 const ANSWER = 'It **falls steadily** as $n$ grows.';
 
-/** The open chat: beside or under the text in the Read view, in the play bar in the Video view */
+/** The open chat: beside or under the text in the Read view, in the play bar in the Watch view */
 const IN_VIEW = '.rd-chat .mc, .transport-bar[data-chat]';
 
 const lastAsked = (reader) => reader.services.asked.at(-1);
@@ -96,7 +96,7 @@ browserTests('The chat', () => {
 
       // The Video view has no place for that, but an answer can be kept as a note there. On a phone its buttons fade.
       if (!desktop) return;
-      await screen.show('Video');
+      await screen.show('Watch');
       await page.click('.pb-chat-button');
       assert.equal((await page.locator('.pb-question blockquote').textContent()).trim(), words);
       await page.getByRole('button', { name: 'Keep as a note' }).click();

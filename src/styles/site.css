@@ -1549,8 +1549,8 @@
 
 .suggestion-reason {
   margin: 0;
-  color: var(--accent-bright);
-  font-size: 0.9rem;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
 }
 
 /* Queue */
@@ -2030,11 +2030,19 @@
 
   :root {
     --gutter: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
+    /* How high the tabs and the small player on top of them stand at the bottom of the screen */
+    --tabs: calc(61px + env(safe-area-inset-bottom));
+    --player: 69px;
   }
 
   .page {
-    padding: calc(20px + env(safe-area-inset-top)) var(--gutter) calc(200px + env(safe-area-inset-bottom));
+    padding: calc(20px + env(safe-area-inset-top)) var(--gutter) calc(var(--tabs) + 32px);
     gap: 18px;
+  }
+
+  /* The last lines of a page come to stand above the small player too */
+  :root:has(.mini-player) .page {
+    padding-bottom: calc(var(--tabs) + var(--player) + 32px);
   }
 
   .float-bar {
@@ -2044,7 +2052,15 @@
   .page-head {
     flex-direction: column;
     align-items: stretch;
-    gap: 16px;
+    gap: 14px;
+  }
+
+  .page-title h1 {
+    font-size: 1.75rem;
+  }
+
+  .page-head.is-folded > .search-row {
+    display: none;
   }
 
   .page-head:has(> .field-hint) {
@@ -2178,17 +2194,12 @@
   .tabbar {
     position: fixed;
     z-index: 41;
-    left: 12px;
-    right: 12px;
-    bottom: calc(12px + env(safe-area-inset-bottom));
+    inset: auto 0 0;
     display: flex;
-    padding: 5px;
-    border: 1px solid var(--border-subtle);
-    border-radius: 36px;
-    background: var(--bg-glass);
-    backdrop-filter: blur(22px) saturate(1.5);
-    -webkit-backdrop-filter: blur(22px) saturate(1.5);
-    box-shadow: var(--shadow-float);
+    height: var(--tabs);
+    padding: 4px var(--gutter) calc(4px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
   }
 
   .tabbar button {
@@ -2198,18 +2209,17 @@
     align-items: center;
     justify-content: center;
     gap: 3px;
-    min-height: 58px;
+    min-width: 0;
     border: 0;
-    border-radius: 30px;
+    border-radius: 14px;
     background: none;
-    color: var(--text-primary);
-    font-size: 0.8rem;
+    color: var(--text-secondary);
+    font-size: 0.8125rem;
     font-weight: 600;
   }
 
   .tabbar button[aria-current] {
-    background: var(--accent-soft);
-    color: var(--accent-bright);
+    color: var(--accent);
   }
 
   .shelf-tiles {
@@ -2260,8 +2270,28 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .mini-player {
+    inset: auto 0 0;
+    width: auto;
+    height: calc(var(--player) + env(safe-area-inset-bottom));
+    padding: 0 var(--gutter) env(safe-area-inset-bottom);
+    transform: none;
+    border-width: 1px 0 0;
+    border-radius: 0;
+    background: var(--bg-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+  }
+
   .mini-player.over-tabs {
-    bottom: calc(92px + env(safe-area-inset-bottom));
+    bottom: var(--tabs);
+    height: var(--player);
+    padding-bottom: 0;
+  }
+
+  .mini-player .mini-progress {
+    inset: 0 0 auto;
   }
 
   .sheet {
@@ -2292,8 +2322,21 @@
   }
 
   .mini-player {
-    bottom: calc(8px + env(safe-area-inset-bottom));
-    padding: 4px 8px;
+    inset: auto 0 0;
+    width: auto;
+    height: calc(49px + env(safe-area-inset-bottom));
+    padding: 0 var(--gutter) env(safe-area-inset-bottom);
+    transform: none;
+    border-width: 1px 0 0;
+    border-radius: 0;
+    background: var(--bg-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  .mini-player .mini-progress {
+    inset: 0 0 auto;
   }
 
   .mini-player .cover {
@@ -2332,22 +2375,18 @@
 }
 
 @media (max-width: 760px) and (max-height: 480px) {
-  .page {
-    padding-bottom: calc(80px + env(safe-area-inset-bottom));
+  :root {
+    --tabs: calc(49px + env(safe-area-inset-bottom));
+    --player: 0px;
   }
 
   .tabbar {
-    left: var(--gutter);
-    right: auto;
-    bottom: calc(8px + env(safe-area-inset-bottom));
-    width: 300px;
-    padding: 3px;
+    padding-block: 2px calc(2px + env(safe-area-inset-bottom));
   }
 
   .tabbar button {
-    gap: 0;
-    min-height: 44px;
-    font-size: 0.75rem;
+    flex-direction: row;
+    gap: 7px;
   }
 
   .tabbar svg {
@@ -2355,12 +2394,18 @@
     height: 20px;
   }
 
+  :root:has(.mini-player.over-tabs) .tabbar {
+    right: auto;
+    width: calc(var(--gutter) + 360px);
+    padding-right: 8px;
+  }
+
   .mini-player.over-tabs {
-    left: calc(var(--gutter) + 308px);
-    right: var(--gutter);
-    bottom: calc(8px + env(safe-area-inset-bottom));
-    width: auto;
-    transform: none;
+    left: calc(var(--gutter) + 360px);
+    bottom: 0;
+    height: var(--tabs);
+    padding: 0 var(--gutter) env(safe-area-inset-bottom) 12px;
+    border-left-width: 1px;
   }
 }
 
@@ -2566,6 +2611,33 @@
   gap: 2px;
 }
 
+.challenge-ring {
+  position: relative;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.challenge-ring:has(> .ring) {
+  border-color: transparent;
+}
+
+.challenge-ring > .ring {
+  position: absolute;
+  inset: -1px;
+  transform: rotate(-90deg);
+}
+
+.ring circle {
+  fill: none;
+  stroke: var(--border-subtle);
+  stroke-width: 3;
+}
+
+.ring .done {
+  stroke: var(--accent);
+  stroke-linecap: round;
+}
+
 .feed,
 .articles {
   display: flex;
@@ -2580,7 +2652,11 @@
 }
 
 .feed-tabs {
-  flex: 1;
+  flex: 0 1 360px;
+}
+
+.feed-head > .challenge-bar {
+  margin-left: auto;
 }
 
 .article {
@@ -2759,7 +2835,20 @@
   gap: 8px;
 }
 
-a.article-owned,
+.article-source {
+  padding: 10px 0;
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .article-source:hover {
+    color: var(--text-primary);
+    text-decoration: underline;
+  }
+}
+
 .opening-actions .btn,
 .article-foot .btn {
   min-height: 40px;
@@ -2855,8 +2944,15 @@ a.article-owned,
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 430px), 1fr));
   }
 
+  /* Rows of 4 px, of which each card spans what it needs (useColumns) */
+  ul.articles {
+    grid-auto-rows: 4px;
+    row-gap: 0;
+  }
+
   .articles > li {
     display: grid;
+    align-items: start;
     /* As wide as its column, also when the authors' names on one line are longer */
     grid-template-columns: minmax(0, 1fr);
     container-type: inline-size;
@@ -2869,18 +2965,41 @@ a.article-owned,
       flex-direction: column;
     }
 
-    .article-text {
-      flex: 1;
-    }
-
     .article-figure {
       order: -1;
       align-self: stretch;
       height: 200px;
     }
+  }
 
-    .article:not(.has-figure) .clamped > span {
-      -webkit-line-clamp: 12;
+  /* The first article opens the page, with its figure large */
+  @container (min-width: 760px) {
+    .is-lead > .article.has-figure {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+      grid-template-rows: 1fr auto;
+      gap: 14px 32px;
+      padding: 28px;
+    }
+
+    .is-lead h3 {
+      font-size: 1.75rem;
+      line-height: 1.2;
+    }
+
+    .is-lead .clamped > span {
+      -webkit-line-clamp: 5;
+    }
+
+    .is-lead .article-figure {
+      grid-row: 1 / 3;
+      grid-column: 2;
+      height: 340px;
+      padding: 14px;
+    }
+
+    .is-lead .has-figure > .article-foot,
+    .is-lead .has-figure > .article-hint {
+      grid-column: 1;
     }
   }
 }
@@ -2907,13 +3026,114 @@ a.article-owned,
     width: min(330px, 86vw);
   }
 
+  /* Papers in a list are rows there, so that a screen shows several of them */
+  .paper-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+    gap: 0 28px;
+  }
+
+  .paper-tile {
+    flex-direction: row;
+    gap: 16px;
+    padding: 14px 0;
+    border: 0;
+    border-bottom: 1px solid var(--border-subtle);
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .paper-tile .cover {
+    flex: none;
+    width: 92px;
+    height: 116px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+  }
+
+  .paper-tile .cover-figure {
+    padding: 6px;
+  }
+
+  .paper-tile .cover-math {
+    padding: 6px;
+    font-size: 0.8125rem;
+  }
+
+  .paper-tile .tile-text {
+    min-width: 0;
+    gap: 4px;
+    padding: 0;
+  }
+
+  .paper-tile h3 {
+    font-size: 1.0625rem;
+  }
+
+  .paper-tile h3 .cover-link > span {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
+  .paper-tile .track,
+  .paper-tile .tile-counts {
+    display: none;
+  }
+
+  .paper-tile .tile-foot {
+    margin-top: auto;
+  }
+
   .rail-card .cover {
-    height: 104px;
+    height: 88px;
+  }
+
+  /* The time stands beside the track, so that a paper takes less of the first screen */
+  .rail-text {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 10px;
+  }
+
+  .rail-text h3 {
+    grid-column: 1 / -1;
   }
 
   .feed,
   .articles {
     gap: 14px;
+  }
+
+  /* The topics stay on one line, which scrolls sideways under the button that adds one */
+  .feed > .tag-list {
+    flex-wrap: nowrap;
+    margin: 0 calc(-1 * var(--gutter)) 0;
+    padding-left: var(--gutter);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .feed > .tag-list .tag {
+    flex: none;
+    max-width: 70vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .feed > .tag-list .tag-add {
+    position: sticky;
+    right: var(--gutter);
+    justify-content: center;
+    width: 44px;
+    margin-left: auto;
+    margin-right: var(--gutter);
+    padding: 0;
+    background: var(--bg-surface);
+    box-shadow: 0 0 0 6px var(--bg-surface), var(--gutter) 0 0 6px var(--bg-surface);
   }
 
   .article,
@@ -2930,18 +3150,9 @@ a.article-owned,
     display: none;
   }
 
-  .feed-head {
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .challenge-bar > :last-child {
-    margin-left: auto;
-  }
-
-  .challenge-bar .goal-track {
-    flex: 1;
-    width: auto;
+  /* It is a ring at the top of the page there */
+  .feed-head > .challenge-bar {
+    display: none;
   }
 }
 
@@ -3158,11 +3369,11 @@ a.article-owned,
 
   /* Above the tabs, and above the small player */
   .project-ask > .link-field {
-    bottom: calc(92px + env(safe-area-inset-bottom));
+    bottom: calc(var(--tabs) + 12px);
   }
 
   :root:has(.mini-player) .project-ask > .link-field {
-    bottom: calc(174px + env(safe-area-inset-bottom));
+    bottom: calc(var(--tabs) + var(--player) + 12px);
   }
 }
 

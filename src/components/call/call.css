@@ -186,7 +186,7 @@
 
 @media (max-width: 760px) {
   .mini-player.over-tabs ~ .call-floating {
-    bottom: calc(174px + env(safe-area-inset-bottom));
+    bottom: calc(var(--tabs) + var(--player) + 10px);
   }
 }
 
