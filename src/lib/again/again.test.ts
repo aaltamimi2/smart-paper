@@ -78,6 +78,29 @@ test('The reading spot stays at its word', () => {
   });
 });
 
+test('The spot stays at its equation when others sound the same', () => {
+  const SHOWN = 'This equation is shown on screen.';
+  const between = [A, B, C].flatMap((text, i) => ['first', 'second', 'third'].map((nth) => prose(`In the ${nth} part of section ${i} we say: ${text}`)));
+  const silent = (latex: string) => ({ ...equation(latex), spokenText: SHOWN });
+  const old = paper([prose(A), silent('x=1'), ...between, prose(B), silent('y=2'), prose('where C is the weight of a gel.'), prose(C)]);
+
+  // Only the last one is still not said, so the new text has the sentence once
+  const last = paper([prose(A), { ...equation('x=1'), spokenText: 'x equals one.' }, ...between, prose(B), silent('y=2'), prose('where C is the weight of a gel.'), prose(C)]);
+  const toLast = mover(findMoves(old, last, 1));
+  assert.equal(toLast.spot(1, 0).segmentIndex, 1);
+  assert.equal(toLast.spot(1, 4).segmentIndex, 1);
+  assert.deepEqual(toLast.spot(12, 4), { segmentIndex: 12, word: 4, exact: true });
+
+  // The words around it are in each text once, though at different places
+  const first = paper([prose(A), silent('x=1'), prose('where C is the weight of a gel.'), ...between, prose(B), equation('y=2'), prose('where D is the weight of a gel.'), prose(C)]);
+  const toFirst = mover(findMoves(old, first, 1));
+  assert.equal(toFirst.spot(12, 3).segmentIndex, 13);
+
+  // An equation that is gone leaves the spot beside it
+  const gone = paper([prose(A), ...between, prose(B), silent('y=2'), prose(C)]);
+  assert.equal(mover(findMoves(old, gone, 1)).spot(1, 3).segmentIndex, 0);
+});
+
 test('Parts that changed places, and parts that are no longer read aloud, are followed too', () => {
   const now = paper([prose(C), prose(A)], { unread: [{ afterSegmentIndex: 1, kind: 'reference', text: B }] });
   const to = mover(findMoves(paper([prose(A), prose(B), prose(C)]), now, 1));
