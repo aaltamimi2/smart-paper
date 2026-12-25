@@ -2979,6 +2979,66 @@ a.article-owned,
     width: min(330px, 86vw);
   }
 
+  /* Papers in a list are rows there, so that a screen shows several of them */
+  .paper-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+    gap: 0 28px;
+  }
+
+  .paper-tile {
+    flex-direction: row;
+    gap: 16px;
+    padding: 14px 0;
+    border: 0;
+    border-bottom: 1px solid var(--border-subtle);
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .paper-tile .cover {
+    flex: none;
+    width: 92px;
+    height: 116px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+  }
+
+  .paper-tile .cover-figure {
+    padding: 6px;
+  }
+
+  .paper-tile .cover-math {
+    padding: 6px;
+    font-size: 0.8125rem;
+  }
+
+  .paper-tile .tile-text {
+    min-width: 0;
+    gap: 4px;
+    padding: 0;
+  }
+
+  .paper-tile h3 {
+    font-size: 1.0625rem;
+  }
+
+  .paper-tile h3 .cover-link > span {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
+  .paper-tile .track,
+  .paper-tile .tile-counts {
+    display: none;
+  }
+
+  .paper-tile .tile-foot {
+    margin-top: auto;
+  }
+
   .rail-card .cover {
     height: 88px;
   }
