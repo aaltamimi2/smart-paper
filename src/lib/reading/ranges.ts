@@ -1,5 +1,7 @@
 /** Two numbers with a minus sign between them that mean "from one to the other": "500−2000 s⁻¹". */
 
+import { SYMBOL } from './units.ts';
+
 const NUMBER = '\\d+(?:,\\d{3})*(?:\\.\\d+)?';
 const valueOf = (n: string) => Number(n.replace(/,/g, ''));
 /** "1 − 1.1" is a subtraction */
@@ -18,9 +20,13 @@ const END = '(?![\\d.,]*\\d)(?!\\s?\\$?\\s?(?:[+−=^_/({*-]|\\\\(?!mu|text|math
 const HALF_IN = new RegExp(`(${START})(${NUMBER})\\s?[-−–]\\s?\\$\\s?(?=(${NUMBER})${END})`, 'gu');
 const HALF_OUT = new RegExp(`(?<![\\p{L}\\d.,^_)\\]}|/]|[−+×·*/=]\\s?)(${NUMBER})\\s?\\$\\s?[-−–]\\s?(?=(${NUMBER})(?!\\)\\s?(?:\\\\times|\\\\cdot|\\^))${END})`, 'gu');
 
+/** "80%–90%" and "10 nm−20 nm". "3m−4m" may be mathematics. */
+const SAME_UNIT = new RegExp(`(?<![\\p{L}\\d.,^_])(${NUMBER})(\\s?(%|degrees|(?:(?<=\\s)|(?!\\p{L}[^\\p{L}]))${SYMBOL}))\\s?[-−–]\\s?(?=(${NUMBER})\\s?\\3(?![\\p{L}\\d]))`, 'gu');
+
 /** Replaces the sign of a range between typed numbers by "to". */
 export function sayRanges(text: string): string {
   return text
+    .replace(SAME_UNIT, (all: string, low: string, unit: string, _name: string, high: string) => (isRising(low, high) ? `${low}${unit} to ` : all))
     // The first dollar sign must open its formula or close it, as the case may be
     .replace(HALF_IN, (all: string, before: string, low: string, high: string, at: number, whole: string) => (isRising(low, high) && (whole.slice(0, at).split('$').length % 2 === 0 || /^\$/.test(before)) ? `${before}${low}$ to ` : all))
     .replace(HALF_OUT, (all: string, low: string, high: string, at: number, whole: string) => (isRising(low, high) && whole.slice(0, at).split('$').length % 2 ? `${low} to $` : all))
