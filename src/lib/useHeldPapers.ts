@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { PaperAssetRecord, PaperAudioRecord, PaperDocument } from '../types/paper';
-import { PicturesUnsavedError, saveCompiledPaper, savePaperAudioChunk, updatePaperReading } from './paperStore';
+import { isRefusal, MAX_RETRY_MS, PicturesUnsavedError, saveCompiledPaper, savePaperAudioChunk, updatePaperReading } from './paperStore';
 
 /** A downloaded paper that isn't in the library, such as a recommendation that waits for its turn. */
 export interface HeldPaper {
@@ -18,9 +18,6 @@ export interface HeldPaper {
 /** Papers that wait without being played. More than this only pile up when recommendations keep changing. */
 const MAX_WAITING = 3;
 const FIRST_RETRY_MS = 4000;
-const MAX_RETRY_MS = 60_000;
-
-const isRefusal = (err: unknown) => [400, 403, 413].includes((err as { status?: number }).status ?? 0);
 
 /** Waits for `ms`, or until the signal is back. */
 const pause = (ms: number) =>

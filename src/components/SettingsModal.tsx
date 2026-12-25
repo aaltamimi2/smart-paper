@@ -38,6 +38,11 @@ const KEYS = [
   { field: 'openaiApiKey', id: 'openai-key', name: 'OpenAI', looks: 'sk-...', on: 'openai', hint: '' },
 ] as const;
 
+const addressesOf = ({ url, latestApiUrl }: PreviewLinkInfo) => [
+  { field: 'live' as const, label: 'Link to the site', url, copy: 'Copy link' },
+  { field: 'latest' as const, label: 'Link to the latest upload, as JSON', url: latestApiUrl, copy: 'Copy JSON link' },
+];
+
 export function SettingsModal({
   user,
   onSignOut,
@@ -77,35 +82,21 @@ export function SettingsModal({
     };
   }, [canManagePreviewLinks, user]);
 
-  const handleCreateOrRotate = async (rotate: boolean) => {
-    if (!canManagePreviewLinks || !user || previewBusy) return;
+  /** Stores the link that `task` gives, or none */
+  const changeLink = async (task: (idToken: string) => Promise<PreviewLinkInfo | null>, otherwise: string) => {
+    if (!user) return;
     setPreviewBusy(true);
     setPreviewError(null);
     try {
-      const idToken = await user.getIdToken();
-      const link = await createOrRotatePreviewLink(idToken, { scope: 'library', rotate });
-      setLibraryLink(link);
+      setLibraryLink(await task(await user.getIdToken()));
     } catch (err) {
-      setPreviewError(err instanceof Error ? err.message : 'Could not update preview link.');
+      setPreviewError(err instanceof Error ? err.message : otherwise);
     } finally {
       setPreviewBusy(false);
     }
   };
-
-  const handleRevoke = async () => {
-    if (!canManagePreviewLinks || !user || !libraryLink || previewBusy) return;
-    setPreviewBusy(true);
-    setPreviewError(null);
-    try {
-      const idToken = await user.getIdToken();
-      await revokePreviewLink(idToken, libraryLink.token);
-      setLibraryLink(null);
-    } catch (err) {
-      setPreviewError(err instanceof Error ? err.message : 'Could not revoke preview link.');
-    } finally {
-      setPreviewBusy(false);
-    }
-  };
+  const createLink = (rotate: boolean) => changeLink((idToken) => createOrRotatePreviewLink(idToken, { scope: 'library', rotate }), 'Could not update preview link.');
+  const revokeLink = ({ token }: PreviewLinkInfo) => changeLink((idToken) => revokePreviewLink(idToken, token).then(() => null), 'Could not revoke preview link.');
 
   const copyText = async (value: string, field: 'live' | 'latest') => {
     try {
@@ -281,52 +272,24 @@ export function SettingsModal({
 
               {libraryLink ? (
                 <>
-                  <div className="field-group">
-                    <label htmlFor="preview-live-url">Link to the site</label>
-                    <input
-                      id="preview-live-url"
-                      type="text"
-                      readOnly
-                      className="text-input preview-url-input"
-                      value={libraryLink.url}
-                      onFocus={(e) => e.currentTarget.select()}
-                    />
-                  </div>
-                  <div className="field-group">
-                    <label htmlFor="preview-latest-url">Link to the latest upload, as JSON</label>
-                    <input
-                      id="preview-latest-url"
-                      type="text"
-                      readOnly
-                      className="text-input preview-url-input"
-                      value={libraryLink.latestApiUrl}
-                      onFocus={(e) => e.currentTarget.select()}
-                    />
-                  </div>
+                  {addressesOf(libraryLink).map(({ field, label, url }) => (
+                    <div key={field} className="field-group">
+                      <label htmlFor={`preview-${field}-url`}>{label}</label>
+                      <input id={`preview-${field}-url`} type="text" readOnly className="text-input preview-url-input" value={url} onFocus={(e) => e.currentTarget.select()} />
+                    </div>
+                  ))}
                   <div className="preview-btn-row">
-                    <button
-                      type="button"
-                      id="copy-preview-live-btn"
-                      className="btn btn-sm"
-                      onClick={() => void copyText(libraryLink.url, 'live')}
-                    >
-                      {copiedField === 'live' ? <Check size={14} /> : <Copy size={14} />}
-                      <span>{copiedField === 'live' ? 'Copied' : 'Copy link'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      id="copy-preview-latest-btn"
-                      className="btn btn-sm"
-                      onClick={() => void copyText(libraryLink.latestApiUrl, 'latest')}
-                    >
-                      {copiedField === 'latest' ? <Check size={14} /> : <Copy size={14} />}
-                      <span>{copiedField === 'latest' ? 'Copied' : 'Copy JSON link'}</span>
-                    </button>
+                    {addressesOf(libraryLink).map(({ field, url, copy }) => (
+                      <button key={field} type="button" className="btn btn-sm" onClick={() => void copyText(url, field)}>
+                        {copiedField === field ? <Check size={14} /> : <Copy size={14} />}
+                        <span>{copiedField === field ? 'Copied' : copy}</span>
+                      </button>
+                    ))}
                     <button
                       type="button"
                       className="btn btn-sm"
                       disabled={previewBusy}
-                      onClick={() => void handleCreateOrRotate(true)}
+                      onClick={() => void createLink(true)}
                       title="Generate a new link and invalidate the old one"
                     >
                       <RefreshCw size={14} />
@@ -336,7 +299,7 @@ export function SettingsModal({
                       type="button"
                       className="btn btn-sm"
                       disabled={previewBusy}
-                      onClick={() => void handleRevoke()}
+                      onClick={() => void revokeLink(libraryLink)}
                       title="Stop this link from working"
                     >
                       <Trash2 size={14} />
@@ -350,7 +313,7 @@ export function SettingsModal({
                   id="create-preview-link-btn"
                   className="btn btn-sm"
                   disabled={previewBusy}
-                  onClick={() => void handleCreateOrRotate(false)}
+                  onClick={() => void createLink(false)}
                 >
                   <Link2 size={15} />
                   <span>{previewBusy ? 'Creating…' : 'Create a link'}</span>
