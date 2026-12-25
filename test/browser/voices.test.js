@@ -1,6 +1,8 @@
 // Which voice reads a paper, and that each passage is made only once.
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { browserTest, browserTests, until } from './support/app.js';
 import { longPaper, shortPaper } from './support/paper.js';
 import { wordNumber } from './support/screen.js';
@@ -135,6 +137,38 @@ browserTests('The reading voice', () => {
     assert.deepEqual(reader.services.recorded, []);
   });
 
+  for (const [name, answer, isLate] of [
+    ['downloads alone, and those after it right after', (gate) => gate, false],
+    ['does not hold up those after it when it never comes', () => new Promise(() => {}), true],
+    ['does not hold up those after it when it fails', () => 'fails', true],
+  ]) {
+    browserTest(`a saved passage that is waited for ${name}`, async (reader) => {
+      reader.services.studio = true;
+      const paper = await reader.addPaper();
+      for (const passage of [20, 21, 22]) await saveRecording(reader, paper, passage);
+      const screen = await (await reader.device()).open(paper);
+      const ids = Object.values((await savedWith(reader, paper)).audio).sort((a, b) => a.segmentId.localeCompare(b.segmentId)).map((r) => r.id);
+      let release;
+      const gate = new Promise((resolve) => (release = resolve));
+      const asked = [];
+      await screen.page.route(/\/audio\/[^/]+$/, async (route) => {
+        const passage = 20 + ids.indexOf(decodeURIComponent(route.request().url().split('/').pop()));
+        asked.push(passage);
+        if (passage === 20 && (await answer(gate)) === 'fails') return route.fulfill({ status: 500, body: '' });
+        return route.fallback();
+      });
+      await screen.tapSentence(20);
+      await until(() => asked.length > 0, 'its sound is asked for');
+      await screen.wait(1000);
+      if (!isLate) {
+        assert.deepEqual(asked, [20], 'others take a part of the connection');
+        release();
+      }
+      await until(() => asked.includes(21) && asked.includes(22), 'the ones after it are downloaded');
+      if (!isLate) await screen.recordingPlays();
+    });
+  }
+
   browserTest('the studio voice comes back with the signal', async (reader) => {
     reader.services.studio = true;
     const device = await reader.device();
@@ -149,7 +183,16 @@ browserTests('The reading voice', () => {
   });
 });
 
-const savedWith = (reader, paper) => reader.api(`papers/${paper}/audio?voiceId=536d3a5e000945adb7038665781a4aca`);
+const FISH = { voiceId: '536d3a5e000945adb7038665781a4aca', modelId: 's3-pro' };
+
+/** Puts a recording of half a minute in the library, as if another device had made it */
+const saveRecording = (reader, paperId, passage) => {
+  const audioBase64 = fs.readFileSync(path.resolve(import.meta.dirname, '../../public/sample-audio/seg_1.mp3')).toString('base64');
+  const body = { ...FISH, paperId, segmentId: `seg_${passage}`, mimeType: 'audio/mpeg', audioBase64, durationMs: 30_000, wordTimings: [], createdAt: Date.now() };
+  return reader.api(`papers/${paperId}/audio`, { method: 'PUT', body });
+};
+
+const savedWith = (reader, paper) => reader.api(`papers/${paper}/audio?voiceId=${FISH.voiceId}`);
 
 /** The passages whose sound a page sends to the library */
 function soundsSentBy(page) {

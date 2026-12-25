@@ -87,6 +87,12 @@ const TAIL_MS = 12_000;
 const MAX_PART_MS = 15 * 60_000;
 const PREFETCH_AHEAD_MS = 5 * 60_000;
 const PREFETCH_CONCURRENCY = 2;
+/**
+ * A saved passage that is waited for has the connection to itself for this long at most, and only when it then plays
+ * long enough for the next one to arrive meanwhile.
+ */
+const ALONE_MS = 5000;
+const NEXT_ARRIVES_MS = 10_000;
 const RETRY_AFTER_FAILURE_MS = 60_000;
 const RETRY_EVERY_MS = 4000;
 /** While the reader looks on, the device voice soon steps in. Behind a locked screen it can't, so there it's worth waiting. */
@@ -215,6 +221,8 @@ export class PaperPlayer {
   /** Raised on every start, stop or seek, so late callbacks can tell they are out of date */
   private turn = 0;
   private blockedUntil = 0;
+  /** The turn in which the passage that is waited for has the connection to itself */
+  private aloneTurn = 0;
   private inFlight = new Map<number, Promise<AudioUnavailableError | null>>();
   private raf = 0;
 
@@ -584,6 +592,11 @@ export class PaperPlayer {
     }
     this.playSilence();
     this.update({ isBuffering: true });
+    // One that is still to be made mostly waits for the voice, not for the connection.
+    if (this.saved.has(seg.id) && (this.durationOf(index) - ms) / this.opts.rate > NEXT_ARRIVES_MS) {
+      this.aloneTurn = turn;
+      void wait(ALONE_MS).then(() => this.endAlone(turn));
+    }
     void this.waitForAudio(index, turn);
     this.prefetch();
   }
@@ -591,6 +604,13 @@ export class PaperPlayer {
   /** Saved audio can be played even when no more can be made. */
   private canHaveAudio(segment: PaperSegment): boolean {
     return this.opts.recorded || this.saved.has(segment.id);
+  }
+
+  /** Lets the passages after this one download too */
+  private endAlone(turn: number): void {
+    if (this.aloneTurn !== turn) return;
+    this.aloneTurn = 0;
+    if (turn === this.turn) this.prefetch();
   }
 
   private async waitForAudio(index: number, turn: number): Promise<void> {
@@ -604,12 +624,14 @@ export class PaperPlayer {
         if (turn !== this.turn) return;
       }
       if (!failure) {
+        this.aloneTurn = 0;
         this.update({ notice: null });
         // The real length is known now, and addRecord has moved the place to the same word in it.
         this.playPart(index, this.snapshot.elapsedMs);
         return;
       }
       if (!failure.temporary || tries >= (document.hidden ? MAX_TRIES_LOCKED : MAX_TRIES)) {
+        this.endAlone(turn);
         this.blockedUntil = Date.now() + RETRY_AFTER_FAILURE_MS;
         this.update({ notice: `${failure.message} The device voice is reading instead.` });
         this.startSpeech(index);
@@ -846,7 +868,7 @@ export class PaperPlayer {
 
   /** Prepares the next few minutes, so a weak signal does not interrupt listening. */
   private prefetch(): void {
-    if (!this.snapshot.isPlaying || Date.now() < this.blockedUntil) return;
+    if (!this.snapshot.isPlaying || Date.now() < this.blockedUntil || this.aloneTurn === this.turn) return;
     let ahead = -this.snapshot.elapsedMs;
     const limit = (this.opts.aheadMs ?? PREFETCH_AHEAD_MS) * Math.max(1, this.opts.rate);
     for (let i = this.snapshot.segmentIndex; i < this.segments.length && ahead < limit; i++) {
