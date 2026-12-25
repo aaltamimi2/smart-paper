@@ -1,0 +1,63 @@
+# Runs on every push to main, and tests it unless the same files just passed in a pull request. This repository is
+# public, and so are the logs of these runs: no secret may be added here.
+name: Tests on main
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# No concurrency group here: tests.yml brings its own, and the same name in both would make them cancel each other.
+
+jobs:
+  look:
+    name: Look for a pull request that passed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      tested: ${{ steps.look.outputs.tested }}
+    steps:
+      # tests.yml leaves an artifact named after the files it tests. It counts only when it is from this repository
+      # (a fork could upload anything) and its whole run passed. Any error means: not tested.
+      # A merge can come seconds after the tests, before GitHub calls their run complete, so this looks three times.
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REPO_ID: ${{ github.repository_id }}
+          TREE: ${{ github.event.head_commit.tree_id }}
+        run: |
+          if [[ ! $TREE =~ ^[0-9a-f]{40}$ ]]; then
+            echo "No tree in the push, so the tests run."
+            exit 0
+          fi
+          for pause in 0 15 15; do
+            sleep "$pause"
+            runs=$(gh api "repos/$REPO/actions/artifacts?name=tested-$TREE&per_page=20" --jq '
+              .artifacts[]
+              | select(.name == "tested-" + env.TREE and .expired == false)
+              | select(.workflow_run.head_repository_id == (env.REPO_ID | tonumber))
+              | .workflow_run.id') || continue
+            for run in $runs; do
+              passed=$(gh api "repos/$REPO/actions/runs/$run" --jq '
+                .path == ".github/workflows/tests.yml" and .event == "pull_request"
+                and .status == "completed" and .conclusion == "success"') || continue
+              if [ "$passed" = true ]; then
+                echo "tested=true" >> "$GITHUB_OUTPUT"
+                echo "The same files passed in https://github.com/$REPO/actions/runs/$run" | tee -a "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+            done
+          done
+          echo "No pull request passed with these files, so the tests run."
+
+  # Also runs when the look itself broke.
+  tests:
+    name: Tests
+    needs: look
+    if: ${{ !cancelled() && needs.look.outputs.tested != 'true' }}
+    uses: ./.github/workflows/tests.yml

@@ -1,16 +1,15 @@
-# Runs on every pull request and on main. This repository is public, and so are the logs and pictures of these
-# runs: the tests use made-up papers and stand-in services, and no secret may be added here.
+# Runs on every pull request, and on main when main.yml calls it. This repository is public, and so are the logs and
+# pictures of these runs: the tests use made-up papers and stand-in services, and no secret may be added here.
 name: Tests
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
 
-# A new push makes the run before it pointless. On main every commit is tested.
+# A new push makes the run before it pointless. On main the group is the commit, so none is cut short.
 concurrency:
   group: tests-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
@@ -34,6 +33,20 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # An artifact named after the exact files under test (git's tree). When the whole run passes, main.yml finds it
+      # and doesn't test the same files again. Without it main is tested, so a failed upload is no reason to stop.
+      - name: Note which files these are
+        if: github.event_name == 'pull_request'
+        id: files
+        run: git rev-parse 'HEAD^{tree}' | tee tree.txt | sed 's/^/tree=/' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        with:
+          name: tested-${{ steps.files.outputs.tree }}
+          path: tree.txt
+          overwrite: true
+          retention-days: 3
 
   browser:
     name: Browser tests ${{ matrix.shard }}
