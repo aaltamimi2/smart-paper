@@ -329,17 +329,12 @@
 
 /* Offers a new reading of a paper from an older version of the app, and says how it goes */
 .read-again {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  padding-block: 12px;
+  padding: 12px 14px 12px 20px;
 }
 
-.read-again > span {
-  flex: 1 1 260px;
-}
-
-.read-again .track {
-  flex-basis: 100%;
+.read-again .btn {
+  flex-shrink: 0;
+  background: var(--bg-surface);
 }
 
 /* What went wrong is in sight also for a reader who has scrolled on */

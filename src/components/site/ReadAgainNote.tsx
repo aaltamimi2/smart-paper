@@ -21,9 +21,8 @@ export function ReadAgainNote({ paper, readAgain }: ReadAgainNoteProps) {
     return (
       <div className="notice read-again" role="status">
         <span>
-          {state.label}… <span className="quiet">You can go on reading.</span>
+          {state.label}, {Math.round(state.percent)}%. <span className="quiet">You can go on reading.</span>
         </span>
-        <span className="quiet">{Math.round(state.percent)}%</span>
       </div>
     );
   }
@@ -41,7 +40,7 @@ export function ReadAgainNote({ paper, readAgain }: ReadAgainNoteProps) {
   const needsFile = state?.step === 'needsFile' || (state?.step === 'failed' && state.needsFile);
   return (
     <div className={`notice read-again ${state?.step === 'failed' ? 'notice-error' : ''}`} role={state ? 'status' : undefined}>
-      <span>{state ? whyNot(state) : 'Smart Paper reads papers better since you added this one. Read it again to get better text, pictures and sound. Your spot and notes stay.'}</span>
+      <span>{state ? whyNot(state) : 'Papers are read better now than when you added this one. Your spot and notes stay.'}</span>
       <button type="button" className="btn btn-sm" onClick={() => (needsFile ? fileInput.current?.click() : readAgain.start(paper))}>
         {needsFile ? 'Choose the file' : state ? 'Try again' : 'Read again'}
       </button>
