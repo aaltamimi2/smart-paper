@@ -657,6 +657,8 @@
   }
 }
 .vd-controls {
+  --pb-back: #121817;
+  --pb-rail: rgba(244, 248, 247, 0.26);
   position: absolute;
   z-index: 3;
   inset: auto 0 0;
