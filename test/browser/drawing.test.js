@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { browserTest, browserTests } from './support/app.js';
-import { longPaper } from './support/paper.js';
+import { LAST, longPaper } from './support/paper.js';
 import { Screen } from './support/screen.js';
 
 const EQUATIONS = 40;
@@ -30,12 +30,21 @@ function holdSteps() {
   };
 }
 
+/** Opens a paper for the second time, so that its letters are there at once. Lines would move when they come. */
+async function openAgain(device, id, prepare) {
+  const { page } = await device.open(id);
+  await page.evaluate(() => (location.hash = '#/'));
+  await page.waitForFunction(() => !document.querySelector('.rd-scroll'));
+  await page.evaluate(prepare);
+  await page.evaluate((id) => (location.hash = `#/paper/${id}/read`), id);
+  return page;
+}
+
 /** Opens a paper whose rest is not drawn until `letGo` is called */
 async function openHalfDrawn(reader, passage, options) {
   const id = await reader.addPaper(longPaper, { progressSegmentIndex: passage });
   const device = await reader.device(options);
-  await device.context.addInitScript(holdSteps);
-  const page = await device.visit(`paper/${id}/read`);
+  const page = await openAgain(device, id, holdSteps);
   await page.waitForSelector('.rd-sentence');
   await page.waitForTimeout(300);
   assert((await page.locator('[data-waits]').count()) > 5, 'the whole paper was drawn at once');
@@ -211,23 +220,28 @@ browserTests('Opening a paper', () => {
   }
 
   browserTest('stays where it is in every frame while equations above it are made smaller', async (reader) => {
-    const id = await reader.addPaper(paperOfEquations, { progressSegmentIndex: 100 });
+    const id = await reader.addPaper(paperOfEquations, { progressSegmentIndex: 60 });
     const device = await reader.device();
     await device.context.addInitScript(() => {
       // Safari tells the observers in the order in which they began to observe, Chromium in the order they were made
       const Native = window.ResizeObserver;
       window.ResizeObserver = class {
         constructor(tell) {
+          this.observed = new Set();
           this.make = () => new Native((entries) => tell(entries, this));
         }
         observe(element) {
-          (this.native ??= this.make()).observe(element);
+          if (!this.observed.size) this.native = this.make();
+          this.observed.add(element);
+          this.native.observe(element);
         }
         unobserve(element) {
           this.native?.unobserve(element);
+          this.observed.delete(element);
         }
         disconnect() {
           this.native?.disconnect();
+          this.observed.clear();
         }
       };
       window.testTops = [];
@@ -242,13 +256,34 @@ browserTests('Opening a paper', () => {
       };
       requestAnimationFrame(look);
     });
-    const page = await device.visit(`paper/${id}/read`);
+    const page = await openAgain(device, id, () => (window.testTops = []));
     await page.waitForFunction((n) => document.querySelectorAll('.rd-tex[style*="font-size"]').length >= n, EQUATIONS * 0.8);
     await page.waitForFunction(() => !document.querySelector('[data-waits]'));
     // Without the first frames, in which the page goes to its place
     const tops = (await page.evaluate(() => window.testTops)).slice(3);
     assert(tops.length > 5, `only ${tops.length} frames were seen while the paper was drawn`);
     assert(Math.max(...tops) - Math.min(...tops) < 3, `the line was at ${tops.map(Math.round)}`);
+  });
+
+  browserTest('stays at the end of a paper that gets much shorter', async (reader) => {
+    const { page, letGo } = await openHalfDrawn(reader, LAST);
+    const line = () => page.evaluate(() => document.querySelector('.is-now, .is-word').getBoundingClientRect().top);
+    const before = await line();
+    // By so much that the browser scrolls back, but not so far that the line is out of view
+    await page.evaluate(async () => {
+      const box = document.querySelector('.rd-scroll');
+      let less = box.scrollHeight - box.clientHeight - box.scrollTop + 150;
+      const heights = [...document.querySelectorAll('[data-waits]')].map((block) => ({ block, height: block.offsetHeight }));
+      for (const { block, height } of heights) {
+        const by = Math.min(less, height);
+        block.style.height = `${height - by}px`;
+        less -= by;
+      }
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+    });
+    assert(Math.abs((await line()) - before) < 3, `the line went from ${before} to ${await line()}`);
+    await letGo();
+    assert(Math.abs((await line()) - before) < 3, `the line went from ${before} to ${await line()} in the end`);
   });
 
   browserTest('shows the title at once to a reader who goes to the top before it is all drawn', async (reader) => {

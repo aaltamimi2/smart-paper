@@ -96,7 +96,7 @@ export function useDrawnBlocks(blocks: ReaderBlock[], paperId: string, player: S
     if (!box || !page || state.current.isWhole) return;
 
     /** A block that the reader sees and that has its height already, and where it stands on the page */
-    let kept: { block: HTMLElement; at: number } | null = null;
+    let kept: { block: HTMLElement; at: number; scrolled: number } | null = null;
     /** The margin above the paper. Blocks that wait are rather too high than too low, because with a margin below 0 the start of the paper is out of reach. */
     let slack = 0;
     let isTouched = false;
@@ -122,7 +122,7 @@ export function useDrawnBlocks(blocks: ReaderBlock[], paperId: string, player: S
       const inView = all.slice(first, last + 1);
       // The one that is read aloud, and rather not one that begins above the view: all below a block moves when a picture arrives in it
       const block = inView.find((b) => b.querySelector('.is-now')) ?? [...inView.slice(1), inView[0]].find((b) => !waits(b)) ?? inView[0];
-      kept = block ? { block, at: placeOf(block) } : null;
+      kept = block ? { block, at: placeOf(block), scrolled: box.scrollTop } : null;
     };
     const setSlack = (to: number) => {
       slack = to;
@@ -141,7 +141,10 @@ export function useDrawnBlocks(blocks: ReaderBlock[], paperId: string, player: S
     const steady = () => {
       if (kept?.block.isConnected) {
         const moved = placeOf(kept.block) - kept.at;
+        // Near its end, a paper that gets shorter has the browser scroll it back, before the margin makes it as long again
+        const isPushed = moved < 0 && box.scrollTop < kept.scrolled && box.scrollTop > box.scrollHeight - box.clientHeight - 2;
         if (moved) setSlack(slack - moved);
+        if (isPushed) box.scrollTop = putAt = kept.scrolled;
       }
       if (Math.abs(slack) < 1 || !isStill()) return;
       if (slack < 0 || box.scrollTop < slack + box.clientHeight || !all.slice(0, seen().first).some(waits)) settle();
