@@ -48,11 +48,11 @@ async function within(searches, ms = LONGEST_MS) {
 
 const ARXIV_DOI = /^10\.48550\/arxiv\.(.+)$/i;
 
-/** One kind of record for all archives: `arxiv` and `pmcid` can be opened, `epmc` is its place in Europe PMC */
-function toWork({ ref, fullText, doi, epmc, title, authors, year, venue, abstract, citations }) {
+/** One kind of record for all archives: `arxiv` can be opened, `pmcid` at least read by people, and
+ * `epmc` is its place in Europe PMC */
+function toWork({ ref, fullText, pmcid, doi, epmc, title, authors, year, venue, abstract, citations }) {
   const fromDoi = doi?.match(ARXIV_DOI)?.[1];
   const arxiv = fromDoi ?? (fullText && !fullText.startsWith('PMC') ? fullText : undefined);
-  const pmcid = fullText?.startsWith('PMC') ? fullText : undefined;
   return Object.fromEntries(
     Object.entries({
       title,

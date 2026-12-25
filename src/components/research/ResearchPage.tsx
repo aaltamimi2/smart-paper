@@ -245,7 +245,7 @@ interface FoundCardProps {
 
 function FoundCard({ run, paper, number, owned, project, found, isShown }: FoundCardProps) {
   const arrival = found.arrivals.find((a) => a.id === arrivalId(run, paper));
-  const { url, place } = linkOf(paper);
+  const { url, label } = linkOf(paper);
   return (
     <li id={`found-${paper.key}`} className={`card rs-paper${isShown ? ' is-shown' : ''}`}>
       <p className="rs-facts">
@@ -277,7 +277,7 @@ function FoundCard({ run, paper, number, owned, project, found, isShown }: Found
         {owned ? <OwnedFoot {...{ owned, project }} /> : <AddFoot {...{ run, paper, project, found, arrival }} />}
         <a className="rs-link" href={url} target="_blank" rel="noopener noreferrer">
           <ExternalLink size={16} />
-          Open at {place}
+          {label}
         </a>
       </div>
     </li>
