@@ -190,7 +190,7 @@ browserTests('The margin', () => {
     assert.equal(await page.locator('.rd-chat .mc').count(), 0);
   });
 
-  browserTest('goes with the page: under the paragraph in a narrow window, and in the play bar in the Video view', async (reader) => {
+  browserTest('goes with the page: under the paragraph in a narrow window, and in the play bar in the Watch view', async (reader) => {
     reader.services.answers = 'An answer.';
     const screen = await (await reader.device(WIDE)).open(await reader.addPaper());
     const { page } = screen;
@@ -201,7 +201,7 @@ browserTests('The margin', () => {
     assert.equal(await page.locator('.transport-bar[data-chat]').count(), 0);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.locator('.rd-chat-rail .pb-answer').waitFor();
-    await screen.show('Video');
+    await screen.show('Watch');
     assert.equal(await page.locator('.transport-bar[data-chat]').count(), 0, 'the chat covers the video');
     await page.click('.pb-chat-button');
     await page.locator('.transport-bar[data-chat] .pb-answer').waitFor();

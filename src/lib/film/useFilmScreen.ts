@@ -13,7 +13,7 @@ export interface Visit {
   source?: FilmSource;
 }
 
-/** What Video shows: the film, or what there is before it, or the paper's own text gliding past */
+/** What Watch shows: the film, or what there is before it, or the paper's own text gliding past */
 type Shown = 'read' | 'film' | 'text';
 
 export interface FilmScreen extends PaperFilm {

@@ -81,13 +81,13 @@ browserTests('Moving around', () => {
     await screen.assertVisible('playing did not bring the page to the voice');
   });
 
-  browserTest('a section of the Video view is saved as a film, every line in its place', async (reader) => {
+  browserTest('a section of the Watch view is saved as a film, every line in its place', async (reader) => {
     const brief = (id) => {
       const paper = longPaper(id);
       return { ...paper, segments: paper.segments.map((s) => ({ ...s, estimatedDurationMs: 500 })) };
     };
     const screen = await (await reader.device({ desktop: true })).open(await reader.addPaper(brief));
-    await screen.show('Video');
+    await screen.show('Watch');
     // Words drawn over each other, frame by frame. After some frames the lines break elsewhere, as when a font arrives late.
     await screen.page.evaluate(() => {
       window.testOverlaps = new Set();
@@ -107,7 +107,7 @@ browserTests('Moving around', () => {
         return fillText.call(this, text, x, y);
       };
     });
-    await screen.button('Video options').click();
+    await screen.button('Watch options').click();
     const saved = screen.page.waitForEvent('download', { timeout: 60_000 });
     await screen.page.getByRole('button', { name: 'Save this section as a video' }).click();
     const file = await (await saved).path();
@@ -199,14 +199,14 @@ browserTests('Moving around', () => {
   });
 
   for (const desktop of [false, true]) {
-    browserTest(`the Video view on a ${desktop ? 'computer' : 'phone'}`, async (reader) => {
+    browserTest(`the Watch view on a ${desktop ? 'computer' : 'phone'}`, async (reader) => {
       const screen = await (await reader.device({ desktop })).open(await reader.addPaper());
       const { page } = screen;
       await screen.tapSentence(20);
       await screen.wait(1500);
       await screen.pause();
       let spot = await screen.spot();
-      await screen.show('Video');
+      await screen.show('Watch');
       await screen.assertSpot(spot, 'into the video');
       await screen.assertVisible('off the screen in the video');
       for (let i = 0; i < 14; i++) {
@@ -227,7 +227,7 @@ browserTests('Moving around', () => {
 
       await screen.scrollTo(0.7);
       const { block } = await screen.pageTop();
-      await screen.show('Video');
+      await screen.show('Watch');
       assert.equal((await screen.pageTop()).block, block, 'the video shows another part');
       await screen.show('Read');
       assert.equal((await screen.pageTop()).block, block, 'Read shows another part');

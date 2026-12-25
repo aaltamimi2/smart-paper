@@ -92,6 +92,7 @@ browserTests('Adding a paper', () => {
     const arxiv = madeUpArxiv(await makePdf());
     reader.services.outside = (url) => (/2501\.99999/.test(url) ? new Response('', { status: 404 }) : arxiv(url));
     const page = await (await reader.device()).visit();
+    await page.getByRole('button', { name: /^Search or paste/ }).click();
     await page.fill('.search-field input', '2501.10000, 2501.99999 https://arxiv.org/abs/2501.10002');
     await page.getByRole('button', { name: 'Add 3 papers' }).click();
     await page.getByText('Adding paper 1 of 3').waitFor();

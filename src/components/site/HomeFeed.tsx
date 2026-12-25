@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { Loader2, Plus, Search, X } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
 import { addTopics, MAX_TOPICS, mergeTopics, rankForYou, type FeedArticle } from '../../lib/feed/articles';
@@ -7,10 +7,13 @@ import { useTopics, type FollowedTopics } from '../../lib/feed/useTopics';
 import { ArticleCard } from './ArticleCard';
 import { ChallengeBar } from './Challenge';
 import { useReading } from './reading';
+import { useColumns } from './useColumns';
 
 type Tab = 'forYou' | 'following';
 
 const PAGE = 12;
+/** How far down the list For you looks for an article with a figure to open with */
+const LEAD_AMONG = 6;
 const NO_KEYS: string[] = [];
 const HOT = ['hot'];
 
@@ -53,9 +56,16 @@ export function HomeFeed({ ownerId, onAdd }: { ownerId: string; onAdd: () => voi
   );
 }
 
+/** Whether there is a figure to show large */
+const canLead = (a: FeedArticle) => Boolean(a.figure) || a.source === 'arxiv';
+
 function ForYou({ library, onAdd }: { library: PaperDocument[]; onAdd: () => void }) {
   const { found, failed, retry } = useFeed(HOT);
-  const articles = useMemo(() => found[0] && rankForYou(found[0].articles, library), [found, library]);
+  const articles = useMemo(() => {
+    const ranked = found[0] && rankForYou(found[0].articles, library);
+    const lead = ranked?.slice(0, LEAD_AMONG).find(canLead);
+    return lead ? [lead, ...ranked.filter((a) => a !== lead)] : ranked;
+  }, [found, library]);
   if (failed.length > 0) return <LoadFailed onRetry={retry} />;
   if (!articles) return <Waiting />;
   return <ArticleList articles={articles} onAdd={onAdd} />;
@@ -100,9 +110,9 @@ function Following({ library, followed, onAdd }: { library: PaperDocument[]; fol
           </button>
         ))}
         {topics.length < MAX_TOPICS && (
-          <button type="button" className="tag tag-add" aria-expanded={typing} onClick={() => setTyping(!typing)}>
+          <button type="button" className="tag tag-add" aria-expanded={typing} aria-label={typing ? 'Close' : 'Add topic'} onClick={() => setTyping(!typing)}>
             {typing ? <X size={16} /> : <Plus size={16} />}
-            {typing ? 'Close' : 'Add topic'}
+            <span className="only-wide">{typing ? 'Close' : 'Add topic'}</span>
           </button>
         )}
       </div>
@@ -280,11 +290,14 @@ function TopicForm({ topics, onChange, onDone }: { topics: string[]; onChange: (
 
 function ArticleList({ articles, onAdd }: { articles: FeedArticle[]; onAdd: () => void }) {
   const [count, setCount] = useState(PAGE);
+  const list = useRef<HTMLUListElement | null>(null);
+  const shown = articles.slice(0, count);
+  useColumns(list, shown.map((a) => a.ref).join(' '));
   return (
     <>
-      <ul className="articles">
-        {articles.slice(0, count).map((article) => (
-          <li key={article.ref}>
+      <ul className="articles" ref={list}>
+        {shown.map((article, i) => (
+          <li key={article.ref} className={i === 0 && canLead(article) ? 'is-lead' : undefined}>
             <ArticleCard article={article} onAdd={onAdd} />
           </li>
         ))}
