@@ -50,16 +50,19 @@ interface Ranked {
 }
 
 /** Sorted, so that reading the same papers in turn, which only changes which was read last, asks for no new search */
-function* keyOf(papers: PaperDocument[]): Steps<string> {
-  return JSON.stringify((yield* searchGroups(papers)).sort());
+function* keyOf(papers: PaperDocument[] | null): Steps<string | null> {
+  return papers && JSON.stringify((yield* searchGroups(papers)).sort());
 }
 
-function* rank(found: Found | null, papers: PaperDocument[]): Steps<Ranked> {
-  return found ? { found, picks: yield* rankPapers(found.papers, papers) } : NOTHING;
+function* rank(found: Found | null, papers: PaperDocument[] | null): Steps<Ranked> {
+  return found && papers ? { found, picks: yield* rankPapers(found.papers, papers) } : NOTHING;
 }
 
-/** Recent open-access papers chosen from the shelves. Nothing is fetched until `enabled`. */
-export function useRecommendations(papers: PaperDocument[], enabled: boolean): Recommendations {
+/**
+ * Recent open-access papers chosen from the shelves. Nothing is fetched until `enabled`. `papers` is null until they
+ * are known: the last answer stays while a new one is worked out, so no papers would be searched for as an empty library.
+ */
+export function useRecommendations(papers: PaperDocument[] | null, enabled: boolean): Recommendations {
   const key = useInSteps(() => keyOf(papers), [papers]) ?? null;
   const [found, setFound] = useState<Found | null>(() => (key ? readStored(key) : null));
   const [failedKey, setFailedKey] = useState<string | null>(null);
