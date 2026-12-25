@@ -143,12 +143,16 @@ browserTests('The queue', () => {
     reader.services.refuses = (req, pathname) => req.method === 'POST' && pathname === '/api/papers' && ++refused === 1;
     const screen = await (await reader.device({ settings: { playbackRate: 3 } })).open(first);
     const { page } = screen;
+    /** Which paper each passage was said to be from, for the server to save it */
+    const named = [];
+    page.on('request', (r) => r.url().endsWith('/api/tts/fish') && named.push(r.postDataJSON().paperId));
     await screen.play();
     const isPrepared = () => reader.services.recorded.some(([, text]) => text.includes('very quick to read aloud'));
     await until(isPrepared, 'the opening of the recommended paper is recorded ahead of time', 30_000);
     assert(page.url().includes(first), 'the first paper ended too early to tell');
     assert.equal((await reader.api('papers')).papers.length, TITLES.length, 'it joined before it was played');
     assert.equal(refused, 0, 'it was sent to the library before it was played');
+    assert.deepEqual(new Set(named), new Set([first, undefined]), 'only the paper in the library can have its passages saved by the server');
 
     await page.waitForFunction((id) => !location.hash.includes(id), first, { timeout: 60_000 });
     const joined = await until(async () => (await reader.api('papers')).papers.find((p) => p.title === DOWNLOADED), 'it joins the library', 20_000);

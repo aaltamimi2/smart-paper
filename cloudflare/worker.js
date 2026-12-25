@@ -407,6 +407,21 @@ async function readJsonBody(request) {
   }
 }
 
+/**
+ * Puts a recording in the library before the page gets it, when the page says which passage it is, so that a phone
+ * doesn't have to send the sound back. Only with `saved` is it kept. Without, the page sends it, as it always did.
+ */
+async function keepRecording(store, ownerId, { paperId, segmentId, voiceId, modelId }, recording) {
+  if (!paperId || !segmentId) return recording;
+  try {
+    const saved = await store.saveAudioChunk(ownerId, { ...recording, paperId, segmentId, voiceId, modelId });
+    return { ...recording, saved };
+  } catch (err) {
+    console.warn('A recording was not saved', err?.message);
+    return recording;
+  }
+}
+
 /* ------------------------------------------- Preview API (strictly read-only) */
 
 async function handlePreviewRoute(request, url, store, env) {
@@ -832,19 +847,21 @@ export function createWorkerHandler(options = {}) {
           const audioBase64 = data.audio_base64 || '';
           if (!audioBase64) return json({ error: 'ElevenLabs returned empty audio.' }, 502);
           const { wordTimings, durationMs } = alignmentToWordTimings(data.normalized_alignment || data.alignment);
-          return json({
+          const recording = {
             audioBase64,
             mimeType: 'audio/mpeg',
             durationMs: durationMs || Math.max(2000, Math.round((cleanText.split(/\s+/).length / 2.6) * 1000)),
             wordTimings,
-          });
+          };
+          return json(await keepRecording(store, user.uid, body, recording));
         }
 
         // Fish Audio through OpenRouter
         if (pathname === '/api/tts/fish' && request.method === 'POST') {
           const key = String(request.headers.get('x-openrouter-key') || env.OPENROUTER_API_KEY || '').trim();
-          const { status, body } = await readWithFish(key, await readJsonBody(request));
-          return json(body, status);
+          const passage = await readJsonBody(request);
+          const { status, body } = await readWithFish(key, passage);
+          return json(status === 200 ? await keepRecording(store, user.uid, passage, body) : body, status);
         }
 
         // Raise Hand Q&A
@@ -1282,8 +1299,11 @@ export function createWorkerHandler(options = {}) {
   }
 
   return async function handle(request, env, ctx) {
-    const response = await handleRequest(request, env, ctx);
     const { pathname } = new URL(request.url);
+    const answer = handleRequest(request, env, ctx);
+    // Lets a recording be made and kept when the page closes in the meantime, as far as Cloudflare allows
+    if (pathname.startsWith('/api/tts/')) ctx?.waitUntil?.(answer);
+    const response = await answer;
     // Only a signed-in reader's requests get an answer that is ok here, apart from the health check
     if (ctx?.waitUntil && response.ok && pathname.startsWith('/api/') && pathname !== '/api/health') {
       const store = options.store || createCloudflareStore(env);
