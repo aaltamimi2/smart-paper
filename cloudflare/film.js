@@ -7,7 +7,7 @@
 import { captionOf, isTable, tableForModel } from '../server/tableText.js';
 import { captionScene, checkClaims, checkFilm, checkScenes, cleanBox, figuresToShow, isEquation, isPicture, withoutFailed } from '../src/lib/film/check.ts';
 import { hasPages } from '../src/lib/paperView.ts';
-import { askModel, chooseModel } from './ask.js';
+import { askModel, chooseModel, readJson, unreadable } from './ask.js';
 import { COVER, EDIT, FIND, GATHER, INSIDE, LOOK, MATCH, MEASURE, MEND, PLAN, REVIEW, STUDY, TELL, WEIGH, WRITE } from './filmPrompts.js';
 import { numbered } from './labs.js';
 import { StoreError } from './store.js';
@@ -60,32 +60,6 @@ const boardName = (value) => cleanText(value).toLowerCase();
 const labelOf = (paper, at) => paper.segments[at]?.figureLabel || `passage ${at}`;
 
 /* ------------------------------------------------------------ Asking */
-
-/** LaTeX that begins like an escape of JSON, as "\theta" does with its "\t" */
-const TEX_ESCAPES = /^(?:n(?:u|eq?|abla|ot|onumber|i|mid|leq|geq)|t(?:heta|au|ext\w*|imes|ilde|o|op|frac|riangle\w*)|r(?:ho|ight\w*|angle|m|ceil|floor)|b(?:eta|ar|ig\w*|f|inom|oldsymbol|egin|ullet|mod)|f(?:rac|orall|lat))(?![a-zA-Z])/;
-
-/** The JSON of an answer. Models put it in code blocks and forget to double the backslashes of LaTeX. */
-export function readJson(answer) {
-  // JSON has no line breaks within strings, and outside of them they mean nothing
-  const text = answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1).replace(/[\u0000-\u001f]+/g, ' ');
-  const mended = text.replace(/\\(?:\\|"|\/|u[0-9a-fA-F]{4}|([^]))/g, (whole, sign, at) => {
-    if (sign === undefined) return whole;
-    const isEscape = 'nrtbf'.includes(sign) && !TEX_ESCAPES.test(text.slice(at + 1, at + 20));
-    return isEscape ? whole : `\\\\${sign}`;
-  });
-  // The second try is without commas before a closing bracket
-  for (const json of [mended, mended.replace(/,\s*(?=[}\]])/g, '')]) {
-    try {
-      return JSON.parse(json);
-    } catch {
-      // Told below, as an answer without any JSON is
-    }
-  }
-  throw unreadable();
-}
-
-/** The next try may go better, so the reader isn't told of the first ones */
-const unreadable = () => Object.assign(new StoreError(502, 'The AI answered in a way that could not be read. Try again.'), { isChance: true });
 
 async function ask({ model, tries }, instructions, text, { pictures = [], most = 12_000, effort = 'low', within = LONGEST_ANSWER_MS } = {}) {
   // One that took too long or got lost in thought gets less to think about

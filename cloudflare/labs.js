@@ -6,7 +6,7 @@ import { captionOf, isTable, tableForModel } from '../server/tableText.js';
 import { isLab, labName } from '../src/lib/readers/roster.ts';
 import { isOwn, openThreads } from '../src/lib/readers/threads.ts';
 import { placeQuote } from '../src/lib/readers/placeQuote.ts';
-import { askModel, requireModel, textFor } from './ask.js';
+import { askModel, readJson, requireModel, textFor, unreadable } from './ask.js';
 import { StoreError } from './store.js';
 
 const MOST_NOTES = 5;
@@ -27,6 +27,8 @@ You ask which functional, basis set or plane-wave cutoff, dispersion correction,
   ai: `a lab that does basic research on foundation models: pretraining objectives, data, architecture, scaling laws, optimization, representation learning and evaluation.
 You ask whether baselines were tuned as well as the method, about ablations, seeds and error bars, test data that leaked into training, splits that are too easy, compute and parameters held equal, what happens with ten times the data, whether a simpler model would do as well, and whether the result is about the idea or the tuning. In papers from the natural sciences you ask whether the data would support learning, what is worth pretraining on, and whether a learned model was tested outside its training distribution. You tend to believe in scale, and others may put you right about physics.`,
 };
+
+const ONLY_JSON = 'Answer with JSON only, with every backslash of LaTeX doubled:';
 
 const others = (lab, labs) => labs.filter((l) => l !== lab).map(labName);
 
@@ -59,16 +61,11 @@ export function numbered({ title, authors, abstract, segments }, most = PAPER_LE
   return text;
 }
 
-/** The list a model was asked for. Some wrap their JSON in a code block. */
+/** The list a model was asked for */
 export function readList(answer, name) {
-  const text = answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1);
-  try {
-    const list = JSON.parse(text)?.[name];
-    if (Array.isArray(list)) return list.filter((item) => item && typeof item === 'object');
-  } catch {
-    // The same as a list that is missing
-  }
-  throw new StoreError(502, 'An AI reader answered in a way that could not be read. Try again.');
+  const list = readJson(answer)[name];
+  if (!Array.isArray(list)) throw unreadable();
+  return list.filter((item) => item && typeof item === 'object');
 }
 
 const cleanText = (value) => (typeof value === 'string' ? value.trim() : '');
@@ -80,7 +77,7 @@ You read the paper before the researcher does. Leave ${MOST_NOTES - 2} to ${MOST
     others(lab, labs).length ? 'One of them may put a question to another lab by its name, where that lab would know better. ' : ''
   }Don't sum up, and don't ask for what the paper says elsewhere.
 
-Answer with JSON only: {"notes": [{"passage": <the number in square brackets before the passage>, "quote": "<4 to 25 words copied exactly from that one passage, which the note is about>", "note": "<your note>"}]}`;
+${ONLY_JSON} {"notes": [{"passage": <the number in square brackets before the passage>, "quote": "<4 to 25 words copied exactly from that one passage, which the note is about>", "note": "<your note>"}]}`;
   const answer = await askModel(model, instructions, [{ role: 'reader', text: `THE PAPER\n\n${numbered(paper)}` }], { asJson: true });
   const notes = readList(answer, 'notes').flatMap((item) => {
     const note = cleanText(item.note);
@@ -129,7 +126,7 @@ Below are notes in the margin of "${paper.title}" that you have not answered. An
 The researcher comes first. Answer what they ask or claim, and tell them when they are wrong. When they name a lab, only that lab answers, unless it got something wrong.
 An answer has one point in at most 45 words, doesn't repeat what was said, and doesn't open with "We agree" or "We add".
 
-Answer with JSON only: {"answers": [{"thread": <its number>, "text": "<your answer>"}]}`;
+${ONLY_JSON} {"answers": [{"thread": <its number>, "text": "<your answer>"}]}`;
   const material = `ABSTRACT\n${paper.abstract || '(none)'}\n\n${rest && `FROM THE PAPER\n${rest}\n\n`}NOTES\n\n${text}`;
   const answer = await askModel(model, instructions, [{ role: 'reader', text: material }], { asJson: true });
   const taken = new Set();
