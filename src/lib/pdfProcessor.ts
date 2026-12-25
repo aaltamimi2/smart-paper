@@ -16,7 +16,7 @@ import { isSamePicture, matchTables } from './reading/matchTables';
 import { pdfLayoutSteps } from './reading/pdfLayout';
 import type { PdfPageText } from './reading/pdfLines';
 import { bandsIn, buildScript, planCrops, type Crop, type PaperScript } from './reading/script';
-import { breathe, inSteps } from './reading/steps';
+import { breathe, inSteps, oneAhead } from './reading/steps';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -94,14 +94,16 @@ async function compilePages(
   // Figures whose place on the page is unknown show their whole page
   const standIns = script.segments.filter((s) => s.assetKey?.startsWith('page_')).map((s) => s.pageNumber);
   const kept = new Set([...shownPages(script.segments), ...standIns, ...(params.morePages ?? [])]);
-  for (let n = 1; n <= pdf.numPages; n++) {
+  const cropsOn = (n: number) => crops.filter((c) => c.page === n);
+  const shown = Array.from({ length: pdf.numPages }, (_, i) => i + 1).filter((n) => cropsOn(n).length || kept.has(n));
+  const draw = (n: number) => {
     report(`Preparing figures, page ${n} of ${pdf.numPages}`, 'Cutting out figures and tables…', 52 + Math.round((n / pdf.numPages) * 44));
-    const own = crops.filter((c) => c.page === n);
-    if (!own.length && !kept.has(n)) continue;
+    return renderPage(pdf, n, cropsOn(n).length ? PICTURE_PAGE_WIDTH : 1000);
+  };
+  for await (const [n, drawn] of oneAhead(shown, draw)) {
     const record = (assetKey: string, kind: PaperAssetRecord['kind'], image: Picture): PaperAssetRecord => ({ ownerId: params.ownerId, paperId, assetKey, kind, pageNumber: n, createdAt: Date.now(), ...image });
-    const drawn = await renderPage(pdf, n, own.length ? PICTURE_PAGE_WIDTH : 1000);
     const { canvas } = drawn;
-    for (const crop of own) {
+    for (const crop of cropsOn(n)) {
       await breathe();
       const piece = cutOut(drawn, crop);
       if (!piece) {
