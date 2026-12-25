@@ -133,14 +133,11 @@ function mentionsOf(paper, at, most = 10) {
 
 /** The paper for the writer: all of it, or of a very long one what the chapter is about */
 function paperFor(paper, passages, most) {
-  const whole = numbered(paper, most + 1);
+  const whole = numbered(paper, Infinity);
   if (whole.length <= most) return whole;
-  let some = '';
-  for (const around of AROUND) {
-    some = numbered(paper, most, (i) => paper.segments[i].type === 'heading' || passages.some((p) => Math.abs(p - i) <= around));
-    if (some.length < most * 0.95) break;
-  }
-  return `${some}\n(The paper is long. These are its headings, and the passages around those that this chapter is about.)`;
+  const near = (around, length) => numbered(paper, length, (i) => paper.segments[i].type === 'heading' || passages.some((p) => Math.abs(p - i) <= around));
+  const around = AROUND.find((n) => near(n, Infinity).length <= most) ?? 0;
+  return `${near(around, most)}\n(The paper is long. These are its headings, and the passages around those that this chapter is about.)`;
 }
 
 /** The picture of a figure or table for the model, or null when it isn't there */
@@ -419,13 +416,13 @@ function withinBox(box, panel) {
   return cleanBox([(left - panel[0]) / panel[2], (top - panel[1]) / panel[3], (right - left) / panel[2], (bottom - top) / panel[3]]);
 }
 
-/** The letters that a caption gives to panels: "(A)", "(D)–(F)", "a," at the start of a sentence */
+/** The letters that a caption gives to panels: "(A)", "(D)–(F)", "(A, B and C)" */
 export function lettersIn(caption) {
   const letters = new Set();
-  for (const [, from, to] of caption.matchAll(/\(([A-Za-z])\)?(?:\s*(?:-|–|to|and|,)\s*\(?([A-Za-z]))?\)/g)) {
-    letters.add(from.toLowerCase());
-    if (!to) continue;
-    for (let c = from.toLowerCase().charCodeAt(0); c <= to.toLowerCase().charCodeAt(0); c++) letters.add(String.fromCharCode(c));
+  for (const [group] of caption.matchAll(/\([A-Za-z](?:\)?\s*(?:-|–|to\b|,?\s*and\b|,)\s*\(?[A-Za-z])*\)/g)) {
+    for (const [, from, to = from] of group.toLowerCase().matchAll(/\b([a-z])\b(?:\)?\s*(?:-|–|to\b)\s*\(?([a-z])\b)?/g)) {
+      for (let c = from.charCodeAt(0); c <= to.charCodeAt(0); c++) letters.add(String.fromCharCode(c));
+    }
   }
   return letters;
 }
@@ -670,20 +667,28 @@ const saidBefore = (work, here) =>
     })
     .join('\n');
 
-/** Scenes from the model with ids, and without what has no words */
-function draftOf(raw, here, { plan, verdicts }, from = 1) {
-  const known = new Set(plan.chapters.slice(0, here).flatMap((c) => c.scenes.flatMap((s) => s.board ?? [])));
+/** Beats whose cues count items, parts and marks from 1. Some models count from 0 all the same. */
+function countedFromOne(beats) {
+  const cues = beats.flatMap((b) => asList(b.cues));
+  const keys = ['item', 'part', 'mark'].filter((key) => cues.some((c) => numberOf(c[key]) === 0));
+  const change = (cue) => ({ ...cue, ...Object.fromEntries(keys.flatMap((key) => (cue[key] !== undefined ? [[key, numberOf(cue[key]) + 1]] : []))) });
+  return keys.length ? beats.map((b) => ({ ...b, cues: asList(b.cues).map(change) })) : beats;
+}
+
+/** Scenes from the model with ids, and without what has no words. `before` are those of the chapter that they come after. */
+function draftOf(raw, here, { plan, verdicts }, before = []) {
+  const known = new Set([...plan.chapters.slice(0, here).flatMap((c) => c.scenes), ...before].flatMap((s) => s.board ?? []));
   const scenesOfBoard = (name, chapters) => chapters.flatMap((c) => c.scenes).filter((s) => s.board === name);
   const settledIn = (name, chapters) => scenesOfBoard(name, chapters).flatMap((s) => (s.settles ?? []).map(({ item }) => item));
   const draft = asList(raw).map((scene, i) => ({
     ...scene,
-    id: `c${here + 1}s${from + i}`,
+    id: `c${here + 1}s${i + 1}`,
     ...(scene.passage !== undefined ? { passage: numberOf(scene.passage) } : {}),
     ...(scene.items ? { items: asList(scene.items).filter((item) => cleanText(item.title) || cleanText(item.text)) } : {}),
     ...(scene.parts ? { parts: asList(scene.parts).map(({ latex, part, meaning }) => ({ latex: cleanText(latex ?? part).replace(/^\$+|\$+$/g, ''), meaning })) } : {}),
     // The items are the plan's, so that chapters written at the same time have the same ones
     ...(scene.kind === 'board' ? { board: boardName(scene.board) || `board ${here + 1}`, ...plan.boards[boardName(scene.board)] } : {}),
-    beats: asList(scene.beats).filter((beat) => cleanText(beat.say)),
+    beats: countedFromOne(asList(scene.beats).filter((beat) => cleanText(beat.say))),
   }));
   return withoutEarlyVerdicts(asConcluded(draft, verdicts), ({ kind, board }) => {
     if (kind !== 'board') return () => false;
@@ -698,8 +703,7 @@ function draftOf(raw, here, { plan, verdicts }, from = 1) {
 const asConcluded = (scenes, verdicts) =>
   scenes.map((scene) => {
     const cues = scene.kind === 'board' ? scene.beats.flatMap((b) => asList(b.cues)) : [];
-    // Counted from 0, the numbers would mean other items
-    if (!cues.some((c) => c.do === 'verdict') || cues.some((c) => numberOf(c.item) === 0)) return scene;
+    if (!cues.some((c) => c.do === 'verdict')) return scene;
     const change = (c) => (c.do === 'verdict' ? { ...c, is: verdicts?.[`${scene.board} ${numberOf(c.item)}`]?.is ?? c.is } : c);
     return { ...scene, beats: scene.beats.map((b) => (b.cues ? { ...b, cues: asList(b.cues).map(change) } : b)) };
   });
@@ -722,16 +726,12 @@ function sceneOf(draft, work, here) {
       ...Object.fromEntries(['item', 'part', 'mark'].flatMap((key) => (cue[key] !== undefined ? [[key, numberOf(cue[key])]] : []))),
       ...(cue.panels !== undefined ? { panels: [cue.panels].flat().map(letterOf).filter(Boolean) } : {}),
     }));
-  const cues = draft.beats.flatMap(cuesOf);
-  // Some models count from 0 all the same
-  const first = (key) => (cues.some((c) => c[key] === 0) ? 0 : 1);
-  const [item, part, mark] = ['item', 'part', 'mark'].map(first);
   const change = (cue) => {
     if (cue.do === 'point') {
-      const spot = marks[cue.mark - mark];
+      const spot = marks[cue.mark - 1];
       return spot ? [{ do: 'point', panel: spot.panel, box: spot.box, label: spot.label, at: cue.at }] : [];
     }
-    return [{ ...cue, ...(Number.isInteger(cue.item) ? { item: cue.item - item } : {}), ...(Number.isInteger(cue.part) ? { part: cue.part - part } : {}) }];
+    return [{ ...cue, ...(Number.isInteger(cue.item) ? { item: cue.item - 1 } : {}), ...(Number.isInteger(cue.part) ? { part: cue.part - 1 } : {}) }];
   };
   return {
     ...draft,
@@ -1260,16 +1260,17 @@ export function applyChanges(work, here, changes, asked, paper) {
     }
     const scene = chapter.draft.find((s) => s.id === sceneId);
     if (!part) {
-      const [next] = draftOf([change.scene], here, work).filter((s) => KINDS.includes(s.kind) && s.beats.length);
+      const [next] = draftOf([change.scene], here, work, chapter.draft.slice(0, chapter.draft.indexOf(scene))).filter((s) => KINDS.includes(s.kind) && s.beats.length);
       if (!next) continue;
       next.id = sceneId;
       if (scene) chapter.draft[chapter.draft.indexOf(scene)] = next;
       else insertScene(chapter.draft, next, work.plan.chapters[here].scenes);
-      changed.push(...partsOf(next));
+      changed.push(...partsOf(next, work.looks[next.passage]?.panels));
     } else if (!scene) continue;
     else if (kind === 'beat' && cleanText(change.say)) {
-      scene.beats[number - 1] = { say: change.say, sources: change.sources, cues: change.cues };
-      changed.push(...verdictsOf(sceneId, [change]));
+      const [beat] = countedFromOne([{ say: change.say, sources: change.sources, cues: change.cues }]);
+      scene.beats[number - 1] = beat;
+      changed.push(...verdictsOf(sceneId, [beat]));
     }
     else if (kind === 'item' && scene.items?.[number - 1]) {
       const { title, text, label } = change;
@@ -1294,12 +1295,13 @@ export function applyChanges(work, here, changes, asked, paper) {
 const verdictsOf = (id, beats) => beats.flatMap((b) => asList(b.cues).flatMap((c) => (c.do === 'verdict' ? [`${id}.verdict${numberOf(c.item)}`] : [])));
 
 /** Everything in a scene that is judged, for one that is new */
-const partsOf = ({ id, beats, items = [], parts = [] }) => [
+const partsOf = ({ id, beats, items = [], parts = [] }, panels = []) => [
   ...verdictsOf(id, beats),
   ...['heading', 'text'].map((part) => `${id}.${part}`),
   ...beats.map((_, i) => `${id}.beat${i + 1}`),
   ...items.map((_, i) => `${id}.item${i + 1}`),
   ...parts.map((_, i) => `${id}.part${i + 1}`),
+  ...panels.map((p) => `${id}.panel${p.id}`),
 ];
 
 /** Puts a figure's scene before the first one that comes later in the plan */
@@ -1372,7 +1374,7 @@ export function finishFilm(paper, work) {
   const raw = { title: plan.question, claims: plan.claims, scenes: work.chapters.flatMap((_, i) => scenesOf(work, i)), model: work.model, madeAt: Date.now() };
   let { film, problems } = checkFilm(raw, paper, leftOut);
   problems.push(...work.chapters.flatMap((c) => c.failed).map((where) => ({ where, kind: 'judged' })));
-  for (let round = 0; round < 4; round++) {
+  for (let round = 0; round < 5; round++) {
     const missing = problems.filter((p) => p.kind === 'figure' && p.where === 'film').length > 0;
     const isClean = problems.every((p) => p.kind === 'style');
     if (isClean) return withoutEmptyStage(withVerdictsAsSaid(film, work));
@@ -1562,7 +1564,8 @@ async function waitForOthers({ store, ownerId, paperId, wait }) {
   const end = Date.now() + wait.most;
   for (;;) {
     const now = await store.getFilm(ownerId, paperId);
-    if (!now.isBusy || Date.now() >= end) return now.film || now.work ? stateOf(now) : { film: null, progress: progressOf({ plan: null }) };
+    // While a film is made again, the old one is still there
+    if (!now.isBusy || Date.now() >= end) return now.work || (now.film && !now.isBusy) ? stateOf(now) : { film: null, progress: progressOf({ plan: null }) };
     await new Promise((resolve) => setTimeout(resolve, wait.every));
   }
 }
@@ -1570,7 +1573,7 @@ async function waitForOthers({ store, ownerId, paperId, wait }) {
 /** Does the next step of a film, and says how far it is. The app sends this again until there is a film. */
 export async function takeFilmStep({ store, ownerId, paperId, headers, env, body, wait = WAIT }) {
   const before = await store.getFilm(ownerId, paperId);
-  if (before.film && !before.work && body?.again !== true) return stateOf(before);
+  if (before.film && !before.work && !before.isBusy && body?.again !== true) return stateOf(before);
   const model = modelFor(headers, env, body?.provider);
   const [paper] = await store.getPapersById(ownerId, [paperId]);
   if (!paper) throw new StoreError(404, 'Paper not found in your library.');
