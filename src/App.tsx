@@ -80,7 +80,8 @@ import { NO_SIGNAL } from './lib/noSignal';
 import { useChatDoor } from './lib/useChatDoor';
 import type { PaperView } from './components/reader/ReaderToolbar';
 import { VoiceNoteButton, VoiceNoteStrip } from './components/annotate/VoiceNote';
-import { SettingsModal } from './components/SettingsModal';
+import { LabPens } from './components/labs/LabPens';
+import { SettingsModal, type SettingsTab } from './components/SettingsModal';
 import { AddSheet } from './components/site/AddSheet';
 import { AppBanner } from './components/site/AppBanner';
 import { AuthNotice, DropAnywhere } from './components/site/Overlays';
@@ -114,7 +115,9 @@ import { forgetUnsent, undoOf } from './lib/unsent';
 import { useNewText } from './lib/again/useNewText';
 import { useReadAgain } from './lib/again/useReadAgain';
 import { editionOf } from './lib/again/version';
+import { LABS } from './lib/readers/roster';
 import { useLabs } from './lib/readers/useLabs';
+import { useReaders } from './lib/readers/useReaders';
 import { useFoundPapers } from './lib/research/useFoundPapers';
 import { useResearch } from './lib/research/useResearch';
 import { useNotebook } from './lib/useNotebook';
@@ -126,7 +129,10 @@ function loadStoredSettings(): UserSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    // Settings from before there were more than three AI readers named those that take part
+    const { labs, ...kept } = JSON.parse(raw);
+    const labsOff = Array.isArray(labs) ? LABS.map((l) => l.id).filter((id) => !labs.includes(id)) : [];
+    return { ...DEFAULT_SETTINGS, labsOff, ...kept };
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -244,7 +250,8 @@ export function App() {
   const [activeStart, setActiveStart] = useState<ReadingPosition>(START_OF_PAPER);
 
   const [settings, setSettings] = useState<UserSettings>(loadStoredSettings);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
+  const openSettings = useCallback(() => setSettingsTab('general'), []);
   const [serverKeys, setServerKeys] = useState<ServerKeyStatus>({
     gemini: false,
     openai: false,
@@ -1332,10 +1339,12 @@ export function App() {
     }),
     [call, stopSpeaking]
   );
+  const readers = useReaders({ enabled: Boolean(user), provider: settings.llmProvider, keys: askKeys });
   // From a paper's own page on, so that the first notes are there when the reading starts
   const labs = useLabs({
     paper: 'paperId' in route && route.paperId === activePaper?.id ? activePaper : null,
     notebook,
+    readers,
     settings,
     onChange: updateSettings,
     keys: askKeys,
@@ -1596,7 +1605,7 @@ export function App() {
   }, []);
 
   const handleSignOut = useCallback(() => {
-    setSettingsOpen(false);
+    setSettingsTab(null);
     setActivePaper(null);
     waiting.clear();
     forgetSuggestions();
@@ -1675,7 +1684,7 @@ export function App() {
               route={route}
               user={user}
               onAdd={() => setAddOpen(true)}
-              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenSettings={openSettings}
               onSignIn={() => void ensureSignedInUser()}
             />
           )}
@@ -1707,7 +1716,8 @@ export function App() {
                 labs={labs}
                 research={research}
                 canAsk={canAsk}
-                onOpenSettings={() => setSettingsOpen(true)}
+                onOpenSettings={openSettings}
+                onOpenReaders={() => setSettingsTab('readers')}
                 extras={[callControls, voiceNote]}
                 showAt={route.at}
                 chat={chatDoor}
@@ -1770,7 +1780,7 @@ export function App() {
               onDismissError={() => setErrorMessage(null)}
               onImportArxiv={importArxiv}
               onAdd={() => setAddOpen(true)}
-              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenSettings={openSettings}
               onSignIn={() => void ensureSignedInUser()}
             />
           )}
@@ -1784,7 +1794,7 @@ export function App() {
               onDismissError={() => setErrorMessage(null)}
               onImportArxiv={importArxiv}
               onAdd={() => setAddOpen(true)}
-              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenSettings={openSettings}
               onSignIn={() => void ensureSignedInUser()}
             />
           )}
@@ -1808,7 +1818,7 @@ export function App() {
               projectId={route.projectId}
               papers={papers}
               ready={libraryReady}
-              ask={{ provider: settings.llmProvider, keys: askKeys, isReady: canAsk, onOpenSettings: () => setSettingsOpen(true) }}
+              ask={{ provider: settings.llmProvider, keys: askKeys, isReady: canAsk, onOpenSettings: openSettings }}
               errorMessage={errorMessage}
               onDismissError={() => setErrorMessage(null)}
               onAddNew={() => setAddOpen(true)}
@@ -1914,14 +1924,20 @@ export function App() {
               onClose={() => setAddOpen(false)}
             />
           )}
-          {settingsOpen && (
+          <LabPens readers={readers} />
+          {settingsTab && (
             <SettingsModal
               user={user}
               onSignOut={handleSignOut}
               settings={settings}
               serverKeys={serverKeys}
               onSave={updateSettings}
-              onClose={() => setSettingsOpen(false)}
+              tab={settingsTab}
+              onChangeTab={setSettingsTab}
+              readers={readers}
+              hasKey={canAsk}
+              onRenamed={notebook.retry}
+              onClose={() => setSettingsTab(null)}
             />
           )}
         </div>

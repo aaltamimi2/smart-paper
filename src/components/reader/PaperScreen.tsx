@@ -50,6 +50,7 @@ export interface PaperScreenProps {
   research: DeepResearch;
   canAsk: boolean;
   onOpenSettings: () => void;
+  onOpenReaders: () => void;
   /** What stays at hand in a phone's full screen, such as a call */
   extras?: (TheaterExtra | undefined)[];
   /** A passage to show first, from a link to it */
@@ -65,7 +66,7 @@ export interface PaperScreenProps {
 }
 
 /** An open paper: the full text by default, or its film, or its text as a video, with contents and notes beside it. */
-export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, onJump, notebook, annotations: allAnnotations, labs, research, canAsk, onOpenSettings, extras, showAt, chat, playbackRate, onChangePlaybackRate, screen, saidIn, onBack }: PaperScreenProps) {
+export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, onJump, notebook, annotations: allAnnotations, labs, research, canAsk, onOpenSettings, onOpenReaders, extras, showAt, chat, playbackRate, onChangePlaybackRate, screen, saidIn, onBack }: PaperScreenProps) {
   const { shown: drawn, changeView: setView, isOn: isFilm, open: lookUp, visit: lookUpAt } = screen;
   const view = drawn === 'read' ? 'read' : 'video';
   const queue = useQueue();
@@ -330,7 +331,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
             )}
             {!isTheater && !isTight && <FinishButton paper={paper} look="bar" />}
             {!isVideo && <ResearchMenu {...{ research, paper, canAsk, onOpenSettings }} isOpen={researchOpen} onOpen={setResearchOpen} hasButton={!isTight} />}
-            {!isVideo && <LabsMenu labs={labs} isOpen={labsOpen} onOpen={setLabsOpen} hasButton={!isTight} notes={notebook.notes} onOpenSettings={onOpenSettings} />}
+            {!isVideo && <LabsMenu labs={labs} isOpen={labsOpen} onOpen={setLabsOpen} hasButton={!isTight} notes={notebook.notes} onOpenSettings={onOpenSettings} onOpenReaders={onOpenReaders} />}
             {(document.fullscreenEnabled || isTheater) && (
               <button type="button" className="rd-round vd-fullscreen" aria-label={isTheater ? 'Leave the video' : isFull ? 'Leave full screen' : 'Full screen'} title="Full screen (F)" onClick={toggleFull}>
                 {isFull ? <Minimize2 size={18} /> : <Maximize2 size={18} />}

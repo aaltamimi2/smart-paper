@@ -3,7 +3,7 @@
 // eliminating Firestore's 1 MiB document cap and 4 KiB read-unit metering.
 
 import { sourceRefOf } from '../src/lib/paperName.ts';
-import { isLab } from '../src/lib/readers/roster.ts';
+import { READER_LIMITS } from '../src/lib/readers/roster.ts';
 import { mover, through } from '../src/lib/again/moves.ts';
 import { movedCall, movedFilm, movedPlace, movedSources, movedText, picturesOfFilm } from './again.js';
 
@@ -220,12 +220,12 @@ function cleanProjectName(value) {
 
 /** How a note came to be, for one that wasn't typed. Null for one that was. */
 function cleanNoteOrigin(input) {
-  const { via, by, lab, replyTo, said, callId, sources, forAgents, exchangeId, projectId } = input ?? {};
+  const { via, by, lab, labName, replyTo, said, callId, sources, forAgents, exchangeId, projectId } = input ?? {};
   const isId = (id) => typeof id === 'string' && SAFE_ID_RE.test(id);
   const origin = {
     ...(via === 'voice' || via === 'call' ? { via } : {}),
     ...(by === 'ai' ? { by } : {}),
-    ...(by === 'ai' && isLab(lab) ? { lab } : {}),
+    ...(by === 'ai' && isId(lab) ? { lab, ...(typeof labName === 'string' && labName ? { labName: labName.slice(0, READER_LIMITS.name) } : {}) } : {}),
     ...(isId(replyTo) ? { replyTo } : {}),
     ...(typeof said === 'string' && said.trim() ? { said: said.trim().slice(0, MAX_NOTE) } : {}),
     ...(isId(callId) ? { callId } : {}),
@@ -1592,6 +1592,36 @@ export function createCloudflareStore(env) {
       };
     },
 
+    /** The AI readers that the owner described, and changes to those that come with the app, where empty text means no change. */
+    async listAiReaders(ownerId) {
+      const { results } = await db.prepare('SELECT * FROM ai_readers WHERE owner_id = ? ORDER BY created_at').bind(ownerId).all();
+      return (results || []).map(({ id, name, about, persona, pen, removed_at }) => ({
+        id, name, about, persona, pen, ...(removed_at ? { isRemoved: true } : {}),
+      }));
+    },
+
+    /** Adds an AI reader or changes it. With `rename` the notes it wrote get that name as well. */
+    async saveAiReader(ownerId, { id, name, about, persona, pen, isRemoved }, rename) {
+      const now = Date.now();
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO ai_readers (owner_id, id, name, about, persona, pen, removed_at, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(owner_id, id) DO UPDATE SET name = excluded.name, about = excluded.about, persona = excluded.persona,
+               removed_at = excluded.removed_at, updated_at = excluded.updated_at`
+          )
+          .bind(ownerId, sanitizeId(id, 'reader ID'), name, about, persona, pen, isRemoved ? now : 0, now, now),
+        ...(rename
+          ? [
+              db
+                .prepare(`UPDATE paper_notes SET meta_json = json_set(meta_json, '$.labName', ?) WHERE owner_id = ? AND json_extract(meta_json, '$.lab') = ?`)
+                .bind(rename, ownerId, id),
+            ]
+          : []),
+      ]);
+    },
+
     /** How far the AI labs are with a paper. */
     async listLabs(ownerId, paperId) {
       const { results } = await db
@@ -1616,8 +1646,8 @@ export function createCloudflareStore(env) {
       return row ? readLab(row) : null;
     },
 
-    /** Ends a lab's turn, with what it wrote. Without a `state` it comes to nothing, and can be tried again. */
-    async endLabTurn(ownerId, paperId, lab, state = null, written = [], edition = 1) {
+    /** Ends the turn of a reader, by its `id` and `name`, with what it wrote. Without a `state` it comes to nothing, and can be tried again. */
+    async endLabTurn(ownerId, paperId, { id: lab, name: labName }, state = null, written = [], edition = 1) {
       const now = Date.now();
       const to = written.length ? await moverToNow(ownerId, paperId, edition) : null;
       const rows = written.map(({ quote, note, place, replyTo }, i) => ({
@@ -1626,7 +1656,7 @@ export function createCloudflareStore(env) {
         quote: quote.slice(0, MAX_QUOTE),
         note: note.slice(0, MAX_NOTE),
         place_json: place ? JSON.stringify(to ? movedPlace(place, to) : place) : null,
-        meta_json: cleanNoteOrigin({ by: 'ai', lab, replyTo }),
+        meta_json: cleanNoteOrigin({ by: 'ai', lab, labName, replyTo }),
         // One after another, so that they keep their order
         created_at: now + i,
         updated_at: now + i,
