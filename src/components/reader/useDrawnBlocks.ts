@@ -4,6 +4,9 @@ import type { ShownPlayer } from '../../lib/playback/PaperPlayer';
 import { captionText, type ReaderBlock } from '../../lib/reader/document';
 import { blockAt, blocksOn } from './useFollowScroll';
 
+/** Told to the window when equations were made smaller, before the page is shown with them */
+export const EQUATIONS_FITTED = 'smartpaper:equations';
+
 /** How long drawing one part of the paper may take. Taps and the voice's highlight get their turn in between. */
 const STEP_MS = 50;
 /** But at least so many heights of the window are drawn, because every step has the page laid out and painted again */
@@ -93,7 +96,7 @@ export function useDrawnBlocks(blocks: ReaderBlock[], paperId: string, player: S
     if (!box || !page || state.current.isWhole) return;
 
     /** A block that the reader sees and that has its height already, and where it stands on the page */
-    let kept: { block: HTMLElement; at: number } | null = null;
+    let kept: { block: HTMLElement; at: number; scrolled: number } | null = null;
     /** The margin above the paper. Blocks that wait are rather too high than too low, because with a margin below 0 the start of the paper is out of reach. */
     let slack = 0;
     let isTouched = false;
@@ -119,7 +122,7 @@ export function useDrawnBlocks(blocks: ReaderBlock[], paperId: string, player: S
       const inView = all.slice(first, last + 1);
       // The one that is read aloud, and rather not one that begins above the view: all below a block moves when a picture arrives in it
       const block = inView.find((b) => b.querySelector('.is-now')) ?? [...inView.slice(1), inView[0]].find((b) => !waits(b)) ?? inView[0];
-      kept = block ? { block, at: placeOf(block) } : null;
+      kept = block ? { block, at: placeOf(block), scrolled: box.scrollTop } : null;
     };
     const setSlack = (to: number) => {
       slack = to;
@@ -138,7 +141,10 @@ export function useDrawnBlocks(blocks: ReaderBlock[], paperId: string, player: S
     const steady = () => {
       if (kept?.block.isConnected) {
         const moved = placeOf(kept.block) - kept.at;
+        // Near its end, a paper that gets shorter has the browser scroll it back, before the margin makes it as long again
+        const isPushed = moved < 0 && box.scrollTop < kept.scrolled && box.scrollTop > box.scrollHeight - box.clientHeight - 2;
         if (moved) setSlack(slack - moved);
+        if (isPushed) box.scrollTop = putAt = kept.scrolled;
       }
       if (Math.abs(slack) < 1 || !isStill()) return;
       if (slack < 0 || box.scrollTop < slack + box.clientHeight || !all.slice(0, seen().first).some(waits)) settle();
@@ -206,7 +212,8 @@ export function useDrawnBlocks(blocks: ReaderBlock[], paperId: string, player: S
     /** Before the browser selects everything or looks for words */
     const onKey = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && ['a', 'f'].includes(e.key) && drawAll();
 
-    // Equations that are fitted, and pictures and fonts that arrive, change heights a little later
+    // Equations that are fitted, and pictures and fonts that arrive, change heights a little later. In Safari
+    // the page is told of its new height only in the next frame when that comes from fitting an equation.
     const resized = new ResizeObserver(steady);
     const stop = () => {
       window.clearTimeout(timer);
@@ -217,6 +224,7 @@ export function useDrawnBlocks(blocks: ReaderBlock[], paperId: string, player: S
       box.removeEventListener('scroll', onScroll);
       box.removeEventListener('touchstart', onTouch);
       window.removeEventListener('beforeprint', drawAll);
+      window.removeEventListener(EQUATIONS_FITTED, steady);
       window.removeEventListener('keydown', onKey);
     };
     const finish = () => {
@@ -228,6 +236,7 @@ export function useDrawnBlocks(blocks: ReaderBlock[], paperId: string, player: S
     box.addEventListener('scroll', onScroll, { passive: true });
     box.addEventListener('touchstart', onTouch, { passive: true });
     window.addEventListener('beforeprint', drawAll);
+    window.addEventListener(EQUATIONS_FITTED, steady);
     window.addEventListener('keydown', onKey);
     resized.observe(page);
     hold.current = { steady, keep };
