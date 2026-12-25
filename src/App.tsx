@@ -305,7 +305,7 @@ export function App() {
     let unsubPapers: (() => void) | null = null;
     let unsubGoals: (() => void) | null = null;
     let cancelled = false;
-    const unsubAuth = onAuthStateChanged(auth, (nextUser) => {
+    const unsubAuth = onAuthStateChanged(auth, (nextUser, justOpened) => {
       unsubPapers?.();
       unsubPapers = null;
       unsubGoals?.();
@@ -321,7 +321,7 @@ export function App() {
         return;
       }
       void (async () => {
-        const ok = await verifyOwnerAccess(nextUser);
+        const ok = justOpened || (await verifyOwnerAccess(nextUser));
         if (cancelled) return;
         setAuthResolved(true);
         if (!ok) {
@@ -330,19 +330,30 @@ export function App() {
         }
         setUser(nextUser);
         setAuthNotice(null);
+        // On opening, the sign-in can run out between its only check and the library
+        let checkOnFailure = justOpened;
         unsubGoals = subscribeReadingGoals(nextUser.uid, setGoals);
         unsubPapers = subscribeUserPapers(
           nextUser.uid,
           (list) => {
+            checkOnFailure = false;
             setPapers(list);
             setLibraryReady(true);
             setLibraryFailed(false);
           },
-          () => {
+          async () => {
+            if (checkOnFailure) {
+              await verifyOwnerAccess(nextUser);
+              if (cancelled) return;
+              if (!auth.currentUser) {
+                unsubGoals?.();
+                unsubPapers?.();
+                setLibraryReady(true);
+                return;
+              }
+            }
             // When the sign-in has run out, AppBanner says so.
-            void checkApp().then((state) => {
-              if (state !== 'signedOut') setLibraryFailed(true);
-            });
+            if ((await checkApp()) !== 'signedOut') setLibraryFailed(true);
           },
           (saved) => onLibraryArrived.current(saved)
         );
