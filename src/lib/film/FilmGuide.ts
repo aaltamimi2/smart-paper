@@ -114,8 +114,13 @@ export class FilmGuide implements Reading {
     return { segmentIndex: segment, wordIndex: spokenWordAt(this.paper.segments[segment], at.from[1]) };
   }
 
+  /** Empty for one that is gone since the paper was read again */
+  private passage(segment: number): string {
+    return this.paper.segments[segment] ? `passage ${segment}` : '';
+  }
+
   private sourceText({ segment, quote }: FilmSource): string {
-    return `passage ${segment}, "${quote}"`;
+    return [this.passage(segment), `"${quote}"`].filter(Boolean).join(', ');
   }
 
   private sceneText(scene: FilmScene, now: PlacedBeat, word: number): string {
@@ -133,15 +138,16 @@ export class FilmGuide implements Reading {
         const cue = this.lastCue(now, word, 'part');
         const lit = cue?.do === 'part' ? scene.parts[cue.part] : undefined;
         const parts = scene.parts.map((p) => p.latex).join(' ');
-        return `the equation of passage ${scene.segment}, "${scene.heading}": $${parts}$${lit ? `. Lit up is $${lit.latex}$${lit.meaning ? `, ${lit.meaning}` : ''}` : ''}`;
+        return `the equation of ${this.passage(scene.segment) || 'the paper'}, "${scene.heading}": $${parts}$${lit ? `. Lit up is $${lit.latex}$${lit.meaning ? `, ${lit.meaning}` : ''}` : ''}`;
       }
       case 'figure': {
         const label = this.paper.segments[scene.segment]?.figureLabel || 'the picture';
+        const passage = this.passage(scene.segment);
         const cue = this.lastCue(now, word, 'focus', 'point');
         const ids = cue?.do === 'focus' ? cue.panels : cue?.do === 'point' ? [cue.panel] : [];
         const panels = scene.panels.map((p) => `${p.id} (${p.name})`).join(', ');
         return [
-          `${label}, which is passage ${scene.segment}, under the heading "${scene.heading}"`,
+          `${label}${passage && `, which is ${passage}`}, under the heading "${scene.heading}"`,
           panels && `. Its panels: ${panels}`,
           ids.length ? `. In view now: ${ids.join(', ')}` : '',
           cue?.do === 'point' && cue.label ? `, where "${cue.label}" is circled` : '',

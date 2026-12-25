@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, test } from 'node:test';
-import { cleanLook, cleanPlan, closerLook, lettersIn, namedIn, placeOf, readJson, stiffSpots, takeFilmStep } from '../cloudflare/film.js';
+import { cleanLook, cleanPlan, closerLook, lettersIn, placeOf, readJson, stiffSpots, takeFilmStep } from '../cloudflare/film.js';
 import { createWorkerHandler } from '../cloudflare/worker.js';
 import { guideAsCode } from '../scripts/film-guide.mjs';
+import { namedIn } from '../src/lib/film/check.ts';
 import { filmAi, gelAnswers, gelPaper } from './support/gel.js';
 
 const SCHEMA = fs.readFileSync(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8');
