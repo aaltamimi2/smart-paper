@@ -158,11 +158,11 @@ export function useProjectNotebook(projectId: string, changedAt: number) {
   return { ...notebook, retry, changeExchanges, addNote };
 }
 
-/** `headers` carry the reader's own key, if they entered one. */
-export async function askProject(projectId: string, question: string, provider: string, headers: Record<string, string>): Promise<{ exchange: Exchange; note?: PaperNote }> {
+/** `headers` carry the reader's own key, if they entered one. `foundIn` is a search of the literature that it is about. */
+export async function askProject(projectId: string, question: string, provider: string, headers: Record<string, string>, foundIn?: string): Promise<{ exchange: Exchange; note?: PaperNote }> {
   return apiJson(`${pathOf(projectId)}/ask`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ question, provider }),
+    body: JSON.stringify({ question, provider, foundIn }),
   });
 }

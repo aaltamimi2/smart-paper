@@ -97,6 +97,7 @@ export function useChatInSight(scroller: RefObject<HTMLElement | null>, { isOpen
     const box = scroller.current;
     if (!isOpen || !isInText || !place || !box) return;
     let questions = -1;
+    let isDeep = false;
     let isLeft = false;
     const show = () => {
       const card = place.firstElementChild;
@@ -105,13 +106,17 @@ export function useChatInSight(scroller: RefObject<HTMLElement | null>, { isOpen
       // Asking again brings a reader who scrolled off back to the answer
       if (all.length > questions) isLeft = false;
       questions = all.length;
+      // So does the choice to search the literature, which puts more above the field
+      const start = card.querySelector('.rs-start');
+      if (start && !isDeep) isLeft = false;
+      isDeep = Boolean(start);
       if (isLeft) return;
       const view = box.getBoundingClientRect();
       const seen = window.visualViewport;
       const top = view.top + TOP;
       const bottom = Math.min(view.bottom, seen ? seen.offsetTop + seen.height : Infinity) - BELOW;
       // The latest question with its answer, down to where the next one is written
-      const from = ([...all].at(-1) ?? card).getBoundingClientRect().top;
+      const from = (start ?? [...all].at(-1) ?? card).getBoundingClientRect().top;
       const to = card.getBoundingClientRect().bottom;
       const by = from < top || to - from > bottom - top ? from - top : Math.max(0, to - bottom);
       if (Math.abs(by) > 1) box.scrollTo({ top: box.scrollTop + by, behavior: 'auto' });
