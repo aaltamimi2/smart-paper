@@ -267,6 +267,39 @@
   color: var(--rd-soft);
 }
 
+/* A formula is dozens of layers, and Chrome goes through those of the whole paper at each word it paints. It passes by a
+   block that is closed off and out of sight. The room at the sides is for what sticks out: the mark of a sentence, the
+   ring around a passage, and on a phone a formula that is wider than its line. overflow-clip-margin would give that
+   room too, but Chrome then goes through all blocks again. What has a line or a ring drawn around it is left out.
+   Safari paints only what changed, so it is left as it is. */
+@supports (overflow-clip-margin: 1px) {
+  .rd-scroll {
+    --rd-room: 10px;
+  }
+  .rd-scroll :is(.rd-p, .rd-equation, .rd-figure):where(:not(.rd-p.rd-marked, .is-open)) {
+    contain: paint;
+  }
+  .rd-scroll .rd-p:where(:not(.rd-marked, .is-open)) {
+    margin-inline: calc(-1 * var(--rd-room));
+    padding-inline: var(--rd-room);
+  }
+  .rd-scroll .rd-abstract:where(:not(.is-open)) {
+    padding-inline: calc(2.2em + var(--rd-room));
+  }
+  .rd-scroll .rd-reference:where(:not(.rd-marked, .is-open)) {
+    padding-left: calc(1.8em + var(--rd-room));
+  }
+  @media (max-width: 720px) {
+    .rd-scroll {
+      /* Up to the edge of the screen */
+      --rd-room: 1.25em;
+    }
+    .rd-scroll .rd-abstract:where(:not(.is-open)) {
+      padding-inline: calc(0.8em + var(--rd-room));
+    }
+  }
+}
+
 .rd-end {
   display: flex;
   justify-content: center;
@@ -387,6 +420,14 @@
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
   box-shadow: 0 0 0 2px var(--rd-now);
+}
+/* Every word of the passage has a box and a stroke of its own, too faint to see. If only the spoken word had them,
+   Chrome would lay out the whole paper at each word. Safari takes longer to paint them than it saves. */
+@supports (overflow-clip-margin: 1px) {
+  :where(.rd-scroll) .rd-run [data-w] {
+    background: color-mix(in srgb, currentColor 0.1%, transparent);
+    -webkit-text-stroke: 0.035em transparent;
+  }
 }
 .rd-run .is-word {
   background: var(--rd-word);
