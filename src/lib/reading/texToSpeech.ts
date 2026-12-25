@@ -136,6 +136,8 @@ function tokenize(src: string): string[] {
     .replace(new RegExp(`\\\\\\\\\\s*\\[${DIMENSION}\\]`, 'g'), '\\\\ ')
     .replace(/(\d)\{,\}(\d)/g, '$1,$2')
     .replace(/(?:\\arg|\\(?:mathrm|operatorname|text)\{arg\})(?:\s|\\,|~)*\\(min|max)(?![a-zA-Z])/g, '\\arg$1')
+    // "arg" with the variable under it, before "min"
+    .replace(/\\arg\s*_\s*(\{[^{}]*\}|\w|\\[a-zA-Z]+)\s*(?:\\,\s*)?\\(min|max)(?![a-zA-Z])/g, '\\arg$2_$1 ')
     // 1e-9 is how code and tables write a power of ten
     .replace(/(^|[^\w.])(\d+(?:\.\d+)?)[eE]([-−]\d+)(?![\w.])/g, '$1$2\\times 10^{$3}')
     .replace(/\\mid\s*\\mid|(?<!\\)\|\s*\|/g, TWO_BARS)
