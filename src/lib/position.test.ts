@@ -206,3 +206,15 @@ test('a device whose clock is days ahead takes the library’s time for its plac
   const newer = paper({ position: { segmentIndex: 40, word: 2, at: 2000 } });
   assert.equal(latestPosition(newer).segmentIndex, 40);
 });
+
+test('a paper that stayed where it was is the same object, so that it is not drawn again', () => {
+  const at = (segmentIndex: number) => ({ segmentIndex, word: 3, at: 100, page: { block: 'b2', offset: 0.5 } });
+  const saved = withLatestPosition(paper({ progressSegmentIndex: 6, position: at(6) }));
+  assert.equal(withLatestPosition(saved), saved);
+  keepOnDevice(saved.id, at(6));
+  assert.equal(withLatestPosition(saved), saved);
+  keepOnDevice(saved.id, { ...at(7), at: 200 });
+  const moved = withLatestPosition(saved);
+  assert.equal(moved.progressSegmentIndex, 7);
+  assert.equal(withLatestPosition(moved), moved);
+});

@@ -96,9 +96,16 @@ export function useLeftView<T>(look: () => T): T | null {
   return left;
 }
 
+let wasHere = false;
+/** Whether the reader went back or forward to this screen, for which the browser scrolls to where they were on it */
+export const isReturn = () => wasHere;
+// A link to a screen fires it too, but only a screen that was left has a state
+if (typeof window !== 'undefined') window.addEventListener('popstate', (e) => (wasHere = e.state !== null));
+
 export function go(route: Route, options: { replace?: boolean } = {}): void {
   const hash = routeHash(route);
   if (hash === (location.hash || '#/')) return;
+  wasHere = false;
   if (options.replace) history.replaceState({ depth: depth() }, '', hash);
   else {
     if (lookNow) history.replaceState({ ...history.state, view: lookNow() }, '');
