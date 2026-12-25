@@ -109,6 +109,34 @@ browserTests('The pages', () => {
     assert.equal(over, 0);
   });
 
+  browserTest('opening an abstract on Home moves only the articles under it', async (reader) => {
+    const papers = Array.from({ length: 9 }, (_, n) => ({
+      ref: `10.1000/made-up-${n}`, source: 'doi', title: `Made-up article ${n}`, authors: 'Jane Doe', venue: 'Nature', published: new Date().toISOString(), field: 'chemistry', citations: 0,
+      abstract: 'One more sentence about lipid membranes. '.repeat(n % 3 === 0 ? 40 : 6),
+    }));
+    const device = await reader.device({ desktop: true, context: { viewport: { width: 1440, height: 2400 } } });
+    await device.context.route('**/api/feed/hot', (route) => route.fulfill({ json: { papers, complete: true } }));
+    const page = await device.visit();
+    await page.locator('.articles .article:not(.skeleton)').first().waitFor();
+    const places = () =>
+      page.locator('.articles > li').evaluateAll((list) =>
+        list.map((li) => {
+          const { x, y, height } = li.firstElementChild.getBoundingClientRect();
+          return { x, y: y + window.scrollY, bottom: y + window.scrollY + height };
+        })
+      );
+    const before = await places();
+    await page.locator('.article-abstract').first().click();
+    await until(async () => (await places())[0].bottom > before[0].bottom + 100, 'the abstract opens');
+    const after = await places();
+    assert.deepEqual(after.map((p) => p.x), before.map((p) => p.x));
+    after.forEach((p, i) => p.x !== after[0].x && assert.equal(p.y, before[i].y));
+    for (const x of new Set(after.map((p) => p.x))) {
+      const column = after.filter((p) => p.x === x).sort((a, b) => a.y - b.y);
+      column.slice(1).forEach((p, i) => assert(p.y >= column[i].bottom + 10, 'no article covers another'));
+    }
+  });
+
   browserTest('the link to a paper shows next to its button', async (reader) => {
     const id = await reader.addPaper();
     const page = await (await reader.device({ context: { permissions: ['clipboard-write', 'clipboard-read'] } })).visit(`paper/${id}`);

@@ -1549,8 +1549,8 @@
 
 .suggestion-reason {
   margin: 0;
-  color: var(--accent-bright);
-  font-size: 0.9rem;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
 }
 
 /* Queue */
@@ -2652,7 +2652,11 @@
 }
 
 .feed-tabs {
-  flex: 1;
+  flex: 0 1 360px;
+}
+
+.feed-head > .challenge-bar {
+  margin-left: auto;
 }
 
 .article {
@@ -2831,7 +2835,20 @@
   gap: 8px;
 }
 
-a.article-owned,
+.article-source {
+  padding: 10px 0;
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .article-source:hover {
+    color: var(--text-primary);
+    text-decoration: underline;
+  }
+}
+
 .opening-actions .btn,
 .article-foot .btn {
   min-height: 40px;
@@ -2927,8 +2944,15 @@ a.article-owned,
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 430px), 1fr));
   }
 
+  /* Rows of 4 px, of which each card spans what it needs (useColumns) */
+  ul.articles {
+    grid-auto-rows: 4px;
+    row-gap: 0;
+  }
+
   .articles > li {
     display: grid;
+    align-items: start;
     /* As wide as its column, also when the authors' names on one line are longer */
     grid-template-columns: minmax(0, 1fr);
     container-type: inline-size;
@@ -2941,18 +2965,41 @@ a.article-owned,
       flex-direction: column;
     }
 
-    .article-text {
-      flex: 1;
-    }
-
     .article-figure {
       order: -1;
       align-self: stretch;
       height: 200px;
     }
+  }
 
-    .article:not(.has-figure) .clamped > span {
-      -webkit-line-clamp: 12;
+  /* The first article opens the page, with its figure large */
+  @container (min-width: 760px) {
+    .is-lead > .article.has-figure {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+      grid-template-rows: 1fr auto;
+      gap: 14px 32px;
+      padding: 28px;
+    }
+
+    .is-lead h3 {
+      font-size: 1.75rem;
+      line-height: 1.2;
+    }
+
+    .is-lead .clamped > span {
+      -webkit-line-clamp: 5;
+    }
+
+    .is-lead .article-figure {
+      grid-row: 1 / 3;
+      grid-column: 2;
+      height: 340px;
+      padding: 14px;
+    }
+
+    .is-lead .has-figure > .article-foot,
+    .is-lead .has-figure > .article-hint {
+      grid-column: 1;
     }
   }
 }

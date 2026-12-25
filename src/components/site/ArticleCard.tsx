@@ -110,8 +110,7 @@ export function ArticleCard({ article, onAdd }: { article: FeedArticle; onAdd: (
         ) : (
           <>
             <AddToQueue article={article} />
-            <a className="text-btn article-owned" href={pageOf(article)} target="_blank" rel="noopener noreferrer">
-              <ExternalLink size={18} />
+            <a className="article-source" href={pageOf(article)} target="_blank" rel="noopener noreferrer">
               Open at {publisherOf(article)}
             </a>
           </>
