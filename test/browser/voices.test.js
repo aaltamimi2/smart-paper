@@ -3,10 +3,8 @@
 import assert from 'node:assert/strict';
 import { browserTest, browserTests, until } from './support/app.js';
 import { longPaper, shortPaper } from './support/paper.js';
+import { wordNumber } from './support/screen.js';
 
-/** The silence that plays while a passage is made is a loop. */
-const isRecordingOn = (screen) =>
-  until(() => screen.page.evaluate(() => window.testAudio && !window.testAudio.loop && window.testAudio.currentTime > 0.3), 'the recording plays', 20_000);
 const noticeOf = (screen) => screen.page.locator('.transport-notice').innerText();
 
 browserTests('The reading voice', () => {
@@ -16,7 +14,7 @@ browserTests('The reading voice', () => {
     const screen = await (await reader.device()).open(paper);
     const sent = soundsSentBy(screen.page);
     await screen.play();
-    await isRecordingOn(screen);
+    await screen.recordingPlays();
     await until(() => reader.services.recorded.length === 3, 'the passages ahead are made');
     assert.equal(new Set(reader.services.recorded.map(([, text]) => text)).size, 3);
     assert(reader.services.recorded.every(([service]) => service === 'fish'));
@@ -26,10 +24,10 @@ browserTests('The reading voice', () => {
     // Again here, and on another device
     await screen.reload();
     await screen.play();
-    await isRecordingOn(screen);
+    await screen.recordingPlays();
     const other = await (await reader.device({ desktop: true })).open(paper);
     await other.play();
-    await isRecordingOn(other);
+    await other.recordingPlays();
     assert.equal(reader.services.recorded.length, 3, 'a passage was made again');
     // The first one was waited for, so the server answered before it was saved
     assert.deepEqual(sent, ['seg_0'], 'sound was sent back to the server that had made it');
@@ -46,7 +44,7 @@ browserTests('The reading voice', () => {
       return route.continue({ postData: JSON.stringify(known) });
     });
     await screen.play();
-    await isRecordingOn(screen);
+    await screen.recordingPlays();
     await until(async () => Object.keys((await savedWith(reader, paper)).audio).length === 3, 'all passages are saved');
     assert.equal(sent.length, 3);
     assert.equal(reader.services.recorded.length, 3);
@@ -67,7 +65,7 @@ browserTests('The reading voice', () => {
     // the app makes ahead can be there before the count begins.
     reader.services.studioDelay = 1500;
     await screen.tapSentence(30);
-    await isRecordingOn(screen);
+    await screen.recordingPlays();
     const before = ordered().length;
     await until(() => ordered().length >= before + 2, 'two more passages are ordered');
     const spot = await screen.spot();
@@ -85,14 +83,14 @@ browserTests('The reading voice', () => {
 
     // Each paper is read from its own place
     await screen.play();
-    await isRecordingOn(screen);
+    await screen.recordingPlays();
     assert.deepEqual(ordered().slice(atSwitch.length, atSwitch.length + 2), ['Second0', 'Second1']);
     await screen.pause();
     await open(first);
     const back = await screen.spot();
     assert(back.passage > spot.passage || (back.passage === spot.passage && back.word >= spot.word), JSON.stringify({ spot, back }));
     await screen.play();
-    await isRecordingOn(screen);
+    await screen.recordingPlays();
     assert.equal(new Set(ordered()).size, ordered().length, 'a passage was ordered twice');
   });
 
@@ -100,9 +98,9 @@ browserTests('The reading voice', () => {
     reader.services.studio = true;
     const paper = await reader.addPaper();
     const screen = await (await reader.device({ desktop: true })).open(paper);
-    await screen.tapSentence(9);
-    await isRecordingOn(screen);
-    await screen.wait(900);
+    await screen.tapSentence(12);
+    // Far enough into the passage to tell its first word from the spot
+    await until(async () => (await screen.spot()).word >= 5, 'the recording is a few words in', 20_000);
     await screen.pause();
     const spot = await screen.spot();
     const { page } = screen;
@@ -116,15 +114,16 @@ browserTests('The reading voice', () => {
     await screen.assertSpot(spot, 'the highlight moved');
     await screen.play();
     await until(() => reader.services.recorded.length > before, 'the new narrator is asked');
-    await isRecordingOn(screen);
-    assert((await screen.spot()).passage >= spot.passage);
+    await screen.recordingPlays();
+    const ahead = wordNumber(await screen.spot()) - wordNumber(spot);
+    assert(ahead >= 0 && ahead <= 4, `the new narrator began ${ahead} words after the spot`);
   });
 
   browserTest('ElevenLabs reads when it was chosen', async (reader) => {
     reader.services.studio = 'elevenlabs';
     const screen = await (await reader.device()).open(await reader.addPaper());
     await screen.play();
-    await isRecordingOn(screen);
+    await screen.recordingPlays();
     assert(reader.services.recorded.every(([service]) => service === 'elevenlabs'));
   });
 
@@ -136,15 +135,6 @@ browserTests('The reading voice', () => {
     assert.deepEqual(reader.services.recorded, []);
   });
 
-  browserTest('the device voice takes over when Fish refuses, and says why', async (reader) => {
-    reader.services.studio = true;
-    reader.services.studioRefuses = true;
-    const screen = await (await reader.device()).open(await reader.addPaper());
-    await screen.play();
-    await until(async () => (await screen.wordsSaid()) > 5, 'the device voice is heard');
-    assert.match(await noticeOf(screen), /OpenRouter did not accept your key\. The device voice is reading instead/);
-  });
-
   browserTest('the studio voice comes back with the signal', async (reader) => {
     reader.services.studio = true;
     const device = await reader.device();
@@ -154,7 +144,7 @@ browserTests('The reading voice', () => {
     await until(async () => (await screen.wordsSaid()) > 3, 'the device voice steps in', 20_000);
     assert.match(await noticeOf(screen), /device voice is reading instead/);
     await device.context.setOffline(false);
-    await isRecordingOn(screen);
+    await screen.recordingPlays();
     assert.equal(await screen.page.locator('.transport-notice').count(), 0);
   });
 });

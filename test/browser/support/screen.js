@@ -6,6 +6,23 @@ import { longPaper } from './paper.js';
 const PLAY = '#play-pause-btn';
 const PASSAGES = longPaper('').segments.map((s) => s.spokenText.trim().split(/\s+/));
 
+/** The sizes of window that the player has to fit */
+export const SCREENS = {
+  'a phone': {},
+  'a small phone': { context: { viewport: { width: 320, height: 568 } } },
+  'a phone held sideways': { context: { viewport: { width: 750, height: 340 } } },
+  'a tablet': { context: { viewport: { width: 820, height: 1100 } } },
+  'a computer': { desktop: true, context: { viewport: { width: 1440, height: 900 } } },
+};
+
+/** Whether something is on the screen as a whole, with nothing over it */
+export const isInSight = (locator) =>
+  locator.evaluate((el) => {
+    const { top, bottom, left, right } = el.getBoundingClientRect();
+    const middle = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+    return top >= 0 && bottom <= innerHeight && el.contains(middle);
+  });
+
 /** Numbers the words of the long paper from its beginning */
 export function wordNumber({ passage, word }) {
   return PASSAGES.slice(0, passage).reduce((sum, words) => sum + words.length, 0) + Math.max(0, word);
@@ -72,8 +89,8 @@ export class Screen {
     const end = Date.now() + 3000;
     for (;;) {
       const spot = await this.spot();
-      // Equations have no word to look for
-      if (spot.word < 0 || spot.isVisible) return;
+      // Equations have no word to look for, but something has to be marked
+      if (spot.isVisible || (spot.word < 0 && spot.passage >= 0)) return;
       assert(Date.now() < end, message);
       await this.wait(100);
     }
@@ -91,6 +108,14 @@ export class Screen {
   async pause() {
     assert(await this.isPlaying(), 'It is not playing');
     await this.page.click(PLAY);
+  }
+
+  /** Listens for a moment from the start of a passage, and answers where it was paused */
+  async listenFrom(passage, ms = 1500, which = 'first') {
+    await this.tapSentence(passage, which);
+    await this.wait(ms);
+    await this.pause();
+    return this.spot();
   }
 
   waitUntilStopped(timeout = 15_000) {
@@ -112,10 +137,36 @@ export class Screen {
     );
   }
 
+  /** A computer opens a paper with its contents beside it */
+  async closePanel() {
+    const close = this.button('Close panel');
+    if (await close.count()) await close.click();
+  }
+
+  /** Clicks on the timeline, at a share of the way along it */
+  async clickTimeline(part) {
+    const line = await this.page.locator('.timeline-track:visible').boundingBox();
+    await this.page.mouse.click(line.x + line.width * part, line.y + line.height / 2);
+    await this.wait(300);
+  }
+
   /** One small step faster. The choice stays open. */
   async changeSpeed() {
     if (!(await this.page.locator('.speed').count())) await this.page.click('.transport-speed');
     await this.button('Faster').click();
+  }
+
+  refuseMicrophone() {
+    return this.page.evaluate(() => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        throw new DOMException('', 'NotAllowedError');
+      };
+    });
+  }
+
+  /** What a call says about itself, or nothing without one */
+  async callWords() {
+    return (await this.page.locator('.call-words').first().textContent({ timeout: 1000 }).catch(() => '')) ?? '';
   }
 
   /** Talks into the microphone, once it is open */
@@ -231,6 +282,12 @@ export class Screen {
     const skip = (await act()) ?? before;
     await this.page.waitForFunction((skip) => window.testSaid.length > skip, skip);
     return (await this.said(near, skip))[0];
+  }
+
+  /** Waits until a recording is `seconds` in. The silence that holds its place until it is there is a loop. */
+  recordingPlays(seconds = 0.3) {
+    const isOn = (seconds) => window.testAudio && !window.testAudio.loop && !window.testAudio.paused && window.testAudio.currentTime > seconds;
+    return this.page.waitForFunction(isOn, seconds, { timeout: 20_000 });
   }
 
   /** The recorded voice */

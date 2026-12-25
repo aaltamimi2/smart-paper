@@ -1,31 +1,18 @@
 // The server side of calls: saving them, and passing speech and thinking on without giving a key away.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { afterEach, test } from 'node:test';
 import { cleanKeyterms, handleCall } from '../cloudflare/call.js';
 import { createWorkerHandler } from '../cloudflare/worker.js';
 import { queryWords } from '../server/literature.js';
+import { createBlobs, createDatabase } from './support/storage.js';
 
-const SCHEMA = fs.readFileSync(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8');
 const realFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
 function createLibrary() {
-  const sqlite = new DatabaseSync(':memory:');
-  sqlite.exec(SCHEMA);
-  const statement = (sql, bound = []) => ({
-    bind: (...args) => statement(sql, args),
-    first: async () => sqlite.prepare(sql).get(...bound) ?? null,
-    all: async () => ({ results: sqlite.prepare(sql).all(...bound) }),
-    run: async () => ({ meta: { changes: sqlite.prepare(sql).run(...bound).changes } }),
-  });
-  const env = {
-    DB: { prepare: (sql) => statement(sql), batch: async (list) => Promise.all(list.map((s) => s.run())) },
-    BLOBS: { get: async () => null, put: async () => {}, delete: async () => {} },
-  };
+  const env = { DB: createDatabase().DB, BLOBS: createBlobs() };
   const handler = createWorkerHandler({
     verifyAuth: async (request) => {
       const email = request.headers.get('x-who');

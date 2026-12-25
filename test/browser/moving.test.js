@@ -17,10 +17,7 @@ browserTests('Moving around', () => {
   browserTest('turning the phone, and going to the library and back', async (reader) => {
     const screen = await (await reader.device()).open(await reader.addPaper());
     const { page } = screen;
-    await screen.tapSentence(18);
-    await screen.wait(3300);
-    await screen.pause();
-    const spot = await screen.spot();
+    const spot = await screen.listenFrom(18, 3300);
     for (const size of [LANDSCAPE, PORTRAIT]) {
       await page.setViewportSize(size);
       await screen.wait(500);
@@ -40,16 +37,14 @@ browserTests('Moving around', () => {
       await screen.wait(400);
     }
     const all = await screen.said({ passage: 18, word: 0 });
+    assert(all.length > 12, 'the voice fell silent');
     for (const [i, word] of all.entries()) assert(i === 0 || [0, 1].includes(word - all[i - 1]), 'a change of speed moved the voice');
   });
 
   browserTest('looking at another part of the page', async (reader) => {
     const paper = await reader.addPaper();
     const screen = await (await reader.device()).open(paper);
-    await screen.tapSentence(6);
-    await screen.wait(1500);
-    await screen.pause();
-    const spot = await screen.spot();
+    const spot = await screen.listenFrom(6);
     for (const part of [0.55, 0.97, 0.3]) {
       await screen.scrollTo(part);
       const top = await screen.pageTop();
@@ -63,7 +58,8 @@ browserTests('Moving around', () => {
       for (const size of [LANDSCAPE, PORTRAIT]) {
         await screen.page.setViewportSize(size);
         await screen.wait(500);
-        assertSamePlace(top, await screen.pageTop(), 'after turning the phone');
+        // A busy machine may not have drawn the turned page by now
+        await until(async () => isSamePlace(top, await screen.pageTop()), 'the page is at the same place after turning the phone', 3000);
       }
       const computer = await (await reader.device({ desktop: true })).open(paper);
       const there = await computer.pageTop();
@@ -131,11 +127,7 @@ browserTests('Moving around', () => {
     assert.equal(await back.count(), 0);
     const spot = await screen.spot();
     assert(Math.abs(wordNumber(spot) - wordNumber(before)) <= 1);
-    const line = await page.locator('.timeline-track').boundingBox();
-    for (const part of [0.8, 0.5]) {
-      await page.mouse.click(line.x + line.width * part, line.y + line.height / 2);
-      await screen.wait(300);
-    }
+    for (const part of [0.8, 0.5]) await screen.clickTimeline(part);
     assert.notEqual((await screen.spot()).passage, spot.passage);
     await back.click();
     await screen.wait(900);
@@ -147,11 +139,6 @@ browserTests('Moving around', () => {
   browserTest('a jump after listening for a while leads back to where the voice was then', async (reader) => {
     const screen = await (await reader.device({ desktop: true, settings: { playbackRate: 3 } })).open(await reader.addPaper());
     const { page } = screen;
-    const jump = async (part) => {
-      const line = await page.locator('.timeline-track').boundingBox();
-      await page.mouse.click(line.x + line.width * part, line.y + line.height / 2);
-      await screen.wait(300);
-    };
     const back = page.getByRole('button', { name: 'Back to where I was' });
     const goBack = async (spot, message) => {
       await back.click();
@@ -167,17 +154,17 @@ browserTests('Moving around', () => {
     await screen.pause();
     const start = await screen.spot();
     assert(start.passage > 3, `it started at passage ${start.passage}`);
-    await jump(0.95);
+    await screen.clickTimeline(0.95);
     await goBack(start, 'the way back from where the page was');
 
-    await jump(0.1);
+    await screen.clickTimeline(0.1);
     const landed = (await screen.spot()).passage;
     await screen.play();
     await until(async () => (await screen.spot()).passage >= landed + 3, 'it reads on after the jump', 60_000);
     await screen.pause();
     const heard = await screen.spot();
-    await jump(0.95);
-    await jump(0.7);
+    await screen.clickTimeline(0.95);
+    await screen.clickTimeline(0.7);
     await goBack(heard, 'the way back to what was heard last');
   });
 
@@ -185,7 +172,7 @@ browserTests('Moving around', () => {
     reader.services.studio = true;
     const screen = await (await reader.device({ desktop: true })).open(await reader.addPaper());
     await screen.tapSentence(2);
-    await until(() => screen.page.evaluate(() => window.testAudio && !window.testAudio.loop && window.testAudio.currentTime > 1), 'the recording plays');
+    await screen.recordingPlays(1);
     await screen.pause();
     const { passage } = await screen.spot();
     for (let next = passage + 1; next < 14; next++) {
@@ -199,28 +186,37 @@ browserTests('Moving around', () => {
   });
 
   for (const desktop of [false, true]) {
-    browserTest(`the Watch view on a ${desktop ? 'computer' : 'phone'}`, async (reader) => {
+    const where = desktop ? 'computer' : 'phone';
+    for (const round of [1, 2]) {
+      browserTest(`pauses in the Watch view on a ${where}, round ${round}`, async (reader) => {
+        const screen = await (await reader.device({ desktop })).open(await reader.addPaper());
+        const { page } = screen;
+        let spot = await screen.listenFrom(20);
+        await screen.show('Watch');
+        for (let i = 0; i < 7; i++) {
+          const first = await screen.firstWordAfter(() => page.keyboard.press('Space'), spot);
+          if (spot.word >= 0) assert.equal(first, wordNumber(spot), 'the video went on somewhere else');
+          await screen.wait(reader.random(400, 2100));
+          await page.keyboard.press('Space');
+          assert(!(await screen.isPlaying()));
+          spot = await screen.spot();
+          await screen.wait(reader.random(100, 700));
+          await screen.assertSpot(spot, 'the video moved while it was paused');
+        }
+        await screen.wait(900);
+        await screen.assertVisible('off the screen after pauses in the video');
+        await screen.show('Read');
+        await screen.assertSpot(spot, 'back to Read');
+        await screen.assertVisible('off the screen back in Read');
+      });
+    }
+
+    browserTest(`the Watch view and back on a ${where}`, async (reader) => {
       const screen = await (await reader.device({ desktop })).open(await reader.addPaper());
-      const { page } = screen;
-      await screen.tapSentence(20);
-      await screen.wait(1500);
-      await screen.pause();
-      let spot = await screen.spot();
+      const spot = await screen.listenFrom(20);
       await screen.show('Watch');
       await screen.assertSpot(spot, 'into the video');
       await screen.assertVisible('off the screen in the video');
-      for (let i = 0; i < 14; i++) {
-        const first = await screen.firstWordAfter(() => page.keyboard.press('Space'), spot);
-        if (spot.word >= 0) assert.equal(first, wordNumber(spot), 'the video went on somewhere else');
-        await screen.wait(reader.random(400, 2100));
-        await page.keyboard.press('Space');
-        assert(!(await screen.isPlaying()));
-        spot = await screen.spot();
-        await screen.wait(reader.random(100, 700));
-        await screen.assertSpot(spot, 'the video moved while it was paused');
-      }
-      await screen.wait(900);
-      await screen.assertVisible('off the screen after pauses in the video');
       await screen.show('Read');
       await screen.assertSpot(spot, 'back to Read');
       await screen.assertVisible('off the screen back in Read');
@@ -242,10 +238,7 @@ browserTests('Moving around', () => {
       const [first, next] = [await reader.addPaper(), await reader.addPaper()];
       const device = await reader.device();
       let screen = await device.open(next);
-      await screen.tapSentence(24);
-      await screen.wait(3500);
-      await screen.pause();
-      const spot = await screen.spot();
+      const spot = await screen.listenFrom(24, 3500);
       await reader.waitUntilSaved(next, spot);
       await screen.close();
       await reader.api('queue', { method: 'PUT', body: { paperIds: [next] } });

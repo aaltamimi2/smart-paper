@@ -11,15 +11,18 @@ import { isBuildCurrent } from './sources.mjs';
  * there and which go first, so rough is fine: a file that isn't here counts as an average one.
  */
 const SECONDS = {
-  film: 57, spot: 56, pausing: 52, stuck: 50, notes: 50, moving: 49, calls: 40, pages: 36, queue: 35, elsewhere: 34,
-  playbar: 34, margin: 28, labs: 21, voices: 21, readAgain: 20, speed: 19, adding: 13, silent: 13, projects: 12, research: 12,
-  phoneVideo: 11, sorting: 10, chat: 9, agentNotes: 8, contents: 4, finished: 4, nosignal: 4,
+  pausing: 43, calls: 38, spot: 38, film: 35, notes: 33, moving: 31, stuck: 30, queue: 29, elsewhere: 29, playbar: 27,
+  voices: 21, margin: 16, arriving: 16, labs: 16, pages: 15, projects: 15, readAgain: 13, speed: 12, silent: 12, trouble: 11,
+  phoneVideo: 10, sorting: 9, adding: 8, callCopies: 8, chat: 7, agentNotes: 7, switching: 7, theater: 7, opening: 6,
+  research: 6, nosignal: 5, equations: 3, contents: 3, finished: 3,
 };
-const AVERAGE = 27;
+const AVERAGE = 17;
 
 // The tests mostly wait for a voice, so many more run at once than there are cores. With 60 at once on GitHub's four
-// cores the pages opened so slowly that some tests failed; with 24 none did.
-const FILES_TOGETHER = 3;
+// cores the pages opened so slowly that some tests failed; with 24 none did. The more of them belong to one file, the
+// sooner the longest files are done, which is what a run on several machines waits for. One machine is done sooner
+// with more files at once, since a file with few tests doesn't use its share.
+const FILES_TOGETHER = process.env.SHARD ? 2 : 4;
 const TESTS_TOGETHER = 24;
 
 const root = path.resolve(import.meta.dirname, '..');

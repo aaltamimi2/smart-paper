@@ -1,7 +1,5 @@
 // Deep research on the server: what the archives answer, what is made of it, and that a paper is never found twice.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { afterEach, mock, test } from 'node:test';
 import { cut } from '../cloudflare/found.js';
 import { createWorkerHandler } from '../cloudflare/worker.js';
@@ -9,8 +7,8 @@ import { pauses } from '../server/archives.js';
 import { cleanSearches, mergeWorks, paragraphsOf, readArxivReferences } from '../server/scholar.js';
 import { findInLibrary, isSameWork } from '../src/lib/research/sameWork.ts';
 import { askAi, askArchives, stepOf, TITLES } from './support/literature.js';
+import { createBlobs, createDatabase } from './support/storage.js';
 
-const SCHEMA = fs.readFileSync(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8');
 const realFetch = globalThis.fetch;
 pauses.wait = async () => {};
 afterEach(() => {
@@ -78,19 +76,8 @@ test('references and paragraphs are read from the pages of arXiv and PubMed Cent
 /* ------------------------------------------------------ The whole way */
 
 function createLibrary() {
-  const sqlite = new DatabaseSync(':memory:');
-  sqlite.exec(SCHEMA);
-  const statement = (sql, bound = []) => ({
-    isRead: /^\s*SELECT/i.test(sql),
-    bind: (...args) => statement(sql, args),
-    first: async () => sqlite.prepare(sql).get(...bound) ?? null,
-    all: async () => ({ results: sqlite.prepare(sql).all(...bound) }),
-    run: async () => ({ meta: { changes: sqlite.prepare(sql).run(...bound).changes } }),
-  });
-  const env = {
-    DB: { prepare: (sql) => statement(sql), batch: async (list) => Promise.all(list.map((s) => (s.isRead ? s.all() : s.run()))) },
-    BLOBS: { get: async () => null, put: async () => {}, delete: async () => {} },
-  };
+  const { sqlite, DB } = createDatabase();
+  const env = { DB, BLOBS: createBlobs() };
   const handler = createWorkerHandler({
     verifyAuth: async (request) => ({ ok: true, user: { uid: request.headers.get('x-who'), email: request.headers.get('x-who') } }),
   });

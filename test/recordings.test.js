@@ -1,12 +1,10 @@
 // A recording of a passage goes into the library on its way to the page, and the page always gets its sound
 
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, test } from 'node:test';
 import { createWorkerHandler } from '../cloudflare/worker.js';
+import { createBlobs, createDatabase } from './support/storage.js';
 
-const SCHEMA = fs.readFileSync(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8');
 const VOICE = '536d3a5e000945adb7038665781a4aca';
 const SOUND = 'c291bmQ=';
 const realFetch = globalThis.fetch;
@@ -15,37 +13,26 @@ const realWarn = console.warn;
 let env, sqlite, kept, puts, tasks, whileRecording, isStoreDown, isDatabaseDown;
 
 beforeEach(() => {
-  sqlite = new DatabaseSync(':memory:');
-  sqlite.exec(SCHEMA);
-  [kept, puts, tasks] = [new Map(), [], []];
+  [puts, tasks] = [[], []];
   isStoreDown = isDatabaseDown = false;
   whileRecording = async () => {};
-  const statement = (sql, bound = []) => ({
-    bind: (...args) => statement(sql, args),
-    first: async () => sqlite.prepare(sql).get(...bound) ?? null,
-    all: async () => ({ results: sqlite.prepare(sql).all(...bound) }),
-    run: async () => {
-      if (isDatabaseDown && sql.includes('paper_audio')) throw new Error('D1 is down');
-      return { meta: { changes: sqlite.prepare(sql).run(...bound).changes } };
-    },
+  const database = createDatabase((statements) => {
+    if (isDatabaseDown && statements.some((sql) => sql.includes('paper_audio'))) throw new Error('D1 is down');
   });
+  sqlite = database.sqlite;
+  const blobs = createBlobs();
+  kept = blobs.kept;
   env = {
     OPENROUTER_API_KEY: 'key',
     ELEVENLABS_API_KEY: 'key',
-    DB: {
-      prepare: (sql) => statement(sql),
-      batch: async (list) => {
-        for (const s of list) await s.run();
-      },
-    },
+    DB: database.DB,
     BLOBS: {
-      get: async (key) => kept.get(key) ?? null,
+      ...blobs,
       put: async (key, value) => {
         if (isStoreDown) throw new Error('KV is down');
         puts.push(key);
-        kept.set(key, value);
+        return blobs.put(key, value);
       },
-      delete: async (key) => void kept.delete(key),
     },
   };
   globalThis.fetch = async (url) => {

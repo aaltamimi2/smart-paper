@@ -10,12 +10,12 @@ const SETTLE_MS = 1800;
 
 browserTests('Coming back to a paper', () => {
   for (const desktop of [false, true]) {
-    browserTest(`after a reload or a week later, on a ${desktop ? 'computer' : 'phone'}`, async (reader) => {
+    for (const round of [1, 2, 3]) browserTest(`after a reload or a week later, on a ${desktop ? 'computer' : 'phone'}, round ${round}`, async (reader) => {
       const paper = await reader.addPaper();
       const device = await reader.device({ desktop });
       let screen = await device.open(paper);
       await screen.tapSentence(30);
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 2; i++) {
         await screen.wait(reader.random(700, 2500));
         await screen.pause();
         const spot = await screen.spot();
@@ -39,12 +39,12 @@ browserTests('Coming back to a paper', () => {
     });
   }
 
-  browserTest('when it closed without warning', async (reader) => {
+  for (const round of [1, 2]) browserTest(`when it closed without warning, round ${round}`, async (reader) => {
     const paper = await reader.addPaper();
     const device = await reader.device();
     let screen = await device.open(paper);
     await screen.tapSentence(20);
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 3; i++) {
       await screen.wait(reader.random(2500, 5000));
       const last = (await screen.said({ passage: 20, word: 0 })).at(-1);
       if (i % 2 === 0) {
@@ -56,6 +56,7 @@ browserTests('Coming back to a paper', () => {
       await screen.close().catch(() => {});
       screen = await device.open(paper);
       const spot = await screen.spot();
+      assert(spot.passage >= 20, `came back at passage ${spot.passage}`);
       const lost = spot.word < 0 ? 0 : last - wordNumber(spot);
       assert(lost >= -1 && lost <= 6, `came back ${lost} words before the last one said`);
       await screen.play();
@@ -86,10 +87,7 @@ browserTests('Coming back to a paper', () => {
     let isOffline = true;
     await device.context.route('**/progress', (route) => (isOffline ? route.abort() : route.continue()));
     let screen = await device.open(paper);
-    await screen.tapSentence(25);
-    await screen.wait(3000);
-    await screen.pause();
-    const spot = await screen.spot();
+    const spot = await screen.listenFrom(25, 3000);
     await screen.wait(SETTLE_MS);
     assert.equal(reader.savedSpot(paper).spot, null);
     await screen.close();
@@ -103,10 +101,7 @@ browserTests('Coming back to a paper', () => {
     const paper = await reader.addPaper();
     const device = await reader.device({ settings: { playbackRate: 2 } });
     let screen = await device.open(paper);
-    await screen.tapSentence(LAST - 1);
-    await screen.wait(2000);
-    await screen.pause();
-    const spot = await screen.spot();
+    const spot = await screen.listenFrom(LAST - 1, 2000);
     await screen.page.evaluate(() => (location.hash = '#/library'));
     await screen.close();
 
@@ -127,23 +122,17 @@ browserTests('Coming back to a paper', () => {
   browserTest('on two devices, with the newest spot on both', async (reader) => {
     const paper = await reader.addPaper();
     const computer = await (await reader.device({ desktop: true })).open(paper);
-    await computer.tapSentence(8);
-    await computer.wait(2500);
-    await computer.pause();
-    const first = await computer.spot();
+    const first = await computer.listenFrom(8, 2500);
     await reader.waitUntilSaved(paper, first);
 
     const phone = await (await reader.device()).open(paper);
     await phone.assertSpot(first, 'the phone starts where the computer stopped');
-    await phone.tapSentence(40);
-    await phone.wait(3000);
-    await phone.pause();
-    const second = await phone.spot();
+    const second = await phone.listenFrom(40, 3000);
     await reader.waitUntilSaved(paper, second);
 
     const comeBackTo = async (screen) => {
-      // The app looks for a newer spot when it is opened again after a while
-      await screen.wait(15_500);
+      // The app looks for a newer spot when it is opened again after five seconds. After fifteen it would look without that.
+      await screen.wait(6000);
       await screen.hide(true);
       await screen.hide(false);
     };
@@ -172,10 +161,7 @@ browserTests('Coming back to a paper', () => {
       const paper = await reader.addPaper();
       const device = await reader.device();
       const screen = await device.open(paper);
-      await screen.tapSentence(9);
-      await screen.wait(1500);
-      await screen.pause();
-      const spot = await screen.spot();
+      const spot = await screen.listenFrom(9);
       await reader.waitUntilSaved(paper, spot);
       await screen.close();
       await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
