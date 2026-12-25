@@ -41,6 +41,12 @@
   overflow: visible;
   mask-image: none;
 }
+/* On a small phone the line that is read stays in sight above the chat */
+@media (max-height: 620px) {
+  .rd-chat.is-under .pb-empty:not(.rs-start) button:nth-of-type(n + 2) {
+    display: none;
+  }
+}
 .rd-chat.is-under .pb-answer,
 .rd-chat.is-under .pb-question {
   font-size: var(--size-text);
@@ -164,6 +170,18 @@
 .mc .pb-send {
   width: 34px;
   height: 34px;
+}
+.mc .pb-compose .ask-mode {
+  flex: 1 1 100%;
+  margin: 0 0 1px -9px;
+}
+.mc .ask-mode button {
+  flex: 1 0 auto;
+  justify-content: center;
+  padding: 0 8px;
+}
+.rd-chat-rail .mc .ask-mode svg {
+  display: none;
 }
 
 /* The words that the open chat is about */

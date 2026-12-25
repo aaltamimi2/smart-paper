@@ -1,0 +1,87 @@
+/* Answers, and what a chat says beside them, for papers and for projects */
+.pb-answer {
+  max-width: 640px;
+  font-size: var(--size-text);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.pb-answer .answer > :first-child {
+  margin-top: 0;
+}
+.pb-answer-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 18px;
+}
+.pb-answer-foot .text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+}
+.pb-answer-foot .text-btn:disabled {
+  color: var(--text-muted);
+}
+.pb-remove {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: -9px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-muted);
+}
+.pb-remove:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.pb-note,
+.pb-empty p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--size-text);
+  line-height: 1.5;
+}
+.pb-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: auto;
+}
+.pb-empty p {
+  padding: 0 30px 4px 2px;
+}
+.pb-empty button {
+  padding: 10px 16px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-2);
+  color: var(--text-primary);
+  font-size: var(--size-text);
+  font-weight: 600;
+  text-align: left;
+}
+.pb-empty button:hover {
+  background: var(--bg-surface-hover);
+}
+.pb-problem {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--size-text);
+  line-height: 1.5;
+}
+.pb-problem span {
+  display: flex;
+  gap: 18px;
+}
+.pb-problem .text-btn,
+.pb-note .text-btn,
+.pb-answer-foot .text-btn {
+  padding: 4px 0;
+  font-size: var(--size-text);
+}
