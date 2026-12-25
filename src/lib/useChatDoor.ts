@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AskedTopic } from './reader/asked';
 
 /** Words of the paper that a question is about */
@@ -26,18 +26,29 @@ export interface ChatDoor {
   dropQuote: () => void;
 }
 
-/** `paperId` is the paper on the screen. When there is none, the chat closes. */
-export function useChatDoor(paperId: string | undefined): ChatDoor {
+/**
+ * `paperId` is the paper on the screen. When there is none, the chat closes. It opens again where it was when the
+ * reader comes back from an `isAside` screen, one that the chat leads to.
+ */
+export function useChatDoor(paperId: string | undefined, isAside: boolean): ChatDoor {
   const [isOpen, setOpen] = useState(false);
   const [quote, setQuote] = useState<AskedQuote | null>(null);
   const [topic, setTopic] = useState<AskedTopic | null>(null);
   const [{ isOnPage, place }, putPlace] = useState<Pick<ChatDoor, 'isOnPage' | 'place'>>({ isOnPage: false, place: null });
   const setPlace = useCallback((isOnPage: boolean, place: HTMLElement | null) => putPlace({ isOnPage, place }), []);
+  const shown = useRef<{ paperId: string; topic: AskedTopic | null } | null>(null);
+  const left = useRef<typeof shown.current>(null);
   useEffect(() => {
+    const back = paperId && left.current?.paperId === paperId ? left.current : null;
+    left.current = !paperId && isAside ? shown.current : null;
     setQuote(null);
-    setTopic(null);
-    if (!paperId) setOpen(false);
-  }, [paperId]);
+    setTopic(back?.topic ?? null);
+    if (back) setOpen(true);
+    else if (!paperId) setOpen(false);
+  }, [isAside, paperId]);
+  useEffect(() => {
+    shown.current = paperId && isOpen ? { paperId, topic } : null;
+  }, [isOpen, paperId, topic]);
   const open = useCallback((about?: AskedQuote) => {
     setOpen(true);
     setTopic(about ?? null);
