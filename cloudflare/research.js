@@ -59,7 +59,7 @@ const describeQuestion = ({ question, from }) =>
 async function plan({ model, work }) {
   const instructions = `You are a librarian for researchers and plan a literature search. Write 4 or 5 searches for Europe PMC, arXiv and Crossref that together find the papers the question is about. Each takes another side of it, so that no two bring the same papers: the exact subject, the same under other names, the method, the claim that disagrees, and one for reviews.
 
-A search is a list of 2 or 3 ideas that must all be in the title or abstract. Each idea is a list of 1 to 5 ways to write it: synonyms, abbreviations and spellings, each of 1 to 3 words. Fewer ideas find more. Leave out words like "effect", "study" or "using". When the question names a paper, a method or an author's model, one search has its name.
+A search is a list of 2 or 3 ideas that must all be in the title or abstract. Each idea is a list of 1 to 5 ways to write it: synonyms, abbreviations and spellings, each of 1 to 3 words. Fewer ideas find more, and a search with a rare idea finds nothing beside it. So at least two of the searches leave out the narrowest idea of the question or put the wider group in its place: for "does method M get the binding of antimicrobial peptides right", one is about M and any peptide at a membrane, and one about how accurate M is at all. Leave out words like "effect", "study" or "using". When the question names a paper, a method or an author's model, one search has its name.
 
 Answer with JSON only: {"looking_for": "<in one sentence, what makes a paper fit>", "since": <a year if the question only wants papers from then on, otherwise null>, "searches": [{"about": "<2 to 5 words>", "all": [["idea one", "synonym"], ["idea two"]]}]}`;
   const [answer, seed] = await Promise.all([
@@ -202,7 +202,8 @@ async function write({ model, work }) {
   const instructions = `You write the summary of a literature search for a researcher. ${MATERIAL}
 
 First take from each paper that has text here the words that say most about the question. Then write "answer" from the papers below, and nothing else: no fact, number or paper from memory.
-- 90 to 170 words in one to three short paragraphs. Begin with the answer itself, as you would tell a colleague. No heading, no "Based on the papers".
+- 90 to 170 words in two or three short paragraphs with an empty line between them. The first sentence answers the question in plain words, as you would tell a colleague, without numbers. Then come the findings it rests on. No heading, no "Based on the papers".
+- Short sentences with one finding each. Take the five to eight papers that matter most for the question. The others stand in the list below your text anyway.
 - After each statement name its papers in square brackets, as in [S2] or [S1, S4]. Say what a paper found, with its number or direction where the text gives one.
 - Say where papers disagree or where only a title or abstract stood here to go by. Never claim that nobody has studied something: say "none of these papers".
 - Papers marked "in the library" are ones the researcher has already. Where the open paper is meant, call it "the paper you are reading".
