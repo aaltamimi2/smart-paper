@@ -17,21 +17,24 @@ function paperOfEquations(id) {
   return { ...paper, segments: segments.map((s, index) => ({ ...s, index })) };
 }
 
+/** Runs on the page. Keeps a paper from being drawn on until `testLetGo` is called. */
+function holdSteps() {
+  const later = window.setTimeout.bind(window);
+  // The steps are short timers
+  let kept = [];
+  window.setTimeout = (run, ms = 0, ...rest) => later(() => (kept && ms <= 150 ? kept.push(run) : run(...rest)), ms);
+  window.testLetGo = () => {
+    const all = kept;
+    kept = null;
+    all?.forEach((run) => run());
+  };
+}
+
 /** Opens a paper whose rest is not drawn until `letGo` is called */
 async function openHalfDrawn(reader, passage, options) {
   const id = await reader.addPaper(longPaper, { progressSegmentIndex: passage });
   const device = await reader.device(options);
-  await device.context.addInitScript(() => {
-    const later = window.setTimeout.bind(window);
-    // The steps are short timers
-    let kept = [];
-    window.setTimeout = (run, ms = 0, ...rest) => later(() => (kept && ms <= 150 ? kept.push(run) : run(...rest)), ms);
-    window.testLetGo = () => {
-      const all = kept;
-      kept = null;
-      all?.forEach((run) => run());
-    };
-  });
+  await device.context.addInitScript(holdSteps);
   const page = await device.visit(`paper/${id}/read`);
   await page.waitForSelector('.rd-sentence');
   await page.waitForTimeout(300);
@@ -144,10 +147,8 @@ browserTests('Opening a paper', () => {
     const place = await before.pageTop();
     await before.close();
 
-    const page = await device.visit();
-    const devtools = await device.context.newCDPSession(page);
-    await devtools.send('Emulation.setCPUThrottlingRate', { rate: 6 });
-    await page.evaluate((id) => (location.hash = `#/paper/${id}/read`), id);
+    await device.context.addInitScript(holdSteps);
+    const page = await device.visit(`paper/${id}/read`);
     await page.waitForSelector('.rd-sentence');
     const screen = new Screen(page, device);
     const assertPlace = async (when) => {
@@ -155,7 +156,7 @@ browserTests('Opening a paper', () => {
       assert(now.block === place.block && Math.abs(now.part - place.part) < 0.06, `${when}: the page was at ${JSON.stringify(place)} and is at ${JSON.stringify(now)}`);
     };
     const waits = () => page.locator('[data-waits]').count();
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await assertPlace('at once');
     assert((await waits()) > 0, 'the whole paper was drawn at once');
     for (const size of [{ width: 844, height: 390 }, { width: 390, height: 664 }]) {
@@ -163,6 +164,7 @@ browserTests('Opening a paper', () => {
       await screen.wait(400);
       await assertPlace(`turned to ${size.width} pixels, with ${await waits()} blocks to come`);
     }
+    await page.evaluate(() => window.testLetGo());
     await screen.ready();
     await assertPlace('with the whole paper there');
   });
