@@ -69,7 +69,6 @@ function formatLinkResponse(request, record, env) {
     record.scope === 'paper' && record.paperId
       ? `${previewOrigin}/?preview=${enc}#/paper/${encodeURIComponent(record.paperId)}/read`
       : url;
-  const apiBase = `${apiOrigin}/preview-api/${enc}`;
   return {
     token: record.token,
     scope: record.scope,
@@ -77,9 +76,7 @@ function formatLinkResponse(request, record, env) {
     createdAt: record.createdAt,
     url,
     readUrl,
-    apiBase,
-    latestApiUrl: `${apiBase}/latest`,
-    papersApiUrl: `${apiBase}/papers`,
+    latestApiUrl: `${apiOrigin}/preview-api/${enc}/latest`,
   };
 }
 
@@ -353,8 +350,6 @@ export function createWorkerHandler(options = {}) {
         return json({
           ok: true,
           backend: 'cloudflare',
-          previewHost: isAgentPreviewHost,
-          ownerRestricted: true,
           serverKeys: {
             openrouter: Boolean(env.OPENROUTER_API_KEY),
             gemini: Boolean(env.GEMINI_API_KEY),

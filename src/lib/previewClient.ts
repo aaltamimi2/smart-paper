@@ -11,9 +11,7 @@ export interface PreviewLinkInfo {
   createdAt: number;
   url: string;
   readUrl: string;
-  apiBase: string;
   latestApiUrl: string;
-  papersApiUrl: string;
 }
 
 /**

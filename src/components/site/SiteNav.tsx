@@ -21,8 +21,8 @@ export function AccountButton({ user, onOpenSettings, onSignIn }: Omit<SiteNavPr
   }
   const name = user.displayName || user.email || 'Account';
   return (
-    <button type="button" className="round-btn account" onClick={onOpenSettings} aria-label="Account and settings">
-      {user.photoURL ? <img src={user.photoURL} alt="" referrerPolicy="no-referrer" /> : name[0].toUpperCase()}
+    <button type="button" className="round-btn" onClick={onOpenSettings} aria-label="Account and settings">
+      {name[0].toUpperCase()}
     </button>
   );
 }
