@@ -3,29 +3,15 @@
 import assert from 'node:assert/strict';
 import { browserTest, browserTests, until } from './support/app.js';
 import { LAST, longPaper } from './support/paper.js';
+import { SCREENS } from './support/screen.js';
 
 const WINDOW = { width: 1440, height: 900 };
-const SCREENS = {
-  'a phone': {},
-  'a small phone': { context: { viewport: { width: 320, height: 568 } } },
-  'a phone held sideways': { context: { viewport: { width: 750, height: 340 } } },
-  'a tablet': { context: { viewport: { width: 820, height: 1100 } } },
-  'a computer': { desktop: true, context: { viewport: WINDOW } },
-};
 
 const bar = (screen) =>
   screen.page.evaluate(() => {
     const { left, top, right, bottom } = document.querySelector('.transport-bar').getBoundingClientRect();
     return { left, top, right, bottom };
   });
-
-const size = (page) => page.viewportSize();
-
-async function closePanel(screen) {
-  const close = screen.page.getByRole('button', { name: 'Close panel' });
-  if (await close.count()) await close.click();
-  await screen.wait(400);
-}
 
 /** Looks many times whether the word being said is on the screen and beside the bar, not behind it */
 async function assertLineInTheClear(screen, when, ms = 5000) {
@@ -86,9 +72,10 @@ browserTests('The play bar', () => {
   for (const [name, options] of Object.entries(SCREENS)) {
     browserTest(`is a low row at the bottom of ${name}, with every button in it`, async (reader) => {
       const screen = await (await reader.device(options)).open(await reader.addPaper());
-      await closePanel(screen);
+      await screen.closePanel();
+      await screen.wait(400);
       const { page } = screen;
-      const { width, height } = size(page);
+      const { width, height } = page.viewportSize();
       const { left, top, right, bottom } = await bar(screen);
       assert.deepEqual([left, right, bottom], [0, width, height]);
       assert(bottom - top <= 72, `it is ${bottom - top} pixels high`);
@@ -105,18 +92,19 @@ browserTests('The play bar', () => {
       browserTest(`leaves the line being read in the clear on ${name}, in ${view}`, async (reader) => {
         const screen = await (await reader.device(options)).open(await reader.addPaper());
         const { page } = screen;
-        await closePanel(screen);
+        await screen.closePanel();
+        await screen.wait(400);
         await screen.tapSentence(12);
         if (view === 'Watch') await screen.show('Watch');
         await screen.wait(900);
         await assertLineInTheClear(screen, 'reading');
-        await page.mouse.move(size(page).width / 2, 130);
-        await page.mouse.move(size(page).width / 2, 140);
+        await page.mouse.move(page.viewportSize().width / 2, 130);
+        await page.mouse.move(page.viewportSize().width / 2, 140);
         await screen.wait(300);
         await page.click('.pb-chat-button');
         await screen.wait(700);
         // On its side, a phone has room for the chat or for the line, which is back when the chat is closed
-        const isLow = view === 'Read' && size(page).height < 400;
+        const isLow = view === 'Read' && page.viewportSize().height < 400;
         if (isLow) await page.getByRole('button', { name: 'Close chat' }).click();
         await screen.wait(isLow ? 700 : 0);
         await assertLineInTheClear(screen, isLow ? 'after the chat' : 'with the chat open');

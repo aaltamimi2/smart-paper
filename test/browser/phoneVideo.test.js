@@ -25,10 +25,7 @@ browserTests('The video on a phone', () => {
     const [paper, other] = [await reader.addPaper(), await reader.addPaper()];
     const device = await reader.device();
     const screen = await device.open(paper);
-    await screen.tapSentence(6, 'last');
-    await screen.wait(1200);
-    await screen.pause();
-    const spot = await screen.spot();
+    const spot = await screen.listenFrom(6, 1200, 'last');
     await screen.show('Watch');
     await screen.page.close();
 
@@ -44,16 +41,13 @@ browserTests('The video on a phone', () => {
     await reopened.reload();
     assert.equal(await reopened.page.locator('.vd').count(), 0, 'it was left in Read');
     const next = await device.open(other);
-    assert.equal(await next.page.locator('.vd').count(), 0, 'the other paper opened in Video');
+    assert.equal(await next.page.locator('.vd').count(), 0, 'the other paper opened in Watch');
   });
 
   browserTest('opens in the whole window at the word being read, and stays there when the phone is turned', async (reader) => {
     const paper = await reader.addPaper();
     const screen = await (await reader.device()).open(paper);
-    await screen.tapSentence(6, 'last');
-    await screen.wait(1200);
-    await screen.pause();
-    const spot = await screen.spot();
+    const spot = await screen.listenFrom(6, 1200, 'last');
     const upright = screen.page.viewportSize();
 
     await screen.show('Watch');
@@ -75,10 +69,7 @@ browserTests('The video on a phone', () => {
   browserTest('the first swipe moves the text, and one tap leads back', async (reader) => {
     const paper = await reader.addPaper();
     const screen = await (await reader.device()).open(paper);
-    await screen.tapSentence(6);
-    await screen.wait(800);
-    await screen.pause();
-    const spot = await screen.spot();
+    const spot = await screen.listenFrom(6, 800);
     await screen.show('Watch');
     await screen.page.waitForSelector('.is-theater .vd-scroll');
     await screen.page.setViewportSize(SIDEWAYS);
@@ -127,7 +118,7 @@ browserTests('The video on a phone', () => {
     await page.waitForSelector('.is-theater .vd-scroll');
     await screen.tapSentence(6);
     await until(async () => (await screen.isPlaying()) && (await screen.spot()).passage === 6, 'it reads');
-    const isIdle = () => page.locator('.is-theater.is-idle, .is-idle .is-theater, .is-idle').count();
+    const isIdle = () => page.locator('.is-idle').count();
     await until(isIdle, 'the buttons go by themselves');
     const picture = async () => {
       const { x, y, width, height } = await page.locator('.vd-scroll').boundingBox();

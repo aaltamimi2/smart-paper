@@ -5,13 +5,12 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { createWorkerHandler } from '../../../cloudflare/worker.js';
+import { createBlobs, createDatabase } from '../../support/storage.js';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
 const DIST = path.join(ROOT, 'dist');
 const SAMPLE_AUDIO = path.join(ROOT, 'public/sample-audio');
-const SCHEMA = fs.readFileSync(path.join(ROOT, 'cloudflare/schema.sql'), 'utf8');
 const TYPES = {
   '.css': 'text/css',
   '.html': 'text/html',
@@ -20,9 +19,10 @@ const TYPES = {
   '.mjs': 'text/javascript',
   '.mp3': 'audio/mpeg',
   '.png': 'image/png',
-  '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
 };
+/** What the reader is told while a film is made */
+const FILM_STEPS = ['Reading the paper', 'Looking at Figure 1', 'Writing'];
 /** Says which test a request comes from. Each has its own library and its own stand-in services. */
 export const READER_COOKIE = 'test_reader';
 
@@ -44,9 +44,8 @@ const current = new AsyncLocalStorage();
  * - `settings`: more settings of the worker, such as where notes go
  * - `refuses(request, pathname)`: true, or a promise of it, makes the app's own server fail that request
  *
- * - `film`: the explainer film that the AI writes, or a function that gets the paper's id and the request and gives one.
- *   It is not checked, and comes in as many requests as `filmSteps` has texts for the progress, plus one, each taking
- *   `filmDelay`. Without it the worker writes a film with the `answers` of the AI. `filmRefuses`: why it fails, if it does
+ * - `film`: the explainer film that the AI writes, which is not checked. It comes in as many requests as there are
+ *   `FILM_STEPS`, plus one, each taking `filmDelay`. Without it the worker writes a film with the `answers` of the AI. `filmRefuses`: why it fails, if it does
  *
  * And what reached the server: `savedSpots`, how often a reading spot was sent, `asked`, the messages to the AI, and
  * `recorded`, the passages that a recorded voice was asked to read, as pairs of the service and the text, and
@@ -66,7 +65,6 @@ function createServices() {
     settings: {},
     refuses: () => false,
     film: null,
-    filmSteps: ['Reading the paper', 'Looking at Figure 1', 'Writing'],
     filmDelay: 200,
     filmRefuses: '',
     savedSpots: 0,
@@ -80,9 +78,8 @@ function createServices() {
 export async function startServer() {
   if (!fs.existsSync(path.join(DIST, 'index.html'))) throw new Error('There is no build to test. Run `npm run test:browser`, which makes one.');
 
-  const sqlite = new DatabaseSync(':memory:');
-  sqlite.exec(SCHEMA);
-  const storage = { DB: d1(sqlite), BLOBS: kv() };
+  const { sqlite, DB } = createDatabase();
+  const storage = { DB, BLOBS: createBlobs() };
   /** By reader */
   const servicesOf = new Map();
   const readerOf = (cookies) => cookies?.match(new RegExp(`${READER_COOKIE}=([\\w-]+)`))?.[1];
@@ -105,12 +102,11 @@ export async function startServer() {
     services.filmRequests.push(body);
     await wait(services.filmDelay);
     if (services.filmRefuses) return Response.json({ error: services.filmRefuses }, { status: 502 });
-    const steps = services.filmSteps;
     const done = (filmsBegun.get(paperId) ?? 0) + 1;
     filmsBegun.set(paperId, done);
-    if (done <= steps.length) return Response.json({ film: null, progress: { done: done / (steps.length + 1), doing: steps[Math.min(done, steps.length - 1)] } });
+    if (done <= FILM_STEPS.length) return Response.json({ film: null, progress: { done: done / (FILM_STEPS.length + 1), doing: FILM_STEPS[Math.min(done, FILM_STEPS.length - 1)] } });
     filmsBegun.delete(paperId);
-    putFilm(reader, paperId, typeof services.film === 'function' ? services.film(paperId, body) : services.film);
+    putFilm(reader, paperId, services.film);
     const { film_json } = sqlite.prepare('SELECT film_json FROM paper_films WHERE paper_id = ?').get(paperId);
     return Response.json({ film: JSON.parse(film_json), progress: null });
   }
@@ -181,46 +177,6 @@ function sendFile(pathname, res) {
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, 'index.html');
   res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' });
   fs.createReadStream(file).pipe(res);
-}
-
-/* ------------------------------------------------------------- storage */
-
-function d1(sqlite) {
-  const statement = (sql, values = []) => ({
-    bind: (...args) => statement(sql, args),
-    first: async () => sqlite.prepare(sql).get(...values) ?? null,
-    all: async () => ({ results: sqlite.prepare(sql).all(...values) }),
-    // Rows too, since a batch can read
-    run: async () => (/^SELECT/.test(sql) ? statement(sql, values).all() : { success: true, meta: { changes: sqlite.prepare(sql).run(...values).changes } }),
-  });
-  return {
-    prepare: (sql) => statement(sql),
-    batch: async (statements) => {
-      const results = [];
-      for (const s of statements) results.push(await s.run());
-      return results;
-    },
-  };
-}
-
-function kv() {
-  const kept = new Map();
-  const read = (key, type) => {
-    const value = kept.get(key)?.value;
-    if (value === undefined) return null;
-    return type === 'arrayBuffer' ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) : value;
-  };
-  return {
-    async put(key, value, options) {
-      const copy = value instanceof ArrayBuffer ? new Uint8Array(value.slice(0)) : ArrayBuffer.isView(value) ? value.slice() : String(value);
-      kept.set(key, { value: copy, metadata: options?.metadata ?? null });
-    },
-    get: async (key, type) => read(key, type?.type ?? type),
-    getWithMetadata: async (key, type) => ({ value: read(key, type?.type ?? type), metadata: kept.get(key)?.metadata ?? null }),
-    async delete(key) {
-      kept.delete(key);
-    },
-  };
 }
 
 /* ------------------------------------------------------------ services */

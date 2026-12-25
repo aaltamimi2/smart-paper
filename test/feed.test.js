@@ -4,6 +4,7 @@ import { createWorkerHandler } from '../cloudflare/worker.js';
 import { gatherSoon, getTwice, pauses, plainTex } from '../server/archives.js';
 import { readPmcFiles } from '../server/openPaper.js';
 import { firstFigure, onTopic, readArticles, readChemrxiv, readTopic, topicTerms, venueName } from '../server/feed.js';
+import { createBlobs, createDatabase } from './support/storage.js';
 
 const ABSTRACT = 'We run Martini simulations of lipid membranes. '.repeat(6);
 const article = (doi, title, extra = {}) => ({
@@ -60,13 +61,10 @@ afterEach(() => {
   down = new Set();
   asked = [];
 });
-const kept = new Map();
-const BLOBS = {
-  getWithMetadata: async (key) => kept.get(key) ?? { value: null, metadata: null },
-  put: async (key, value, { metadata }) => void kept.set(key, { value, metadata }),
-};
-const handle = createWorkerHandler({ store: {}, verifyAuth: async () => ({ ok: true, user: { uid: 'me' } }) });
-const post = (path, body = {}) => handle(new Request(`http://localhost/api/feed/${path}`, { method: 'POST', body: JSON.stringify(body) }), { BLOBS });
+const env = { DB: createDatabase().DB, BLOBS: createBlobs() };
+const handler = createWorkerHandler({ verifyAuth: async () => ({ ok: true, user: { uid: 'me@x.y' } }) });
+const post = (path, body = {}) =>
+  handler(new Request(`http://localhost/api/feed/${path}`, { method: 'POST', body: JSON.stringify(body) }), env, { waitUntil() {} });
 
 test('news, comments and corrections are left out', () => {
   assert.deepEqual(readArticles(EUROPE).map((a) => a.title), ['Closed Sr2Ru', 'Open to all']);

@@ -3,9 +3,9 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, test } from 'node:test';
 import { createWorkerHandler } from '../cloudflare/worker.js';
+import { createBlobs, createDatabase } from './support/storage.js';
 
 const read = (file) => fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 const ME = 'me@example.com';
@@ -14,15 +14,7 @@ const PERSONAL = { shelf: 'read', rating: 4.5, startedOn: '2026-12-19', finished
 
 let env;
 beforeEach(() => {
-  const sqlite = new DatabaseSync(':memory:');
-  sqlite.exec(read('cloudflare/schema.sql'));
-  const statement = (sql, bound = []) => ({
-    bind: (...args) => statement(sql, args),
-    first: async () => sqlite.prepare(sql).get(...bound) ?? null,
-    all: async () => ({ results: sqlite.prepare(sql).all(...bound) }),
-    run: async () => ({ meta: { changes: sqlite.prepare(sql).run(...bound).changes } }),
-  });
-  env = { DB: { prepare: (sql) => statement(sql) }, BLOBS: { get: async () => null, put: async () => {}, delete: async () => {} } };
+  env = { DB: createDatabase().DB, BLOBS: createBlobs() };
 });
 
 const signedIn = createWorkerHandler({ verifyAuth: async (request) => ({ ok: true, user: { uid: request.headers.get('x-who') } }) });

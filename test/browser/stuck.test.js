@@ -72,7 +72,7 @@ browserTests('A voice that is cut off', () => {
     reader.services.studio = true;
     const screen = await (await reader.device()).open(await reader.addPaper());
     await screen.tapSentence(START.passage);
-    await until(() => screen.page.evaluate(() => !window.testAudio?.loop && window.testAudio?.currentTime > 3), 'the sound plays', 20_000);
+    await screen.recordingPlays(3);
     await screen.page.evaluate(() => {
       const audio = window.testAudio;
       const at = audio.currentTime;
@@ -90,7 +90,7 @@ browserTests('A voice that is cut off', () => {
     });
     const stood = await screen.spot();
     await until(() => screen.page.evaluate(() => window.testStartedAgain), 'the file is given again');
-    await until(() => screen.page.evaluate(() => !window.testAudio.loop && !window.testAudio.paused && window.testAudio.currentTime > 0), 'the sound goes on');
+    await screen.recordingPlays(0);
     await screen.wait(300);
     const ahead = wordNumber(await screen.spot()) - wordNumber(stood);
     assert(ahead >= 0 && ahead <= 4, `it went on ${ahead} words after the place`);

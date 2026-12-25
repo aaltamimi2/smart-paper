@@ -2,7 +2,6 @@
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, test } from 'node:test';
 import { readJson } from '../cloudflare/ask.js';
 import { cleanLook, cleanPlan, closerLook, lettersIn, placeOf, stiffSpots, takeFilmStep } from '../cloudflare/film.js';
@@ -10,8 +9,8 @@ import { createWorkerHandler } from '../cloudflare/worker.js';
 import { guideAsCode } from '../scripts/film-guide.mjs';
 import { namedIn } from '../src/lib/film/check.ts';
 import { filmAi, gelAnswers, gelPaper } from './support/gel.js';
+import { createBlobs, createDatabase } from './support/storage.js';
 
-const SCHEMA = fs.readFileSync(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8');
 const KEY = { 'x-openrouter-key': 'stand-in' };
 const PICTURE = Buffer.from('iVBORw0KGgo=', 'base64');
 
@@ -19,19 +18,7 @@ const realFetch = globalThis.fetch;
 let env, ai, requests, hold;
 
 beforeEach(() => {
-  const sqlite = new DatabaseSync(':memory:');
-  sqlite.exec(SCHEMA);
-  const statement = (sql, bound = []) => ({
-    bind: (...args) => statement(sql, args),
-    first: async () => sqlite.prepare(sql).get(...bound) ?? null,
-    all: async () => ({ results: sqlite.prepare(sql).all(...bound) }),
-    run: async () => ({ meta: { changes: sqlite.prepare(sql).run(...bound).changes } }),
-  });
-  const kept = new Map();
-  env = {
-    DB: { prepare: (sql) => statement(sql), batch: async (list) => Promise.all(list.map((s) => s.run())) },
-    BLOBS: { get: async (key) => kept.get(key) ?? null, put: async (key, value) => void kept.set(key, value), delete: async (key) => void kept.delete(key) },
-  };
+  env = { DB: createDatabase().DB, BLOBS: createBlobs() };
   ai = filmAi();
   requests = [];
   hold = null;
@@ -60,7 +47,7 @@ const deleteFilm = () => env.DB.prepare('DELETE FROM paper_films').run();
 const step = (body = {}) => film('POST', { provider: 'openrouter', ...body });
 
 async function addPaper(more) {
-  await api('papers', 'POST', { paper: gelPaper('gel', more) });
+  await api('papers', 'POST', { paper: gelPaper(more) });
   const headers = { 'Content-Type': 'image/png', 'X-Asset-Width': '900', 'X-Asset-Height': '500' };
   for (const key of ['figure_1', 'figure_2']) await handler(new Request(`http://localhost/api/papers/gel/assets/${key}`, { method: 'PUT', headers, body: PICTURE }), env);
 }

@@ -5,7 +5,7 @@ import { browserTest, browserTests, until } from './support/app.js';
 
 const SPOKEN = 'This is the same trick as last year, check the friction.';
 
-const notesOn = async (reader, paper) => (await reader.api(`papers/${paper}/notebook`)).notes;
+const notesOn = async (reader, paper) => (await reader.notebook(paper)).notes;
 const waitForNotes = (reader, paper, count) =>
   until(async () => {
     const notes = await notesOn(reader, paper);
@@ -81,11 +81,7 @@ browserTests('Notes', () => {
 
   browserTest('without leave to use the microphone', async (reader) => {
     const screen = await (await reader.device({ desktop: true })).open(await reader.addPaper());
-    await screen.page.evaluate(() => {
-      navigator.mediaDevices.getUserMedia = async () => {
-        throw new DOMException('', 'NotAllowedError');
-      };
-    });
+    await screen.refuseMicrophone();
     await screen.select(3, 10, 60);
     await screen.button('Speak a note').click();
     assert.match(await screen.page.locator('.rd-notice').innerText(), /microphone/);
@@ -158,10 +154,7 @@ browserTests('Notes', () => {
     const paper = await reader.addPaper();
     const screen = await (await reader.device({ desktop: true })).open(paper);
     const { page } = screen;
-    await screen.tapSentence(2);
-    await screen.wait(900);
-    await screen.pause();
-    const spot = await screen.spot();
+    const spot = await screen.listenFrom(2, 900);
     await screen.select(3, 10, 40);
     await screen.button('Comment').click();
     await page.keyboard.type('some words');
@@ -207,10 +200,7 @@ browserTests('Notes', () => {
     }
     for (const desktop of [false, true]) {
       const screen = await (await reader.device({ desktop })).open(paper);
-      await screen.tapSentence(40);
-      await screen.wait(2200);
-      await screen.pause();
-      const spot = await screen.spot();
+      const spot = await screen.listenFrom(40, 2200);
       for (let i = 0; i < 3; i++) {
         await screen.reload();
         await screen.page.waitForSelector('.rd-note');

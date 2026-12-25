@@ -4,14 +4,14 @@
 
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { before, test } from 'node:test';
 import { clearJwksCache, verifyAccessRequest } from '../cloudflare/auth.js';
 import { createWorkerHandler } from '../cloudflare/worker.js';
 import { githubOnGit } from './support/githubOnGit.js';
+import { createBlobs, createDatabase } from './support/storage.js';
 
-const SCHEMA_SQL = fs.readFileSync(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8');
+const SITE = 'https://smart-paper.pages.dev';
+const AGENT_SITE = 'https://smart-paper-preview.pages.dev';
 const TEAM_DOMAIN = 'wispy-cloud-1792.cloudflareaccess.com';
 const AUD_TAG = 'test-access-aud-123456';
 const OWNER_A = 'altamimialim1@gmail.com';
@@ -20,83 +20,6 @@ const TINY_JPEG_BYTES = Buffer.from(
   '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=',
   'base64'
 );
-
-/** Wraps Node's built-in SQLite with Cloudflare D1's prepare/bind/first/all/run/batch API. */
-function createTestD1() {
-  const sqlite = new DatabaseSync(':memory:');
-  sqlite.exec(SCHEMA_SQL);
-
-  function wrapStatement(sql, bound = []) {
-    return {
-      bind(...args) {
-        return wrapStatement(sql, args);
-      },
-      async first() {
-        const row = sqlite.prepare(sql).get(...bound);
-        return row ?? null;
-      },
-      async all() {
-        const results = sqlite.prepare(sql).all(...bound);
-        return { results };
-      },
-      async run() {
-        // Rows too, since a batch can read
-        if (/^SELECT/.test(sql)) return this.all();
-        const info = sqlite.prepare(sql).run(...bound);
-        return { success: true, meta: { changes: info.changes } };
-      },
-    };
-  }
-
-  return {
-    prepare(sql) {
-      return wrapStatement(sql);
-    },
-    async batch(statements) {
-      const results = [];
-      for (const stmt of statements) results.push(await stmt.run());
-      return results;
-    },
-  };
-}
-
-/** In-memory Cloudflare Workers KV mock supporting text + ArrayBuffer values. */
-function createTestKv() {
-  const map = new Map();
-  let getCount = 0;
-  return {
-    get stats() {
-      return { size: map.size, getCount };
-    },
-    resetCounts() {
-      getCount = 0;
-    },
-    async put(key, value) {
-      if (value instanceof Uint8Array) {
-        map.set(key, value.slice());
-      } else if (value instanceof ArrayBuffer) {
-        map.set(key, new Uint8Array(value).slice());
-      } else {
-        map.set(key, String(value));
-      }
-    },
-    async get(key, type = 'text') {
-      getCount += 1;
-      if (!map.has(key)) return null;
-      const val = map.get(key);
-      if (type === 'arrayBuffer') {
-        if (val instanceof Uint8Array) {
-          return val.buffer.slice(val.byteOffset, val.byteOffset + val.byteLength);
-        }
-        return new TextEncoder().encode(String(val)).buffer;
-      }
-      return val instanceof Uint8Array ? new TextDecoder().decode(val) : String(val);
-    },
-    async delete(key) {
-      map.delete(key);
-    },
-  };
-}
 
 let privateKey;
 let publicJwk;
@@ -129,8 +52,8 @@ function signAccessJwt(claims, options = {}) {
 
 function makeEnv(overrides = {}) {
   return {
-    DB: createTestD1(),
-    BLOBS: createTestKv(),
+    DB: createDatabase().DB,
+    BLOBS: createBlobs(),
     ALLOWED_EMAILS: `${OWNER_A};${OWNER_B}`,
     CF_ACCESS_TEAM_DOMAIN: TEAM_DOMAIN,
     CF_ACCESS_AUD: AUD_TAG,
@@ -150,131 +73,77 @@ function makeEnv(overrides = {}) {
   };
 }
 
-function mockJwksFetch() {
-  return async (url) => {
-    assert.equal(url, `https://${TEAM_DOMAIN}/cdn-cgi/access/certs`);
-    return Response.json({ keys: [publicJwk] });
-  };
+async function mockJwksFetch(url) {
+  assert.equal(url, `https://${TEAM_DOMAIN}/cdn-cgi/access/certs`);
+  return Response.json({ keys: [publicJwk] });
 }
 
 function makeWorker(options = {}) {
   clearJwksCache();
   return createWorkerHandler({
-    verifyAuth: (req, env) => verifyAccessRequest(req, env, { fetchImpl: mockJwksFetch() }),
+    verifyAuth: (req, env) => verifyAccessRequest(req, env, { fetchImpl: mockJwksFetch }),
     ...options,
   });
 }
+
+/** Sends a request to the worker, for somebody who signed in if there is a `jwt`. What isn't bytes goes as JSON. */
+function send(worker, env, path, { method = 'GET', jwt, headers, body } = {}, context = undefined) {
+  const isJson = body && !(body instanceof Uint8Array);
+  const request = new Request(new URL(path, SITE), {
+    method,
+    headers: { ...(jwt && { 'Cf-Access-Jwt-Assertion': jwt }), ...(isJson && { 'Content-Type': 'application/json' }), ...headers },
+    body: isJson ? JSON.stringify(body) : body,
+  });
+  return worker(request, env, context);
+}
+
+/** Everything that somebody who signed in asks for, as the status and what the answer says */
+const signedIn = (worker, env, email = OWNER_A, usual = {}) => async (path, method = 'GET', body, headers = usual) => {
+  const response = await send(worker, env, path, { method, jwt: signAccessJwt({ email }), headers, body });
+  return { status: response.status, ...(await response.json()) };
+};
 
 test('Cloudflare Access RS256 JWT verification enforces signatures, claims, and ALLOWED_EMAILS', async () => {
   const worker = makeWorker();
   const env = makeEnv();
 
+  const check = (jwt, more) => send(worker, env, '/api/auth/check', { jwt, ...more });
+
   // Public health check works without auth
-  const health = await worker(new Request('https://smart-paper.pages.dev/api/health'), env);
+  const health = await send(worker, env, '/api/health');
   assert.equal(health.status, 200);
   const healthJson = await health.json();
   assert.equal(healthJson.backend, 'cloudflare');
   assert.equal(healthJson.serverKeys.gemini, false);
 
-  // Missing JWT -> 401
-  assert.equal(
-    (await worker(new Request('https://smart-paper.pages.dev/api/auth/check'), env)).status,
-    401
-  );
-
-  // Tampered signature -> 401
-  const tampered = signAccessJwt({}, { tamperSignature: 'invalid-signature' });
-  assert.equal(
-    (
-      await worker(
-        new Request('https://smart-paper.pages.dev/api/auth/check', {
-          headers: { 'Cf-Access-Jwt-Assertion': tampered },
-        }),
-        env
-      )
-    ).status,
-    401
-  );
-
-  // Signed by somebody else, for another team, or not with the kind of signature that Access uses -> 401
   const { privateKey: foreignKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const forged = {
+  const refused = {
+    'no token': undefined,
+    'a made-up signature': signAccessJwt({}, { tamperSignature: 'invalid-signature' }),
     'a foreign key': signAccessJwt({}, { key: foreignKey }),
     'another issuer': signAccessJwt({ iss: 'https://other.cloudflareaccess.com' }),
-    'another algorithm': signAccessJwt({}, { alg: 'HS256' }),
+    'another algorithm than Access uses': signAccessJwt({}, { alg: 'HS256' }),
+    'another audience': signAccessJwt({ aud: ['other-app'] }),
+    'a token that ran out': signAccessJwt({ exp: Math.floor(Date.now() / 1000) - 60 }),
   };
-  for (const [what, token] of Object.entries(forged)) {
-    const request = new Request('https://smart-paper.pages.dev/api/auth/check', { headers: { 'Cf-Access-Jwt-Assertion': token } });
-    assert.equal((await worker(request, env)).status, 401, what);
-  }
-
-  // Wrong audience -> 401
-  const wrongAud = signAccessJwt({ aud: ['other-app'] });
-  assert.equal(
-    (
-      await worker(
-        new Request('https://smart-paper.pages.dev/api/auth/check', {
-          headers: { 'Cf-Access-Jwt-Assertion': wrongAud },
-        }),
-        env
-      )
-    ).status,
-    401
-  );
-
-  // Expired JWT -> 401
-  const expired = signAccessJwt({ exp: Math.floor(Date.now() / 1000) - 60 });
-  assert.equal(
-    (
-      await worker(
-        new Request('https://smart-paper.pages.dev/api/auth/check', {
-          headers: { 'Cf-Access-Jwt-Assertion': expired },
-        }),
-        env
-      )
-    ).status,
-    401
-  );
+  for (const [what, jwt] of Object.entries(refused)) assert.equal((await check(jwt)).status, 401, what);
 
   // Valid signature for stranger email -> 403
-  const stranger = signAccessJwt({ email: 'stranger@example.com' });
-  const strangerResp = await worker(
-    new Request('https://smart-paper.pages.dev/api/auth/check', {
-      headers: { 'Cf-Access-Jwt-Assertion': stranger },
-    }),
-    env
-  );
-  assert.equal(strangerResp.status, 403);
+  assert.equal((await check(signAccessJwt({ email: 'stranger@example.com' }))).status, 403);
 
   // Unconfigured ALLOWED_EMAILS -> 503
   const validJwt = signAccessJwt({ email: 'AltamimiAlim1@gmail.com' });
-  const unconfigured = await worker(
-    new Request('https://smart-paper.pages.dev/api/auth/check', {
-      headers: { 'Cf-Access-Jwt-Assertion': validJwt },
-    }),
-    makeEnv({ ALLOWED_EMAILS: '' })
-  );
-  assert.equal(unconfigured.status, 503);
+  assert.equal((await send(worker, makeEnv({ ALLOWED_EMAILS: '' }), '/api/auth/check', { jwt: validJwt })).status, 503);
 
   // Valid header JWT -> 200 with normalized email uid
-  const okHeader = await worker(
-    new Request('https://smart-paper.pages.dev/api/auth/check', {
-      headers: { 'Cf-Access-Jwt-Assertion': validJwt },
-    }),
-    env
-  );
+  const okHeader = await check(validJwt);
   assert.equal(okHeader.status, 200);
   const okData = await okHeader.json();
   assert.equal(okData.uid, OWNER_A);
   assert.equal(okData.authMode, 'cloudflare');
 
   // Valid CF_Authorization cookie -> 200
-  const okCookie = await worker(
-    new Request('https://smart-paper.pages.dev/api/auth/check', {
-      headers: { Cookie: `other=1; CF_Authorization=${encodeURIComponent(validJwt)}` },
-    }),
-    env
-  );
+  const okCookie = await check(null, { headers: { Cookie: `other=1; CF_Authorization=${encodeURIComponent(validJwt)}` } });
   assert.equal(okCookie.status, 200);
 });
 
@@ -284,19 +153,7 @@ test('full D1 + KV paper lifecycle, large body spill, binary assets, shelves/que
   const jwtA = signAccessJwt({ email: OWNER_A });
   const jwtB = signAccessJwt({ email: OWNER_B });
 
-  const call = (path, { method = 'GET', jwt = jwtA, body, headers = {} } = {}) =>
-    worker(
-      new Request(`https://smart-paper.pages.dev${path}`, {
-        method,
-        headers: {
-          ...(jwt ? { 'Cf-Access-Jwt-Assertion': jwt } : {}),
-          ...(body && typeof body === 'string' ? { 'Content-Type': 'application/json' } : {}),
-          ...headers,
-        },
-        body,
-      }),
-      env
-    );
+  const call = (path, { jwt = jwtA, ...rest } = {}) => send(worker, env, path, { jwt, ...rest });
 
   // 1. Save a large paper (>450 KB body so it spills cleanly to KV without dropping anything)
   const largeSegments = Array.from({ length: 120 }, (_, i) => ({
@@ -314,7 +171,7 @@ test('full D1 + KV paper lifecycle, large body spill, binary assets, shelves/que
 
   const saveResp = await call('/api/papers', {
     method: 'POST',
-    body: JSON.stringify({
+    body: {
       paper: {
         id: 'paper_large_1',
         ownerId: OWNER_A,
@@ -338,7 +195,7 @@ test('full D1 + KV paper lifecycle, large body spill, binary assets, shelves/que
         createdAt: 1000,
         updatedAt: 1000,
       },
-    }),
+    },
   });
   assert.equal(saveResp.status, 201);
   const [savedPaper] = (await (await call('/api/papers?ids=paper_large_1')).json()).papers;
@@ -361,53 +218,43 @@ test('full D1 + KV paper lifecycle, large body spill, binary assets, shelves/que
   assert.equal(putAsset.status, 201);
 
   // 4. GET asset streams raw JPEG with immutable Cache-Control (1 KV read)
-  env.BLOBS.resetCounts();
+  env.BLOBS.reads = 0;
   const getAsset = await call('/api/papers/paper_large_1/assets/fig_1');
   assert.equal(getAsset.status, 200);
   assert.match(getAsset.headers.get('cache-control') || '', /immutable/);
   assert.equal((await getAsset.arrayBuffer()).byteLength, TINY_JPEG_BYTES.byteLength);
-  assert.equal(env.BLOBS.stats.getCount, 1);
+  assert.equal(env.BLOBS.reads, 1);
 
   // 5. List assets returns fast direct URLs, not giant base64 blobs
   const listAssets = await (await call('/api/papers/paper_large_1/assets')).json();
   assert.equal(listAssets.assets.fig_1.dataUrl, '/api/papers/paper_large_1/assets/fig_1');
 
   // 6. Update reading metadata (shelf, rating, dates, tags) and clear a field with null
-  assert.equal(
-    (
-      await call('/api/papers/paper_large_1/reading', {
-        method: 'PATCH',
-        body: JSON.stringify({
-          patch: { shelf: 'read', rating: 4.5, startedOn: '2026-12-20', finishedOn: '2026-12-23', tags: ['physics'] },
-        }),
-      })
-    ).status,
-    200
-  );
-  assert.equal(
-    (
-      await call('/api/papers/paper_large_1/reading', {
-        method: 'PATCH',
-        body: JSON.stringify({ patch: { rating: null } }),
-      })
-    ).status,
-    200
-  );
+  assert.equal((await call('/api/papers/paper_large_1/reading', {
+    method: 'PATCH',
+    body: {
+      patch: { shelf: 'read', rating: 4.5, startedOn: '2026-12-20', finishedOn: '2026-12-23', tags: ['physics'] },
+    },
+  })).status, 200);
+  assert.equal((await call('/api/papers/paper_large_1/reading', {
+    method: 'PATCH',
+    body: { patch: { rating: null } },
+  })).status, 200);
   const { papers: afterReading } = await (await call('/api/papers?ids=paper_large_1')).json();
   assert.equal(afterReading[0].shelf, 'read');
   assert.equal('rating' in afterReading[0], false);
   assert.deepEqual(afterReading[0].tags, ['physics']);
 
   // The library list has everything but the texts, without a KV read, and names the text a device should have
-  env.BLOBS.resetCounts();
+  env.BLOBS.reads = 0;
   const [summary] = (await (await call('/api/papers?fields=summary')).json()).papers;
-  assert.equal(env.BLOBS.stats.getCount, 0);
+  assert.equal(env.BLOBS.reads, 0);
   const { segments, chapters, symbolRegistry, pronunciationGlossary, unread, ...rest } = afterReading[0];
   assert.deepEqual(summary, rest);
   assert.ok(summary.textRev > 0);
   const byId = (await (await call('/api/papers?ids=paper_large_1,paper_unknown')).json()).papers;
   assert.deepEqual(byId, afterReading);
-  assert.equal(env.BLOBS.stats.getCount, 1);
+  assert.equal(env.BLOBS.reads, 1);
   assert.equal((await call(`/api/papers?ids=${Array.from({ length: 21 }, (_, i) => `p${i}`)}`)).status, 400);
   assert.deepEqual((await (await call('/api/papers?ids=paper_large_1', { jwt: jwtB })).json()).papers, []);
 
@@ -415,15 +262,15 @@ test('full D1 + KV paper lifecycle, large body spill, binary assets, shelves/que
   const wordTimings = [{ word: 'Paragraph', startMs: 0, endMs: 400 }];
   const putAudio = await call('/api/papers/paper_large_1/audio', {
     method: 'PUT',
-    body: JSON.stringify({ segmentId: 'seg_1', voiceId: 'v1', modelId: 'm1', audioBase64: 'SGk=', durationMs: 4000, wordTimings }),
+    body: { segmentId: 'seg_1', voiceId: 'v1', modelId: 'm1', audioBase64: 'SGk=', durationMs: 4000, wordTimings },
   });
   assert.equal(putAudio.status, 201);
-  env.BLOBS.resetCounts();
+  env.BLOBS.reads = 0;
   const { audio } = await (await call('/api/papers/paper_large_1/audio?voiceId=v1')).json();
   assert.equal(audio.seg_1.durationMs, 4000);
   assert.deepEqual(audio.seg_1.wordTimings, wordTimings);
   assert.equal(audio.seg_1.audioBase64, '');
-  assert.equal(env.BLOBS.stats.getCount, 0);
+  assert.equal(env.BLOBS.reads, 0);
   const clipPath = `/api/papers/paper_large_1/audio/${audio.seg_1.id}`;
   assert.deepEqual(await (await call(clipPath)).json(), { audioBase64: 'SGk=' });
   assert.equal((await call(clipPath, { jwt: jwtB })).status, 404);
@@ -431,42 +278,26 @@ test('full D1 + KV paper lifecycle, large body spill, binary assets, shelves/que
 
   // 7. Reading goals, queue, followed topics (topics returns null before first save)
   assert.equal((await (await call('/api/topics')).json()).topics, null);
-  assert.equal(
-    (await call('/api/topics', { method: 'PUT', body: JSON.stringify({ topics: ['Martini', 'lipids'] }) })).status,
-    200
-  );
+  assert.equal((await call('/api/topics', { method: 'PUT', body: { topics: ['Martini', 'lipids'] } })).status, 200);
   assert.deepEqual((await (await call('/api/topics')).json()).topics, ['Martini', 'lipids']);
 
-  assert.equal(
-    (await call('/api/queue', { method: 'PUT', body: JSON.stringify({ paperIds: ['paper_large_1'] }) })).status,
-    200
-  );
+  assert.equal((await call('/api/queue', { method: 'PUT', body: { paperIds: ['paper_large_1'] } })).status, 200);
   assert.deepEqual((await (await call('/api/queue')).json()).paperIds, ['paper_large_1']);
 
-  assert.equal(
-    (await call('/api/reading-goals/2026', { method: 'PUT', body: JSON.stringify({ target: 24 }) })).status,
-    200
-  );
+  assert.equal((await call('/api/reading-goals/2026', { method: 'PUT', body: { target: 24 } })).status, 200);
   assert.deepEqual((await (await call('/api/reading-goals')).json()).goals, { 2026: 24 });
 
   // 8. Owner B cannot see or mutate Owner A's paper
   assert.deepEqual((await (await call('/api/papers', { jwt: jwtB })).json()).papers, []);
-  assert.equal(
-    (
-      await call('/api/papers/paper_large_1/reading', {
-        method: 'PATCH',
-        jwt: jwtB,
-        body: JSON.stringify({ patch: { shelf: 'dropped' } }),
-      })
-    ).status,
-    404
-  );
+  assert.equal((await call('/api/papers/paper_large_1/reading', {
+    method: 'PATCH',
+    jwt: jwtB,
+    body: { patch: { shelf: 'dropped' } },
+  })).status, 404);
   assert.equal((await call('/api/papers/paper_large_1', { method: 'DELETE', jwt: jwtB })).status, 404);
 
   // 9. Read-only revocable preview link strips private reading metadata and serves single asset directly
-  const createdLink = await (
-    await call('/api/preview-links', { method: 'POST', body: JSON.stringify({ scope: 'library' }) })
-  ).json();
+  const createdLink = await (await call('/api/preview-links', { method: 'POST', body: { scope: 'library' } })).json();
   const tok = createdLink.link.token;
   const latest = await (await call(`/preview-api/${tok}/latest`, { jwt: null })).json();
   assert.equal(latest.paper.id, 'paper_large_1');
@@ -478,256 +309,127 @@ test('full D1 + KV paper lifecycle, large body spill, binary assets, shelves/que
   assert.deepEqual(Object.keys((await sharedAssets.json()).assets), ['fig_1']);
   assert.equal((await call(`/preview-api/${tok}/papers/paper_unknown/assets`, { jwt: null })).status, 404);
 
-  env.BLOBS.resetCounts();
+  env.BLOBS.reads = 0;
   assert.equal((await call(`/preview-api/${tok}/papers/paper_large_1/assets/fig_1`, { jwt: null })).status, 200);
-  assert.equal(env.BLOBS.stats.getCount, 1);
+  assert.equal(env.BLOBS.reads, 1);
   assert.equal((await call(`/preview-api/${tok}/papers`, { method: 'POST', jwt: null })).status, 405);
 
   // 10. Cascade delete removes D1 rows + KV blobs
-  const blobsBefore = env.BLOBS.stats.size;
+  const blobsBefore = env.BLOBS.kept.size;
   assert.ok(blobsBefore >= 2);
   assert.equal((await call('/api/papers/paper_large_1', { method: 'DELETE' })).status, 200);
-  assert.equal(env.BLOBS.stats.size, 0);
+  assert.equal(env.BLOBS.kept.size, 0);
   assert.deepEqual((await (await call('/api/papers')).json()).papers, []);
 });
 
 test('dedicated agent preview host grants full live account view + read/write with library token, stays locked without it, and revokes instantly', async () => {
   const worker = makeWorker();
-  const sharedDb = createTestD1();
-  const sharedKv = createTestKv();
-  const primaryEnv = makeEnv({
-    DB: sharedDb,
-    BLOBS: sharedKv,
-    PREVIEW_ORIGIN: 'https://smart-paper-preview.pages.dev',
-  });
-  const previewEnv = makeEnv({
-    DB: sharedDb,
-    BLOBS: sharedKv,
-    AGENT_PREVIEW_HOST: 'true',
-    PREVIEW_ORIGIN: 'https://smart-paper-preview.pages.dev',
-  });
+  const sharedDb = createDatabase().DB;
+  const sharedKv = createBlobs();
+  const primaryEnv = makeEnv({ DB: sharedDb, BLOBS: sharedKv, PREVIEW_ORIGIN: AGENT_SITE });
+  const previewEnv = { ...primaryEnv, AGENT_PREVIEW_HOST: 'true' };
 
-  const jwtA = signAccessJwt({ email: OWNER_A });
+  const jwt = signAccessJwt({ email: OWNER_A });
+  const onSite = (path, options) => send(worker, primaryEnv, path, { jwt, ...options });
+  const link = async (body) => (await (await onSite('/api/preview-links', { method: 'POST', body })).json()).link;
 
   // Owner creates a paper and a library preview link on the primary site
-  const createdPaper = await worker(
-    new Request('https://smart-paper.pages.dev/api/papers', {
-      method: 'POST',
-      headers: { 'Cf-Access-Jwt-Assertion': jwtA, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        paper: {
-          id: 'paper_live_1',
-          ownerId: OWNER_A,
-          title: 'Live Account Paper',
-          authors: 'Ali',
-          venue: 'Nature',
-          abstract: 'Abstract',
-          sourceType: 'pdf',
-          sourceRef: 'live.pdf',
-          pageCount: 5,
-          status: 'ready',
-          mathMode: 'professor',
-          figureInterludes: false,
-          chapters: [],
-          symbolRegistry: [],
-          pronunciationGlossary: [],
-          segments: [],
-          estimatedDurationMs: 60_000,
-          progressSegmentIndex: 0,
-          shelf: 'reading',
-          rating: 5,
-          tags: ['favorite'],
-          createdAt: 2000,
-          updatedAt: 2000,
-        },
-      }),
-    }),
-    primaryEnv
-  );
+  const createdPaper = await onSite('/api/papers', {
+    method: 'POST',
+    body: {
+      paper: {
+        id: 'paper_live_1',
+        ownerId: OWNER_A,
+        title: 'Live Account Paper',
+        authors: 'Ali',
+        venue: 'Nature',
+        abstract: 'Abstract',
+        sourceType: 'pdf',
+        sourceRef: 'live.pdf',
+        pageCount: 5,
+        status: 'ready',
+        mathMode: 'professor',
+        figureInterludes: false,
+        chapters: [],
+        symbolRegistry: [],
+        pronunciationGlossary: [],
+        segments: [],
+        estimatedDurationMs: 60_000,
+        progressSegmentIndex: 0,
+        shelf: 'reading',
+        rating: 5,
+        tags: ['favorite'],
+        createdAt: 2000,
+        updatedAt: 2000,
+      },
+    },
+  });
   assert.equal(createdPaper.status, 201);
 
-  const linkResp = await worker(
-    new Request('https://smart-paper.pages.dev/api/preview-links', {
-      method: 'POST',
-      headers: { 'Cf-Access-Jwt-Assertion': jwtA, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ scope: 'library' }),
-    }),
-    primaryEnv
-  );
-  const { link } = await linkResp.json();
-  assert.ok(link.url.startsWith('https://smart-paper-preview.pages.dev/?preview='));
+  const library = await link({ scope: 'library' });
+  assert.ok(library.url.startsWith(`${AGENT_SITE}/?preview=`));
 
   // 1. Visiting preview host without a token returns 401 lock page (zero SPA assets exposed)
-  const noTok = await worker(new Request('https://smart-paper-preview.pages.dev/'), previewEnv);
+  const agent = (path, options) => send(worker, previewEnv, AGENT_SITE + path, options);
+  const noTok = await agent('/');
   assert.equal(noTok.status, 401);
   assert.match(await noTok.text(), /Preview link required/);
 
   // 2. Visiting preview host with invalid token returns 404 lock page
-  const badTok = await worker(
-    new Request('https://smart-paper-preview.pages.dev/?preview=bad-token-12345678901234567890'),
-    previewEnv
-  );
-  assert.equal(badTok.status, 404);
+  assert.equal((await agent('/?preview=bad-token-12345678901234567890')).status, 404);
 
   // 3. Visiting preview host with valid library token sets HttpOnly cookies and serves SPA
-  const openResp = await worker(
-    new Request(`https://smart-paper-preview.pages.dev/?preview=${encodeURIComponent(link.token)}`),
-    previewEnv
-  );
+  const openResp = await agent(`/?preview=${encodeURIComponent(library.token)}`);
   assert.equal(openResp.status, 200);
-  const setCookies = openResp.headers.getSetCookie();
-  const cookieHeader = setCookies.map((c) => c.split(';')[0]).join('; ');
-  assert.ok(cookieHeader.includes('sp_agent_token='));
-  assert.ok(cookieHeader.includes('sp_preview_gate='));
+  const headers = { Cookie: openResp.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ') };
+  assert.ok(headers.Cookie.includes('sp_agent_token='));
+  assert.ok(headers.Cookie.includes('sp_preview_gate='));
 
   // 4. Subsequent API requests on preview host authenticate as full owner account (including shelves/tags + writes!)
-  const authCheck = await worker(
-    new Request('https://smart-paper-preview.pages.dev/api/auth/check', {
-      headers: { Cookie: cookieHeader },
-    }),
-    previewEnv
-  );
+  const authCheck = await agent('/api/auth/check', { headers });
   assert.equal(authCheck.status, 200);
   const authJson = await authCheck.json();
   assert.equal(authJson.uid, OWNER_A);
   assert.equal(authJson.authMode, 'agent-preview');
 
-  const papersResp = await worker(
-    new Request('https://smart-paper-preview.pages.dev/api/papers', {
-      headers: { Cookie: cookieHeader },
-    }),
-    previewEnv
-  );
-  const { papers } = await papersResp.json();
+  const { papers } = await (await agent('/api/papers', { headers })).json();
   assert.equal(papers.length, 1);
   assert.equal(papers[0].shelf, 'reading');
   assert.equal(papers[0].rating, 5);
   assert.deepEqual(papers[0].tags, ['favorite']);
 
   // Agent can write (update topics, queue, shelves)
-  assert.equal(
-    (
-      await worker(
-        new Request('https://smart-paper-preview.pages.dev/api/topics', {
-          method: 'PUT',
-          headers: { Cookie: cookieHeader, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ topics: ['lipid bilayers'] }),
-        }),
-        previewEnv
-      )
-    ).status,
-    200
-  );
+  assert.equal((await agent('/api/topics', { method: 'PUT', headers, body: { topics: ['lipid bilayers'] } })).status, 200);
 
   // 5. Agents CANNOT manage preview tokens from preview host (403)
-  assert.equal(
-    (
-      await worker(
-        new Request('https://smart-paper-preview.pages.dev/api/preview-links', {
-          method: 'POST',
-          headers: { Cookie: cookieHeader, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ scope: 'library' }),
-        }),
-        previewEnv
-      )
-    ).status,
-    403
-  );
+  assert.equal((await agent('/api/preview-links', { method: 'POST', headers, body: { scope: 'library' } })).status, 403);
 
   // 6. Primary host NEVER accepts agent preview cookies on /api/*
-  assert.equal(
-    (
-      await worker(
-        new Request('https://smart-paper.pages.dev/api/papers', {
-          headers: { Cookie: cookieHeader },
-        }),
-        primaryEnv
-      )
-    ).status,
-    401
-  );
+  assert.equal((await onSite('/api/papers', { jwt: null, headers })).status, 401);
 
   // 7. Single-paper share token stays strictly read-only on preview host
-  const paperLinkResp = await worker(
-    new Request('https://smart-paper.pages.dev/api/preview-links', {
-      method: 'POST',
-      headers: { 'Cf-Access-Jwt-Assertion': jwtA, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ scope: 'paper', paperId: 'paper_live_1' }),
-    }),
-    primaryEnv
-  );
-  const { link: paperLink } = await paperLinkResp.json();
-  assert.equal(
-    (
-      await worker(
-        new Request('https://smart-paper-preview.pages.dev/api/papers', {
-          headers: { 'X-Preview-Token': paperLink.token },
-        }),
-        previewEnv
-      )
-    ).status,
-    401
-  );
+  const single = await link({ scope: 'paper', paperId: 'paper_live_1' });
+  assert.equal((await agent('/api/papers', { headers: { 'X-Preview-Token': single.token } })).status, 401);
 
   // 8. Revoking the library token on primary host immediately kills the agent preview session
-  assert.equal(
-    (
-      await worker(
-        new Request(`https://smart-paper.pages.dev/api/preview-links/${encodeURIComponent(link.token)}`, {
-          method: 'DELETE',
-          headers: { 'Cf-Access-Jwt-Assertion': jwtA },
-        }),
-        primaryEnv
-      )
-    ).status,
-    200
-  );
-  assert.equal(
-    (
-      await worker(
-        new Request('https://smart-paper-preview.pages.dev/api/papers', {
-          headers: { Cookie: cookieHeader },
-        }),
-        previewEnv
-      )
-    ).status,
-    401
-  );
-  assert.equal(
-    (
-      await worker(
-        new Request('https://smart-paper-preview.pages.dev/', {
-          headers: { Cookie: cookieHeader },
-        }),
-        previewEnv
-      )
-    ).status,
-    404
-  );
+  assert.equal((await onSite(`/api/preview-links/${encodeURIComponent(library.token)}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await agent('/api/papers', { headers })).status, 401);
+  assert.equal((await agent('/', { headers })).status, 404);
 });
 
 test('when a paper was opened and published is kept, also in databases from before', async () => {
   const worker = makeWorker();
   const env = makeEnv();
-  const jwt = signAccessJwt({ email: OWNER_A });
-  const send = (path, method = 'GET', body) =>
-    worker(
-      new Request(`https://smart-paper.pages.dev${path}`, {
-        method,
-        headers: { 'Cf-Access-Jwt-Assertion': jwt, 'Content-Type': 'application/json' },
-        body: body && JSON.stringify(body),
-      }),
-      env
-    );
-  const patch = (fields) => send('/api/papers/p1/reading', 'PATCH', { patch: fields });
-  const saved = async () => (await (await send('/api/papers?fields=summary')).json()).papers[0];
+  const api = signedIn(worker, env);
+  const patch = (fields) => api('/api/papers/p1/reading', 'PATCH', { patch: fields });
+  const saved = async () => (await api('/api/papers?fields=summary')).papers[0];
   const forgetColumns = async () => {
     for (const column of ['opened_at', 'published_on', 'position_json']) await env.DB.prepare(`ALTER TABLE papers DROP COLUMN ${column}`).run();
   };
   const paper = { id: 'p1', title: 'A paper', sourceType: 'pdf', createdAt: 1, segments: [] };
 
   await forgetColumns();
-  assert.equal((await send('/api/papers', 'POST', { paper })).status, 201);
+  assert.equal((await api('/api/papers', 'POST', { paper })).status, 201);
   assert.equal((await saved()).openedAt, undefined);
   assert.equal((await saved()).publishedOn, undefined);
   await forgetColumns();
@@ -746,7 +448,7 @@ test('when a paper was opened and published is kept, also in databases from befo
     assert.equal((await patch(bad)).status, 400, JSON.stringify(bad));
   }
   // Saving the paper again without its date doesn't lose it
-  await send('/api/papers', 'POST', { paper });
+  await api('/api/papers', 'POST', { paper });
   assert.equal((await saved()).publishedOn, '2022-05');
   await patch({ publishedOn: '' });
   assert.equal((await saved()).publishedOn, '', 'nobody knows, which is not the same as not asked');
@@ -755,18 +457,11 @@ test('when a paper was opened and published is kept, also in databases from befo
 test('the exact reading place is kept, never goes back in time, and is added to databases that lack it', async () => {
   const worker = makeWorker();
   const env = makeEnv();
-  const jwt = signAccessJwt({ email: OWNER_A });
-  const call = async (path, method = 'GET', body) => {
-    const resp = await worker(
-      new Request(`https://smart-paper.pages.dev${path}`, {
-        method,
-        headers: { 'Cf-Access-Jwt-Assertion': jwt, 'Content-Type': 'application/json' },
-        body: body && JSON.stringify(body),
-      }),
-      env
-    );
-    assert.ok(resp.ok, `${method} ${path} answered ${resp.status}`);
-    return resp.json();
+  const api = signedIn(worker, env);
+  const call = async (path, method, body) => {
+    const { status, ...answer } = await api(path, method, body);
+    assert(status < 300, `${method} ${path} answered ${status}`);
+    return answer;
   };
   const place = async () => (await call('/api/papers?fields=summary')).papers[0];
   const paper = { id: 'p1', title: 'A paper', sourceType: 'pdf', createdAt: 1, segments: [] };
@@ -813,19 +508,8 @@ test('the exact reading place is kept, never goes back in time, and is added to 
 test('projects gather papers with their notes and questions, and answers across them cite their sources', async (t) => {
   const worker = makeWorker();
   const env = makeEnv();
-  const as = (email) => async (path, method = 'GET', body, headers = {}) => {
-    const resp = await worker(
-      new Request(`https://smart-paper.pages.dev${path}`, {
-        method,
-        headers: { 'Cf-Access-Jwt-Assertion': signAccessJwt({ email }), 'Content-Type': 'application/json', ...headers },
-        body: body && JSON.stringify(body),
-      }),
-      env
-    );
-    return { status: resp.status, ...(await resp.json()) };
-  };
-  const mine = as(OWNER_A);
-  const other = as(OWNER_B);
+  const mine = signedIn(worker, env);
+  const other = signedIn(worker, env, OWNER_B);
   const prose = (index, chapterTitle, text) => ({ id: `s${index}`, index, type: 'prose', chapterTitle, displayText: text, spokenText: text });
   const paper = (id, title, segments) => ({ id, title, sourceType: 'pdf', createdAt: 1, segments });
   await mine('/api/papers', 'POST', {
@@ -941,19 +625,9 @@ test('projects gather papers with their notes and questions, and answers across 
 test('an AI lab reads a paper once, answers what is new, takes one turn at a time, and leaves with the paper', async (t) => {
   const worker = makeWorker();
   const env = makeEnv();
-  const as = (email) => async (path, method = 'GET', body, headers = { 'x-openrouter-key': 'test-key' }) => {
-    const resp = await worker(
-      new Request(`https://smart-paper.pages.dev${path}`, {
-        method,
-        headers: { 'Cf-Access-Jwt-Assertion': signAccessJwt({ email }), 'Content-Type': 'application/json', ...headers },
-        body: body && JSON.stringify(body),
-      }),
-      env
-    );
-    return { status: resp.status, ...(await resp.json()) };
-  };
-  const mine = as(OWNER_A);
-  const other = as(OWNER_B);
+  const key = { 'x-openrouter-key': 'test-key' };
+  const mine = signedIn(worker, env, OWNER_A, key);
+  const other = signedIn(worker, env, OWNER_B, key);
   const prose = (index, text) => ({ id: `s${index}`, index, type: 'prose', chapterTitle: 'Methods', displayText: text, spokenText: text });
   const segments = [prose(0, 'We simulate lipid bilayers with the Martini force field.'), prose(1, 'The bilayers stay stable for ten microseconds.')];
   await mine('/api/papers', 'POST', { paper: { id: 'p1', title: 'Lipids', sourceType: 'pdf', createdAt: 1, segments } });
@@ -1028,7 +702,7 @@ test('files of the app are kept by the browser, and a missing one is never answe
       },
     },
   });
-  const get = (path, headers) => worker(new Request(`https://smart-paper.pages.dev${path}`, { headers }), env);
+  const get = (path, headers) => send(worker, env, path, { headers });
 
   const script = await get('/assets/index-abc123.js');
   assert.equal(script.status, 200);
@@ -1060,16 +734,8 @@ test('notes go to a folder per project by themselves, and a deleted project is t
     const settings = { NOTES_REPO: REPO, NOTES_FOLDER: 'projects', NOTES_PUBLIC: 'true', GITHUB_NOTES_TOKEN: 'good-token' };
     const call = async (path, method = 'GET', body, email = OWNER_A) => {
       const jobs = [];
-      const isRaw = body instanceof Uint8Array;
-      const resp = await worker(
-        new Request(`https://smart-paper.pages.dev${path}`, {
-          method,
-          headers: { 'Cf-Access-Jwt-Assertion': signAccessJwt({ email }), 'Content-Type': isRaw ? 'application/pdf' : 'application/json' },
-          body: isRaw ? body : body && JSON.stringify(body),
-        }),
-        env,
-        { waitUntil: (job) => jobs.push(job) }
-      );
+      const headers = body instanceof Uint8Array ? { 'Content-Type': 'application/pdf' } : {};
+      const resp = await send(worker, env, path, { method, jwt: signAccessJwt({ email }), headers, body }, { waitUntil: (job) => jobs.push(job) });
       const data = await resp.json();
       await Promise.all(jobs);
       return { status: resp.status, data };
@@ -1123,11 +789,11 @@ test('notes go to a folder per project by themselves, and a deleted project is t
     assert.equal((await call(`/api/papers/${paper.id}/original`, 'PUT', pdf, OWNER_B)).status, 404);
     assert.equal((await call(`/api/papers/${paper.id}/original`, 'PUT', pdf)).status, 200);
     const { token } = (await call('/api/preview-links', 'POST', { scope: 'library' })).data.link;
-    const original = (key) => worker(new Request(`https://smart-paper-preview.pages.dev/preview-api/${key}/papers/${paper.id}/original`), env);
+    const original = (key) => send(worker, env, `${AGENT_SITE}/preview-api/${key}/papers/${paper.id}/original`);
     const download = await original(token);
     assert.equal(await download.text(), '%PDF-1.7 mine');
     assert.equal(download.headers.get('content-disposition'), 'attachment; filename="a-paper.pdf"');
-    const listed = await worker(new Request(`https://smart-paper-preview.pages.dev/preview-api/${token}/papers`), env);
+    const listed = await send(worker, env, `${AGENT_SITE}/preview-api/${token}/papers`);
     assert.deepEqual((await listed.json()).papers.map((p) => p.sourceRef), ['a-paper.pdf'], 'agents see what the paper is, not a.pdf');
     assert.ok(!JSON.stringify(hub.read(REPO)).includes('a.pdf'), 'nor in the notes folder');
     assert.notEqual((await original('x'.repeat(token.length))).status, 200);
@@ -1167,18 +833,7 @@ test('notes go to a folder per project by themselves, and a deleted project is t
 test('the tables of a paper that was saved without them are added, and nothing else changes', async () => {
   const worker = makeWorker();
   const env = makeEnv();
-  const as = (email) => async (path, method = 'GET', body) => {
-    const resp = await worker(
-      new Request(`https://smart-paper.pages.dev${path}`, {
-        method,
-        headers: { 'Cf-Access-Jwt-Assertion': signAccessJwt({ email }), 'Content-Type': 'application/json' },
-        body: body && JSON.stringify(body),
-      }),
-      env
-    );
-    return { status: resp.status, ...(await resp.json()) };
-  };
-  const mine = as(OWNER_A);
+  const mine = signedIn(worker, env);
   const segments = [
     { id: 's0', index: 0, type: 'prose', displayText: 'x'.repeat(5000) },
     { id: 's1', index: 1, type: 'table', displayText: 'Table 1: Areas.', figureLabel: 'Table 1' },
@@ -1188,7 +843,7 @@ test('the tables of a paper that was saved without them are added, and nothing e
   const before = (await mine('/api/papers?fields=summary')).papers[0];
   const table = { rows: [['Lipid', 'Area'], ['POPC', '64.3']], headers: [0], rowBands: [[0, 0.5], [0.5, 1]] };
   const tables = [{ id: 's1', table }, { id: 's2', table: null }, { id: 's0', table }];
-  assert.equal((await as(OWNER_B)('/api/papers/p1/tables', 'PATCH', { tables })).status, 404);
+  assert.equal((await signedIn(worker, env, OWNER_B)('/api/papers/p1/tables', 'PATCH', { tables })).status, 404);
 
   const { textRev } = await mine('/api/papers/p1/tables', 'PATCH', { tables });
   const [paper] = (await mine('/api/papers?ids=p1')).papers;
@@ -1203,15 +858,7 @@ test('a large arXiv paper is passed on, and one too large for a phone is refused
   t.mock.method(globalThis, 'fetch', async () =>
     new Response('%PDF-', { headers: { 'Content-Type': 'application/pdf', 'Content-Length': String(megabytes * 1024 * 1024) } })
   );
-  const ask = () =>
-    worker(
-      new Request('https://smart-paper.pages.dev/api/fetch-arxiv', {
-        method: 'POST',
-        headers: { 'Cf-Access-Jwt-Assertion': signAccessJwt({ email: OWNER_A }), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ input: '2501.10000' }),
-      }),
-      makeEnv()
-    );
+  const ask = () => send(worker, makeEnv(), '/api/fetch-arxiv', { method: 'POST', jwt: signAccessJwt({ email: OWNER_A }), body: { input: '2501.10000' } });
   assert.equal(await (await ask()).text(), '%PDF-');
   megabytes = 120;
   const refused = await ask();
@@ -1228,12 +875,11 @@ test("title, authors and date come from arXiv's own page about the paper", async
     asked.push(String(url));
     return new Response(page, { headers: { 'Content-Type': 'text/html' } });
   });
-  const ask = (id, headers = { 'Cf-Access-Jwt-Assertion': signAccessJwt({ email: OWNER_A }) }) =>
-    worker(new Request(`https://smart-paper.pages.dev/api/arxiv-listing?id=${encodeURIComponent(id)}`, { headers }), makeEnv());
+  const ask = (id, jwt = signAccessJwt({ email: OWNER_A })) => send(worker, makeEnv(), `/api/arxiv-listing?id=${encodeURIComponent(id)}`, { jwt });
   assert.deepEqual(await (await ask('2501.10000v2')).json(), { title: 'Drops & glass: a study', authors: ['Zoé Müller', 'Bo Sample Jr.', 'The Glass Group'], publishedOn: '2025-01-17' });
   assert.deepEqual(asked, ['https://arxiv.org/abs/2501.10000v2']);
   assert.equal((await ask('../evil')).status, 400);
-  assert.ok((await ask('2501.10000', {})).status >= 400, 'only for people who are signed in');
+  assert.ok((await ask('2501.10000', null)).status >= 400, 'only for people who are signed in');
   assert.equal(asked.length, 1);
   page = '<p>Nothing here</p>';
   assert.equal((await ask('2501.10001')).status, 404);

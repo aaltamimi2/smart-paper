@@ -3,6 +3,7 @@ import { after, afterEach, before, mock, test } from 'node:test';
 import { createWorkerHandler } from '../cloudflare/worker.js';
 import { pauses, readArxivFeed, readDailyPapers } from '../server/archives.js';
 import { readEuropePmc, readGroups } from '../server/suggestions.js';
+import { createBlobs, createDatabase } from './support/storage.js';
 
 const FEED = `<feed><title>arXiv Query</title><entry>
 <id>http://arxiv.org/abs/2605.01234v2</id><published>2026-05-10T10:00:00Z</published>
@@ -51,8 +52,9 @@ afterEach(() => {
   down = new Set();
 });
 
-const handle = createWorkerHandler({ store: {}, verifyAuth: async () => ({ ok: true, user: { uid: 'me' } }) });
-const post = (path, body) => handle(new Request(`http://localhost${path}`, { method: 'POST', body: JSON.stringify(body) }), {});
+const env = { DB: createDatabase().DB, BLOBS: createBlobs() };
+const handler = createWorkerHandler({ verifyAuth: async () => ({ ok: true, user: { uid: 'me@x.y' } }) });
+const post = (path, body) => handler(new Request(`http://localhost${path}`, { method: 'POST', body: JSON.stringify(body) }), env, { waitUntil() {} });
 
 test('each archive’s answer becomes the same kind of record', () => {
   assert.deepEqual(readArxivFeed(FEED), [

@@ -127,6 +127,11 @@ class Reader {
     return server.savedSpot(paperId);
   }
 
+  /** What the reader and the AI wrote on a paper */
+  notebook(paperId) {
+    return this.api(`papers/${paperId}/notebook`);
+  }
+
   /** Waits until the library has the spot that is on the screen */
   async waitUntilSaved(paperId, { passage, word }) {
     await until(() => {

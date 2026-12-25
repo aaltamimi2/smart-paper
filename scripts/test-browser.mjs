@@ -17,8 +17,10 @@ const SECONDS = {
 const AVERAGE = 20;
 
 // The tests mostly wait for a voice, so many more run at once than there are cores. With 60 at once on GitHub's four
-// cores the pages opened so slowly that some tests failed; with 24 none did.
-const FILES_TOGETHER = 2;
+// cores the pages opened so slowly that some tests failed; with 24 none did. The more of them belong to one file, the
+// sooner the longest files are done, which is what a run on several machines waits for. One machine is done sooner
+// with more files at once, since a file with few tests doesn't use its share.
+const FILES_TOGETHER = process.env.SHARD ? 2 : 4;
 const TESTS_TOGETHER = 24;
 
 const root = path.resolve(import.meta.dirname, '..');
