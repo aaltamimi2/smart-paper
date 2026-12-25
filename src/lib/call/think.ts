@@ -1,6 +1,6 @@
 // Talks to the language model through our server, and reads its answer as it is written.
 
-export type Content = string | ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[];
+type Content = string | ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[];
 
 export interface ToolCall {
   id: string;

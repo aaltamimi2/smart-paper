@@ -131,8 +131,6 @@ export function nowNote(paper: PaperDocument, call: PaperCall, index: number, he
   ].join('\n');
 }
 
-/* ------------------------------------------------------- background work */
-
 export function workInstructions(paper: PaperDocument, kind: CallFinding['kind']): string {
   return `You do careful background work for a researcher who is reading the paper "${paper.title}". You get one request. Find out what is true, and say how sure one can be.
 
@@ -182,7 +180,5 @@ export const WORK_TOOLS: Tool[] = [
     )
   ),
 ];
-
-/* ----------------------------------------------------------- the summary */
 
 export const SUMMARY_INSTRUCTIONS = `You write the record of a voice call between a researcher and an AI about a paper, for the researcher and for coding agents that will check it later. Markdown, at most 200 words. Use only the parts that have content, each a bold name followed by "- " lines: **Questions** (each with its answer in brief), **Thoughts** (the researcher's, in their meaning, not yours), **Checked** (background work and how it came out), **Open** (what is left to find out). Name passages as "passage 12". Add nothing that was not said.`;

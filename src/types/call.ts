@@ -1,3 +1,4 @@
+import type { VERDICTS } from '../lib/call/prompts';
 import type { ExchangeSource } from './paper';
 
 /** The passage that was being read when something was said */
@@ -44,7 +45,7 @@ export interface CallFinding {
   status: 'working' | 'done' | 'failed';
   /** What it is doing now, while working */
   step?: string;
-  verdict?: 'supported' | 'contradicted' | 'mixed' | 'nothing' | 'unclear';
+  verdict?: (typeof VERDICTS)[number];
   /** One sentence, as said aloud */
   headline: string;
   /** The write-up as Markdown, citing sources as [S1] */

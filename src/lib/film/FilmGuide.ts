@@ -1,9 +1,10 @@
-import type { Film, FilmCue, FilmScene, FilmSource } from '../../types/film.ts';
+import type { Film, FilmScene, FilmSource } from '../../types/film.ts';
 import type { PaperDocument } from '../../types/paper.ts';
 import type { PaperPlayer, PlayerSnapshot, Reading } from '../playback/PaperPlayer.ts';
 import { spokenWordAt } from '../reader/notes.ts';
 import { placeQuote } from '../readers/placeQuote.ts';
-import { beatsOf, cueWord, wordsOf, type PlacedBeat } from './script.ts';
+import { beatsOf, wordsOf, type PlacedBeat } from './script.ts';
+import { stageAt, type Shown } from './state.ts';
 
 /** How much of what was said before the model is told, in beats */
 const BEATS_BEFORE = 2;
@@ -45,8 +46,7 @@ export class FilmGuide implements Reading {
   getSnapshot = (): PlayerSnapshot => {
     const film = this.player.getSnapshot();
     if (this.last?.film !== film) {
-      const place = this.placeOf(film.segmentIndex);
-      this.last = { film, paper: { ...film, ...place, segmentId: this.paper.segments[place.segmentIndex]?.id ?? '' } };
+      this.last = { film, paper: { ...film, ...this.placeOf(film.segmentIndex) } };
     }
     return this.last.paper;
   };
@@ -66,22 +66,20 @@ export class FilmGuide implements Reading {
   /** What the narrator said last, for a microphone that may have picked it up */
   heard(most: number): string {
     const { beat, word } = this.here();
-    const said = wordsOf(this.beats[beat]?.beat.say ?? '').slice(0, word + 4);
+    const said = wordsOf(this.beats[beat].beat.say).slice(0, word + 4);
     return [...wordsOf(this.beats[beat - 1]?.beat.say ?? ''), ...said].slice(-most).join(' ');
   }
 
   /** What is on the stage and what was just said, for the language model */
   describe(): string {
     const { beat, word } = this.here();
-    const now = this.beats[beat];
-    if (!now) return '';
-    const { scene } = now;
+    const now = stageAt(this.film, beat, word)!;
     const before = this.beats.slice(Math.max(0, beat - BEATS_BEFORE), beat).map(({ beat: b }) => b.say);
     const words = wordsOf(now.beat.say);
     const rests = now.beat.sources.map((s) => this.sourceText(s));
     return [
       `They are not hearing the paper read out. They are watching its explainer film, which an AI wrote from the paper. The film asks: "${this.film.title}"`,
-      `On the stage now, in the chapter "${scene.chapter}": ${this.sceneText(scene, now, word)}`,
+      `On the stage now, in the chapter "${now.scene.chapter}": ${this.sceneText(now)}`,
       before.length ? `The narrator said before: "${before.join(' ')}"` : '',
       `The narrator's sentence now: "${now.beat.say}" It has been said up to "${words.slice(0, word + 1).slice(-8).join(' ')}".`,
       rests.length ? `The sentence rests on ${rests.join('; ')}.` : '',
@@ -100,9 +98,8 @@ export class FilmGuide implements Reading {
   private placeOf(beat: number): Place {
     const known = this.places.get(beat);
     if (known) return known;
-    const isUsable = (s?: FilmSource): s is FilmSource => Boolean(s && this.paper.segments[s.segment]);
     const before = this.beats.slice(0, beat + 1).reverse();
-    const source = [...before, ...this.beats.slice(beat + 1)].flatMap(({ beat: b }) => b.sources).find(isUsable);
+    const source = [...before, ...this.beats.slice(beat + 1)].flatMap(({ beat: b }) => b.sources).find((s) => this.paper.segments[s.segment]);
     const place = source ? this.findQuote(source) : { segmentIndex: 0, wordIndex: 0 };
     this.places.set(beat, place);
     return place;
@@ -123,7 +120,7 @@ export class FilmGuide implements Reading {
     return [this.passage(segment), `"${quote}"`].filter(Boolean).join(', ');
   }
 
-  private sceneText(scene: FilmScene, now: PlacedBeat, word: number): string {
+  private sceneText({ scene, shown }: { scene: FilmScene; shown: Shown }): string {
     switch (scene.kind) {
       case 'title':
         return 'the title of the paper and the question.';
@@ -135,32 +132,22 @@ export class FilmGuide implements Reading {
       case 'numbers':
         return `"${scene.heading}", with ${scene.items.map((i) => ('label' in i ? `${i.label}: ${i.text}` : [i.title, i.text].filter(Boolean).join(': '))).join('; ')}`;
       case 'equation': {
-        const cue = this.lastCue(now, word, 'part');
-        const lit = cue?.do === 'part' ? scene.parts[cue.part] : undefined;
+        const lit = shown.part === null ? undefined : scene.parts[shown.part];
         const parts = scene.parts.map((p) => p.latex).join(' ');
         return `the equation of ${this.passage(scene.segment) || 'the paper'}, "${scene.heading}": $${parts}$${lit ? `. Lit up is $${lit.latex}$${lit.meaning ? `, ${lit.meaning}` : ''}` : ''}`;
       }
       case 'figure': {
         const label = this.paper.segments[scene.segment]?.figureLabel || 'the picture';
         const passage = this.passage(scene.segment);
-        const cue = this.lastCue(now, word, 'focus', 'point');
-        const ids = cue?.do === 'focus' ? cue.panels : cue?.do === 'point' ? [cue.panel] : [];
+        const circled = shown.points.at(-1)?.label;
         const panels = scene.panels.map((p) => `${p.id} (${p.name})`).join(', ');
         return [
           `${label}${passage && `, which is ${passage}`}, under the heading "${scene.heading}"`,
           panels && `. Its panels: ${panels}`,
-          ids.length ? `. In view now: ${ids.join(', ')}` : '',
-          cue?.do === 'point' && cue.label ? `, where "${cue.label}" is circled` : '',
+          shown.panels.length ? `. In view now: ${shown.panels.join(', ')}` : '',
+          circled ? `, where "${circled}" is circled` : '',
         ].join('');
       }
     }
-  }
-
-  /** The last cue of these kinds that this scene has come to */
-  private lastCue(now: PlacedBeat, word: number, ...kinds: FilmCue['do'][]): FilmCue | undefined {
-    return now.scene.beats
-      .slice(0, now.inScene + 1)
-      .flatMap((b, i) => (b.cues ?? []).filter((c) => kinds.includes(c.do) && (i < now.inScene || cueWord(b.say, c.at) <= word)))
-      .at(-1);
   }
 }

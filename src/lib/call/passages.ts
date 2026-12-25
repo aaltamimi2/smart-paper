@@ -13,7 +13,7 @@ export interface Passage {
 
 const COMMON = new Set('a about all an and any are as at be been between but by can could do does for from had has have how if in into is it its may more most not of on one or our over than that the their them then there these they this to under use used using very was we were what when where which while who why will with would'.split(' '));
 
-export const wordsOf = (text: string): string[] =>
+const wordsOf = (text: string): string[] =>
   (text.toLowerCase().normalize('NFKD').match(/[\p{L}\p{N}]+/gu) ?? [])
     .filter((w) => !COMMON.has(w) && (w.length > 1 || /\d/.test(w)))
     .map((w) => (w.length > 3 ? w.replace(/(?<=[^su])s$/, '') : w));
