@@ -12,7 +12,7 @@ export function FinishButton({ paper: { id }, look = 'button' }: { paper: PaperD
   const { papers, onFinish } = useReading();
   // An open paper doesn't hear of changes to its shelf, but the library does
   const paper = papers.find((p) => p.id === id);
-  if (!paper || paper.isSample || !onFinish) return null;
+  if (!paper || !onFinish) return null;
   const isFinished = shelfOf(paper) === 'read';
   const label = isFinished ? 'Finished' : 'Mark as finished';
   return (

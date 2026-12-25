@@ -45,7 +45,7 @@ import {
   getActivePreviewToken,
 } from './lib/previewClient';
 import { ownedCopy, paperProgress, readArxivId, readArxivIds, withoutVersion } from './lib/paperView';
-import { go, goBack, useRoute } from './lib/route';
+import { go, goBack, openSource, useRoute } from './lib/route';
 import { NoFileError, type PaperFile } from './lib/oldTables';
 import { useOldTables } from './lib/useOldTables';
 import { isWordFile } from './lib/wordFile';
@@ -1685,8 +1685,7 @@ export function App() {
               key={route.screen === 'shelf' ? route.shelf : `tag ${route.tag}`}
               papers={papers}
               ready={libraryReady}
-              shelf={route.screen === 'shelf' ? route.shelf : undefined}
-              tag={route.screen === 'tag' ? route.tag : undefined}
+              route={route}
             />
           )}
           {!noLibrary && route.screen === 'projects' && canTrack && (
@@ -1741,10 +1740,9 @@ export function App() {
           )}
           <CallSheet
             calls={notebook.calls}
-            onOpenSource={({ paperId, at, url }) => {
-              if (url) window.open(url, '_blank', 'noopener');
-              else if (paperId) go({ screen: 'read', paperId, at });
-              if (!url) call.show(null);
+            onOpenSource={(source) => {
+              openSource(source);
+              if (!source.url) call.show(null);
             }}
           />
           {finishedPaper && followedBy && !finishOpen && (

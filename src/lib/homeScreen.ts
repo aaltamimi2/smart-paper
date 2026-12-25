@@ -75,11 +75,6 @@ export function checkApp(now = false): Promise<AppState> {
   return lastCheck.state;
 }
 
-/** Loads the live version, or the login page when the sign-in has run out. The reading spot is saved as the page goes. */
-export function updateApp(): void {
-  window.location.reload();
-}
-
 /** Something typed and not sent, or an open dialog, would be lost with a reload. */
 export function hasUnfinishedInput(): boolean {
   if (document.querySelector('dialog[open]')) return true;

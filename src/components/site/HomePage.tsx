@@ -35,12 +35,11 @@ interface HomePageProps {
 const RECENT = 6;
 const RAIL = 8;
 
-const EYEBROWS: Record<Shelf, string> = {
+const EYEBROWS = {
   reading: 'Continue listening',
   want: 'Up next',
-  read: 'Listen again',
-  dropped: 'Try again',
 };
+const eyebrowOf = (paper: PaperDocument) => EYEBROWS[shelfOf(paper) === 'reading' ? 'reading' : 'want'];
 
 export function HomePage(props: HomePageProps) {
   const { papers, ready, user, compileProgress, added, onDismissAdded, onAdd } = props;
@@ -100,7 +99,7 @@ function listenNext(papers: PaperDocument[], queued: PaperDocument[]): PaperDocu
 
 function ListenRail({ papers }: { papers: PaperDocument[] }) {
   // The ones under way come first
-  const title = EYEBROWS[shelfOf(papers[0]) === 'reading' ? 'reading' : 'want'];
+  const title = eyebrowOf(papers[0]);
   return (
     <section className="shelf rail-shelf" aria-label={title}>
       <div className="shelf-head">
@@ -123,7 +122,7 @@ function SharedPapers({ papers }: { papers: PaperDocument[] }) {
   const [first, ...rest] = papers;
   return (
     <>
-      <FeaturedPaper paper={first} eyebrow={EYEBROWS[shelfOf(first)]} />
+      <FeaturedPaper paper={first} eyebrow={eyebrowOf(first)} />
       {rest.length > 0 && (
         <section className="shelf">
           <div className="shelf-head">
@@ -153,7 +152,6 @@ function FirstSteps({ user, compileProgress, onAdd, onImportArxiv }: HomePagePro
         </button>
         <button
           type="button"
-          id="import-full-sample-btn"
           className="btn btn-lg"
           disabled={compileProgress !== null}
           onClick={() => onImportArxiv(SAMPLE_PAPER.sourceRef)}
@@ -173,7 +171,7 @@ function AddingCard({ progress }: { progress: CompileProgress }) {
         <strong>{progress.label}</strong>
         <span className="quiet">{progress.percent}%</span>
       </div>
-      <div className="track track-small" aria-hidden="true">
+      <div className="track" aria-hidden="true">
         <div className="track-bars">
           {Array.from({ length: bars }, (_, i) => (
             <span

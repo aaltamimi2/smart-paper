@@ -1,10 +1,10 @@
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, FolderOpen, Pencil, Plus, Trash2, X } from 'lucide-react';
-import type { Exchange, ExchangeSource, PaperDocument, Project } from '../../types/paper';
+import type { Exchange, PaperDocument, Project } from '../../types/paper';
 import { hasPages, plural, searchPapers, shortAuthors } from '../../lib/paperView';
 import { inPaperOrder } from '../../lib/reader/notes';
 import { notesWith } from '../../lib/readers/threads';
-import { go, goBack, useLeftView } from '../../lib/route';
+import { go, goBack, openSource, useLeftView, type Route } from '../../lib/route';
 import { ALL_SORTS, SORT_LABELS, sortLine, sortPapers } from '../../lib/shelves';
 import { useProjectNotebook, type ProjectNotebook } from '../../lib/useProjects';
 import { useSort } from '../../lib/useSort';
@@ -12,12 +12,11 @@ import { AnswerText } from '../AnswerText';
 import { labelOf, NoteRow } from '../NotesPanel';
 import { Cover } from './Cover';
 import { GitFolderLine } from './GitFolderLine';
-import { ErrorContext, ErrorNote } from './PageHead';
+import { BackTitle, ErrorContext, ErrorNote } from './PageHead';
+import { TitleLink } from './PaperCard';
 import { ProjectAsk, type AskSetup } from './ProjectAsk';
-import { ProjectNameForm, useAllProjects } from './projects';
-import { LoadFailed } from './ProjectsPage';
+import { LoadFailed, ProjectNameForm, useAllProjects } from './projects';
 import { Sheet } from './Sheet';
-import { BackTitle } from './ShelfPage';
 import { SortRow } from './SortRow';
 
 interface ProjectPageProps {
@@ -30,7 +29,7 @@ interface ProjectPageProps {
   onAddNew: () => void;
 }
 
-const back = () => goBack({ screen: 'projects' });
+const PROJECTS: Route = { screen: 'projects' };
 
 export function ProjectPage({ projectId, papers, ready, ask, onAddNew }: ProjectPageProps) {
   const { status, projects, retry } = useAllProjects();
@@ -38,7 +37,7 @@ export function ProjectPage({ projectId, papers, ready, ask, onAddNew }: Project
   if (project && ready) return <OpenProject {...{ project, papers, ask, onAddNew }} />;
   return (
     <main className="page">
-      <BackTitle title={project?.name ?? 'Project'} fallback={back} />
+      <BackTitle title={project?.name ?? 'Project'} fallback={PROJECTS} />
       <ErrorNote />
       {status === 'error' ? (
         <LoadFailed what="This project" onRetry={retry} />
@@ -84,12 +83,12 @@ function OpenProject({
 
   const handleRemove = () => {
     if (!window.confirm(`Delete the project “${project.name}” and the questions you asked across it? Its papers and notes stay in your library.`)) return;
-    remove(project).then(back, () => tell('This project could not be deleted. Check your connection and try again.'));
+    remove(project).then(() => goBack(PROJECTS), () => tell('This project could not be deleted. Check your connection and try again.'));
   };
 
   return (
     <main className="page project-page" data-tab={tab}>
-      <BackTitle title={project.name} fallback={back}>
+      <BackTitle title={project.name} fallback={PROJECTS}>
         <button type="button" className="round-btn" onClick={() => setSheet('name')} aria-label="Rename project">
           <Pencil size={18} />
         </button>
@@ -112,7 +111,7 @@ function OpenProject({
       <div className="project-columns">
         <div className="project-main">
           {tab === 'notes' ? (
-            <ProjectNotes notebook={notebook} papers={inside} onRetry={notebook.retry} />
+            <ProjectNotes notebook={notebook} papers={inside} />
           ) : (
             <ProjectPapers project={project} papers={inside} notebook={notebook} onAdd={() => setSheet('papers')} />
           )}
@@ -128,11 +127,6 @@ function OpenProject({
       )}
     </main>
   );
-}
-
-function openSource({ paperId, at, url }: ExchangeSource) {
-  if (paperId) go({ screen: 'read', paperId, at });
-  else if (url && /^https?:/i.test(url)) window.open(url, '_blank', 'noopener');
 }
 
 interface PapersProps {
@@ -181,9 +175,7 @@ function ProjectPapers({ project, papers, notebook, onAdd }: PapersProps) {
               <Cover paper={paper} />
               <div className="shelf-row-text">
                 <h3>
-                  <button type="button" className="cover-link" onClick={() => go({ screen: 'paper', paperId: paper.id })}>
-                    {paper.title}
-                  </button>
+                  <TitleLink paper={paper} />
                 </h3>
                 <p className="quiet one-line">{shortAuthors(paper.authors)}</p>
                 {sortedBy && <p className="quiet">{sortedBy}</p>}
@@ -206,8 +198,8 @@ function ProjectPapers({ project, papers, notebook, onAdd }: PapersProps) {
 }
 
 /** Every highlight and note, and what was asked while reading, paper by paper. */
-function ProjectNotes({ notebook, papers, onRetry }: { notebook: ProjectNotebook; papers: PaperDocument[]; onRetry: () => void }) {
-  if (notebook.status === 'error') return <LoadFailed what="Your notes" onRetry={onRetry} />;
+function ProjectNotes({ notebook, papers }: { notebook: ProjectNotebook; papers: PaperDocument[] }) {
+  if (notebook.status === 'error') return <LoadFailed what="Your notes" onRetry={notebook.retry} />;
   if (notebook.status === 'loading') return <div className="card featured skeleton" aria-label="Loading your notes" />;
   const groups = papers
     .map((paper) => ({
@@ -261,15 +253,14 @@ function AskedRow({ exchange: e, onShow }: { exchange: Exchange; onShow: (at: st
 function AddPapersSheet({ project, papers, onAddNew, onClose }: { project: Project; papers: PaperDocument[]; onAddNew: () => void; onClose: () => void }) {
   const { setPaper } = useAllProjects();
   const [query, setQuery] = useState('');
-  const own = papers.filter((p) => !p.isSample);
-  const found = searchPapers(own, query) ?? own;
+  const found = searchPapers(papers, query) ?? papers;
   return (
     <Sheet title="Add papers" onClose={onClose}>
       <button type="button" className="btn" onClick={onAddNew}>
         <Plus size={18} />
         Add a new paper by link or file
       </button>
-      {own.length > 6 && (
+      {papers.length > 6 && (
         <div className="link-field">
           <input
             type="text"
@@ -299,7 +290,7 @@ function AddPapersSheet({ project, papers, onAddNew, onClose }: { project: Proje
         })}
       </ul>
       {found.length === 0 && (
-        <p className="quiet">{own.length ? 'No papers match.' : 'Your library is empty.'}</p>
+        <p className="quiet">{papers.length ? 'No papers match.' : 'Your library is empty.'}</p>
       )}
       <button type="button" className="btn btn-primary btn-lg" onClick={onClose}>
         Done

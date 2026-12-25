@@ -90,6 +90,17 @@ export function NewProjectSheet({ onClose, onCreated }: { onClose: () => void; o
   );
 }
 
+export function LoadFailed({ what, className = 'empty-line quiet', onRetry }: { what: string; className?: string; onRetry: () => void }) {
+  return (
+    <p className={className} role="alert">
+      {what} could not be loaded.{' '}
+      <button type="button" className="text-btn" onClick={onRetry}>
+        Try again
+      </button>
+    </p>
+  );
+}
+
 /** Which projects a paper is in, to switch on and off, and a field for a new one. */
 export function ProjectChoice({ paperId }: { paperId: string }) {
   const { enabled, status, projects, retry, create, setPaper } = useAllProjects();
@@ -97,14 +108,7 @@ export function ProjectChoice({ paperId }: { paperId: string }) {
   return (
     <div className="choice">
       <strong>Projects</strong>
-      {status === 'error' && (
-        <p className="quiet">
-          Your projects could not be loaded.{' '}
-          <button type="button" className="text-btn" onClick={retry}>
-            Try again
-          </button>
-        </p>
-      )}
+      {status === 'error' && <LoadFailed what="Your projects" className="quiet" onRetry={retry} />}
       {projects.length > 0 && (
         <div className="tag-list">
           {projects.map((project) => {

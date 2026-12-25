@@ -1,13 +1,12 @@
-import { ChevronLeft } from 'lucide-react';
-import type { PaperDocument, Shelf } from '../../types/paper';
+import type { PaperDocument } from '../../types/paper';
 import { formatListenTime, plural, shortAuthors } from '../../lib/paperView';
-import { go, goBack } from '../../lib/route';
+import type { Route } from '../../lib/route';
 import { datesLine, shelfOf, SHELVES, SORT_LABELS, sortLine, sortPapers, sortsOf, type PaperSort } from '../../lib/shelves';
 import { useSort } from '../../lib/useSort';
 import { Cover } from './Cover';
 import { usePaperPlayback } from './nowPlaying';
-import { ErrorNote } from './PageHead';
-import { PlayIcon } from './PaperCard';
+import { BackTitle, ErrorNote } from './PageHead';
+import { listenTime, PlayIcon, TitleLink } from './PaperCard';
 import { QueueToggle } from './queue';
 import { SortRow } from './SortRow';
 import { Stars } from './Stars';
@@ -16,18 +15,17 @@ interface ShelfPageProps {
   papers: PaperDocument[];
   ready: boolean;
   /** Shows one shelf, or every paper with a tag */
-  shelf?: Shelf;
-  tag?: string;
+  route: Extract<Route, { screen: 'shelf' | 'tag' }>;
 }
 
-export function ShelfPage({ papers, ready, shelf, tag }: ShelfPageProps) {
-  const choice = useSort(shelf ?? 'tag', sortsOf(shelf));
-  const info = SHELVES.find((s) => s.id === shelf);
-  const inside = papers.filter((p) => (shelf ? shelfOf(p) === shelf : p.tags?.includes(tag ?? '')));
+export function ShelfPage({ papers, ready, route }: ShelfPageProps) {
+  const info = route.screen === 'shelf' ? SHELVES.find((s) => s.id === route.shelf) : undefined;
+  const choice = useSort(info?.id ?? 'tag', sortsOf(info?.id));
+  const inside = papers.filter((p) => (route.screen === 'shelf' ? shelfOf(p) === route.shelf : p.tags?.includes(route.tag)));
 
   return (
     <main className="page">
-      <BackTitle title={info?.label ?? tag ?? ''} fallback={() => goBack({ screen: 'library' })}>
+      <BackTitle title={route.screen === 'tag' ? route.tag : info?.label ?? ''} fallback={{ screen: 'library' }}>
         {ready && <span className="quiet">{plural(inside.length, 'paper')}</span>}
       </BackTitle>
       <ErrorNote />
@@ -49,33 +47,8 @@ export function ShelfPage({ papers, ready, shelf, tag }: ShelfPageProps) {
   );
 }
 
-export function BackTitle({
-  title,
-  fallback,
-  children,
-}: {
-  title: string;
-  fallback: () => void;
-  children?: React.ReactNode;
-}) {
-  return (
-    <div className="back-title">
-      <button type="button" className="round-btn" onClick={fallback} aria-label="Back">
-        <ChevronLeft size={24} />
-      </button>
-      <h1>{title}</h1>
-      {children}
-    </div>
-  );
-}
-
 function ShelfRow({ paper, sort }: { paper: PaperDocument; sort: PaperSort }) {
   const playback = usePaperPlayback(paper);
-  const isRead = shelfOf(paper) === 'read';
-  const time =
-    !isRead && playback.state === 'started'
-      ? `${formatListenTime(playback.leftMs)} left`
-      : formatListenTime(playback.totalMs);
   const dates = datesLine(paper);
   // The day it was read and its rating are there anyway
   const sortedBy = sort === 'finished' || sort === 'rating' ? '' : sortLine(paper, sort);
@@ -84,9 +57,7 @@ function ShelfRow({ paper, sort }: { paper: PaperDocument; sort: PaperSort }) {
       <Cover paper={paper} />
       <div className="shelf-row-text">
         <h3>
-          <button type="button" className="cover-link" onClick={() => go({ screen: 'paper', paperId: paper.id })}>
-            {paper.title}
-          </button>
+          <TitleLink paper={paper} />
         </h3>
         <p className="quiet one-line">{shortAuthors(paper.authors)}</p>
         {paper.rating && <Stars value={paper.rating} />}
@@ -100,7 +71,7 @@ function ShelfRow({ paper, sort }: { paper: PaperDocument; sort: PaperSort }) {
         aria-label={`${playback.isPlaying ? 'Pause' : 'Listen to'} ${paper.title}`}
       >
         <PlayIcon playing={playback.isPlaying} size={16} />
-        {time}
+        {shelfOf(paper) === 'read' ? formatListenTime(playback.totalMs) : listenTime(playback)}
       </button>
       <QueueToggle paper={paper} />
     </li>

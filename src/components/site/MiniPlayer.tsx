@@ -1,9 +1,9 @@
-import { Pause, Play } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
 import { formatListenTime } from '../../lib/paperView';
 import { go } from '../../lib/route';
 import { Cover } from './Cover';
 import { usePaperPlayback } from './nowPlaying';
+import { RoundPlay } from './PaperCard';
 import { QueueButton } from './queue';
 
 /** The open paper, kept within reach while browsing the rest of the site. */
@@ -25,14 +25,7 @@ export function MiniPlayer({ paper, overTabs }: { paper: PaperDocument; overTabs
         </span>
       </div>
       <QueueButton />
-      <button
-        type="button"
-        className="round-btn round-play"
-        onClick={() => playback.onListen(paper)}
-        aria-label={playback.isPlaying ? 'Pause' : 'Play'}
-      >
-        {playback.isPlaying ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
-      </button>
+      <RoundPlay paper={paper} playback={playback} />
       <span className="mini-progress" style={{ transform: `scaleX(${playback.fraction})` }} />
     </section>
   );
