@@ -99,7 +99,7 @@ function sayUnits(text: string): string {
   });
 }
 
-const GREEK: Record<string, string> = Object.fromEntries(
+export const GREEK: Record<string, string> = Object.fromEntries(
   'α alpha,β beta,γ gamma,δ delta,ε epsilon,ϵ epsilon,ζ zeta,η eta,θ theta,ι iota,κ kappa,λ lambda,μ mu,µ mu,ν nu,ξ xi,π pi,ρ rho,σ sigma,ς sigma,τ tau,υ upsilon,φ phi,ϕ phi,χ chi,ψ psi,ω omega,Γ gamma,Δ delta,∆ delta,Θ theta,Λ lambda,Ξ xi,Π pi,Σ sigma,Φ phi,Ψ psi,Ω omega'
     .split(',').map((s) => s.split(' ') as [string, string]),
 );

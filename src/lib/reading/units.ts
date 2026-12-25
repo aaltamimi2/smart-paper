@@ -14,7 +14,8 @@ const NAMES: Record<string, string> = {
 };
 const SAME_IN_PLURAL = /^(?:hertz|kilohertz|megahertz|gigahertz|kelvin|molar|millimolar|micromolar|nanomolar|rpm|bar|weight)$/;
 const UNIT = `(?:${Object.keys(NAMES).sort((a, b) => b.length - a.length).join('|')})`;
-const POWER: Record<string, string> = { a: '', b: ' squared', c: ' cubed', d: ' to the 4' };
+/** What a power sounds like; the sign is said as "per" */
+const powerWords = (power: number) => ['', '', ' squared', ' cubed'][Math.abs(power)] ?? ` to the ${Math.abs(power)}`;
 
 /** A unit with a power, set as a formula: "$\text{mol}^{-1}$" */
 const RAISED = new RegExp(`\\$(?:\\\\(?:text|mathrm|mathring)\\{\\s*)?(${UNIT})\\}?\\^\\{?(-?)([1-3])\\}?\\$`, 'gu');
@@ -23,7 +24,9 @@ const PER = `(?:\\s?\\/\\s?${UNIT}(?:\\^[23])?(?![\\p{L}\\d])|\\s?${MARKED.repla
 const MEASURE = new RegExp(`(\\d|\\uE001|\\b(?:in|of|per)(?=\\s))([\\s-]?)(${UNIT})(?![\\p{L}\\d^.]\\p{L}|[\\p{L}\\d⁰¹²³⁴-⁹⁻]|\\s?[%⁻]| ${UNIT}[⁻^])(${PER}*)(?!(?:\\s?\\/\\s?${UNIT})?[⁰¹²³⁴-⁹⁻])`, 'gu');
 
 const plural = (name: string) => (SAME_IN_PLURAL.test(name) ? name : `${name}s`);
-const tidyMu = (s: string) => s.replace(/µ/g, 'μ').replace(/\u212B/g, 'Å');
+const RING = '\\\\mathring\\s*\\{\\s*(?:\\\\(?:mathrm|text)\\{)?A\\}?\\s*\\}';
+const tidyMu = (s: string) =>
+  s.replace(/µ/g, 'μ').replace(new RegExp(`\\u212B|\\\\(?:AA|SIUnitSymbolAngstrom)(?![a-zA-Z])|\\\\r\\s?\\{A\\}|(?<=\\d(?:\\\\[,;:! ]|~|\\s)*(?:\\\\(?:mathrm|text)\\{\\s*)?)${RING}`, 'g'), 'Å');
 
 /** Units that are read as such only in a compound: "5 N" or "10 A" alone may be anything */
 const COMPOUND_NAMES: Record<string, string> = {
@@ -37,7 +40,7 @@ const LENGTH = /^(?:[fpnμmcdk]?m|Å|px)$/;
 const PLURALS: Record<string, string> = { '°C': 'degrees Celsius', mAh: 'milliamp hours', erg: 'ergs' };
 const manyOf = (unit: string) => PLURALS[unit] ?? (/(?:siemens|torr)$/.test(COMPOUND_NAMES[unit]) ? COMPOUND_NAMES[unit] : plural(COMPOUND_NAMES[unit]));
 
-const SYMBOL = `(?:${Object.keys(COMPOUND_NAMES).sort((a, b) => b.length - a.length).join('|')})`;
+export const SYMBOL = `(?:${Object.keys(COMPOUND_NAMES).sort((a, b) => b.length - a.length).join('|')})`;
 /** A formula that holds nothing but units is written out between these, with its number in the text */
 const [OPEN, CLOSE] = ['\uE004', '\uE005'];
 const ENDS = '(?![\\p{L}\\d_^⁰¹²³⁴-⁹⁻{])';
@@ -57,7 +60,7 @@ const powerOf = (raised: string) => {
 /** "\mathrm{cm^{2}/s}" as typed text, or null when the formula holds more than units */
 function typedUnits(tex: string): string | null {
   const typed = tex
-    .replace(/\\mathring\s*\{\s*(?:\\(?:mathrm|text)\{)?A\}?\s*\}|\\AA(?![a-zA-Z])|\\r\{A\}/g, 'Å')
+    .replace(new RegExp(RING, 'g'), 'Å')
     .replace(/\\(?:mathrm|text|textrm|mathsf|rm|operatorname)(?![a-zA-Z])/g, ' ')
     .replace(/\\mu(?![a-zA-Z])[\s{]*/g, 'μ')
     .replace(/\^\s*\{\s*([-−]?)\s*(\d)\s*\}/g, '^$1$2')
@@ -153,7 +156,7 @@ function sayCompound(all: string, text: string, at: number): string {
   const lastAbove = used.lastIndexOf(used.filter(isAbove).at(-1)!);
   const words = used.map((part, i) => {
     const power = powerOf(part.raised);
-    const size = POWER[' abcd'[Math.abs(power)]];
+    const size = powerWords(power);
     if (part.word) return `per ${part.word === 'vol' ? 'volume' : part.word}`;
     const name = COMPOUND_NAMES[part.unit!];
     if (!isAbove(part)) return `per ${name}${size}`;
@@ -176,6 +179,7 @@ export function markUnits(text: string): string {
     .replace(/\$\\mu\$\s?(?=(?:[smgLlMAJWV]|mol)(?![\p{L}\d]))/gu, 'μ')
     .replace(/(\d\s?)\$\\mu\$\s?(?=[FNCS](?![\p{L}\d]))/gu, '$1μ')
     .replace(/\\mu\s*\$\s?(?=(?:[smgLlMAJWV]|mol)(?![\p{L}\d]))/gu, '$ μ')
+    .replace(new RegExp(`(?<=\\d\\s?)\\$\\s*(?:\\\\(?:text|mathrm)\\{\\s*)?(?:Å|${RING})\\s*\\}?\\s*\\$`, 'g'), 'Å')
     .replace(/(\d\s?)([mμn])\s(?=M\b)/g, '$1$2')
     .replace(/(\d\s?)([mμn])\s?\$M\^\{-1\}\$/g, '$1$2M^-1');
   return sayCompounds(tidy)
@@ -200,29 +204,28 @@ export function sayUnits(text: string): string {
       return `${before}${gap === '-' ? '-' : ' '}${one ? name : plural(name)}${sayPer(rest)}`;
     })
     // What is left of raised units stands on its own
-    .replace(new RegExp(`\\s?${MARKED}`, 'gu'), (_m, minus: string, power: string, unit: string) => `${minus ? ' per' : ''} ${minus ? NAMES[unit] : plural(NAMES[unit])}${POWER[power]}`)
-    .replace(/(?<=[\p{L}\d])\/(Å|nm|μm|cm|mL|ml)(?:\^([23]))?(?![\p{L}\d⁰¹²³⁴-⁹⁻])/gu, (_m, unit: string, power?: string) => ` per ${NAMES[unit]}${POWER[' abc'[Number(power ?? 1)]]}`)
+    .replace(new RegExp(`\\s?${MARKED}`, 'gu'), (_m, minus: string, power: string, unit: string) => `${minus ? ' per' : ''} ${minus ? NAMES[unit] : plural(NAMES[unit])}${powerWords(' abc'.indexOf(power))}`)
+    .replace(/(?<=[\p{L}\d])\/(Å|nm|μm|cm|mL|ml)(?:\^([23]))?(?![\p{L}\d⁰¹²³⁴-⁹⁻])/gu, (_m, unit: string, power?: string) => ` per ${NAMES[unit]}${powerWords(Number(power ?? 1))}`)
     .replace(/(\d|\s)Å(?!\p{L})/gu, '$1 angstroms');
 }
 
 function sayPer(rest: string): string {
   return rest
-    .replace(new RegExp(`\\s?\\/\\s?(${UNIT})(?:\\^([23]))?`, 'gu'), (_m, unit: string, power?: string) => ` per ${NAMES[unit]}${POWER[' abc'[Number(power ?? 1)]]}`)
-    .replace(new RegExp(`\\s?${MARKED}`, 'gu'), (_m, minus: string, power: string, unit: string) => `${minus ? ' per' : ''} ${minus ? NAMES[unit] : plural(NAMES[unit])}${POWER[power]}`);
+    .replace(new RegExp(`\\s?\\/\\s?(${UNIT})(?:\\^([23]))?`, 'gu'), (_m, unit: string, power?: string) => ` per ${NAMES[unit]}${powerWords(Number(power ?? 1))}`)
+    .replace(new RegExp(`\\s?${MARKED}`, 'gu'), (_m, minus: string, power: string, unit: string) => `${minus ? ' per' : ''} ${minus ? NAMES[unit] : plural(NAMES[unit])}${powerWords(' abc'.indexOf(power))}`);
 }
 
 const TEX_SPACE = '(?:\\\\[,;:! ]|~|\\s|\\\\cdot(?![a-zA-Z])|·|\\{\\}|\\/)';
 const TEX_POWER = '(?:\\^(?:\\{\\s*[-−]?\\s*\\d\\s*\\}|\\d))';
-const TEX_NAME = `(?:\\\\mu\\s*[a-zA-Z]+|${UNIT})`;
+const TEX_NAME = `(?:\\\\mu\\s*[a-zA-Z]+|${SYMBOL})`;
 const TEX_FACTOR = `${TEX_NAME}${TEX_POWER}?`;
-const TEX_GROUP = `\\\\(?:mathrm|text|textrm|mathsf|operatorname)\\{\\s*${TEX_FACTOR}(?:${TEX_SPACE}+${TEX_FACTOR})*\\s*\\}${TEX_POWER}?`;
+const TEX_GROUP = `(?:\\\\(?:mathrm|text|textrm|mathsf|operatorname)\\{\\s*${TEX_FACTOR}(?:${TEX_SPACE}+${TEX_FACTOR})*\\s*\\}|Å)${TEX_POWER}?`;
 /** Units set upright in a formula, after a number: "5.2\,\mathrm{kcal\,mol^{-1}}" */
 const TEX_UNITS = new RegExp(`(\\d|\\})(${TEX_SPACE}*)(${TEX_GROUP}(?:${TEX_SPACE}*${TEX_GROUP})*)(?![a-zA-Z_])`, 'gu');
 const FACTOR = new RegExp(`(\\/?)(${TEX_NAME})(${TEX_POWER}?)`, 'gu');
 
 /** Replaces the units of a formula by their names, as text for `texToSpeech`. */
 export function sayTexUnits(tex: string): string {
-  if (!/\\(?:mathrm|text|textrm|mathsf|operatorname)\{/.test(tex)) return tex;
   return tidyMu(tex).replace(/\\mu\s*\\(mathrm|text|textrm|mathsf)\{\s*(?=(?:[smgLlMAJWVFCNS]|mol|Pa|eV|Hz)\s*\})/g, '\\$1{\\mu ').replace(TEX_UNITS, (all: string, before: string, gap: string, units: string, at: number, whole: string) => {
     const upright = units
       .replace(/\\(?:mathrm|text|textrm|mathsf|operatorname)\{((?:[^{}]|\{[^{}]*\})*)\}/g, '$1 ')
@@ -235,13 +238,15 @@ export function sayTexUnits(tex: string): string {
     if (before === '}' && !/\d\s*\}$/.test(lead)) return all;
     if (before === '}' && !/(?:^|[^\d.])10\s*\^\s*\{\s*[-−]?\s*\d+\s*\}$/.test(lead)) return all;
     const one = /(?:^|[^\d.,}])1$/.test(lead);
+    // "5 N" or "10 A" alone may be anything
+    const lone = factors.length === 1 && factors[0][2].length === 1;
     const said = factors.map(([, slash, symbol, raised], i) => {
-      const name = NAMES[symbol.replace(/\\mu\s*/, 'μ')];
+      const unit = symbol.replace(/\\mu\s*/, 'μ');
+      const name = (lone ? NAMES : COMPOUND_NAMES)[unit];
       if (!name) return null;
       const p = power(raised);
       const per = slash === '/' || p < 0;
-      const size = POWER[' abc'[Math.abs(p)]] ?? '';
-      return `${per ? 'per ' : ''}${i === 0 && !per && !one ? plural(name) : name}${size}`;
+      return `${per ? 'per ' : ''}${i === 0 && !per && !one ? manyOf(unit) : name}${powerWords(p)}`;
     });
     return said.includes(null) ? all : `${before}${gap}\\text{ ${said.join(' ')} }`;
   });
