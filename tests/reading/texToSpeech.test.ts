@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { TEX } from '../../src/lib/reading/mathLayout.ts';
 import { speakWord, texToSpeech } from '../../src/lib/reading/texToSpeech.ts';
 
 const r = String.raw;
@@ -139,6 +140,31 @@ const SPOKEN: Record<string, [tex: string, spoken: string][]> = {
     [r`h*/\gamma`, 'h star over gamma'],
     [r`\varpi`, 'varpi'],
   ],
+  'commands with a star behind them, or of their own': [
+    [r`\alpha*\beta`, 'alpha times beta'],
+    [r`u^{\prime*}`, 'u prime star'],
+    [r`X\simeq*`, 'X is approximately star'],
+    [r`a\hspace*{1em}b`, 'a b'],
+    [r`\operatorname*{argmax}_x f`, 'the arg max over x of f'],
+    [r`\begin{alignedat}{2}x&=y\\ &=z\end{alignedat}`, 'x equals y; which equals z'],
+  ],
+  'signs that must not be dropped': [
+    [r`A\Longleftrightarrow B`, 'A if and only if B'],
+    [r`P\Leftarrow\Rightarrow Q`, 'P if and only if Q'],
+    [r`\cot\theta=1`, 'cotangent theta equals 1'],
+    [r`\sec x`, 'secant x'],
+    [r`5\,\mathrm{sec}`, '5 sec'],
+    [r`x\in\varnothing`, 'x in the empty set'],
+    [r`a\nmid b`, 'a does not divide b'],
+    [r`\bigoplus_i V_i`, 'the direct sum over i of V sub i'],
+    ['∆G', 'Delta G'],
+    [r`V^\perp`, 'V perp'],
+    [r`I_\perp`, 'I perpendicular'],
+  ],
+  'names that every object has': [
+    [r`\text{constructor}(x)`, 'constructor of x'],
+    [r`\mathrm{valueOf}`, 'value Of'],
+  ],
   'layout environments': [
     [
       r`f(x)=\begin{cases}x,&\text{if }x>0\\ 0,&\text{otherwise}\end{cases}`,
@@ -155,6 +181,13 @@ for (const [group, cases] of Object.entries(SPOKEN)) {
     test(`${group}: ${tex}`, () => assert.equal(texToSpeech(tex), spoken));
   }
 }
+
+test('every sign that the PDF and Word readers write as a command has words', () => {
+  const silent = new Set([r`\bullet`, r`\{`, r`\}`, r`\_`, r`\langle`, r`\rangle`, r`\lfloor`, r`\rfloor`, r`\lceil`, r`\rceil`]);
+  const names = 'arccos arcsin arctan arg cos cosh cot coth csc deg det dim exp gcd inf ker lg lim liminf limsup ln log max min Pr sec sin sinh sup tan tanh'.split(' ');
+  const commands = [...Object.values(TEX).filter((c) => c.startsWith('\\')), ...names.map((n) => `\\${n}`), r`\surd`, r`\backslash`, r`\bigvee`, r`\bigwedge`];
+  for (const command of commands.filter((c) => !silent.has(c))) assert.notEqual(texToSpeech(`a ${command} b`), 'a b', command);
+});
 
 test('broken TeX from the PDF reader never throws and never leaks syntax', () => {
   const broken = [
