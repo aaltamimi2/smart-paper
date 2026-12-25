@@ -63,10 +63,11 @@ browserTests('The reading voice', () => {
     const first = await reader.addPaper(named('First'));
     const second = await reader.addPaper(named('Second'));
     const screen = await (await reader.device()).open(first);
+    // The next passages are on their way when the other paper is opened. Without the delay from the start, all that
+    // the app makes ahead can be there before the count begins.
+    reader.services.studioDelay = 1500;
     await screen.tapSentence(30);
     await isRecordingOn(screen);
-    // The next passages are on their way when the other paper is opened
-    reader.services.studioDelay = 1500;
     const before = ordered().length;
     await until(() => ordered().length >= before + 2, 'two more passages are ordered');
     const spot = await screen.spot();
