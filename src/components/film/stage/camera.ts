@@ -16,7 +16,6 @@ export interface View {
 const WHOLE: Box = [0, 0, 1, 1];
 
 export function union(boxes: Box[]): Box {
-  if (!boxes.length) return WHOLE;
   const x = Math.min(...boxes.map((b) => b[0]));
   const y = Math.min(...boxes.map((b) => b[1]));
   return [x, y, Math.max(...boxes.map((b) => b[0] + b[2])) - x, Math.max(...boxes.map((b) => b[1] + b[3])) - y];
@@ -160,7 +159,7 @@ export function placeLabel(ring: Rect, label: Size, em: number, window: Size, pi
       const place = { x: Math.max(0, Math.min(window.w - label.w, x)), y: Math.max(0, Math.min(window.h - label.h, y)), ...label };
       const area = label.w * label.h;
       const covered = overlap(place, ring) / Math.min(area, ring.w * ring.h) + taken.reduce((sum, t) => sum + overlap(place, t), 0) / area;
-      const crossed = taken.filter((t) => t !== ring && crosses(ring, place, t)).length;
+      const crossed = taken.filter((t) => crosses(ring, place, t)).length;
       const cost = covered * 6 + crossed * 1.5 + inkUnder(place, picture, view, ink) * 11 + gap * 0.07 + (Math.abs(place.x - x) + Math.abs(place.y - y)) / (6 * em);
       if (cost < least) [least, best] = [cost, place];
     }

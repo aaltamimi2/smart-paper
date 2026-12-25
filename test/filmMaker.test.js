@@ -51,3 +51,20 @@ test('the AI hears of no passage that is gone since the paper was read again', (
   assert.match(words, /rests on "salt matters"/);
   assert(!/passage/.test(words), words);
 });
+
+test('the AI hears of the same panels as the stage shows', () => {
+  const panels = ['A', 'B', 'C'].map((id) => ({ id, name: `gel ${id}`, box: [0, 0, 1, 1] }));
+  const figure = { chapter: 'Start', kind: 'figure', segment: 0, heading: 'Salt', panels };
+  const cues = [{ do: 'focus', panels: ['A', 'B'] }, { do: 'point', panel: 'A', box: [0, 0, 0.5, 0.5], label: 'here' }];
+  const scenes = [
+    { ...figure, beats: [{ say: 'Salt matters.', sources: [], cues }] },
+    // The camera stays where it is until the voice comes to its word
+    { ...figure, beats: [{ say: 'And without it?', sources: [], cues: [{ do: 'focus', panels: ['C'], at: 'without' }] }] },
+  ];
+  const inView = (segmentIndex) => {
+    const player = { subscribe() {}, getSnapshot: () => ({ segmentIndex, wordIndex: 0 }) };
+    return new FilmGuide({ title: '', scenes }, { segments: [{ figureLabel: 'Figure 1' }] }, player).describe().match(/In view now: (.*)/)[1];
+  };
+  assert.equal(inView(0), 'A, B, where "here" is circled');
+  assert.equal(inView(1), 'A, B, where "here" is circled');
+});

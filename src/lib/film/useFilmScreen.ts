@@ -7,7 +7,7 @@ import { useKeptChoice } from '../useKeptChoice';
 import { useFilm, type FilmOptions, type PaperFilm } from './useFilm';
 
 /** A place in the paper that is looked up from the film */
-export interface Visit {
+interface Visit {
   /** As links name it: a segment's number, or the key of a block */
   at: string;
   source?: FilmSource;
@@ -139,12 +139,12 @@ export function useFilmScreen(paper: PaperDocument, player: PaperPlayer, options
     shown,
     isOn,
     isAloud,
-    watch: useCallback(() => watch(true), [watch]),
+    watch: () => watch(true),
     followText: setFollowsText,
-    leaveText: useCallback(() => {
+    leaveText: () => {
       watch(player.getSnapshot().isPlaying);
       setFollowsText(false);
-    }, [player, setFollowsText, watch]),
+    },
     captions,
     setCaptions,
     visit,

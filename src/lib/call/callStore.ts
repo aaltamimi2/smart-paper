@@ -85,17 +85,11 @@ export function forgetHeldCalls(): void {
   localStorage.removeItem(HELD_KEY);
 }
 
-export async function deleteCall(call: PaperCall): Promise<void> {
-  window.clearTimeout(timers.get(call.id));
-  letGo(call.id);
-  await apiJson(pathOf(call), { method: 'DELETE' });
-}
-
 /**
  * Calls from the library, with those this device has a later copy of. One held here from before the paper was read
  * again names places in the old text, so it is shown once it has been to the library.
  */
-export function withHeldCalls(paperId: string, saved: PaperCall[], edition = 1): PaperCall[] {
+export function withHeldCalls(paperId: string, saved: PaperCall[], edition: number): PaperCall[] {
   const calls = new Map(saved.map((c) => [c.id, c]));
   for (const call of Object.values(heldCalls())) {
     if (call.paperId === paperId && editionOf(call) === edition && call.updatedAt > (calls.get(call.id)?.updatedAt ?? 0)) calls.set(call.id, call);

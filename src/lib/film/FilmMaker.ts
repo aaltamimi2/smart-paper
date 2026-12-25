@@ -10,7 +10,7 @@ import { drawFor } from './drawings';
  * - `making`: the AI is at work on it
  * - `failed`: it stopped, and `problem` says why. What is done so far is kept.
  */
-export type FilmStage = 'loading' | 'unreachable' | 'none' | 'making' | 'failed' | 'ready';
+type FilmStage = 'loading' | 'unreachable' | 'none' | 'making' | 'failed' | 'ready';
 
 export interface FilmStatus {
   stage: FilmStage;

@@ -30,7 +30,6 @@
   pointer-events: auto;
   -webkit-user-select: none;
   user-select: none;
-  -webkit-touch-callout: none;
   transition: opacity 400ms ease, transform 400ms ease;
 }
 /* The bar is a part of the page, so it has its colour */
@@ -84,16 +83,13 @@
 .pb-tool[aria-expanded='true'],
 .pb-tool[aria-pressed='true'] {
   background: var(--chosen);
-  color: var(--text-primary);
 }
 .pb-tool .queue-count {
   top: 3px;
   right: 0;
   min-width: 16px;
   padding: 0 4px;
-  background: var(--text-primary);
   color: var(--pb-back);
-  font-size: var(--size-small);
   line-height: 16px;
 }
 .pb-news {
@@ -196,7 +192,6 @@
 .time-readout {
   color: var(--text-secondary);
   font-size: var(--size-small);
-  font-weight: 400;
   font-variant-numeric: tabular-nums;
   line-height: 16px;
   white-space: nowrap;
@@ -384,7 +379,6 @@
   }
   .pb-deck .pb-tools .transport-speed {
     width: 42px;
-    font-size: var(--size-text);
   }
   .transport-main .pb-tool {
     width: 38px;
@@ -469,7 +463,6 @@
   padding: 4px 6px 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  touch-action: pan-y;
   -webkit-user-select: text;
   user-select: text;
   scrollbar-width: thin;

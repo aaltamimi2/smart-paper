@@ -1373,7 +1373,7 @@ export function App() {
   });
   // Drawn in the play bar, and in the video view's own controls when it fills a phone's screen
   const callControls = {
-    button: <CallButton className="pb-tool" />,
+    button: <CallButton />,
     live: call.active || call.problem ? <CallPanel /> : undefined,
   };
   // One of the two holds the microphone
@@ -1779,7 +1779,7 @@ export function App() {
                       if (note) notebook.addNote(note);
                       return exchange;
                     },
-                    onOpenExchange: (e) => (e.findingId ? call.show(e.findingId) : undefined),
+                    onOpenExchange: (e) => call.show(e.findingId ?? null),
                     onOpenSource: openSource,
                     onShow: (at) => go({ screen: 'read', paperId: activePaper.id, at }, { replace: true }),
                   },

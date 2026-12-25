@@ -24,7 +24,7 @@ export function Rail({ film, beat, word, sceneIndex, layout }: RailProps) {
     <nav className="fs-rail" style={{ left: rail.x, top: rail.y, width: rail.w, height: rail.h }} aria-label="Where the film is">
       <ol className={hasNames ? 'has-names' : ''}>
         {chapters.map((chapter, i) => (
-          <li key={i} className={i === now ? 'is-now' : i < now ? 'is-past' : ''} style={{ flexGrow: chapter.length + 0.04 }} aria-current={i === now ? 'step' : undefined}>
+          <li key={i} className={i === now ? 'is-now' : ''} style={{ flexGrow: chapter.length + 0.04 }} aria-current={i === now ? 'step' : undefined}>
             <i>
               <i style={{ transform: `scaleX(${Math.max(0, Math.min(1, (progress - chapter.from) / chapter.length)) || 0})` }} />
             </i>

@@ -1,23 +1,19 @@
 const ENDS_CLAUSE = /[,;:.?!—]["”’)\]]*$/;
 
-/**
- * Cuts spoken words into subtitle lines of at most `most` words, at a comma or full stop where there
- * is one in the second half. Each line is the index of its first word and of the word after its last.
- */
-export function subtitleLines(words: string[], most: number): [number, number][] {
+/** Cuts what is said into captions of at most `most` letters each, where possible at a comma or a full stop. */
+export function captionLines(words: string[], most: number): [number, number][] {
   const lines: [number, number][] = [];
+  const lengthOf = (from: number, to: number) => words.slice(from, to).join(' ').length;
   let from = 0;
   while (from < words.length) {
-    let to = Math.min(words.length, from + most);
+    let to = from + 1;
+    while (to < words.length && lengthOf(from, to + 1) <= most) to++;
     if (to < words.length) {
-      for (let end = to; end > from + most / 2; end--) {
-        if (ENDS_CLAUSE.test(words[end - 1])) {
-          to = end;
-          break;
-        }
-      }
-      // One or two words left over read better shared between two lines
-      if (words.length - to > 0 && words.length - to < 3) to = from + Math.ceil((words.length - from) / 2);
+      let end = to;
+      while (end > from + 1 && !(ENDS_CLAUSE.test(words[end - 1]) && lengthOf(from, end) > most * 0.45)) end--;
+      if (end > from + 1) to = end;
+      // A few words left over read better shared between two captions
+      else if (lengthOf(to, words.length) < most * 0.3) while (to > from + 1 && lengthOf(from, to) > lengthOf(to, words.length)) to--;
     }
     lines.push([from, to]);
     from = to;

@@ -55,7 +55,6 @@
 }
 .speed-usual button[aria-pressed='true'] {
   background: var(--chosen);
-  color: var(--text-primary);
 }
 
 /* Above its button in the play bar */
