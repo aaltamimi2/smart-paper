@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PaperDocument, PaperNote, UserSettings } from '../../types/paper';
+import { describeFailure } from '../noSignal';
 import { hasPages } from '../paperView';
 import { apiJson } from '../paperStore';
 import type { LabTurn, PaperNotebook } from '../useNotebook';
@@ -84,7 +85,7 @@ export function useLabs({ paper, notebook, settings, onChange, keys, hasKey }: O
           await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
           await refreshLabs();
         })
-        .catch((err) => setFailure({ paperId, why: navigator.onLine && err instanceof Error ? err.message : 'There is no connection.' }))
+        .catch((err) => setFailure({ paperId, why: describeFailure(err, 'The AI did not answer.') }))
         .finally(() => change(underWay.current.filter((t) => t !== turn)));
     }
     // `turns` changes when one has ended, and the next can start

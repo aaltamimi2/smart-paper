@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { PaperAudioRecord, PaperDocument } from '../../types/paper';
 import { editionOf } from '../again/version';
 import { hasPages } from '../paperView';
@@ -60,7 +60,6 @@ export function useFilm(paper: PaperDocument, { isPossible, isSaved, provider, k
   const { film } = status;
   // The text of a paper can be read anew while it is open, and that must not start the film over
   const [paperId, segments] = [paper.id, paper.segments];
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const text = useMemo(() => (film ? filmAsPaper(paper, film) : null), [film, paperId, segments]);
   const name = film ? filmName(film) : undefined;
   const start = useMemo(() => (name && devicePosition(name)) || START, [name]);
@@ -85,11 +84,11 @@ export function useFilm(paper: PaperDocument, { isPossible, isSaved, provider, k
     if (isOnStage) player?.prepare();
   }, [isOnStage, player]);
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const guide = useMemo(() => (film && player ? new FilmGuide(film, paper, player) : null), [film, paperId, player, segments]);
   const isOwnDocument = !hasPages(paper);
-  const make = useCallback(() => maker.make(isOwnDocument ? { ownDocument: true } : {}), [isOwnDocument, maker]);
-  const makeAgain = useCallback(() => maker.make({ again: true, ...(isOwnDocument ? { ownDocument: true } : {}) }), [isOwnDocument, maker]);
+  const first = isOwnDocument ? { ownDocument: true as const } : {};
+  const make = () => maker.make(first);
+  const makeAgain = () => maker.make({ again: true, ...first });
   return { ...status, text, player, guide, isOwnDocument, make, makeAgain, retry: maker.retry };
 }
 

@@ -3,6 +3,7 @@ import { Image, Table, X } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
 import { formatTimeMs } from '../../lib/mathSpeech';
 import { hasPages } from '../../lib/paperView';
+import { isFloat } from '../../lib/reader/document';
 import { proseHtml, texHtml } from '../../lib/tex';
 import { NotesPanel } from '../NotesPanel';
 import { FitMath } from '../site/Cover';
@@ -31,8 +32,6 @@ interface Item {
   where: string;
 }
 
-const isFigure = (s: PaperSegment) => s.type === 'figure' || s.type === 'table';
-
 /** What is in the open paper: its sections, figures and equations, and the reader's notes. */
 export function ContentsPanel({ assets, tab, onChangeTab, activeIndex, lengthOf, onJump, onClose, ...notes }: ContentsPanelProps) {
   const { paper } = notes;
@@ -41,7 +40,7 @@ export function ContentsPanel({ assets, tab, onChangeTab, activeIndex, lengthOf,
   const swipe = useSwipeDown(panel, onClose);
 
   const tabs = useMemo(() => {
-    const has = { sections: true, figures: paper.segments.some(isFigure), equations: hasEquations(paper), notes: true };
+    const has = { sections: true, figures: paper.segments.some(isFloat), equations: hasEquations(paper), notes: true };
     return TABS.filter(({ id }) => has[id]);
   }, [paper]);
   const shown = tabs.some(({ id }) => id === tab) ? tab : 'sections';
@@ -88,7 +87,7 @@ export function ContentsPanel({ assets, tab, onChangeTab, activeIndex, lengthOf,
       <div key={shown} ref={list} className={`cp-list cp-${shown}`} role="tabpanel">
         {shown === 'sections' && <SectionList {...{ paper, activeIndex, lengthOf }} onOpen={onJump} />}
         {shown === 'figures' &&
-          itemsOf(isFigure).map((item) => <FigureCard key={item.index} {...item} picture={pictureOf(item.segment)} onJump={onJump} />)}
+          itemsOf(isFloat).map((item) => <FigureCard key={item.index} {...item} picture={pictureOf(item.segment)} onJump={onJump} />)}
         {shown === 'equations' && (
           <>
             {itemsOf((s) => s.type === 'equation').map((item) => (

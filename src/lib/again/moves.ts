@@ -39,8 +39,8 @@ const MOST_BETWEEN = 12;
 export interface Mover {
   /** The new passage for an old one, or else the one nearest to where it stood */
   passage: (index: number) => number;
-  /** The new place of words read aloud. `exact` is false when those very words are gone. */
-  spot: (index: number, word: number) => { segmentIndex: number; word: number; exact: boolean };
+  /** The new place of words read aloud, or of the last ones before them that are still there */
+  spot: (index: number, word: number) => { segmentIndex: number; word: number };
   position: (position: ReadingPosition) => ReadingPosition;
   /** The new place of highlighted words, or null when it isn't certain */
   place: (place: NotePlace) => NotePlace | null;
@@ -60,20 +60,20 @@ export function mover(moves: Moves): Mover {
   const newFloats = new Set(moves.floats.new);
 
   const spot: Mover['spot'] = (index, word) => {
-    const found = (segmentIndex: number, w: number, exact: boolean) => ({ segmentIndex, word: w, exact });
-    if (index === 0 && word === 0) return found(0, 0, true);
-    if (index > ends.old[0] || (index === ends.old[0] && word >= ends.old[1])) return found(...ends.new, true);
+    const found = (segmentIndex: number, w: number) => ({ segmentIndex, word: w });
+    if (index === 0 && word === 0) return found(0, 0);
+    if (index > ends.old[0] || (index === ends.old[0] && word >= ends.old[1])) return found(...ends.new);
     let before: (typeof spoken)[number] | undefined;
     for (const run of spoken) {
       if (run[0] > index || (run[0] === index && run[1] > word)) break;
       before = run;
     }
-    if (before && before[0] === index && word < before[1] + before[4]) return found(before[2], before[3] + word - before[1], true);
+    if (before && before[0] === index && word < before[1] + before[4]) return found(before[2], before[3] + word - before[1]);
     const same = passages[index] ?? null;
-    if (same !== null && before?.[0] !== index) return found(same, 0, word === 0);
+    if (same !== null && before?.[0] !== index) return found(same, 0);
     // Rather a few words twice than any left out
-    if (before) return found(before[2], before[3] + before[4] - 1, false);
-    return found(0, 0, false);
+    if (before) return found(before[2], before[3] + before[4] - 1);
+    return found(0, 0);
   };
 
   const passage: Mover['passage'] = (index) => passages[index] ?? spot(index, 0).segmentIndex;
@@ -219,17 +219,10 @@ export function through(movers: Mover[]): Mover {
     movers.reduce<T | null>((now, m) => (now === null ? null : move(m, now)), value);
   return {
     passage: (index) => movers.reduce((now, m) => m.passage(now), index),
-    spot: (index, word) =>
-      movers.reduce<ReturnType<Mover['spot']>>(
-        (now, m) => {
-          const next = m.spot(now.segmentIndex, now.word);
-          return { ...next, exact: now.exact && next.exact };
-        },
-        { segmentIndex: index, word, exact: true }
-      ),
+    spot: (segmentIndex, word) => movers.reduce((now, m) => m.spot(now.segmentIndex, now.word), { segmentIndex, word }),
     position: (position) => movers.reduce((now, m) => m.position(now), position),
     place: (place) => all<NotePlace>((m, p) => m.place(p), place),
     source: (at) => all<string>((m, a) => m.source(a), at),
-    sectionOf: (place) => movers[0]?.sectionOf(place) ?? '',
+    sectionOf: (place) => movers[0].sectionOf(place),
   };
 }

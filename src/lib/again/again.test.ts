@@ -63,16 +63,16 @@ test('A note whose words are gone is not put anywhere', () => {
 
 test('The reading spot stays at its word', () => {
   const to = mover(findMoves(OLD, NEW, 1));
-  assert.deepEqual(to.spot(4, 3), { segmentIndex: 1, word: 3, exact: true });
-  assert.deepEqual(to.spot(1, 0), { segmentIndex: 0, word: 0, exact: true });
+  assert.deepEqual(to.spot(4, 3), { segmentIndex: 1, word: 3 });
+  assert.deepEqual(to.spot(1, 0), { segmentIndex: 0, word: 0 });
   // "at every step", after numbers that are read otherwise now
-  assert.deepEqual(to.spot(2, 5), { segmentIndex: 0, word: 20, exact: true });
+  assert.deepEqual(to.spot(2, 5), { segmentIndex: 0, word: 20 });
   // Words that are gone: the last ones before them that are still there
   assert.equal(to.spot(2, 2).segmentIndex, 0);
   assert.equal(to.spot(0, 0).segmentIndex, 0);
   // A paper that was read to its end still is
   const last = NEW.segments[4].spokenText.split(' ').length - 1;
-  assert.deepEqual(to.spot(6, C.split(' ').length - 1), { segmentIndex: 4, word: last, exact: true });
+  assert.deepEqual(to.spot(6, C.split(' ').length - 1), { segmentIndex: 4, word: last });
   assert.deepEqual(to.position({ segmentIndex: 4, word: 3, at: 7, leftAt: { segmentIndex: 6, word: 1 }, page: { block: 'seg_6', offset: 0.5 } }), {
     segmentIndex: 1, word: 3, at: 7, edition: 2, leftAt: { segmentIndex: 4, word: 1 }, page: { block: 'seg_4', offset: 0.5 },
   });
@@ -89,7 +89,7 @@ test('The spot stays at its equation when others sound the same', () => {
   const toLast = mover(findMoves(old, last, 1));
   assert.equal(toLast.spot(1, 0).segmentIndex, 1);
   assert.equal(toLast.spot(1, 4).segmentIndex, 1);
-  assert.deepEqual(toLast.spot(12, 4), { segmentIndex: 12, word: 4, exact: true });
+  assert.deepEqual(toLast.spot(12, 4), { segmentIndex: 12, word: 4 });
 
   // The words around it are in each text once, though at different places
   const first = paper([prose(A), silent('x=1'), prose('where C is the weight of a gel.'), ...between, prose(B), equation('y=2'), prose('where D is the weight of a gel.'), prose(C)]);
@@ -114,7 +114,7 @@ test('Parts that changed places, and parts that are no longer read aloud, are fo
 
 test('A place from two readings ago is followed through both', () => {
   const both = through([mover(findMoves(OLD, NEW, 1)), mover(findMoves(NEW, OLD, 2))]);
-  assert.deepEqual(both.spot(4, 3), { segmentIndex: 4, word: 3, exact: true });
+  assert.deepEqual(both.spot(4, 3), { segmentIndex: 4, word: 3 });
   assert.deepEqual(both.place({ from: [4, 0], to: [4, 4] }), { from: [4, 0], to: [4, 4] });
   assert.equal(both.place({ from: [0, 0], to: [0, 6] }), null);
   assert.equal(both.position({ segmentIndex: 4, word: 3, at: 7 }).edition, 3);

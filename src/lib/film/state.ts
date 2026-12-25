@@ -4,7 +4,7 @@ import { beatsOf, cueWord, wordsOf, type PlacedBeat } from './script.ts';
 export type Verdict = 'yes' | 'no' | 'partly' | 'open';
 
 /** A circled spot of a figure */
-export interface StagePoint {
+interface StagePoint {
   panel: string;
   /** Where it is in the whole picture */
   box: Box;
@@ -44,7 +44,7 @@ export interface StageState extends StageThing {
 const EMPTY: Shown = { items: [], verdicts: {}, now: null, panels: [], points: [], part: null };
 
 /** Boards are known by name, figures and equations by their passage. Anything else belongs to its scene alone. */
-export function thingOf(scene: FilmScene, sceneIndex: number): string {
+function thingOf(scene: FilmScene, sceneIndex: number): string {
   if (scene.kind === 'board') return `board:${scene.board}`;
   if (scene.kind === 'figure' || scene.kind === 'equation') return `${scene.kind}:${scene.segment}`;
   return `scene:${sceneIndex}`;

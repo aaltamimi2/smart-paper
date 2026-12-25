@@ -59,11 +59,10 @@ export const figuresToShow = (paper: Pick<Paper, 'segments'>): number[] =>
   paper.segments.flatMap((s, i) => (isPicture(s) && s.type === 'figure' && !s.table ? [i] : []));
 
 /** "h" of a column "Time (h)", whose cells have only the numbers. Powers of ten are left to the reader. */
-const unitOf = (heading: string): string => heading?.match(/[([]([^()[\]\d]+)[)\]]\s*$/)?.[1] ?? '';
+const unitOf = (heading: string): string => heading.match(/[([]([^()[\]\d]+)[)\]]\s*$/)?.[1] ?? '';
 
 /** What a passage says, for looking up numbers */
-function textOf(segment?: PaperSegment): string {
-  if (!segment) return '';
+function textOf(segment: PaperSegment): string {
   const { rows = [], headers = [], notes = '' } = segment.table ?? {};
   let units: string[] = [];
   const cells = rows
@@ -186,8 +185,7 @@ class Checker implements Findings {
 
   numbers(where: string, said: string, sources: FilmSource[]) {
     const texts = [...new Set(sources.map((s) => s.segment))].map((i) => textOf(this.paper.segments[i]));
-    const checker = this;
-    const missing = missingNumbers(said, texts, { includes: (name: string) => checker.whole().includes(name) });
+    const missing = missingNumbers(said, texts, { includes: (name: string) => this.whole().includes(name) });
     if (missing.length) this.fail(where, 'number', `"${missing.join('", "')}" is not in the passages that are named as sources`);
     for (const [mention] of said.matchAll(MENTION)) {
       if ([...namedIn(mention)].some((name) => !this.labels.has(name))) this.fail(where, 'reference', `the paper has no ${mention}`);

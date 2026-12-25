@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { PaperAssetRecord, PaperDocument } from '../../types/paper';
 import { importTools } from '../../parts';
+import { describeFailure } from '../noSignal';
 import { NoFileError } from '../oldTables';
 import { saveReadAgain, type ReadAgainAnswer } from '../paperStore';
 
@@ -35,7 +36,7 @@ export function useReadAgain(options: Options): ReadAgain {
   latest.current = options;
   const working = useRef(new Set<string>());
 
-  const start = useCallback(async (paper: PaperDocument, file?: File) => {
+  const start = async (paper: PaperDocument, file?: File) => {
     if (working.current.has(paper.id)) return;
     working.current.add(paper.id);
     const show = (state: ReadAgainState) => setStates((all) => ({ ...all, [paper.id]: state }));
@@ -53,19 +54,17 @@ export function useReadAgain(options: Options): ReadAgain {
       if (err instanceof NoFileError) show({ step: 'needsFile' });
       else {
         console.warn('Reading the paper again failed', err);
-        const why = !navigator.onLine ? 'There is no connection.' : err instanceof Error ? err.message : 'The file could not be read.';
-        show({ step: 'failed', why, needsFile: (err instanceof Error && err.name === 'OtherPaperError') || Boolean(file) });
+        show({ step: 'failed', why: describeFailure(err, 'The file could not be read.'), needsFile: (err instanceof Error && err.name === 'OtherPaperError') || Boolean(file) });
       }
     } finally {
       working.current.delete(paper.id);
     }
-  }, []);
+  };
 
-  const dismiss = useCallback((paperId: string) => setStates(({ [paperId]: _, ...rest }) => rest), []);
   return {
     of: (paperId) => states[paperId],
     isWorking: Object.values(states).some((s) => s.step === 'working'),
     start: (paper, file) => void start(paper, file),
-    dismiss,
+    dismiss: (paperId) => setStates(({ [paperId]: _, ...rest }) => rest),
   };
 }
