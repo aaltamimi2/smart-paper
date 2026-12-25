@@ -2030,11 +2030,19 @@
 
   :root {
     --gutter: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
+    /* How high the tabs and the small player on top of them stand at the bottom of the screen */
+    --tabs: calc(61px + env(safe-area-inset-bottom));
+    --player: 69px;
   }
 
   .page {
-    padding: calc(20px + env(safe-area-inset-top)) var(--gutter) calc(200px + env(safe-area-inset-bottom));
+    padding: calc(20px + env(safe-area-inset-top)) var(--gutter) calc(var(--tabs) + 32px);
     gap: 18px;
+  }
+
+  /* The last lines of a page come to stand above the small player too */
+  :root:has(.mini-player) .page {
+    padding-bottom: calc(var(--tabs) + var(--player) + 32px);
   }
 
   .float-bar {
@@ -2178,17 +2186,12 @@
   .tabbar {
     position: fixed;
     z-index: 41;
-    left: 12px;
-    right: 12px;
-    bottom: calc(12px + env(safe-area-inset-bottom));
+    inset: auto 0 0;
     display: flex;
-    padding: 5px;
-    border: 1px solid var(--border-subtle);
-    border-radius: 36px;
-    background: var(--bg-glass);
-    backdrop-filter: blur(22px) saturate(1.5);
-    -webkit-backdrop-filter: blur(22px) saturate(1.5);
-    box-shadow: var(--shadow-float);
+    height: var(--tabs);
+    padding: 4px var(--gutter) calc(4px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
   }
 
   .tabbar button {
@@ -2198,18 +2201,17 @@
     align-items: center;
     justify-content: center;
     gap: 3px;
-    min-height: 58px;
+    min-width: 0;
     border: 0;
-    border-radius: 30px;
+    border-radius: 14px;
     background: none;
-    color: var(--text-primary);
-    font-size: 0.8rem;
+    color: var(--text-secondary);
+    font-size: 0.8125rem;
     font-weight: 600;
   }
 
   .tabbar button[aria-current] {
-    background: var(--accent-soft);
-    color: var(--accent-bright);
+    color: var(--accent);
   }
 
   .shelf-tiles {
@@ -2260,8 +2262,28 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .mini-player {
+    inset: auto 0 0;
+    width: auto;
+    height: calc(var(--player) + env(safe-area-inset-bottom));
+    padding: 0 var(--gutter) env(safe-area-inset-bottom);
+    transform: none;
+    border-width: 1px 0 0;
+    border-radius: 0;
+    background: var(--bg-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+  }
+
   .mini-player.over-tabs {
-    bottom: calc(92px + env(safe-area-inset-bottom));
+    bottom: var(--tabs);
+    height: var(--player);
+    padding-bottom: 0;
+  }
+
+  .mini-player .mini-progress {
+    inset: 0 0 auto;
   }
 
   .sheet {
@@ -2292,8 +2314,21 @@
   }
 
   .mini-player {
-    bottom: calc(8px + env(safe-area-inset-bottom));
-    padding: 4px 8px;
+    inset: auto 0 0;
+    width: auto;
+    height: calc(49px + env(safe-area-inset-bottom));
+    padding: 0 var(--gutter) env(safe-area-inset-bottom);
+    transform: none;
+    border-width: 1px 0 0;
+    border-radius: 0;
+    background: var(--bg-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  .mini-player .mini-progress {
+    inset: 0 0 auto;
   }
 
   .mini-player .cover {
@@ -2332,22 +2367,18 @@
 }
 
 @media (max-width: 760px) and (max-height: 480px) {
-  .page {
-    padding-bottom: calc(80px + env(safe-area-inset-bottom));
+  :root {
+    --tabs: calc(49px + env(safe-area-inset-bottom));
+    --player: 0px;
   }
 
   .tabbar {
-    left: var(--gutter);
-    right: auto;
-    bottom: calc(8px + env(safe-area-inset-bottom));
-    width: 300px;
-    padding: 3px;
+    padding-block: 2px calc(2px + env(safe-area-inset-bottom));
   }
 
   .tabbar button {
-    gap: 0;
-    min-height: 44px;
-    font-size: 0.75rem;
+    flex-direction: row;
+    gap: 7px;
   }
 
   .tabbar svg {
@@ -2355,12 +2386,18 @@
     height: 20px;
   }
 
+  :root:has(.mini-player.over-tabs) .tabbar {
+    right: auto;
+    width: calc(var(--gutter) + 360px);
+    padding-right: 8px;
+  }
+
   .mini-player.over-tabs {
-    left: calc(var(--gutter) + 308px);
-    right: var(--gutter);
-    bottom: calc(8px + env(safe-area-inset-bottom));
-    width: auto;
-    transform: none;
+    left: calc(var(--gutter) + 360px);
+    bottom: 0;
+    height: var(--tabs);
+    padding: 0 var(--gutter) env(safe-area-inset-bottom) 12px;
+    border-left-width: 1px;
   }
 }
 
@@ -3158,11 +3195,11 @@ a.article-owned,
 
   /* Above the tabs, and above the small player */
   .project-ask > .link-field {
-    bottom: calc(92px + env(safe-area-inset-bottom));
+    bottom: calc(var(--tabs) + 12px);
   }
 
   :root:has(.mini-player) .project-ask > .link-field {
-    bottom: calc(174px + env(safe-area-inset-bottom));
+    bottom: calc(var(--tabs) + var(--player) + 12px);
   }
 }
 
