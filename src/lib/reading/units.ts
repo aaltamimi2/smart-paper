@@ -2,17 +2,18 @@
 
 const NAMES: Record<string, string> = {
   nm: 'nanometer', 'μm': 'micrometer', mm: 'millimeter', cm: 'centimeter', km: 'kilometer', pm: 'picometer', Å: 'angstrom', m: 'meter',
+  TB: 'terabyte', GB: 'gigabyte', MB: 'megabyte', KB: 'kilobyte', kB: 'kilobyte',
   fs: 'femtosecond', ps: 'picosecond', ns: 'nanosecond', 'μs': 'microsecond', ms: 'millisecond', s: 'second', min: 'minute', h: 'hour',
-  kJ: 'kilojoule', J: 'joule', mJ: 'millijoule', 'μJ': 'microjoule', kcal: 'kilocalorie', eV: 'electronvolt', meV: 'millielectronvolt', keV: 'kiloelectronvolt', MeV: 'megaelectronvolt', GeV: 'gigaelectronvolt', TeV: 'teraelectronvolt',
-  mol: 'mole', mmol: 'millimole', 'μmol': 'micromole', nmol: 'nanomole',
+  kJ: 'kilojoule', J: 'joule', mJ: 'millijoule', 'μJ': 'microjoule', nJ: 'nanojoule', pJ: 'picojoule', fJ: 'femtojoule', MJ: 'megajoule', kcal: 'kilocalorie', eV: 'electronvolt', meV: 'millielectronvolt', keV: 'kiloelectronvolt', MeV: 'megaelectronvolt', GeV: 'gigaelectronvolt', TeV: 'teraelectronvolt',
+  mol: 'mole', mmol: 'millimole', 'μmol': 'micromole', nmol: 'nanomole', pmol: 'picomole', kmol: 'kilomole',
   kg: 'kilogram', mg: 'milligram', 'μg': 'microgram', ng: 'nanogram', g: 'gram',
-  mL: 'milliliter', ml: 'milliliter', 'μL': 'microliter', 'μl': 'microliter', L: 'liter',
-  Hz: 'hertz', kHz: 'kilohertz', MHz: 'megahertz', GHz: 'gigahertz',
+  mL: 'milliliter', ml: 'milliliter', 'μL': 'microliter', 'μl': 'microliter', nL: 'nanoliter', L: 'liter',
+  Hz: 'hertz', kHz: 'kilohertz', MHz: 'megahertz', GHz: 'gigahertz', THz: 'terahertz',
   Pa: 'pascal', kPa: 'kilopascal', MPa: 'megapascal', GPa: 'gigapascal', bar: 'bar', atm: 'atmosphere',
-  mV: 'millivolt', kV: 'kilovolt', V: 'volt', mA: 'milliamp', 'μA': 'microamp', mW: 'milliwatt', 'μW': 'microwatt', 'μV': 'microvolt', W: 'watt', nN: 'nanonewton', pN: 'piconewton',
-  kDa: 'kilodalton', Da: 'dalton', K: 'kelvin', M: 'molar', mM: 'millimolar', 'μM': 'micromolar', nM: 'nanomolar', rpm: 'rpm', wt: 'weight',
+  mV: 'millivolt', kV: 'kilovolt', V: 'volt', mA: 'milliamp', 'μA': 'microamp', mW: 'milliwatt', 'μW': 'microwatt', 'μV': 'microvolt', nW: 'nanowatt', kW: 'kilowatt', MW: 'megawatt', GW: 'gigawatt', W: 'watt', nN: 'nanonewton', pN: 'piconewton',
+  kDa: 'kilodalton', Da: 'dalton', K: 'kelvin', M: 'molar', mM: 'millimolar', 'μM': 'micromolar', nM: 'nanomolar', pM: 'picomolar', rpm: 'r p m', wt: 'weight',
 };
-const SAME_IN_PLURAL = /^(?:hertz|kilohertz|megahertz|gigahertz|kelvin|molar|millimolar|micromolar|nanomolar|rpm|bar|weight)$/;
+const SAME_IN_PLURAL = /(?:hertz|kelvin|molar|r p m|weight)$|^bar$/;
 const UNIT = `(?:${Object.keys(NAMES).sort((a, b) => b.length - a.length).join('|')})`;
 /** What a power sounds like; the sign is said as "per" */
 const powerWords = (power: number) => ['', '', ' squared', ' cubed'][Math.abs(power)] ?? ` to the ${Math.abs(power)}`;
@@ -21,7 +22,7 @@ const powerWords = (power: number) => ['', '', ' squared', ' cubed'][Math.abs(po
 const RAISED = new RegExp(`\\$(?:\\\\(?:text|mathrm|mathring)\\{\\s*)?(${UNIT})\\}?\\^\\{?(-?)([1-3])\\}?\\$`, 'gu');
 const MARKED = `\\uE002(-?)([abc])(${UNIT})\\uE003`;
 const PER = `(?:\\s?\\/\\s?${UNIT}(?:\\^[23])?(?![\\p{L}\\d])|\\s?${MARKED.replace(/\((?!\?)/g, '(?:')})`;
-const MEASURE = new RegExp(`(\\d|\\uE001|\\b(?:in|of|per)(?=\\s))([\\s-]?)(${UNIT})(?![\\p{L}\\d^.]\\p{L}|[\\p{L}\\d⁰¹²³⁴-⁹⁻]|\\s?[%⁻]| ${UNIT}[⁻^])(${PER}*)(?!(?:\\s?\\/\\s?${UNIT})?[⁰¹²³⁴-⁹⁻])`, 'gu');
+const MEASURE = new RegExp(`(\\d|(?<=\\d⁻?[⁰¹²³⁴-⁹]*)[⁰¹²³⁴-⁹]|\\uE001|\\b(?:in|of|per)(?=\\s))([\\s-]?)(${UNIT})(?![\\p{L}\\d^.]\\p{L}|[\\p{L}\\d⁰¹²³⁴-⁹⁻]|\\s?[%⁻]| ${UNIT}[⁻^])(${PER}*)(?!(?:\\s?\\/\\s?${UNIT})?[⁰¹²³⁴-⁹⁻])`, 'gu');
 
 const plural = (name: string) => (SAME_IN_PLURAL.test(name) ? name : `${name}s`);
 const RING = '\\\\mathring\\s*\\{\\s*(?:\\\\(?:mathrm|text)\\{)?A\\}?\\s*\\}';
@@ -33,8 +34,8 @@ const COMPOUND_NAMES: Record<string, string> = {
   ...NAMES,
   dm: 'decimeter', fm: 'femtometer', N: 'newton', mN: 'millinewton', 'μN': 'micronewton', kN: 'kilonewton', A: 'amp', nA: 'nanoamp', pA: 'picoamp', kA: 'kiloamp',
   S: 'siemens', mS: 'millisiemens', 'μS': 'microsiemens', nS: 'nanosiemens', F: 'farad', mF: 'millifarad', 'μF': 'microfarad', mC: 'millicoulomb', 'μC': 'microcoulomb',
-  Ω: 'ohm', mΩ: 'milliohm', kΩ: 'kilohm', MΩ: 'megohm', mAh: 'milliamp hour', Ah: 'amp hour', Wh: 'watt hour', kWh: 'kilowatt hour', kW: 'kilowatt', MW: 'megawatt', nW: 'nanowatt', nJ: 'nanojoule', pJ: 'picojoule', fJ: 'femtojoule', MJ: 'megajoule', erg: 'erg', dyn: 'dyne',
-  'μPa': 'micropascal', mPa: 'millipascal', hr: 'hour', yr: 'year', pmol: 'picomole', pg: 'picogram', dL: 'deciliter', dl: 'deciliter', nL: 'nanoliter', nl: 'nanoliter', pM: 'picomolar', rad: 'radian', '°C': 'degree Celsius', U: 'unit', Torr: 'torr', cal: 'calorie', px: 'pixel',
+  Ω: 'ohm', mΩ: 'milliohm', kΩ: 'kilohm', MΩ: 'megohm', mAh: 'milliamp hour', Ah: 'amp hour', Wh: 'watt hour', kWh: 'kilowatt hour', erg: 'erg', dyn: 'dyne',
+  'μPa': 'micropascal', mPa: 'millipascal', hr: 'hour', yr: 'year', pg: 'picogram', dL: 'deciliter', dl: 'deciliter', nl: 'nanoliter', rad: 'radian', '°C': 'degree Celsius', U: 'unit', Torr: 'torr', cal: 'calorie', px: 'pixel',
 };
 const LENGTH = /^(?:[fpnμmcdk]?m|Å|px)$/;
 const PLURALS: Record<string, string> = { '°C': 'degrees Celsius', mAh: 'milliamp hours', erg: 'ergs' };
@@ -89,7 +90,7 @@ function sayCompounds(text: string): string {
       return `${open}${OPEN}${formulas.length - 1}:${units}${CLOSE}${close}`;
     });
   return typed
-    .replace(COMPOUND, (all, ...args) => (all.startsWith('$') ? all : sayCompound(all, args.at(-1) as unknown as string, args.at(-2) as unknown as number)))
+    .replace(COMPOUND, (all, ...args) => (all.startsWith('$') ? all : sayCompound(all, args.at(-1), args.at(-2))))
     .replace(new RegExp(`(\\(?)${OPEN}(\\d+):[^${CLOSE}]*${CLOSE}(\\)?)`, 'g'), (_m, open: string, i: string, close: string) => (/^\$\s*\(/.test(formulas[Number(i)]) ? formulas[Number(i)] : `${open}${formulas[Number(i)]}${close}`));
 }
 
@@ -112,7 +113,7 @@ function sayCompound(all: string, text: string, at: number): string {
   for (const [i, part] of parts.entries()) {
     const power = powerOf(part.raised);
     const isLength = LENGTH.test(part.unit!) && (power < 4 || part.times || part.below);
-    const cited = part.raised && power > 0 && !(isLength || (part.unit === 's' && (part.below || (power > 1 && /^[-−⁻–]/.test(parts[i + 1]?.raised ?? '')))));
+    const cited = part.raised.startsWith('^') && power > 0 && !(isLength || (part.unit === 's' && (part.below || (power > 1 && /^[-−⁻–]/.test(parts[i + 1]?.raised ?? '')))));
     if (cited) {
       if (i === 0 || part.below) return all;
       break;
@@ -191,9 +192,10 @@ export function sayUnits(text: string): string {
   return text
     .replace(MEASURE, (m, before: string, gap: string, unit: string, rest: string, at: number, all: string) => {
       const lone = unit.length === 1;
-      const digit = /\d/.test(before);
-      // One letter is a unit only after a number and a space: "303 K", but not "40K" or "Figure 3 h"
-      if (lone && unit !== 'Å' && !(digit && gap === ' ') && !(rest && (digit || before === '\uE001'))) return m;
+      const digit = /[\d⁰¹²³⁴-⁹]/.test(before);
+      // One letter is a unit only after a number: "303 K" and "12V", but not "40K", "1990s", "C3h" or "Figure 3 h"
+      const isClose = !gap && !/[KMs]/.test(unit) && /(?<![\p{L}\d_])\d[\d.,]*$/u.test(all.slice(0, at + 1));
+      if (lone && unit !== 'Å' && !(digit && (gap === ' ' || isClose)) && !(rest && (digit || before === '\uE001'))) return m;
       if (!digit && before !== '\uE001' && !rest) return m;
       const lead = all.slice(0, at + 1);
       if (lone && /\b(?:Figs?\.?|Figures?|Tables?|Tab\.|Sections?|Eqs?\.?|Equations?)\s*[\d.,\s]*$/.test(lead)) return m;
@@ -206,13 +208,12 @@ export function sayUnits(text: string): string {
     // What is left of raised units stands on its own
     .replace(new RegExp(`\\s?${MARKED}`, 'gu'), (_m, minus: string, power: string, unit: string) => `${minus ? ' per' : ''} ${minus ? NAMES[unit] : plural(NAMES[unit])}${powerWords(' abc'.indexOf(power))}`)
     .replace(/(?<=[\p{L}\d])\/(Å|nm|μm|cm|mL|ml)(?:\^([23]))?(?![\p{L}\d⁰¹²³⁴-⁹⁻])/gu, (_m, unit: string, power?: string) => ` per ${NAMES[unit]}${powerWords(Number(power ?? 1))}`)
+    .replace(new RegExp(`(?<=\\p{Ll}{3})\\/(${UNIT})([²³]?)(?![\\p{L}\\d_])`, 'gu'), (_m, unit: string, power: string) => ` per ${NAMES[unit]}${powerWords(powerOf(power))}`)
     .replace(/(\d|\s)Å(?!\p{L})/gu, '$1 angstroms');
 }
 
 function sayPer(rest: string): string {
-  return rest
-    .replace(new RegExp(`\\s?\\/\\s?(${UNIT})(?:\\^([23]))?`, 'gu'), (_m, unit: string, power?: string) => ` per ${NAMES[unit]}${powerWords(Number(power ?? 1))}`)
-    .replace(new RegExp(`\\s?${MARKED}`, 'gu'), (_m, minus: string, power: string, unit: string) => `${minus ? ' per' : ''} ${minus ? NAMES[unit] : plural(NAMES[unit])}${powerWords(' abc'.indexOf(power))}`);
+  return rest.replace(new RegExp(`\\s?\\/\\s?(${UNIT})(?:\\^([23]))?`, 'gu'), (_m, unit: string, power?: string) => ` per ${NAMES[unit]}${powerWords(Number(power ?? 1))}`);
 }
 
 const TEX_SPACE = '(?:\\\\[,;:! ]|~|\\s|\\\\cdot(?![a-zA-Z])|·|\\{\\}|\\/)';

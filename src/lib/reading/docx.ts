@@ -1,5 +1,5 @@
-import type { ReadingBlock, ReadingDocument, TableCells } from './blocks.ts';
-import { ommlToTex } from './ommlToTex.ts';
+import { countWords, FLOATS, READ, type ReadingBlock, type ReadingDocument, type TableCells } from './blocks.ts';
+import { child, kids, ommlToTex, tag } from './ommlToTex.ts';
 import { readSymbolFont } from './symbolFont.ts';
 import type { ZipFiles } from './zip.ts';
 
@@ -8,8 +8,8 @@ import type { ZipFiles } from './zip.ts';
  *
  * The body is walked once, in order. Paragraphs become headings, prose, captions or list items;
  * equations keep their exact form; pictures and tables are handed back separately, because
- * drawing them needs a browser. The walk uses only childNodes, nodeName, getAttribute and
- * textContent. Every piece of text gets a role, and what no rule claimed is counted in the audit.
+ * drawing them needs a browser. The walk uses only childNodes, parentNode, nodeName,
+ * nodeType, getAttribute and textContent. Every piece of text gets a role, and what no rule claimed is counted in the audit.
  */
 
 /** Part of a table cell with one look */
@@ -68,7 +68,7 @@ export interface WordImage {
   what: string;
 }
 
-export type WordPicture = { kind: 'images'; rows: WordImage[][] } | { kind: 'table'; table: WordTable };
+type WordPicture = { kind: 'images'; rows: WordImage[][] } | { kind: 'table'; table: WordTable };
 
 export interface WordReading {
   doc: ReadingDocument;
@@ -99,11 +99,6 @@ export async function openWordParts(zip: ZipFiles, parse: (xml: string) => Node)
   return { document, styles, numbering, footnotes, endnotes, relationships, core };
 }
 
-/* ------------------------------------------------------------------ XML helpers */
-
-const kids = (n: Node | undefined | null): Element[] => (n ? (Array.from(n.childNodes).filter((k) => k.nodeType === 1) as Element[]) : []);
-const tag = (n: Node) => (n as Element).nodeName.replace(/^.*:/, '');
-const child = (n: Node | undefined | null, name: string) => kids(n).find((k) => tag(k) === name);
 const at = (n: Node | undefined | null, ...path: string[]) => path.reduce<Element | undefined>((e, name) => child(e, name), n as Element | undefined);
 const val = (n: Node | undefined | null, name: string) => child(n, name)?.getAttribute('w:val') ?? null;
 const isOn = (n: Node | undefined | null, name: string): boolean | undefined => {
@@ -119,10 +114,6 @@ function find(n: Node | undefined | null, names: string[], out: Element[] = []):
   }
   return out;
 }
-
-const countWords = (s: string) => (s.match(/\S+/g) || []).length;
-
-/* ------------------------------------------------------------------ styles and lists */
 
 interface Look {
   bold?: boolean;
@@ -281,8 +272,6 @@ class Lists {
   }
 }
 
-/* ------------------------------------------------------------------ text */
-
 /** In a run of Word's Symbol font, ordinary characters stand for its signs as well */
 const fromSymbolFont = (s: string) => s.replace(/[\u0000-\u00ff\uf000-\uf0ff]/g, (c) => {
   const code = c.charCodeAt(0) & 0xff;
@@ -366,10 +355,6 @@ function assemble(pieces: Piece[]): string {
 
 const tidy = (s: string) => s.replace(/[\u200b\u2060\u00ad\ufeff]/g, '').replace(/\s+/g, ' ').trim();
 
-/* ------------------------------------------------------------------ the document */
-
-const READ = 'read';
-const FLOATS = 'inside figures and tables';
 const CAPTION = /^((?:Supplementary|Supporting|Extended Data)\s+)?(Figure|Fig\.?|Scheme|Chart|Graph|Plate|Table|Tab\.?|Algorithm|Listing)\s*((?:[A-Z]\.?)?\d+(?:[.-]\d+)*[a-z]?|[IVXL]+)\b\s*([.:|–—-])?/i;
 const REFERENCES = /^(?:[\dIVX]+(?:\.\d+)*\.?\s+)?(?:references|bibliography|literature cited|works cited|reference list|references and notes|notes and references|references cited)\s*:?$/i;
 const BACK_MATTER = /^(?:[\dIVX]+(?:\.\d+)*\.?\s+)?(?:acknowled?ge?ments?|author contributions?|competing interests?|(?:declaration of )?(?:competing|conflicts?) (?:of )?interests?|funding|credit authorship.*|(?:data|code) availability.*)\s*:?$/i;
@@ -432,8 +417,6 @@ class WordReader {
     for (const t of find(n, ['t'])) if (!this.roles.has(t)) this.roles.set(t, role);
   }
 
-  /* -------------------------------------------------------------- blocks */
-
   flow(parent: Node): void {
     const list = kids(parent);
     list.forEach((n, i) => {
@@ -474,7 +457,7 @@ class WordReader {
     // A lone equation is a display, even when Word stores it as inline
     const maths = pieces.filter((x) => x.kind === 'math' || x.kind === 'lost-equation');
     const words = assemble(pieces.filter((x) => x.kind === 'text'));
-    if (maths.length === 1 && (!words || EQUATION_NUMBER.test(words) || /^[.,;]$/.test(words)) && !label) maths[0].kind = maths[0].kind === 'math' ? 'display' : 'lost-equation';
+    if (maths.length === 1 && maths[0].kind === 'math' && (!words || EQUATION_NUMBER.test(words) || /^[.,;]$/.test(words)) && !label) maths[0].kind = 'display';
     const isLostDisplay = maths.length === 1 && maths[0].kind === 'lost-equation' && (!words || EQUATION_NUMBER.test(words));
 
     let current: Piece[] = [];
@@ -538,8 +521,6 @@ class WordReader {
     if (!numId || numId === '0' || !hasContent) return '';
     return this.lists.next(numId, whole(val(numPr, 'ilvl')) ?? this.styles.get(style, 'level') ?? 0);
   }
-
-  /* -------------------------------------------------------------- running text */
 
   private pieces(p: Node, style: string | null, out: Piece[] = []): Piece[] {
     for (const n of kids(p)) {
@@ -651,17 +632,14 @@ class WordReader {
     if (text) this.waiting.push({ kind: 'footnote', page: 1, text, ...(label ? { label } : {}) });
   }
 
-  /* -------------------------------------------------------------- tables */
-
   private table(tbl: Element, next: Element | undefined): void {
-    const isCell = (c: Element) => tag(c) === 'tc';
     const unwrap = (n: Element, name: string): Element[] => kids(n).flatMap((k) => (tag(k) === name ? [k] : ['sdt', 'sdtContent', 'ins', 'customXml'].includes(tag(k)) ? unwrap(k, name) : []));
     const rows = unwrap(tbl, 'tr').filter((r) => {
       const gone = Boolean(at(r, 'trPr', 'del'));
       if (gone) this.leave(r, 'deleted text');
       return !gone;
     });
-    const cells = rows.map((r) => unwrap(r, 'tc').filter(isCell));
+    const cells = rows.map((r) => unwrap(r, 'tc'));
     const flat = cells.flat();
     const textOf = (n: Node) => find(n, ['t']).map((t) => t.textContent ?? '').join('');
     const words = flat.reduce((sum, c) => sum + countWords(textOf(c)), 0);
@@ -813,24 +791,12 @@ export function readDocx(parts: WordParts): WordReading {
     pictures.set(i.block, i.picture);
   }
 
-  const leftOut: Record<string, number> = {};
-  let totalWords = 0;
-  let readWords = 0;
-  let unaccounted = 0;
-  for (const t of find(body, ['t'])) {
-    const n = countWords(t.textContent ?? '');
-    const role = reader.roles.get(t);
-    totalWords += n;
-    if (role === READ) readWords += n;
-    else if (role) leftOut[role] = (leftOut[role] ?? 0) + n;
-    else unaccounted += n;
-  }
   const doc: ReadingDocument = {
     title: (title?.block.text ?? property('title')).replace(/＄/g, '$'),
     authors,
     blocks: kept.map((i) => i.block),
     references,
-    audit: { source: 'word', totalWords, readWords, leftOut, unaccounted },
+    audit: { unaccounted: find(body, ['t']).filter((t) => !reader.roles.has(t)).reduce((n, t) => n + countWords(t.textContent ?? ''), 0) },
   };
   return { doc, pictures };
 }

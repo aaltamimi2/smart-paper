@@ -3,6 +3,7 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { CompileProgress, PaperAssetRecord, PaperDocument, PaperSegment, TableText } from '../types/paper';
 import { READING_VERSION } from './again/version';
 import { titleWithoutHeading } from './paperName';
+import { readArxivId } from './paperView';
 import { shownPages } from './pictureKeys';
 import { doisIn, findPublished } from './published';
 import { arxivHtmlSteps, assignPages, findArxivId, htmlLooksComplete } from './reading/arxivHtml';
@@ -199,7 +200,7 @@ export async function firstDois(pdfBytes: ArrayBuffer): Promise<string[]> {
 /** The paper in reading order: from arXiv's HTML where there is a good one, else from the PDF */
 async function readPages(pages: PdfPageText[], source: Pick<CompileParams, 'sourceType' | 'sourceRef' | 'idToken'>, onArxiv?: (id: string) => void, rest = breathe) {
   const fromPdf = await inSteps(pdfLayoutSteps(pages), rest);
-  const arxivId = findArxivId(pages) ?? (source.sourceType === 'arxiv' ? arxivIdFrom(source.sourceRef) : null);
+  const arxivId = findArxivId(pages) ?? (source.sourceType === 'arxiv' ? readArxivId(source.sourceRef) : null);
   const pdf = { doc: fromPdf, arxivId, from: 'pdf' as const };
   if (!arxivId) return pdf;
   onArxiv?.(arxivId);
@@ -240,10 +241,6 @@ export async function readTablesAgain(
   } finally {
     await pdf.destroy();
   }
-}
-
-function arxivIdFrom(ref: string): string | null {
-  return ref.match(/(\d{4}\.\d{4,5}(?:v\d+)?|[a-z][a-z-]*(?:\.[A-Z]{2})?\/\d{7}(?:v\d+)?)/)?.[1] ?? null;
 }
 
 interface ArxivListing {

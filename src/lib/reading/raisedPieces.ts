@@ -11,7 +11,7 @@ const key = (x: number, y: number) => `${Math.round(x * 5)} ${Math.round(y * 5)}
 const UNITS = /^[smgKMVAJNWL] (?:s|m|g|K|M|V|A|J|N|W|L)$/;
 
 /** A line stretched to the width of its column arrives as "s c a l e s", though the page writes "scales" */
-export function closeSpaced(items: any[], runs: TextRun[]): any[] {
+export function closeSpaced(items: RawText[], runs: TextRun[]): RawText[] {
   const words = new Map(runs.map((r) => [key(r.transform[4], r.transform[5]), r.str.trim()]));
   return items.map((it) => {
     if (!/^(?:\S|ff?[il])(?: (?:\S|ff?[il]))+$/.test(it.str ?? '')) return it;
@@ -24,7 +24,7 @@ export function closeSpaced(items: any[], runs: TextRun[]): any[] {
  * PDF.js joins letters that follow each other closely, also when one is raised or lowered: "m" and its index "j"
  * arrive as "mj" where both have the same size, as in the NIH's author manuscripts. This takes them apart again.
  */
-export function splitRaised(items: any[], runs: TextRun[]): any[] {
+export function splitRaised(items: RawText[], runs: TextRun[]): RawText[] {
   const starts = new Map<string, number[]>();
   runs.forEach((r, i) => {
     const k = key(r.transform[4], r.transform[5]);
@@ -32,7 +32,7 @@ export function splitRaised(items: any[], runs: TextRun[]): any[] {
   });
   return items.flatMap((it) => {
     if (typeof it.str !== 'string' || it.str.trim().length < 2) return [it];
-    const [a, b, , d, x, y] = it.transform as number[];
+    const [a, b, , d, x, y] = it.transform;
     const size = Math.abs(d);
     if (Math.abs(b) > Math.abs(a) * 0.01 || !size) return [it];
     for (const first of starts.get(key(x, y)) ?? []) {
@@ -48,9 +48,9 @@ export function splitRaised(items: any[], runs: TextRun[]): any[] {
       const height = (r: TextRun) => r.transform[5] - y;
       const away = own.filter((r) => r.str.trim()).map(height);
       if (!away.some((h) => Math.abs(h) > size * 0.12) || away.some((h) => Math.abs(h) > size * 0.8)) return [it];
-      const parts: any[] = [];
+      const parts: RawText[] = [];
       // The words come from PDF.js, which knows the gaps between them
-      const letters = [...(it.str as string)];
+      const letters = [...it.str];
       for (const r of own) {
         let str = '';
         for (let left = plain(r.str).length; left > 0 && letters.length; ) {
