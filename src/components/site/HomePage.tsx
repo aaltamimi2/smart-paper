@@ -6,6 +6,7 @@ import { plural, searchPapers } from '../../lib/paperView';
 import { go, type Route } from '../../lib/route';
 import { shelfOf } from '../../lib/shelves';
 import { SAMPLE_PAPER } from '../../lib/samplePaper';
+import { ChallengeRing } from './Challenge';
 import { HomeFeed, TopicSearch } from './HomeFeed';
 import { ErrorNote, PageHead } from './PageHead';
 import { FeaturedPaper, PaperGrid, RailCard } from './PaperCard';
@@ -55,7 +56,7 @@ export function HomePage(props: HomePageProps) {
 
   return (
     <main className="page">
-      <PageHead title={user ? 'Home' : 'Listen'} query={query} onQuery={setQuery} onSearch={search} {...props} />
+      <PageHead title={user ? 'Home' : 'Listen'} query={query} onQuery={setQuery} onSearch={search} folds action={user && <ChallengeRing />} {...props} />
       {errorMessage && <ErrorNote message={errorMessage} onDismiss={onDismissError} />}
       {isAdding && <AddingCard progress={compileProgress} />}
       {added && !isAdding && (

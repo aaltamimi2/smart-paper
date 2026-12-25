@@ -2052,7 +2052,15 @@
   .page-head {
     flex-direction: column;
     align-items: stretch;
-    gap: 16px;
+    gap: 14px;
+  }
+
+  .page-title h1 {
+    font-size: 1.75rem;
+  }
+
+  .page-head.is-folded > .search-row {
+    display: none;
   }
 
   .page-head:has(> .field-hint) {
@@ -2603,6 +2611,33 @@
   gap: 2px;
 }
 
+.challenge-ring {
+  position: relative;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.challenge-ring:has(> .ring) {
+  border-color: transparent;
+}
+
+.challenge-ring > .ring {
+  position: absolute;
+  inset: -1px;
+  transform: rotate(-90deg);
+}
+
+.ring circle {
+  fill: none;
+  stroke: var(--border-subtle);
+  stroke-width: 3;
+}
+
+.ring .done {
+  stroke: var(--accent);
+  stroke-linecap: round;
+}
+
 .feed,
 .articles {
   display: flex;
@@ -2945,12 +2980,53 @@ a.article-owned,
   }
 
   .rail-card .cover {
-    height: 104px;
+    height: 88px;
+  }
+
+  /* The time stands beside the track, so that a paper takes less of the first screen */
+  .rail-text {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 10px;
+  }
+
+  .rail-text h3 {
+    grid-column: 1 / -1;
   }
 
   .feed,
   .articles {
     gap: 14px;
+  }
+
+  /* The topics stay on one line, which scrolls sideways under the button that adds one */
+  .feed > .tag-list {
+    flex-wrap: nowrap;
+    margin: 0 calc(-1 * var(--gutter)) 0;
+    padding-left: var(--gutter);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .feed > .tag-list .tag {
+    flex: none;
+    max-width: 70vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .feed > .tag-list .tag-add {
+    position: sticky;
+    right: var(--gutter);
+    justify-content: center;
+    width: 44px;
+    margin-left: auto;
+    margin-right: var(--gutter);
+    padding: 0;
+    background: var(--bg-surface);
+    box-shadow: 0 0 0 6px var(--bg-surface), var(--gutter) 0 0 6px var(--bg-surface);
   }
 
   .article,
@@ -2967,18 +3043,9 @@ a.article-owned,
     display: none;
   }
 
-  .feed-head {
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .challenge-bar > :last-child {
-    margin-left: auto;
-  }
-
-  .challenge-bar .goal-track {
-    flex: 1;
-    width: auto;
+  /* It is a ring at the top of the page there */
+  .feed-head > .challenge-bar {
+    display: none;
   }
 }
 

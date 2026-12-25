@@ -235,7 +235,9 @@ browserTests('The pages', () => {
     reader.services.outside = madeUpArxiv(await makePdf());
     const page = await (await reader.device()).visit();
     await page.waitForSelector('.feed');
-    await page.fill('.search-field input', 'lipid membranes');
+    // The field is folded away on a phone, and typing can begin as soon as it opens
+    await page.getByRole('button', { name: /^Search or paste/ }).click();
+    await page.keyboard.type('lipid membranes');
     await page.getByText('No papers in your library match').waitFor();
     await page.getByRole('button', { name: /^Follow this topic/ }).click();
     await until(async () => (await reader.api('topics')).topics?.includes('lipid membranes'), 'the topic is followed');

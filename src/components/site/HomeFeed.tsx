@@ -100,9 +100,9 @@ function Following({ library, followed, onAdd }: { library: PaperDocument[]; fol
           </button>
         ))}
         {topics.length < MAX_TOPICS && (
-          <button type="button" className="tag tag-add" aria-expanded={typing} onClick={() => setTyping(!typing)}>
+          <button type="button" className="tag tag-add" aria-expanded={typing} aria-label={typing ? 'Close' : 'Add topic'} onClick={() => setTyping(!typing)}>
             {typing ? <X size={16} /> : <Plus size={16} />}
-            {typing ? 'Close' : 'Add topic'}
+            <span className="only-wide">{typing ? 'Close' : 'Add topic'}</span>
           </button>
         )}
       </div>
