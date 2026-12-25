@@ -127,6 +127,16 @@ test('the later of the two copies counts, and older papers start at their passag
   assert.equal(withLatestPosition(paper({ progressSegmentIndex: 5 })).progressSegmentIndex, 6);
 });
 
+test('a place in the text from before the paper was read again is not taken for one in the new text', () => {
+  keepOnDevice('p', { segmentIndex: 6, word: 3, at: 300 }, true);
+  const again = paper({ edition: 2, position: { segmentIndex: 4, word: 1, at: 200, edition: 2 } });
+  assert.deepEqual(latestPosition(again), { segmentIndex: 4, word: 1, at: 200, edition: 2 });
+  assert.equal(latestPosition(paper({ edition: 2, progressSegmentIndex: 4 })).edition, 2);
+  keepOnDevice('p', { segmentIndex: 7, word: 0, at: 400, edition: 2 });
+  assert.equal(latestPosition(again).segmentIndex, 7);
+  assert.equal(readPosition({ segmentIndex: 7, word: 0, at: 400, edition: 'x' })?.edition, undefined);
+});
+
 test('damaged copies are ignored', () => {
   for (const bad of [null, 3, {}, { segmentIndex: 1, word: -1, at: 1 }, { segmentIndex: 1.5, word: 0, at: 1 }]) {
     assert.equal(readPosition(bad), null);

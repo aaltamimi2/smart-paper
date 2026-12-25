@@ -2,16 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Exchange, LabState, NotePlace, PaperNote } from '../types/paper';
 import type { PaperCall } from '../types/call';
 import { deleteCall, exchangesOf, keepCall, withHeldCalls, withoutExchange } from './call/callStore';
-import { apiJson } from './paperStore';
+import { editionOf } from './again/version';
+import { apiJson, reloadLibrary } from './paperStore';
 
 export type NotebookStatus = 'loading' | 'ready' | 'error';
 
 /** What a reader writes. With an `id` it changes an earlier note. */
-export interface NoteDraft extends Pick<PaperNote, 'via' | 'by' | 'lab' | 'replyTo' | 'said' | 'callId' | 'forAgents' | 'sources'> {
+export interface NoteDraft extends Pick<PaperNote, 'via' | 'by' | 'lab' | 'replyTo' | 'said' | 'callId' | 'forAgents' | 'sources' | 'wasIn'> {
   id?: string;
   quote: string;
   note: string;
   place?: NotePlace;
+  /** The edition of the paper's text that `place` is in, when it isn't the open one */
+  edition?: number;
 }
 
 /** The highlights, notes and questions of one paper. */
@@ -53,6 +56,8 @@ export interface LabTurn {
 }
 
 interface SavedNotebook {
+  /** The edition of the paper's text that all places are in. Missing in the first. */
+  edition?: number;
   notes: PaperNote[];
   exchanges: Exchange[];
   calls?: PaperCall[];
@@ -65,8 +70,8 @@ const loadNotebook = (paperId: string) => apiJson<SavedNotebook>(`${pathOf(paper
 
 export const deleteExchange = (id: string) => apiJson(`/api/exchanges/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
-/** `paperId` is the open paper. `enabled` is whether the library has it. */
-export function useNotebook(paperId: string, enabled: boolean): PaperNotebook {
+/** `paperId` is the open paper and `edition` that of its text. `enabled` is whether the library has it. */
+export function useNotebook(paperId: string, edition: number, enabled: boolean): PaperNotebook {
   const [status, setStatus] = useState<NotebookStatus>('loading');
   const [notes, setNotes] = useState<PaperNote[]>([]);
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
@@ -81,7 +86,7 @@ export function useNotebook(paperId: string, enabled: boolean): PaperNotebook {
     setExchanges([]);
     setCalls([]);
     setLabs([]);
-  }, [paperId]);
+  }, [edition, paperId]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -90,9 +95,11 @@ export function useNotebook(paperId: string, enabled: boolean): PaperNotebook {
     loadNotebook(paperId).then(
       (saved) => {
         if (!active) return;
+        // They stand in a new text, which is opened as soon as it is here
+        if (editionOf(saved) !== edition) return reloadLibrary();
         setNotes(saved.notes);
         setExchanges(saved.exchanges);
-        setCalls(withHeldCalls(paperId, saved.calls ?? []));
+        setCalls(withHeldCalls(paperId, saved.calls ?? [], edition));
         setLabs(saved.labs ?? []);
         setStatus('ready');
       },
@@ -104,7 +111,7 @@ export function useNotebook(paperId: string, enabled: boolean): PaperNotebook {
     return () => {
       active = false;
     };
-  }, [attempt, enabled, paperId]);
+  }, [attempt, edition, enabled, paperId]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
@@ -122,10 +129,10 @@ export function useNotebook(paperId: string, enabled: boolean): PaperNotebook {
   );
   const refreshLabs = useCallback(async () => {
     const saved = await loadNotebook(paperId);
-    if (current.current !== paperId) return;
+    if (current.current !== paperId || editionOf(saved) !== edition) return;
     addNotes(saved.notes.filter((n) => n.lab));
     setLabs(saved.labs ?? []);
-  }, [addNotes, paperId]);
+  }, [addNotes, edition, paperId]);
 
   /** Changes the shown list only while the same paper is open */
   const change = useCallback(
@@ -136,24 +143,26 @@ export function useNotebook(paperId: string, enabled: boolean): PaperNotebook {
   );
 
   const save = useCallback(
-    async ({ id = crypto.randomUUID(), quote, note, place, via, by, lab, replyTo, said, callId, forAgents, sources }: NoteDraft) => {
+    async ({ id = crypto.randomUUID(), quote, note, place, via, by, lab, replyTo, said, callId, forAgents, sources, wasIn, edition: measuredIn = edition }: NoteDraft) => {
       let before: PaperNote | undefined;
       change((list) => {
         before = list.find((n) => n.id === id);
         // The library's clock says when it was changed. Until then the AI labs don't take it for something new.
-        const next: PaperNote = { createdAt: Date.now(), updatedAt: 0, via, by, lab, replyTo, said, callId, forAgents, sources, ...before, id, paperId, quote, note, place };
+        const next: PaperNote = { createdAt: Date.now(), updatedAt: 0, via, by, lab, replyTo, said, callId, forAgents, sources, wasIn, ...before, id, paperId, quote, note, place: measuredIn === edition ? place : undefined };
         return before ? list.map((n) => (n.id === id ? next : n)) : [...list, next];
       });
       try {
-        const saved = await apiJson<{ note: PaperNote }>(`${pathOf(paperId)}/notes/${id}`, { method: 'PUT', body: JSON.stringify({ quote, note, place, via, by, lab, replyTo, said, callId, forAgents, sources }) });
-        const { createdAt, updatedAt } = saved.note;
-        change((list) => list.map((n) => (n.id === id ? { ...n, createdAt, updatedAt } : n)));
+        const saved = await apiJson<{ note: PaperNote }>(`${pathOf(paperId)}/notes/${id}`, { method: 'PUT', body: JSON.stringify({ quote, note, place, via, by, lab, replyTo, said, callId, forAgents, sources, wasIn, edition: measuredIn }) });
+        const { createdAt, updatedAt, place: placed, wasIn: lostIn } = saved.note;
+        // Written in the old text, and the library found its place in this one
+        const moved = measuredIn === edition ? {} : { place: placed, wasIn: lostIn };
+        change((list) => list.map((n) => (n.id === id ? { ...n, createdAt, updatedAt, ...moved } : n)));
       } catch (err) {
         change((list) => list.flatMap((n) => (n.id === id ? (before ?? []) : n)));
         throw err;
       }
     },
-    [change, paperId]
+    [change, edition, paperId]
   );
 
   const remove = useCallback(

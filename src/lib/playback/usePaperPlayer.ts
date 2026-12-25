@@ -29,6 +29,9 @@ interface UsePaperPlayerOptions {
   aheadMs?: number;
 }
 
+/** A paper that was read again has other passages, and so another player */
+const textName = ({ id, edition }: PaperDocument) => `${id} ${edition ?? 1}`;
+
 /**
  * Creates one player for the open paper. Call it above every view of the paper, so that switching
  * views does not interrupt the voice.
@@ -38,7 +41,7 @@ export function usePaperPlayer(options: UsePaperPlayerOptions): PaperPlayer | nu
   const latest = useRef(options);
   latest.current = options;
   const { paper, audioMap, rate, recorded, voiceKey, isCurrent = true, isWatched = false } = options;
-  const name = paper ? (options.name ?? paper.id) : undefined;
+  const name = paper ? (options.name ?? textName(paper)) : undefined;
   const appliedVoice = useRef('');
   // Until the effect below has run, the player still belongs to the previous paper.
   const player = made && made.name === name ? made.player : null;
@@ -91,7 +94,7 @@ export function usePaperPlayer(options: UsePaperPlayerOptions): PaperPlayer | nu
     };
     lockScreen.current = screen;
     if (opts.isCurrent !== false) screen.hold();
-    setMade({ name: opts.name ?? about.id, player: next });
+    setMade({ name: opts.name ?? textName(about), player: next });
     return () => {
       screen.letGo();
       lockScreen.current = null;

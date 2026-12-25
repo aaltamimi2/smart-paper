@@ -958,6 +958,15 @@ export function createWorkerHandler(options = {}) {
             return json(await store.saveTables(user.uid, paperId, await readJsonBody(request)));
           }
 
+          // The paper read anew, in place of the text it has
+          if (segs.length === 4 && segs[3] === 'text' && request.method === 'PUT') {
+            const { answer, cleanUp } = await store.readAgain(user.uid, paperId, await readJsonBody(request));
+            const cleaning = cleanUp();
+            if (ctx?.waitUntil) ctx.waitUntil(cleaning);
+            else await cleaning;
+            return json(answer);
+          }
+
           if (segs.length === 4 && segs[3] === 'original' && request.method === 'GET') {
             const original = await store.getOriginal(user.uid, paperId);
             if (!original) return json({ error: 'The original file of this paper was not kept.' }, 404);

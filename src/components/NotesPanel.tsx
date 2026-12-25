@@ -74,8 +74,9 @@ export function NotesPanel({ paper, notebook, spot, onNote, onShow }: NotesPanel
 /** An answer in one flow of text, without the marks for bold words and sources */
 const withoutMarks = (answer: string) => withoutPictures(answer).replace(/\s*\[S\d+(?:\s*[,;]\s*S\d+)*\]/g, '').replace(/\*\*(.+?)\*\*/g, '$1');
 
-/** The section, figure or equation a note is in */
-export function labelOf(paper: PaperDocument | undefined, { place }: PaperNote): string {
+/** The section, figure or equation a note is in, or was in before the paper was read again */
+export function labelOf(paper: PaperDocument | undefined, { place, wasIn }: PaperNote): string {
+  if (!place && wasIn !== undefined) return wasIn ? `Not found again, was in ${wasIn}` : 'Not found again';
   if (!paper || !place || !('from' in place)) return '';
   const segment = paper.segments[place.from[0]];
   return (segment?.figureLabel || segment?.equationLabel || segment?.chapterTitle || '').replace(/\.$/, '');

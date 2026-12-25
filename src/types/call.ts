@@ -68,4 +68,6 @@ export interface PaperCall {
   summary: string;
   turns: CallTurn[];
   findings: CallFinding[];
+  /** The edition of the paper's text that the places are in. Missing in the first. */
+  edition?: number;
 }

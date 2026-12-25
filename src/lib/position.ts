@@ -7,6 +7,7 @@
  */
 
 import type { LeftPlace, PagePlace, PaperDocument, ReadingPosition } from '../types/paper';
+import { editionOf } from './again/version.ts';
 
 const KEY_PREFIX = 'smart_paper_position_';
 const DEVICE_EVERY_MS = 1000;
@@ -41,6 +42,7 @@ export function readPosition(value: unknown): ReadingPosition | null {
     at: p.at,
     ...(isPage ? { page: { block: page.block, offset: page.offset } } : {}),
     ...(leftAt ? { leftAt } : {}),
+    ...(isCount(p.edition) && p.edition > 1 ? { edition: p.edition } : {}),
   };
 }
 
@@ -104,9 +106,11 @@ export function latestPosition(paper: PaperDocument): ReadingPosition {
     segmentIndex: paper.progressSegmentIndex || 0,
     word: 0,
     at: 0,
+    ...(paper.edition ? { edition: paper.edition } : {}),
   };
   const here = deviceCopy(paper.id);
-  if (!here) return inLibrary;
+  // A place in the text from before the paper was read again. The library finds it in the new one (`sendUnsavedPositions`).
+  if (!here || editionOf(here.position) !== editionOf(paper)) return inLibrary;
   if (here.position.at > inLibrary.at) return here.position;
   // Read on here without a signal, and then on another device that couldn't know
   if (here.unsent && isFar(here.position, inLibrary)) return { ...inLibrary, leftAt: placeOf(here.position) };

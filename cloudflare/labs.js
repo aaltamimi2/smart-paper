@@ -159,7 +159,7 @@ export async function takeLabTurn({ store, ownerId, paperId, lab, headers, env, 
     if (!before.readAt) {
       const notes = await readPaper({ model, lab, labs, paper });
       const state = { lab, readAt: Date.now(), heardAt: 0 };
-      return { notes: await store.endLabTurn(ownerId, paper.id, lab, state, notes), state };
+      return { notes: await store.endLabTurn(ownerId, paper.id, lab, state, notes, paper.edition), state };
     }
     const { notes, labs: states } = await store.getPaperNotebook(ownerId, paper.id);
     const threads = openThreads(lab, notes, before.heardAt);
@@ -167,7 +167,7 @@ export async function takeLabTurn({ store, ownerId, paperId, lab, headers, env, 
     // The app may still show a note that was deleted on another device. Without `seen` it would ask about it forever.
     const seen = Math.min(Number(body?.seen) || 0, Date.now());
     const state = { ...before, heardAt: Math.max(before.heardAt, seen, ...notes.map((n) => n.updatedAt)) };
-    return { notes: await store.endLabTurn(ownerId, paper.id, lab, state, written), state };
+    return { notes: await store.endLabTurn(ownerId, paper.id, lab, state, written, paper.edition), state };
   } catch (err) {
     await store.endLabTurn(ownerId, paper.id, lab).catch(() => {});
     throw err;

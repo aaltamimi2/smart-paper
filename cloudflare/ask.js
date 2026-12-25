@@ -179,6 +179,8 @@ export async function askAboutPaper({ store, ownerId, headers, env, body, drawin
     ? await store.getPaperNotebook(ownerId, paperId)
     : { notes: [], calls: [], exchanges: [] };
   const [paper] = paperId ? await store.getPapersById(ownerId, [paperId]) : [];
+  // The device can still show the text from before the paper was read again
+  const segmentIndex = paper ? await store.passageNow(ownerId, paper, body.edition, body.segmentIndex) : body.segmentIndex;
 
   const segments = paper?.segments ?? [];
   const tables = tablesMeant(segments, currentSegment, question);
@@ -197,7 +199,7 @@ From the rest of the paper, what fits the question best:
 ${paper ? textFor(paper, question, earlier.at(-1)?.question, tables) : '(not available)'}
 
 The reader's own highlights and notes on this paper, for when the question is about them:
-${notesForModel(notes, body.segmentIndex) || '(none yet)'}
+${notesForModel(notes, segmentIndex) || '(none yet)'}
 
 From their voice calls about this paper, where an earlier answer can be wrong:
 ${callsFor(calls, question, earlier.at(-1)?.question) || '(none yet)'}
@@ -212,7 +214,7 @@ ${PICTURES}${
   const id = crypto.randomUUID();
   const { answer: said, note: left } = splitAnswer(written);
   const forAgents = inWords(left);
-  const note = forAgents && (await saveAgentNote(store, ownerId, paper, { question, segmentIndex: body.segmentIndex, exchangeId: id }, forAgents));
+  const note = forAgents && (await saveAgentNote(store, ownerId, paper, { question, segmentIndex, exchangeId: id }, forAgents));
   const pictured = await withPictures(said, segments, drawings);
   const answer = forAgents && !note ? withUnsavedNote(pictured, forAgents) : pictured;
   const exchange = await store.saveExchange(ownerId, {
@@ -222,7 +224,7 @@ ${PICTURES}${
     question,
     answer,
     quote: currentSegment?.displayText,
-    segmentIndex: body.segmentIndex,
+    segmentIndex,
     placeLabel: currentSegment?.equationLabel || currentSegment?.figureLabel || currentSegment?.chapterTitle,
   });
   return { answer, exchange, ...(note ? { note } : {}) };

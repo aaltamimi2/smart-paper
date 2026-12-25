@@ -37,7 +37,7 @@ export async function saveAgentNote(store, ownerId, paper, asked, note) {
   try {
     const { quote, place } = paper.segments?.length ? answerNote(paper, { question, answer: note, segmentIndex }) : { quote: '' };
     return await store.saveNote(ownerId, paper.id, crypto.randomUUID(), {
-      quote, place, note, by: 'ai', said: readQuestion(question).question, sources, forAgents: true, exchangeId, projectId,
+      quote, place, note, by: 'ai', said: readQuestion(question).question, sources, forAgents: true, exchangeId, projectId, edition: paper.edition,
     });
   } catch (err) {
     console.error('A note for the agents could not be saved', err?.name);
