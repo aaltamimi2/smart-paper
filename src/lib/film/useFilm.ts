@@ -28,7 +28,7 @@ export interface FilmOptions {
     rate: number;
     recorded: boolean;
     voiceKey: string;
-    load: (paper: PaperDocument, index: number) => Promise<PaperAudioRecord>;
+    load: (paper: PaperDocument, index: number, isAwaited: boolean) => Promise<PaperAudioRecord>;
   };
   /** The film on the screen, or null while there is none */
   onStage: (film: FilmGuide | null) => void;
@@ -68,7 +68,7 @@ export function useFilm(paper: PaperDocument, { isPossible, isSaved, provider, k
     name,
     start,
     ...sound,
-    loadAudio: (index) => (text ? load(text, index) : Promise.reject(new Error('There is no film.'))),
+    loadAudio: (index, isAwaited) => (text ? load(text, index, isAwaited) : Promise.reject(new Error('There is no film.'))),
     onSegmentChange: nothing,
     // The end of a film is not the end of the paper, so nothing follows by itself
     onFinish: () => false,
