@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Captions, Clapperboard, Gauge, ListMusic, Maximize2, Minimize2, Play, RefreshCw, Text, X } from 'lucide-react';
 import type { ExchangeSource, PaperAudioRecord, PaperDocument, PaperNote } from '../../types/paper';
 import { passageAt } from '../../lib/reader/document';
@@ -53,11 +54,13 @@ export interface PaperScreenProps {
   onChangePlaybackRate: (rate: number) => void;
   /** Which view is open, and the explainer film that Watch shows */
   screen: FilmScreen;
+  /** The line of the play bar for what there is to say */
+  saidIn: HTMLElement | null;
   onBack: () => void;
 }
 
 /** An open paper: the full text by default, or its film, or its text as a video, with contents and notes beside it. */
-export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, onJump, notebook, annotations: allAnnotations, labs, onOpenSettings, extras, showAt, chat, playbackRate, onChangePlaybackRate, screen, onBack }: PaperScreenProps) {
+export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, onJump, notebook, annotations: allAnnotations, labs, onOpenSettings, extras, showAt, chat, playbackRate, onChangePlaybackRate, screen, saidIn, onBack }: PaperScreenProps) {
   const { shown: drawn, changeView: setView, isOn: isFilm, open: lookUp, visit: lookUpAt } = screen;
   const view = drawn === 'read' ? 'read' : 'video';
   const queue = useQueue();
@@ -185,6 +188,24 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [captions, isFilm, isVideo, setCaptions, toggleFull]);
+
+  const said = notice ? (
+    <div className="rd-notice" role="alert">
+      <span className="rd-news-words">{notice}</span>
+      <button type="button" onClick={dismissNotice} aria-label="Dismiss">
+        <X size={16} />
+      </button>
+    </div>
+  ) : news ? (
+    <NoteStrip
+      news={news}
+      onShow={() => {
+        show(noteLink(news.id));
+        dismissNews();
+      }}
+      onClose={dismissNews}
+    />
+  ) : null;
 
   return (
     <div ref={rootRef} className={`reader-layout${hasPanel ? ' has-panel' : ''}`}>
@@ -334,24 +355,8 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
           onClose={leaveTapped}
         />
       )}
-      {news && !notice && (
-        <NoteStrip
-          news={news}
-          onShow={() => {
-            show(noteLink(news.id));
-            dismissNews();
-          }}
-          onClose={dismissNews}
-        />
-      )}
-      {notice && (
-        <div className="rd-notice" role="alert">
-          {notice}
-          <button type="button" onClick={dismissNotice} aria-label="Dismiss">
-            <X size={16} />
-          </button>
-        </div>
-      )}
+      {/* A phone's full screen has no play bar */}
+      {said && saidIn && !isTheater ? createPortal(said, saidIn) : said}
     </div>
   );
 }

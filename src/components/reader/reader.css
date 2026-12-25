@@ -612,6 +612,29 @@
   color: var(--accent);
   font-weight: 600;
 }
+/* In the play bar, where nothing of the page lies under it */
+.pb-said .rd-notice {
+  position: static;
+  width: auto;
+  max-width: none;
+  padding: 2px 0 2px 6px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-size: 0.875rem;
+  transform: none;
+}
+@media (min-width: 700px) {
+  .pb-said .rd-news-words {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .pb-said .rd-news-words strong {
+    flex: none;
+    font-size: inherit;
+  }
+}
 @media (max-width: 1080px) {
   .has-panel .rd-select {
     left: 50%;

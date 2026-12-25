@@ -139,9 +139,15 @@
   align-items: center;
   padding: 2px 10px 0;
 }
+.pb-said,
 .pb-notices,
 .transport-notice {
   grid-area: notice;
+}
+/* One notice at a time */
+.pb-said:empty,
+.pb-said:not(:empty) ~ :is(.pb-notices, .transport-notice) {
+  display: none;
 }
 .transport-notice {
   display: flex;
