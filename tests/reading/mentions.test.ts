@@ -5,7 +5,7 @@ import { mentionOf } from '../../src/lib/reading/mentions.ts';
 import { buildScript } from '../../src/lib/reading/script.ts';
 
 const read = (...blocks: ReadingBlock[]) =>
-  buildScript({ title: '', authors: '', blocks, references: [], audit: { source: 'pdf', totalWords: 0, readWords: 0, leftOut: {}, unaccounted: 0 } }, { skipBackMatter: false }).segments;
+  buildScript({ title: '', authors: '', blocks, references: [], audit: { unaccounted: 0 } }, { skipBackMatter: false }).segments;
 const prose = (text: string, page = 1): ReadingBlock => ({ kind: 'prose', page, text });
 const figure = (label: string, page = 1): ReadingBlock => ({ kind: 'figure', page, text: `${label}. A drop.`, label, box: [0, 0, 1, 0.5] });
 
@@ -37,4 +37,13 @@ test('labels with letters, Roman numerals and long names are found whole', () =>
   assert.ok(!names('Table I', 'Table III'));
   assert.ok(!names('Figure 1', 'Figure 12'));
   assert.equal(mentionOf('Figure'), null);
+});
+
+test('a supplementary figure behind all the text stays there, also when an early page names it', () => {
+  // Where the PDF reader leaves it: beside the sentence that names it
+  const labels = read(
+    prose('Supplementary Fig. 1 shows the fits.', 1), figure('Supplementary Figure 1', 9), prose('Results follow.', 2), figure('Figure 1', 2), prose('We conclude that drops spread.', 3),
+    { kind: 'heading', page: 9, text: 'Supplementary Information' }
+  ).map((s) => s.figureLabel ?? s.displayText);
+  assert.deepEqual(labels.slice(-2), ['Supplementary Information', 'Supplementary Figure 1']);
 });

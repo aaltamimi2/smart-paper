@@ -37,7 +37,7 @@ const MARK = '[\\s*∗†‡§¶#✉⁎]*(?:[a-z\\d](?=\\s?\\p{Lu}))?\\s*';
 const NAMES = "\\p{Lu}[\\p{L}\\s.,’'‑-]{2,60}";
 /** How the lines begin that journals print at the foot of the first page: dates, addresses, the editor, the licence */
 const NOTICE = new RegExp(
-  `^${MARK}(?:(?:Manuscript )?(?:Submitted|Received|Accepted|Revised)\\b(?=.*\\d{4})|Published (?:online|by|under|in final)\\b|Available online|(?:For |Address |\\p{L}+ )?[Cc]orrespond(?:ence|ing authors?)\\b|To whom correspondence|(?:Monitoring |Handling |Associate |Academic )?Editor(?:s|ial)?\\b\\s*:|(?:Edited|Reviewed|Contributed|Communicated) by\\b|E-?mails?\\b|(?:https?://(?:dx\\.)?)?doi(?:\\.org|:)|DOI:?\\s*10\\.|©|Ó\\s*(?:19|20)\\d\\d|Copyright\\b|\\([Cc]\\) ?(?:19|20)\\d\\d|This (?:is an open.access|article was published|article is (?:an open|licensed|distributed|published|a PNAS)|article contains supporting|work is licensed|open access article)|(?:These|Both|The first two|${NAMES}) (?:authors )?(?:are )?(?:have )?contributed equally|(?:Present|Current|Permanent) address|Lead contact|Author (?:contributions|affiliations)\\s*:|Abbreviations(?: used)?\\s*:|(?:Conflicts? of|Competing|Declaration of (?:competing )?) ?interests?\\b|The authors? (?:have )?declares?d?\\b|The ORCID|(?:These|\\p{Lu}\\.) (?:are )?(?:joint|co-?)(?:first|senior|last) authors)`,
+  `^${MARK}(?:(?:Manuscript )?(?:Submitted|Received|Accepted|Revised)\\b(?=.*\\d{4})|Published (?:online|by|under|in final)\\b|Available online|(?:\\p{L}+ )?[Cc]orrespond(?:ence|ing authors?)\\b|To whom correspondence|(?:Monitoring |Handling |Associate |Academic )?Editor(?:s|ial)?\\b\\s*:|(?:Edited|Reviewed|Contributed|Communicated) by\\b|E-?mails?\\b|(?:https?://(?:dx\\.)?)?doi(?:\\.org|:)|DOI:?\\s*10\\.|©|Ó\\s*(?:19|20)\\d\\d|Copyright\\b|\\([Cc]\\) ?(?:19|20)\\d\\d|This (?:is an open.access|article was published|article is (?:an open|licensed|distributed|published|a PNAS)|article contains supporting|work is licensed|open access article)|(?:These|Both|The first two|${NAMES}) (?:authors )?(?:are )?(?:have )?contributed equally|(?:Present|Current|Permanent) address|Lead contact|Author (?:contributions|affiliations)\\s*:|Abbreviations(?: used)?\\s*:|(?:Conflicts? of|Competing|Declaration of (?:competing )?) ?interests?\\b|The authors? (?:have )?declares?d?\\b|The ORCID|(?:These|\\p{Lu}\\.) (?:are )?(?:joint|co-?)(?:first|senior|last) authors)`,
   'u',
 );
 
@@ -49,7 +49,7 @@ const CITED = /\b\d{1,4}:\s?[a-z]{0,3}\d+, \d|\((?:19|20)\d\d\) \d+ ?\(\d+\) \d/
  * The small print at the foot of a page, from the first line that begins like a notice down to the last.
  * It stands under a column in the middle of a sentence that goes on in the next one.
  */
-export function markNotices(page: PdfPageText, lines: Line[], bodySize: number): void {
+function markNotices(page: PdfPageText, lines: Line[], bodySize: number): void {
   // What the running footers took already still holds the small print above and below it together
   const live = lines.filter((l) => l.role === 'body' || l.role === 'header').sort((a, b) => a.y - b.y);
   const seen = new Set<Line>();

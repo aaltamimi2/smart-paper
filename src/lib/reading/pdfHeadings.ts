@@ -1,6 +1,7 @@
+import { countWords } from './blocks.ts';
 import { type Column, looksLikeHeading } from './pdfColumns.ts';
 import { STATEMENT } from './pdfRunIn.ts';
-import { countWords, type Line, NAMED_HEADING, REFERENCES } from './pdfLines.ts';
+import { type Line, NAMED_HEADING, REFERENCES } from './pdfLines.ts';
 
 export function markHeadings(pages: Line[][], bodySize: number, pageColumns: Column[][]): void {
   let toc = false;
@@ -50,8 +51,7 @@ export function markHeadings(pages: Line[][], bodySize: number, pageColumns: Col
         }
         toc = /^(table of )?contents$/i.test(l.text);
         l.role = toc ? 'toc' : 'heading';
-        if (REFERENCES.test(l.text)) inReferences = true;
-        else if (inReferences) inReferences = false;
+        inReferences = REFERENCES.test(l.text);
         if (inReferences) l.role = 'references';
         return;
       }
@@ -134,11 +134,12 @@ export function markContentsRuns(pages: Line[][]): void {
   });
 }
 
+const CONTENTS = /^(?:table of contents|contents|list of (?:figures|tables))$/i;
 /** Contents pages: entries with a page number at the right edge. */
 function markContents(pages: Line[][]): void {
   let previous = false;
   for (const lines of pages) {
-    const titled = lines.some((l) => /^(?:table of contents|contents|list of (?:figures|tables))$/i.test(l.text));
+    const titled = lines.some((l) => CONTENTS.test(l.text));
     const numbers = lines.filter((l) => l.role !== 'header' && /^\d{1,3}$/.test(l.text) && !lines.some((o) => o.x0 > l.x1 && Math.abs(o.y - l.y) < 3));
     const entries = numbers.map((n) => lines.filter((l) => l !== n && Math.abs(l.y - n.y) < 3 && l.x1 <= n.x0)).filter((e) => e.length);
     const leaders = lines.filter((l) => /(?:\.\s?){5,}/.test(l.text));
@@ -148,6 +149,6 @@ function markContents(pages: Line[][]): void {
     numbers.forEach((n) => (n.role = 'toc'));
     entries.flat().forEach((l) => (l.role = 'toc'));
     leaders.forEach((l) => (l.role = 'toc'));
-    lines.filter((l) => /^(?:table of contents|contents|list of (?:figures|tables))$/i.test(l.text) || (l.role !== 'toc' && l.words === 0 && /^\d+$/.test(l.text) && l.role !== 'header')).forEach((l) => (l.role = 'toc'));
+    lines.filter((l) => CONTENTS.test(l.text) || (l.role !== 'toc' && l.words === 0 && /^\d+$/.test(l.text) && l.role !== 'header')).forEach((l) => (l.role = 'toc'));
   }
 }

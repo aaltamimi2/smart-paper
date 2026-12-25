@@ -3,15 +3,7 @@
  * "i", "j", "j", "k" for "(" and "Ä", "Å", "Å", "Ç" for "[". This puts each back together as one sign.
  */
 import { SIGN_FONT, TALL_SIGN_FONT } from './drawnSigns.ts';
-
-interface Piece {
-  str: string;
-  x: number;
-  y: number;
-  width: number;
-  size: number;
-  font: string;
-}
+import type { PdfTextItem } from './pdfLines.ts';
 
 /** The top piece, the pieces that can follow below it, and the sign they form */
 const TOPS: Record<string, [string, string]> = {
@@ -24,11 +16,11 @@ const TOPS: Record<string, [string, string]> = {
 };
 const WIDE: Record<string, string> = { '÷': 'ˆ', Ù: '˜' };
 
-export function joinPieces<T extends Piece>(items: T[]): T[] {
+export function joinPieces(items: PdfTextItem[]): PdfTextItem[] {
   if (!items.some((it) => /^Mathematica\d/.test(it.font))) return items;
-  const out: T[] = [];
-  const used = new Set<T>();
-  const isPiece = (it: T) => it.font.startsWith('Mathematica2');
+  const out: PdfTextItem[] = [];
+  const used = new Set<PdfTextItem>();
+  const isPiece = (it: PdfTextItem) => it.font.startsWith('Mathematica2');
   for (const it of items) {
     if (used.has(it)) continue;
     const top = isPiece(it) ? [...it.str.trim()][0] : '';
@@ -52,7 +44,7 @@ export function joinPieces<T extends Piece>(items: T[]): T[] {
 }
 
 /** The line that the letter under a wide accent stands on */
-function baseBelow<T extends Piece>(items: T[], accent: T): number | undefined {
+function baseBelow(items: PdfTextItem[], accent: PdfTextItem): number | undefined {
   const middle = accent.x + accent.width / 2;
   return items.filter((it) => it !== accent && it.str.trim() && it.x < middle && it.x + it.width > middle && it.y < accent.y && accent.y - it.y < it.size * 1.4).sort((a, b) => b.y - a.y)[0]?.y;
 }

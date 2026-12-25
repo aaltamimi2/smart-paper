@@ -1,12 +1,13 @@
-import type { ReadingBlock, ReadingDocument } from './blocks.ts';
+import { countWords, type ReadingBlock, type ReadingDocument } from './blocks.ts';
 import { mentionOf } from './mentions.ts';
 import { assignColumns, type Column, findColumns, lineLeading } from './pdfColumns.ts';
 import { mergeEquations } from './pdfEquations.ts';
+import { isLoneLabel } from './pdfCaptions.ts';
 import { findFloats } from './pdfFloats.ts';
 import { markAffiliations, markFrontMatter } from './pdfFront.ts';
 import { headingStyle, markContentsRuns, markHeadings } from './pdfHeadings.ts';
 import { markJournalFurniture, markSecondPage, openingPage, withoutMastheads } from './pdfJournal.ts';
-import { BACK_MATTER, buildLines, countWords, EQ_NUMBER, extent, type Float, type Line, makeLine, NAMED_HEADING, NUMBERED_HEADING, type PdfGraphic, type PdfPageText, type PdfTextItem, type Rect, type Role, startsWithMark, toBox, union } from './pdfLines.ts';
+import { BACK_MATTER, buildLines, EQ_NUMBER, extent, type Float, type Line, makeLine, mostOf, NAMED_HEADING, NUMBERED_HEADING, type PdfGraphic, type PdfPageText, type PdfTextItem, type Rect, REFERENCES, startsWithMark, toBox, union } from './pdfLines.ts';
 import { markReferences, readReferences } from './pdfReferences.ts';
 import { splitRunIns } from './pdfRunIn.ts';
 import { readPdfTable } from './pdfTable.ts';
@@ -18,15 +19,8 @@ import { allAtOnce, type Steps } from './steps.ts';
  *
  * The central rule: every piece of text on a page gets exactly one role. It is read (heading,
  * prose, caption, footnote), shown as a picture (equation, figure, table), or left out for a
- * named reason (page number, running header, references). The audit at the end counts them all.
+ * named reason (page number, running header, references). What no rule claimed is counted at the end.
  */
-
-/* ------------------------------------------------------------------- main */
-
-/** Every line with the role it was given, for tests and debugging. */
-export function debugRoles(pages: PdfPageText[]): Line[] {
-  return allAtOnce(analyse(pages)).ordered.flat();
-}
 
 export const readPdfLayout = (pages: PdfPageText[]): ReadingDocument => allAtOnce(pdfLayoutSteps(pages));
 
@@ -40,12 +34,12 @@ export function* pdfLayoutSteps(pages: PdfPageText[]): Steps<ReadingDocument> {
     b.cells = cellsOf(b, pages);
     yield;
   }
-  return { title, authors, blocks, references: readReferences(ordered, (a, b) => joinHyphen(a, b, vocabulary)), audit: audit(pages, pageLines, ordered) };
+  return { title, authors, blocks, references: readReferences(ordered, (a, b) => joinHyphen(a, b, vocabulary)), audit: { unaccounted: unaccountedWords(pages, pageLines, ordered) } };
 }
 
 function cellsOf(table: ReadingBlock, pages: PdfPageText[]): ReadingBlock['cells'] {
   const page = pages.find((p) => p.pageNumber === table.page);
-  return (page && table.box && readPdfTable(page, table.box, (items) => lineText(makeLine(items, page)).display)) || null;
+  return (page && table.box && readPdfTable(page, table.box, (items) => lineText(makeLine(items, page)))) || null;
 }
 
 function* analyse(printed: PdfPageText[]) {
@@ -58,15 +52,13 @@ function* analyse(printed: PdfPageText[]) {
   const all = pageLines.flat();
   const sizes = new Map<number, number>();
   // The list of references is in small print, and can hold more words than the text itself
-  const list = all.map((l) => /^(?:references|bibliography|literature cited|supporting citations)$/i.test(l.text.trim())).lastIndexOf(true);
+  const list = all.map((l) => REFERENCES.test(l.text)).lastIndexOf(true);
   for (const l of list > all.length * 0.3 ? all.slice(0, list) : all) sizes.set(l.size, (sizes.get(l.size) || 0) + l.text.length * (l.words > 2 ? 1 : 0.1));
   // So can the captions and the methods
   const most = Math.max(0, ...sizes.values());
   const bodySize = Math.max(0, ...[...sizes].filter(([, n]) => n > most * 0.4).map(([size]) => size)) || 10;
 
-  const fonts = new Map<string, number>();
-  for (const l of all) if (Math.abs(l.size - bodySize) < 0.6 && l.words > 2) fonts.set(l.font, (fonts.get(l.font) || 0) + l.text.length);
-  const bodyFont = [...fonts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const bodyFont = mostOf(all.filter((l) => Math.abs(l.size - bodySize) < 0.6 && l.words > 2), (l) => l.font, (l) => l.text.length);
   for (const l of all) l.styled = l.font !== bodyFont && l.math < 0.3;
 
   markRunningHeaders(pages, pageLines);
@@ -89,9 +81,9 @@ function* analyse(printed: PdfPageText[]) {
     const columns = assignColumns(live, page, cols, bodySize);
     pageColumns.push(columns);
     const leading = lineLeading(live, bodySize);
-    floats.push(...findFloats(live, page, columns, bodySize, leading, i === 0 ? null : floats, notices));
+    floats.push(...findFloats(live, page, columns, bodySize, leading, floats, notices));
     const merged = mergeEquations(live, columns, bodySize, leading);
-    markFootnotes(merged, bodySize, columns);
+    markFootnotes(merged, bodySize);
     const inOrder = readingOrder(merged);
     markTerms(inOrder);
     ordered.push(inOrder);
@@ -122,7 +114,7 @@ function* analyse(printed: PdfPageText[]) {
   if (overleaf >= 0) for (const l of [...ordered[opening], ...ordered[opening + 1].slice(0, overleaf)]) if (l.role === 'body' || l.role === 'footnote') l.role = 'front';
   markReferences(ordered, bodySize);
   markAffiliations(ordered);
-  splitRunIns(ordered, bodyFont, bodySize, (l) => l.opensAbstract === true);
+  splitRunIns(ordered, bodyFont, bodySize);
   markHeadings(ordered, bodySize, pageColumns);
 
   return { pageLines, ordered, floats, pageColumns, bodySize, title, authors, opening };
@@ -152,7 +144,7 @@ function joinFacingPages(floats: Float[], pages: PdfPageText[]): void {
 /** A manuscript can give the captions in its text and the pictures at its end, each with its number alone. */
 function joinPicturesAtEnd(floats: Float[]): void {
   for (const f of floats.filter((q) => q.kind === 'figure' && q.label && !q.box)) {
-    const picture = floats.find((o) => o !== f && o.label === f.label && o.box && o.page > f.page && o.caption.length === 1 && /^\S+\s*\S+$/.test(o.caption[0].text));
+    const picture = floats.find((o) => o !== f && o.label === f.label && o.box && o.page > f.page && isLoneLabel(o));
     if (!picture) continue;
     f.lines.forEach((l) => (l.role = 'body'));
     Object.assign(f, { box: picture.box, page: picture.page, lines: picture.lines, up: true });
@@ -215,9 +207,7 @@ function markRunningHeaders(pages: PdfPageText[], pageLines: Line[][]): void {
   });
 }
 
-/* ------------------------------------------------------- footnotes, order */
-
-function markFootnotes(lines: Line[], bodySize: number, columns: Column[]): void {
+function markFootnotes(lines: Line[], bodySize: number): void {
   for (const col of [0, 1, 2]) {
     const inCol = lines.filter((l) => l.col === col && l.role !== 'header').sort((a, b) => a.y - b.y);
     let i = 0;
@@ -227,7 +217,7 @@ function markFootnotes(lines: Line[], bodySize: number, columns: Column[]): void
     while (i < inCol.length && !isPastText(inCol[i]) && (inCol[i].role === 'body' || inCol[i].role === 'equation') && inCol[i].size < bodySize * 0.95 && inCol[i].size > bodySize * 0.6) found.push(inCol[i++]);
     // A footnote starts with a small raised mark; anything above the first one is not a footnote
     while (found.length && !startsWithMark(found[found.length - 1])) found.pop();
-    if (found.length && inCol[i - 1] && columns[col]) found.forEach((l) => (l.role = 'footnote'));
+    if (found.length) found.forEach((l) => (l.role = 'footnote'));
   }
 }
 
@@ -247,10 +237,8 @@ function readingOrder(lines: Line[]): Line[] {
   return [...out, ...pool.filter((l) => l.col === 1).sort(byY), ...pool.filter((l) => l.col === 2).sort(byY)];
 }
 
-/* ----------------------------------------------------------------- blocks */
-
 /** How often each word appears unbroken, whole and by its hyphenated parts. */
-export type Vocabulary = Map<string, number>;
+type Vocabulary = Map<string, number>;
 
 function buildVocabulary(lines: Line[]): Vocabulary {
   const v: Vocabulary = new Map();
@@ -269,7 +257,7 @@ function buildVocabulary(lines: Line[]): Vocabulary {
 }
 
 /** Joins a word broken over two lines, and keeps the hyphen where it belongs ("state-of-the-art"). */
-export function joinHyphen(before: string, after: string, vocabulary: Vocabulary): string {
+function joinHyphen(before: string, after: string, vocabulary: Vocabulary): string {
   const left = before.match(/([\p{L}\d]+(?:-[\p{L}\d]+)*)-$/u)?.[1] ?? '';
   const right = after.match(/^[\p{L}\d]+(?:-[\p{L}\d]+)*/u)?.[0] ?? '';
   if (!left || !right) return before + after;
@@ -288,9 +276,11 @@ export function joinHyphen(before: string, after: string, vocabulary: Vocabulary
   return l.length > 3 && r.length > 3 && count(l) && count(r) ? kept : joined;
 }
 
+type Paragraph = { text: string; page: number; last: Line };
+
 function* toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageColumns: Column[][], bodySize: number, vocabulary: Vocabulary, first: number): Steps<ReadingBlock[]> {
   const blocks: ReadingBlock[] = [];
-  let para: { text: string; page: number; last: Line } | null = null;
+  let para: Paragraph | null = null;
   let backMatter = false;
   let headingLine: Line | null = null;
   /** Footnotes wait until the paragraph they interrupt is complete */
@@ -345,14 +335,14 @@ function* toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageC
         } else blocks.push(next);
       } else if (l.role === 'footnote') {
         const prev = waiting[waiting.length - 1];
-        const { display } = lineText(l);
+        const display = lineText(l);
         if (startsWithMark(l) || !prev) {
           const mark = l.text.match(/^([∗*†‡§¶‖]|\d{1,2})/)?.[1] ?? '';
           const body = mark ? display.replace(/^\$?\^?\{?\s*([∗*†‡§¶‖]|\d{1,2})\s*\}?\$?\s*/, '') : display;
           waiting.push({ kind: 'footnote', page: l.page, text: body, label: mark.replace('∗', '*'), isBackMatter: backMatter });
         } else prev.text = append(prev.text, display);
       } else if (l.role === 'body') {
-        let { display } = lineText(l);
+        let display = lineText(l);
         if (l.opensAbstract) {
           flush();
           blocks.push({ kind: 'heading', page: l.page, text: 'Abstract', level: 1, isBackMatter: false });
@@ -370,9 +360,9 @@ function* toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageC
           display = display.slice(significance[0].length);
         }
         if (!display) continue;
-        const cur = para as { text: string; page: number; last: Line } | null;
-        if (cur && startsParagraph(l, cur.last, columns, pageColumns[cur.last.page - (sizes[0]?.pageNumber ?? 1)] ?? columns, leading, cur.text)) flush();
-        const open = para as { text: string; page: number; last: Line } | null;
+        const cur = para as Paragraph | null;
+        if (cur && startsParagraph(l, cur.last, columns, pageColumns[cur.last.page - sizes[0].pageNumber] ?? columns, leading, cur.text)) flush();
+        const open = para as Paragraph | null;
         if (open) {
           open.text = append(open.text, display);
           open.last = l;
@@ -482,52 +472,21 @@ function placeFloats(blocks: ReadingBlock[], floats: Float[], append: (a: string
     // "Table 1 (continued)" on the next page is a picture of its own
     if (f.label && seen.has(f.label) && (!f.box || seen.get(f.label) === f.page)) continue;
     seen.set(f.label, f.page);
-    const caption = f.caption.reduce((s, l) => append(s, lineText(l).display), '');
+    const caption = f.caption.reduce((s, l) => append(s, lineText(l)), '');
     const block: ReadingBlock = { kind: f.kind, page: f.page, text: caption, label: f.label, box: f.box };
     const mention = mentionOf(f.label);
     let at = !mention ? -1 : blocks.findIndex((b) => (b.kind === 'prose' || b.kind === 'footnote') && mention.test(b.text));
     if (at < 0) for (let i = 0; i < blocks.length; i++) if (blocks[i].page <= f.page && !['figure', 'table'].includes(blocks[i].kind)) at = i;
-    // An equation that finishes the sentence stays attached to it
+    // After the floats already placed there
     while (blocks[at + 1] && (blocks[at + 1].kind === 'figure' || blocks[at + 1].kind === 'table')) at++;
     block.isBackMatter = blocks[at]?.isBackMatter;
     blocks.splice(at + 1, 0, block);
   }
 }
 
-/* ------------------------------------------------------------------ audit */
-
-function audit(pages: PdfPageText[], raw: Line[][], ordered: Line[][]): ReadingDocument['audit'] {
-  const leftOut: Record<string, number> = {};
-  const names: Partial<Record<Role, string>> = {
-    header: 'page numbers and running headers',
-    front: 'title and authors',
-    float: 'inside figures and tables',
-    margin: 'notes of the journal',
-    toc: 'table of contents',
-    references: 'references',
-    equation: 'displayed equations',
-  };
-  let readWords = 0;
-  let counted = 0;
-  const used = new Set<PdfTextItem>();
-  const count = (l: Line) => {
-    l.items.forEach((it) => used.add(it));
-    const n = countWords(l.text);
-    counted += n;
-    const name = names[l.role];
-    if (name) leftOut[name] = (leftOut[name] || 0) + n;
-    else readWords += n;
-  };
-  ordered.flat().forEach(count);
-  raw.flat().filter((l) => ['header', 'toc', 'margin', 'front'].includes(l.role) && !used.has(l.items[0])).forEach(count);
-  let margin = 0;
-  let lost = 0;
-  for (const p of pages)
-    for (const it of p.items) {
-      if (!it.str.trim() || used.has(it)) continue;
-      if (it.rotated) margin += countWords(it.str);
-      else lost += countWords(it.str);
-    }
-  if (margin) leftOut['rotated margin text'] = margin;
-  return { source: 'pdf', totalWords: counted + margin + lost, readWords, leftOut, unaccounted: lost };
+/** Words that are in no line with a role */
+function unaccountedWords(pages: PdfPageText[], raw: Line[][], ordered: Line[][]): number {
+  const used = new Set(ordered.flat().flatMap((l) => l.items));
+  for (const l of raw.flat()) if (['header', 'toc', 'margin', 'front'].includes(l.role) && !used.has(l.items[0])) l.items.forEach((it) => used.add(it));
+  return pages.flatMap((p) => p.items).filter((it) => !it.rotated && !used.has(it)).reduce((n, it) => n + countWords(it.str), 0);
 }

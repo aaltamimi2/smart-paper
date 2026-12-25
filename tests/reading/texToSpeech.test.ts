@@ -151,6 +151,7 @@ const SPOKEN: Record<string, [tex: string, spoken: string][]> = {
   'signs that must not be dropped': [
     [r`A\Longleftrightarrow B`, 'A if and only if B'],
     [r`P\Leftarrow\Rightarrow Q`, 'P if and only if Q'],
+    [r`\arg_{\theta}\min f(\theta)`, 'the arg min over theta of f of theta'],
     [r`\cot\theta=1`, 'cotangent theta equals 1'],
     [r`\sec x`, 'secant x'],
     [r`5\,\mathrm{sec}`, '5 sec'],

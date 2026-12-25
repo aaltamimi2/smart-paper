@@ -24,11 +24,11 @@ export interface Bar {
 
 import { TALL_SIGN_FONT } from './drawnSigns.ts';
 
-export const MATH_FONT = /CMMI|CMSY|CMEX|MSBM|MSAM|EUFM|EUSM|EURM|CMMIB|CMBSY|RSFS|STIX.?Math|Math(?!ew)|Symbol|MTMI|MTSY|MTEX|RMTMI|txsy|txmi|pxmi|pxsy|LMMath|NewTXMI|stmary|wasy|TeX_AMS|BBOLD|DSROM|ESINT/i;
+export const MATH_FONT = /CMMI|CMSY|CMEX|MSBM|MSAM|EUFM|EUSM|EURM|CMBSY|RSFS|Math(?!ew)|Symbol|MTMI|MTSY|MTEX|txsy|txmi|pxmi|pxsy|NewTXMI|stmary|wasy|TeX_AMS|BBOLD|DSROM|ESINT/i;
 export const ROMAN_MATH_FONT = /^(CMR|LMRoman|SFRM|CMBX|LMMathRoman)\d/i;
 export const BIG_FONT = /CMEX|MTEX|LMMathExt|MathExtension/i;
 const SYMBOL_FONT = /CMSY|CMBSY|MTSY|txsy|pxsy|LMMathSymbols/i;
-const ITALIC_FONT = /CMMI|CMMIB|MTMI|RMTMI|txmi|pxmi|NewTXMI|LMMathItalic/i;
+const ITALIC_FONT = /CMMI|MTMI|txmi|pxmi|NewTXMI|LMMathItalic/i;
 
 /** TeX's maths italic font puts Greek letters below code 32; some PDFs leave them unmapped. */
 const ITALIC_LOW = ['\\Gamma', '\\Delta', '\\Theta', '\\Lambda', '\\Xi', '\\Pi', '\\Sigma', '\\Upsilon', '\\Phi', '\\Psi', '\\Omega', '\\alpha', '\\beta', '\\gamma', '\\delta', '\\epsilon', '\\zeta', '\\eta', '\\theta', '\\iota', '\\kappa', '\\lambda', '\\mu', '\\nu', '\\xi', '\\pi', '\\rho', '\\sigma', '\\tau', '\\upsilon', '\\phi', '\\chi', '\\psi', '\\omega', '\\varepsilon', '\\vartheta', '\\varpi', '\\varrho', '\\varsigma', '\\varphi'];
@@ -46,7 +46,7 @@ export const TEX: Record<string, string> = {
   '{': '\\{', '}': '\\}', '%': '\\%', '#': '\\#', '&': '\\&', _: '\\_', $: '\\$', '“': '``', '”': "''", '’': "'",
 };
 const DIRECT = /^[a-zA-Z0-9=<>+\-*/()[\],.;:!?|'"`]$/;
-const ACCENT: Record<string, string> = { '˜': 'tilde', '̃': 'tilde', '~': 'tilde', 'ˆ': 'hat', '̂': 'hat', '^': 'hat', '¯': 'bar', '̄': 'bar', 'ˉ': 'bar', '‾': 'bar', '⃗': 'vec', '˙': 'dot', '̇': 'dot', '¨': 'ddot', '̈': 'ddot', 'ˇ': 'check', '̌': 'check', '˘': 'breve' };
+export const ACCENT: Record<string, string> = { '˜': 'tilde', '̃': 'tilde', '~': 'tilde', 'ˆ': 'hat', '̂': 'hat', '^': 'hat', '¯': 'bar', '̄': 'bar', 'ˉ': 'bar', '‾': 'bar', '⃗': 'vec', '˙': 'dot', '̇': 'dot', '¨': 'ddot', '̈': 'ddot', 'ˇ': 'check', '̌': 'check', '˘': 'breve' };
 const ITALIC_NAME = /-It$|\.I(?:\+\d+)?$/;
 const UPRIGHT_FONT = /(?:Regular|Roman|SR|Regu)$/;
 const FUNCTIONS = /^(?:log|ln|exp|sin|cos|tan|tanh|sinh|cosh|max|min|sup|inf|lim|det|dim|ker|arg|deg|gcd|Pr|cot|sec|csc|arcsin|arccos|arctan)$/;
