@@ -4,8 +4,6 @@ import { isMathItem, type Line, MATH_CHAR, type PdfTextItem } from './pdfLines.t
 
 export const tidy = (s: string) => s.replace(/\s+/g, ' ').replace(/\s+([,.;:!?)\]])/g, '$1').replace(/([([])\s+/g, '$1').trim();
 
-/* ------------------------------------------------------------------ maths */
-
 function barsNear(l: Line): Bar[] {
   return l.sheet.graphics
     .filter((g) => !g.image && g.y1 - g.y0 < 1.6 && g.x1 - g.x0 > 1.5 && g.x0 > l.x0 - 4 && g.x1 < l.x1 + 6 && g.y0 > l.bottom - 3 && g.y1 < l.top + 5)
@@ -13,7 +11,7 @@ function barsNear(l: Line): Bar[] {
 }
 
 /** Writes one line with its mathematics as `$TeX$`, scripts, roots and small fractions included. */
-export function lineText(l: Line): { display: string } {
+export function lineText(l: Line): string {
   type Part = { math: boolean; items: PdfTextItem[]; space: boolean; note?: boolean };
   const parts: Part[] = [];
   const items = apart(l.items);
@@ -31,15 +29,14 @@ export function lineText(l: Line): { display: string } {
       end = Math.max(end ?? 0, it.x + it.width);
       continue;
     }
-    const ink = previousInk(items, i);
+    const prev = previousInk(items, i);
     // A script sits close to its letter, whatever space the PDF reports between them
-    const script = it.size < l.size * 0.88 && Math.abs(it.y - l.y) > l.size * 0.06 && ink !== undefined && ink.size > l.size * 0.88 && it.x - (ink.x + ink.width) < l.size * 0.3;
+    const script = it.size < l.size * 0.88 && Math.abs(it.y - l.y) > l.size * 0.06 && prev !== undefined && prev.size > l.size * 0.88 && it.x - (prev.x + prev.width) < l.size * 0.3;
     const space = !script && (pendingSpace || (end !== null && it.x - end > l.size * 0.16));
     pendingSpace = false;
     const dy = it.y - l.y;
     const small = it.size < l.size * 0.88;
     const raised = small && dy > l.size * 0.18;
-    const prev = ink;
     const cur = parts[parts.length - 1];
     // A raised number after a word or full stop is a footnote mark; after mathematics it is a power
     const next = nextInk(items, i);
@@ -92,7 +89,7 @@ export function lineText(l: Line): { display: string } {
       glyphs = [{ ...glyphs[0], str: glyphs[0].str.trimStart().slice(first.length) }, ...glyphs.slice(1)];
     }
     const last = glyphs[glyphs.length - 1];
-    const close = last?.str.trimEnd().match(/[,.;:]+$/)?.[0];
+    const close = last.str.trimEnd().match(/[,.;:]+$/)?.[0];
     if (close) {
       trail = close;
       glyphs = [...glyphs.slice(0, -1), { ...last, str: last.str.trimEnd().slice(0, -close.length) }];
@@ -122,7 +119,7 @@ export function lineText(l: Line): { display: string } {
     }
   }
   // "<S>" is an average
-  return { display: tidy(joinAccents(out).replace(/\$<\$\s*(\p{L}{1,3})\s*\$>\$/gu, '$\\langle $1\\rangle$')) };
+  return tidy(joinAccents(out).replace(/\$<\$\s*(\p{L}{1,3})\s*\$>\$/gu, '$\\langle $1\\rangle$'));
 }
 
 /** A letter with an accent above it that the PDF stores before the letter: "ˆ", "G" */

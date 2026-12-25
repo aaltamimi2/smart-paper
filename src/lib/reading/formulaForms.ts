@@ -1,4 +1,4 @@
-import type { PdfGraphic } from './pdfLines.ts';
+import type { PdfGraphic, PdfTextItem } from './pdfLines.ts';
 
 /**
  * Some publishers (ACS among them) place each formula as a drawing of its own and write its letters
@@ -6,7 +6,7 @@ import type { PdfGraphic } from './pdfLines.ts';
  * with its own place, they can be read.
  */
 
-/** One letter of a formula, in the form in which PDF.js gives pieces of text */
+/** A piece of text in the form in which PDF.js gives it. Its marks for the structure of a document lack all of this. */
 export interface RawText {
   str: string;
   transform: number[];
@@ -14,23 +14,24 @@ export interface RawText {
   fontName: string;
   /** The drawing it is in */
   form?: number;
+  hasEOL?: boolean;
 }
 
 const MOST_LETTERS = 250;
 
 /** The page's text, letter by letter where a formula is jumbled or holds signs that are drawn */
-export function splitFormulas(items: any[], formulas: Map<number, RawText[]>, withSigns: Set<number | undefined>): any[] {
+export function splitFormulas(items: RawText[], formulas: Map<number, RawText[]>, withSigns: Set<number | undefined>): RawText[] {
   let out = items;
   for (const [form, letters] of formulas) {
     if (!letters.length || letters.length > MOST_LETTERS || !(withSigns.has(form) || isJumbled(letters))) continue;
     const place = (l: { transform: number[] }) => ({ x: l.transform[4], y: l.transform[5] });
-    const starts = (it: any) => typeof it.str === 'string' && letters.some((l) => l.fontName === it.fontName && Math.abs(place(l).x - place(it).x) < 0.6 && Math.abs(place(l).y - place(it).y) < 0.6);
+    const starts = (it: RawText) => typeof it.str === 'string' && letters.some((l) => l.fontName === it.fontName && Math.abs(place(l).x - place(it).x) < 0.6 && Math.abs(place(l).y - place(it).y) < 0.6);
     const first = out.findIndex(starts);
     if (first < 0) continue;
     const last = out.length - 1 - [...out].reverse().findIndex(starts);
     const xs = letters.map((l) => place(l).x);
     const ys = letters.map((l) => place(l).y);
-    const isInside = (it: any) => {
+    const isInside = (it: RawText) => {
       const { x, y } = place(it);
       return x > Math.min(...xs) - 1 && x < Math.max(...xs) + 12 && y > Math.min(...ys) - 2 && y < Math.max(...ys) + 2;
     };
@@ -48,22 +49,12 @@ function isJumbled(letters: RawText[]): boolean {
   return letters.some((a, i) => letters.slice(i + 1).some((b) => b.transform[4] < a.transform[4] - 0.5 && Math.abs(a.transform[5] - b.transform[5]) < 0.5));
 }
 
-interface Piece {
-  str: string;
-  x: number;
-  y: number;
-  width: number;
-  size: number;
-  font: string;
-  form?: number;
-}
-
 /** Signs that hang from their top, and those set over a letter */
-const isTall = (p: Piece) => p.font.endsWith('Extension');
-const isAccent = (p: Piece) => /^[˜⃗˘˙¨]$/u.test(p.str);
+const isTall = (p: PdfTextItem) => p.font.endsWith('Extension');
+const isAccent = (p: PdfTextItem) => /^[˜⃗˘˙¨]$/u.test(p.str);
 
 /** The page's text with the letters of those formulas in reading order, and words put together again */
-export function orderFormulas<T extends Piece>(items: T[], graphics: PdfGraphic[]): T[] {
+export function orderFormulas(items: PdfTextItem[], graphics: PdfGraphic[]): PdfTextItem[] {
   const bars = graphics.filter((g) => !g.image && g.y1 - g.y0 < 1.2 && g.x1 - g.x0 > 2);
   let out = items;
   for (const form of new Set(items.flatMap((it) => it.form ?? []))) {
@@ -75,24 +66,24 @@ export function orderFormulas<T extends Piece>(items: T[], graphics: PdfGraphic[
 }
 
 /** The signs on the line from left to right, each followed by what is set below and above the line behind it */
-function inOrder<T extends Piece>(pieces: T[], bars: PdfGraphic[]): T[] {
+function inOrder(pieces: PdfTextItem[], bars: PdfGraphic[]): PdfTextItem[] {
   const letters = pieces.filter((p) => !isTall(p) && !isAccent(p));
   if (!letters.length) return [...pieces].sort((a, b) => a.x - b.x);
   const size = Math.max(...letters.map((p) => p.size));
   const large = letters.filter((p) => p.size > size * 0.88);
   const weight = (y: number) => large.reduce((s, p) => s + (Math.abs(p.y - y) < 0.6 ? p.width : 0), 0);
   const line = large.reduce((best, p) => (weight(p.y) > weight(best) + 0.01 ? p.y : best), large[0].y);
-  const isOnLine = (p: T) => (isTall(p) ? p.y > line + size * 0.25 && p.y - p.size * 1.2 < line + size * 0.25 : p.size > size * 0.88 && Math.abs(p.y - line) < size * 0.3);
+  const isOnLine = (p: PdfTextItem) => (isTall(p) ? p.y > line + size * 0.25 && p.y - p.size * 1.2 < line + size * 0.25 : p.size > size * 0.88 && Math.abs(p.y - line) < size * 0.3);
   const main = pieces.filter((p) => isOnLine(p) && !isAccent(p)).sort((a, b) => a.x - b.x);
-  const behind = new Map<T | null, T[]>();
+  const behind = new Map<PdfTextItem | null, PdfTextItem[]>();
   for (const p of pieces) {
     if (isAccent(p) || main.includes(p)) continue;
     const middle = p.x + p.width / 2;
     const after = main.filter((m) => m.x <= middle).at(-1) ?? null;
     behind.set(after, [...(behind.get(after) ?? []), p]);
   }
-  const both = (others: T[] = []) => {
-    const byX = (l: T[]) => l.sort((a, b) => a.x - b.x);
+  const both = (others: PdfTextItem[] = []) => {
+    const byX = (l: PdfTextItem[]) => l.sort((a, b) => a.x - b.x);
     const above = byX(others.filter((p) => p.y > line));
     const below = byX(others.filter((p) => p.y <= line));
     // A fraction reads from the top, an index comes before a power
@@ -108,8 +99,8 @@ function inOrder<T extends Piece>(pieces: T[], bars: PdfGraphic[]): T[] {
   return out;
 }
 
-function joinWords<T extends Piece>(pieces: T[]): T[] {
-  const out: T[] = [];
+function joinWords(pieces: PdfTextItem[]): PdfTextItem[] {
+  const out: PdfTextItem[] = [];
   for (const p of pieces) {
     const before = out[out.length - 1];
     if (before && before.font === p.font && !/Drawn/.test(p.font) && Math.abs(before.y - p.y) < 0.1 && Math.abs(before.size - p.size) < 0.1 && Math.abs(p.x - before.x - before.width) < p.size * 0.2) {

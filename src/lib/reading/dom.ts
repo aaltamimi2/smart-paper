@@ -21,12 +21,11 @@ export const kids = (n: Node): Node[] => Array.from(n.childNodes);
 export const attr = (n: Node, name: string) => (n as Element).getAttribute(name) || '';
 
 /** All descendants that pass, in page order. Does not look inside a match or inside mathematics. */
-export function find(root: Node, test: (n: Node) => boolean, inside = false, out: Node[] = []): Node[] {
+export function find(root: Node, test: (n: Node) => boolean, out: Node[] = []): Node[] {
   for (const k of kids(root)) {
     if (k.nodeType !== ELEMENT) continue;
-    const hit = test(k);
-    if (hit) out.push(k);
-    if ((!hit || inside) && !isMath(k)) find(k, test, inside, out);
+    if (test(k)) out.push(k);
+    else if (!isMath(k)) find(k, test, out);
   }
   return out;
 }
