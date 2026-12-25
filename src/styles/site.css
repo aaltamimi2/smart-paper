@@ -455,12 +455,12 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  transition: box-shadow 180ms ease;
+  transition: border-color 180ms ease;
 }
 
 .paper-tile:hover,
 .featured:hover {
-  box-shadow: var(--shadow-float);
+  border-color: var(--border-strong);
 }
 
 .paper-tile .cover {
@@ -1077,11 +1077,11 @@
   flex-direction: column;
   gap: 14px;
   padding: 20px;
-  transition: box-shadow 180ms ease;
+  transition: border-color 180ms ease;
 }
 
 .shelf-tile:hover {
-  box-shadow: var(--shadow-float);
+  border-color: var(--border-strong);
 }
 
 .shelf-tile-text {
