@@ -1,6 +1,6 @@
 import type { Film } from '../../types/film.ts';
 import type { PaperChapter, PaperDocument, PaperSegment } from '../../types/paper.ts';
-import { estimateSpeechDurationMs } from '../mathSpeech.ts';
+import { estimateSpeechDurationMs } from '../speechTime.ts';
 import { beatsOf } from './script.ts';
 
 /** Tells a film's voice, and its place on this device, from the paper's own and from an earlier film's */
@@ -15,21 +15,18 @@ export function filmAsPaper(paper: PaperDocument, film: Film): PaperDocument {
   const chapters: PaperChapter[] = [];
   const segments = beats.map(({ beat, scene }, index): PaperSegment => {
     if (chapters.at(-1)?.title !== scene.chapter) {
-      chapters.push({ id: `film-chapter-${chapters.length}`, title: scene.chapter, startSegmentIndex: index, endSegmentIndex: index });
+      chapters.push({ id: `film-chapter-${chapters.length}`, title: scene.chapter, startSegmentIndex: index });
     }
-    const chapter = chapters[chapters.length - 1];
-    chapter.endSegmentIndex = index;
     return {
       id: `film-${film.madeAt}-${index}`,
       index,
-      chapterId: chapter.id,
-      chapterTitle: chapter.title,
+      chapterTitle: scene.chapter,
       headingLevel: 1,
       type: 'prose',
       pageNumber: 1,
       displayText: beat.say,
       spokenText: beat.say,
-      estimatedDurationMs: estimateSpeechDurationMs(beat.say),
+      estimatedDurationMs: estimateSpeechDurationMs(beat.say, 2600),
     };
   });
   return {

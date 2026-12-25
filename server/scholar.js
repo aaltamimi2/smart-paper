@@ -2,7 +2,7 @@
 // for copies that can be opened, and reads those. Europe PMC, arXiv and Crossref answer, all without a key.
 import { isSameWork } from '../src/lib/research/sameWork.ts';
 import { fetchArxivHtml } from './arxivSource.js';
-import { getTwice, inArxivTurn, pauses, readArxivFeed, searchEuropePmc } from './archives.js';
+import { getTwice, pauses, readArxivFeed, searchEuropePmc } from './archives.js';
 import { fetchArticleXml, readCrossref, readEurope } from './literature.js';
 import { locatePmcPdf } from './openPaper.js';
 
@@ -173,8 +173,8 @@ export async function searchWorks(searches, { since, now = Date.now() } = {}) {
   return { papers: mergeWorks(papers), missed };
 }
 
-function queryArxiv(params) {
-  return inArxivTurn(async () => arxivWorks(await (await getTwice(`https://export.arxiv.org/api/query?${new URLSearchParams(params)}`, 3000)).text()));
+async function queryArxiv(params) {
+  return arxivWorks(await (await getTwice(`https://export.arxiv.org/api/query?${new URLSearchParams(params)}`, 3000)).text());
 }
 
 async function searchCrossref(words, since) {

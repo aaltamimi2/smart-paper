@@ -3,14 +3,14 @@ import { Minus, Plus, Target } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
 import { challengeOf, challengeStart, challengeStatus, challengeYear, readForYear } from '../../lib/challenge';
 import { plural } from '../../lib/paperView';
-import { go, goBack } from '../../lib/route';
+import { go } from '../../lib/route';
 import { datesLine, formatDay, toDay } from '../../lib/shelves';
 import { Cover } from './Cover';
-import { ErrorNote } from './PageHead';
+import { BackTitle, ErrorNote } from './PageHead';
 import { useReading } from './reading';
 import { Sheet } from './Sheet';
-import { BackTitle } from './ShelfPage';
 import { Stars } from './Stars';
+import { TitleLink } from './PaperCard';
 
 const MAX_BARS = 60;
 const MAX_TARGET = 1000;
@@ -34,7 +34,8 @@ function useChallenge() {
   const { papers, goals, hasGoals } = useReading();
   const today = new Date();
   const year = challengeYear(goals, today);
-  return { hasGoals, year, target: goals[year], read: readForYear(papers, year).length, upcoming: toDay(today) < challengeStart(year) };
+  const readPapers = readForYear(papers, year);
+  return { hasGoals, today, year, target: goals[year], readPapers, read: readPapers.length, upcoming: toDay(today) < challengeStart(year) };
 }
 
 /** The challenge as a ring that fills up, for the top of Home on phones */
@@ -100,13 +101,8 @@ export function ChallengeBar() {
 
 /** The goal in full, or an invitation to set one. */
 function ChallengeCard() {
-  const { papers, goals } = useReading();
+  const { today, year, target, read, upcoming } = useChallenge();
   const [editing, setEditing] = useState(false);
-  const today = new Date();
-  const year = challengeYear(goals, today);
-  const target = goals[year];
-  const read = readForYear(papers, year).length;
-  const upcoming = toDay(today) < challengeStart(year);
   const startedEarly = challengeStart(year) < `${year}-01-01`;
   const sheet = editing && <GoalSheet year={year} onClose={() => setEditing(false)} />;
 
@@ -212,12 +208,9 @@ function paceLabel(target: number): string {
 }
 
 export function ChallengePage({ ready }: { ready: boolean }) {
-  const { papers, goals, hasGoals } = useReading();
+  const { papers, goals } = useReading();
+  const { hasGoals, today, year, readPapers, upcoming } = useChallenge();
   const [planning, setPlanning] = useState(false);
-  const today = new Date();
-  const year = challengeYear(goals, today);
-  const upcoming = toDay(today) < challengeStart(year);
-  const read = readForYear(papers, year);
   const offerNext = today.getMonth() === 11 && year === today.getFullYear();
   const earlierYears = [
     ...new Set([
@@ -230,7 +223,7 @@ export function ChallengePage({ ready }: { ready: boolean }) {
 
   return (
     <main className="page">
-      <BackTitle title="Reading challenge" fallback={() => goBack({ screen: 'home' })} />
+      <BackTitle title="Reading challenge" fallback={{ screen: 'home' }} />
       <ErrorNote />
       {!ready || !hasGoals ? (
         <div className="card featured skeleton" aria-label="Loading your challenge" />
@@ -254,9 +247,9 @@ export function ChallengePage({ ready }: { ready: boolean }) {
 
           <section className="shelf">
             <h2>Read for {year}</h2>
-            {read.length > 0 ? (
+            {readPapers.length > 0 ? (
               <div className="read-grid">
-                {read.map((p) => (
+                {readPapers.map((p) => (
                   <ReadPaper key={p.id} paper={p} />
                 ))}
               </div>
@@ -294,9 +287,7 @@ function ReadPaper({ paper }: { paper: PaperDocument }) {
   return (
     <article className="read-paper">
       <Cover paper={paper} />
-      <button type="button" className="cover-link" onClick={() => go({ screen: 'paper', paperId: paper.id })}>
-        {paper.title}
-      </button>
+      <TitleLink paper={paper} />
       {paper.rating && <Stars value={paper.rating} size={16} />}
       <span className="quiet">{datesLine(paper)}</span>
     </article>

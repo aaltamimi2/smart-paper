@@ -30,7 +30,7 @@ export interface NoteSource extends Partial<NotePlace> {
   doi?: string;
 }
 
-export interface NotePaper {
+interface NotePaper {
   id: string;
   title: string;
   authors: string;
@@ -41,7 +41,7 @@ export interface NotePaper {
   hasFile?: boolean;
 }
 
-export interface NoteMark {
+interface NoteMark {
   id: string;
   paperId: string;
   place: NotePlace;
@@ -73,7 +73,7 @@ export interface NoteMessage {
   /** What the message is, when it isn't a plain turn, such as "Background check, finished" */
   label?: string;
   /** The passage being read when it was said */
-  place?: NotePlace & { paperId?: string };
+  place?: NotePlace;
   sources?: NoteSource[];
 }
 
@@ -242,18 +242,14 @@ export function notesFolder(project: ProjectNotes): FolderFiles {
   };
 
   /** `before` is the message above it. A passage that stayed open is shown once. */
-  const messagePart = (message: NoteMessage, conversation: NoteConversation, before?: NoteMessage): string => {
+  const messagePart = (message: NoteMessage, before?: NoteMessage): string => {
     const lines: string[] = [];
     const speaker = message.by === 'reader' ? 'Reader' : `AI${message.model ? ` (${plain(message.model)})` : ''}`;
     lines.push(`### ${speaker}, ${minute(message.at)}`, '');
     lines.push(`ID ${code(message.id)}${message.label ? `. ${plain(message.label)}` : ''}`, '');
     if (message.place?.quote && message.place.quote !== before?.place?.quote) {
       const where = placeName(message.place);
-      const elsewhere =
-        message.place.paperId && message.place.paperId !== conversation.paperId
-          ? paperRef(message.place.paperId, '../')
-          : null;
-      lines.push(`While at${elsewhere ? ` ${elsewhere}` : ''}${where ? ` ${where}` : ' this passage'}:`, '');
+      lines.push(`While at ${where || 'this passage'}:`, '');
       lines.push(blockquote(message.place.quote), '');
     }
     lines.push(nested(message.text), '');
@@ -284,9 +280,7 @@ export function notesFolder(project: ProjectNotes): FolderFiles {
 
   for (const paper of papers) {
     const own = marks.filter((m) => m.paperId === paper.id);
-    const talks = conversations.filter(
-      (c) => c.paperId === paper.id || c.messages.some((m) => m.place?.paperId === paper.id)
-    );
+    const talks = conversations.filter((c) => c.paperId === paper.id);
     const link = paperLink(paper);
     const lines = [`# ${plain(paper.title)}`, ''];
     if (paper.authors) lines.push(`- Authors: ${plain(paper.authors)}`);
@@ -318,7 +312,7 @@ export function notesFolder(project: ProjectNotes): FolderFiles {
       'What the AI says here is unchecked unless `../checks.md` says otherwise.',
       '',
       ...(conversation.summary?.trim() ? ['## Summary by the AI', '', nested(conversation.summary), '', '## In full', ''] : []),
-      ...conversation.messages.map((m, i, all) => messagePart(m, conversation, all[i - 1])),
+      ...conversation.messages.map((m, i, all) => messagePart(m, all[i - 1])),
     ].join('\n');
   }
 

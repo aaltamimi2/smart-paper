@@ -72,7 +72,7 @@ export function useMarginChat(scroller: RefObject<HTMLElement | null>, segments:
   // The words it is about are marked without a change to the page. The voice's own marks rewrite the passage it enters.
   const isHere = topic?.segmentIndex === activeIndex;
   useEffect(() => {
-    const marks = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights;
+    const marks = CSS.highlights as HighlightRegistry | undefined;
     const page = scroller.current?.querySelector<HTMLElement>('.rd-page');
     const words = topic && wordsOf(topic, segments);
     if (!marks || !isOpen || !place || !page || !topic || !words) return;
@@ -87,8 +87,7 @@ export function useMarginChat(scroller: RefObject<HTMLElement | null>, segments:
   }, [isHere, isOpen, key, place, segments]);
 }
 
-/** Room that the floating buttons and the play bar's edge need above and below the chat */
-const ABOVE = 72;
+/** Room that the play bar's edge needs below the chat */
 const BELOW = 10;
 
 /** Keeps a chat that stands in the text in sight when it opens and as it grows, until the reader scrolls on. */
@@ -114,7 +113,7 @@ export function useChatInSight(scroller: RefObject<HTMLElement | null>, { isOpen
       if (isLeft) return;
       const view = box.getBoundingClientRect();
       const seen = window.visualViewport;
-      const top = view.top + ABOVE;
+      const top = view.top + TOP;
       const bottom = Math.min(view.bottom, seen ? seen.offsetTop + seen.height : Infinity) - BELOW;
       // The latest question with its answer, down to where the next one is written
       const from = (start ?? [...all].at(-1) ?? card).getBoundingClientRect().top;

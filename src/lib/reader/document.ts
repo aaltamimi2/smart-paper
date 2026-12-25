@@ -89,7 +89,14 @@ export function headingLevel(segment: PaperSegment): 1 | 2 | 3 {
   return Math.min(3, Math.max(1, segment.headingLevel ?? dots)) as 1 | 2 | 3;
 }
 
+export const figureName = (segment: PaperSegment): string => segment.figureLabel || (segment.type === 'table' ? 'Table' : 'Figure');
+
+/** The number printed beside an equation */
+export const equationNumber = (segment: PaperSegment): string | undefined => /\(([^)]+)\)\s*$/.exec(segment.equationLabel ?? '')?.[1];
+
 /** The caption as printed, starting with its label. */
+export const isFloat = (s: PaperSegment) => s.type === 'figure' || s.type === 'table';
+
 export function captionText(segment: PaperSegment): string {
   const caption = (segment.figureCaption || segment.displayText).trim();
   const label = segment.figureLabel?.trim();

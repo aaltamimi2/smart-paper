@@ -23,7 +23,7 @@ export interface RecordContext {
 }
 
 /** Work under way anywhere in this page, by finding */
-const underWay = new Map<string, AbortController>();
+const underWay = new Set<string>();
 const inLine: (() => void)[] = [];
 let busy = 0;
 
@@ -94,7 +94,7 @@ export class CallRecord {
     this.change({ findings: this.call.findings.map((f) => (f.id === id ? { ...f, ...patch } : f)) });
   }
 
-  startWork(work: Pick<CallFinding, 'kind' | 'request' | 'turnId' | 'place'>): CallFinding {
+  startWork(work: Pick<CallFinding, 'kind' | 'request' | 'place'>): CallFinding {
     const finding: CallFinding = {
       ...work,
       id: crypto.randomUUID(),
@@ -142,8 +142,7 @@ export class CallRecord {
   private async work(id: string): Promise<void> {
     if (underWay.has(id)) return;
     const { paper, library, headers, onFound } = this.context;
-    const stop = new AbortController();
-    underWay.set(id, stop);
+    underWay.add(id);
     try {
       const finding = this.call.findings.find((f) => f.id === id);
       if (!finding) return;
@@ -155,7 +154,6 @@ export class CallRecord {
           library: library(),
           headers,
           conversation: id,
-          signal: stop.signal,
           onStep: (step) => this.changeFinding(id, { step }),
         })
       );

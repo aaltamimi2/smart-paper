@@ -13,9 +13,8 @@ const SCREEN_KEY = 'smart_paper_last_screen_v1';
 const CHECK_EVERY_MS = 60_000;
 
 export const isHomeScreenApp: boolean =
-  typeof window !== 'undefined' &&
-  ((navigator as Navigator & { standalone?: boolean }).standalone === true ||
-    window.matchMedia('(display-mode: standalone)').matches);
+  (navigator as Navigator & { standalone?: boolean }).standalone === true ||
+  window.matchMedia('(display-mode: standalone)').matches;
 
 /** Call before the first render. Phones start the app at its front page, even in the middle of a paper. */
 export function openLastScreen(): void {
@@ -73,11 +72,6 @@ export function checkApp(now = false): Promise<AppState> {
     lastCheck = { at: Date.now(), state: askServer() };
   }
   return lastCheck.state;
-}
-
-/** Loads the live version, or the login page when the sign-in has run out. The reading spot is saved as the page goes. */
-export function updateApp(): void {
-  window.location.reload();
 }
 
 /** Something typed and not sent, or an open dialog, would be lost with a reload. */

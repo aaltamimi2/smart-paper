@@ -1,14 +1,13 @@
 import { Phone } from 'lucide-react';
 import { useCall } from './CallContext';
-import './call.css';
 
 /** Starts a call with the AI about the open paper, or hangs up. */
-export function CallButton({ className = '' }: { className?: string }) {
+export function CallButton() {
   const { active, toggle } = useCall();
   return (
     <button
       type="button"
-      className={`${className} call-button`}
+      className="pb-tool call-button"
       onClick={toggle}
       aria-pressed={active}
       aria-label={active ? 'Hang up' : 'Call the AI'}

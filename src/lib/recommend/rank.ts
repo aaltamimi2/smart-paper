@@ -1,5 +1,5 @@
 import type { PaperDocument } from '../../types/paper';
-import { hasPages } from '../paperView.ts';
+import { hasPages, withoutVersion } from '../paperView.ts';
 import { shelfOf } from '../shelves.ts';
 
 /** A recent paper the server found, before it is compared with the library */
@@ -81,10 +81,8 @@ function bodyOf(paper: PaperDocument): string {
   return paper.segments.filter((s) => s.type === 'prose').map((s) => s.displayText).join(' ');
 }
 
-/* ------------------------------------------------------------ the reader */
-
 /** How much a paper says about what the reader wants more of: from 1 down to -0.6 for a disliked one. */
-export function interestIn(paper: PaperDocument, now = Date.now()): number {
+function interestIn(paper: PaperDocument, now = Date.now()): number {
   const shelf = shelfOf(paper);
   let interest = { reading: 1, read: 0.8, want: 0.8, dropped: -0.5 }[shelf];
   if (paper.rating) interest = (paper.rating - 2.5) / 2.5;
@@ -94,7 +92,7 @@ export function interestIn(paper: PaperDocument, now = Date.now()): number {
 }
 
 /** The papers that steer the search, the strongest first. */
-export function seedPapers(papers: PaperDocument[], now = Date.now()): PaperDocument[] {
+function seedPapers(papers: PaperDocument[], now = Date.now()): PaperDocument[] {
   return papers
     .map((paper) => ({ paper, interest: interestIn(paper, now) }))
     .filter((s) => s.interest > 0)
@@ -142,8 +140,6 @@ export function searchGroups(papers: PaperDocument[], now = Date.now()): string[
     .filter((phrases) => phrases.length > 0);
 }
 
-/* ----------------------------------------------------------- comparing */
-
 type Vector = Map<string, number>;
 
 /**
@@ -179,7 +175,7 @@ function similarity(a: Vector, b: Vector): number {
 export const titleKey = (title: string) => words(title).join(' ');
 
 export function inLibrary(papers: PaperDocument[]): (c: Candidate) => boolean {
-  const refs = new Set(papers.map((p) => p.sourceRef.replace(/v\d+$/, '')));
+  const refs = new Set(papers.map((p) => withoutVersion(p.sourceRef)));
   const titles = new Set(papers.map((p) => titleKey(p.title)));
   // A paper whose title could not be read is known by its abstract
   const runs = (text: string) => {
@@ -194,15 +190,17 @@ export function inLibrary(papers: PaperDocument[]): (c: Candidate) => boolean {
   return (c) => refs.has(c.ref) || titles.has(titleKey(c.title)) || sameAbstract(c);
 }
 
+export const share = (count: number, ceiling: number) => Math.min(1, Math.log1p(count) / Math.log1p(ceiling));
+
 /** 0 to 1. Votes and citations are on different scales, so each has its own ceiling. */
 function popularity(c: Candidate): number {
-  const share = (count: number, ceiling: number) => Math.min(1, Math.log1p(count) / Math.log1p(ceiling));
   return Math.max(share(c.votes ?? 0, 150), share(c.citations ?? 0, 25));
 }
 
-function freshness(c: Candidate, now: number): number {
+/** From 1 for today down towards 0, the faster the fewer `days` */
+export function freshness(c: Candidate, now: number, days: number): number {
   const ageDays = (now - Date.parse(c.publishedOn)) / 86_400_000;
-  return Number.isFinite(ageDays) ? Math.exp(-Math.max(0, ageDays) / 60) : 0;
+  return Number.isFinite(ageDays) ? Math.exp(-Math.max(0, ageDays) / days) : 0;
 }
 
 function shortTitle(title: string): string {
@@ -309,7 +307,7 @@ export function rankPapers(candidates: Candidate[], papers: PaperDocument[], now
   const ranked = fresh
     .map((candidate, i) => {
       const { because, raw, match } = matches[i];
-      return { candidate, because, raw, score: 0.65 * match + 0.25 * popularity(candidate) + 0.1 * freshness(candidate, now) };
+      return { candidate, because, raw, score: 0.65 * match + 0.25 * popularity(candidate) + 0.1 * freshness(candidate, now, 60) };
     })
     // A popular paper on an unrelated subject is not a suggestion for this reader
     .filter((s) => liked === 0 || s.raw >= MIN_MATCH)

@@ -1,23 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { dropKept, readKept, writeKept } from '../kept';
 import { saveTopics, subscribeTopics } from '../paperStore';
 
 const STORAGE_KEY = 'smart_paper_topics_v1';
 
 function readLocal(ownerId: string): string[] {
-  try {
-    const kept = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
-    return kept?.ownerId === ownerId && Array.isArray(kept.topics) ? kept.topics : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeLocal(ownerId: string, topics: string[]): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ownerId, topics }));
-  } catch {
-    // Storage is switched off, so only the account keeps them
-  }
+  const kept = readKept<{ ownerId?: string; topics?: string[] } | null>(STORAGE_KEY, null);
+  return kept?.ownerId === ownerId && Array.isArray(kept.topics) ? kept.topics : [];
 }
 
 export interface FollowedTopics {
@@ -37,7 +26,7 @@ export function useTopics(ownerId: string): FollowedTopics {
     (next: string[]) => {
       current.current = next;
       setTopics(next);
-      writeLocal(ownerId, next);
+      writeKept(STORAGE_KEY, { ownerId, topics: next });
     },
     [ownerId]
   );
@@ -80,9 +69,5 @@ export function useTopics(ownerId: string): FollowedTopics {
 
 /** Topics say what the reader works on, so they leave this device with the sign-out. */
 export function forgetTopics(): void {
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Nothing was kept
-  }
+  dropKept(STORAGE_KEY);
 }

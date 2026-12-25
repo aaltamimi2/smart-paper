@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, MicVocal, X } from 'lucide-react';
 import type { Annotations, Recording } from '../../lib/annotate/useAnnotations';
-import { formatTimeMs } from '../../lib/mathSpeech';
+import { formatTimeMs } from '../../lib/speechTime';
 import { LevelBars } from './LevelBars';
 import './notes.css';
 

@@ -1,9 +1,11 @@
 // The home page's articles: what is new and getting attention, and what is new on a topic.
 // Everything is listed, also articles behind a paywall. Only the open ones can be added with one tap.
+import { json } from '../cloudflare/http.js';
 import {
-  createTurns,
+  ask,
   DAY_MS,
   day,
+  europeRecord,
   gather,
   gatherSoon,
   getTwice,
@@ -20,7 +22,6 @@ const HOT_FRESH_MS = 2 * 3600_000;
 const TOPIC_FRESH_MS = 6 * 3600_000;
 /** After an archive was down, or when one never answers */
 const INCOMPLETE_FRESH_MS = 5 * 60_000;
-const KEPT_IN_MEMORY = 100;
 /** With no kept answer, what the quick archives give in this time is shown first */
 const FIRST_LOOK_MS = 2500;
 /** Few articles match a narrow topic, so the reader hears after this long that nothing has come so far */
@@ -31,7 +32,6 @@ const TOPIC_DAYS = 90;
 const PER_TOPIC_SEARCH = 60;
 /** With fewer articles than this that hold a topic's words side by side, ones that hold them apart count too */
 const ENOUGH = 25;
-const FIGURE_GAP_MS = 500;
 const FIGURE_BYTES = 3 * 1024 * 1024;
 const CACHE_FIGURES = 1000;
 
@@ -48,8 +48,6 @@ const NOT_RESEARCH = new Set(['comment', 'editorial', 'news', 'letter', 'publish
 const NOTICE = /^(?:(?:author|publisher) )?(?:correction|erratum|corrigendum|retraction|expression of concern)\b/i;
 const MIN_ABSTRACT = 200;
 
-/* ------------------------------------------------------------- journals */
-
 const SMALL_WORDS = new Set(['a', 'an', 'and', 'the', 'of', 'in', 'for', 'on', 'to']);
 
 /** "Journal of chemical theory and computation" as the journal prints it, and "Science (New York, N.Y.)" as Science */
@@ -65,20 +63,16 @@ export function venueName(name) {
 /** Research articles only: no news, comments or corrections */
 export function readArticles(data) {
   return (data?.resultList?.result ?? []).flatMap((r) => {
-    const title = plainText(r.title).replace(/\.$/, '');
-    const abstract = plainText(r.abstractText);
+    const record = europeRecord(r);
     const types = [r.pubTypeList?.pubType ?? []].flat().map((t) => String(t).toLowerCase());
-    if (!title || !r.doi || abstract.length < MIN_ABSTRACT || NOTICE.test(title) || types.some((t) => NOT_RESEARCH.has(t))) return [];
+    if (!record.title || !r.doi || record.abstract.length < MIN_ABSTRACT || NOTICE.test(record.title) || types.some((t) => NOT_RESEARCH.has(t))) return [];
     return {
       ref: String(r.doi).toLowerCase(),
       source: 'doi',
       pmcid: /^PMC\d+$/.test(r.pmcid ?? '') ? r.pmcid : undefined,
-      title,
-      authors: plainText(r.authorString).replace(/\.$/, ''),
-      abstract: shorten(abstract),
+      ...record,
       publishedOn: r.firstPublicationDate ?? '',
       venue: venueName(r.journalInfo?.journal?.title ?? r.bookOrReportDetails?.publisher ?? 'Journal article'),
-      citations: Number(r.citedByCount) || 0,
     };
   });
 }
@@ -95,8 +89,6 @@ async function journals(query, options, now) {
 }
 
 const inJournals = (issns) => `(${issns.map((i) => `ISSN:${i}`).join(' OR ')})`;
-
-/* ------------------------------------------------------------- ChemRxiv */
 
 /** ChemRxiv itself refuses servers, but registers every preprint, with its abstract, at Crossref. */
 export function readChemrxiv(data) {
@@ -121,7 +113,6 @@ export function readChemrxiv(data) {
 }
 
 /** Crossref takes one request a second, and answers 429 to more */
-const inCrossrefTurn = createTurns(1500);
 const CROSSREF_RETRY_MS = 5000;
 
 async function searchChemrxiv({ words, days, max, sort }, now) {
@@ -132,11 +123,9 @@ async function searchChemrxiv({ words, days, max, sort }, now) {
     order: 'desc',
     ...(words && { 'query.bibliographic': words }),
   });
-  const response = await inCrossrefTurn(() => getTwice(`https://api.crossref.org/works?${params}`, CROSSREF_RETRY_MS));
+  const response = await getTwice(`https://api.crossref.org/works?${params}`, CROSSREF_RETRY_MS);
   return readChemrxiv(await response.json());
 }
-
-/* --------------------------------------------------------------- topics */
 
 /** Short forms that papers spell out, and that mean something else elsewhere: MD is also a doctor. */
 const SHORT_FORMS = {
@@ -226,8 +215,6 @@ function collectHot(firstLook) {
   ]);
 }
 
-/* -------------------------------------------------------------- figures */
-
 /** The first real figure in the HTML that arXiv makes of a paper, as an address, or null. */
 export function firstFigure(html, page) {
   for (const [tag] of html.matchAll(/<img\s[^>]*\bltx_graphics\b[^>]*>/g)) {
@@ -244,9 +231,8 @@ export function firstFigure(html, page) {
 
 async function findArxivFigure(id) {
   const page = `https://arxiv.org/html/${id}`;
-  const response = await fetch(page, { signal: AbortSignal.timeout(15_000), headers: { 'User-Agent': 'SmartPaperReader/1.0' } });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`arxiv.org answered ${response.status}`);
+  const response = await ask(page, 15_000);
+  if (!response) return null;
   const decoder = new TextDecoder();
   let html = '';
   // The first figure is near the top, so most of the page is never downloaded
@@ -258,27 +244,6 @@ async function findArxivFigure(id) {
   return null;
 }
 
-/* -------------------------------------------------------- kept answers */
-
-/** Set on an answer that newer articles should follow; asking again with `wait` gives those */
-export const DUE_HEADER = 'X-Feed-Due';
-
-/**
- * Keeps answers in this process: `{ at, complete, body }` by key, the body as JSON. On Cloudflare each
- * request can reach another process, so the Worker brings a store that they share (`req.answerStore`).
- */
-function createMemoryStore(entries) {
-  const kept = new Map();
-  return {
-    read: async (key) => kept.get(key) ?? null,
-    write: async (key, answer) => {
-      kept.delete(key);
-      kept.set(key, answer);
-      if (kept.size > entries) kept.delete(kept.keys().next().value);
-    },
-  };
-}
-
 /** While an archive is down, its articles from last time stay, unless they have become too old. */
 function withEarlier(found, earlier, days) {
   const refs = new Set(found.papers.map((p) => p.ref));
@@ -286,113 +251,77 @@ function withEarlier(found, earlier, days) {
   return { ...found, papers: [...found.papers, ...earlier.papers.filter((p) => !refs.has(p.ref) && p.publishedOn >= since)] };
 }
 
-/* --------------------------------------------------------------- routes */
+async function collectAndKeep(store, key, { days, collect }, kept) {
+  let found = await collect(false);
+  if (!found.papers.length && !found.complete) throw new Error('No archive answered.');
+  if (!found.complete && kept) found = withEarlier(found, JSON.parse(kept.body), days);
+  const body = JSON.stringify(found);
+  try {
+    await store.write(key, { at: Date.now(), complete: found.complete, body });
+  } catch (err) {
+    console.warn('New articles could not be kept:', err?.message);
+  }
+  return body;
+}
+
+/** With X-Feed-Due on it, newer articles should follow this answer; asking again with `wait` gives those */
+const reply = (body, due) => new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', ...(due && { 'X-Feed-Due': '1' }) } });
+
+async function answer({ store, body }, key, feed) {
+  const wait = body?.wait === true;
+  try {
+    const kept = await store.read(key).catch((err) => {
+      console.warn('Kept articles could not be read:', err?.message);
+      return null;
+    });
+    const due = !kept || Date.now() - kept.at >= (kept.complete ? feed.freshMs : INCOMPLETE_FRESH_MS);
+    if (kept && !(due && wait)) return reply(kept.body, due);
+    if (!wait) {
+      const first = await feed.collect(true);
+      if (first.papers.length || feed.canBeEmpty) return reply(JSON.stringify(first), true);
+    }
+    const newest = collectAndKeep(store, key, feed, kept);
+    // Finished also when the reader leaves the page, so that the next visit has it
+    store.finish(newest);
+    return reply(await newest, false);
+  } catch (err) {
+    console.error('The feed failed:', err);
+    return json({ error: 'Could not reach the paper archives.' }, 502);
+  }
+}
+
+const figures = new Map();
 
 /**
- * POST /api/feed/hot            answers { papers, complete }
- * POST /api/feed/topic { topic } answers { papers, complete, searchedAs }
- * Both answer at once with what is kept, or with a first look. When the header X-Feed-Due is on it, the
+ * The first two answer at once with what is kept, or with a first look. When the header X-Feed-Due is on it, the
  * same request with { wait: true } answers with the newest articles from every archive. A first look at a
  * topic can be empty.
- * POST /api/feed/figure { ref }  answers { figure } for an arXiv paper
  */
-export function registerFeedRoutes(app, ...guards) {
-  const isWorkers =
-    typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
-  const memory = createMemoryStore(KEPT_IN_MEMORY);
+export const feedRoutes = {
+  /** Answers { papers, complete } */
+  'POST /api/feed/hot': (request) => answer(request, 'hot', { days: HOT_DAYS, freshMs: HOT_FRESH_MS, collect: collectHot }),
 
-  const collectAndKeep = async (store, key, { days, collect }, kept) => {
-    let found = await collect(false);
-    if (!found.papers.length && !found.complete) throw new Error('No archive answered.');
-    if (!found.complete && kept) found = withEarlier(found, JSON.parse(kept.body), days);
-    const body = JSON.stringify(found);
-    try {
-      await store.write(key, { at: Date.now(), complete: found.complete, body });
-    } catch (err) {
-      console.warn('New articles could not be kept:', err?.message);
-    }
-    return body;
-  };
-
-  /** One collection per key at a time. A Worker can't share a promise between requests, so there each has its own. */
-  const running = new Map();
-  const newest = (store, key, feed, kept) => {
-    if (running.has(key)) return running.get(key);
-    const work = collectAndKeep(store, key, feed, kept);
-    if (isWorkers) {
-      // Finished also when the reader leaves the page, so that the next visit has it
-      store.finish?.(work);
-    } else {
-      running.set(key, work);
-      const done = () => running.delete(key);
-      work.then(done, done);
-    }
-    return work;
-  };
-
-  const send = async (req, res, key, feed) => {
-    const store = req.answerStore ?? memory;
-    const wait = req.body?.wait === true;
-    const reply = (body, due) => {
-      res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      if (due) res.setHeader(DUE_HEADER, '1');
-      return res.send(body);
-    };
-    try {
-      const kept = await store.read(key).catch((err) => {
-        console.warn('Kept articles could not be read:', err?.message);
-        return null;
-      });
-      const due = !kept || Date.now() - kept.at >= (kept.complete ? feed.freshMs : INCOMPLETE_FRESH_MS);
-      if (kept && !(due && wait)) return reply(kept.body, due);
-      if (!wait) {
-        const first = await feed.collect(true);
-        if (first.papers.length || feed.canBeEmpty) return reply(JSON.stringify(first), true);
-      }
-      return reply(await newest(store, key, feed, kept), false);
-    } catch (err) {
-      console.error('The feed failed:', err);
-      return res.status(502).json({ error: 'Could not reach the paper archives.' });
-    }
-  };
-
-  const hot = { days: HOT_DAYS, freshMs: HOT_FRESH_MS, collect: collectHot };
-  app.post('/api/feed/hot', ...guards, (req, res) => send(req, res, 'hot', hot));
-
-  app.post('/api/feed/topic', ...guards, (req, res) => {
-    const topic = readTopic(req.body);
-    if (!topic) return res.status(400).json({ error: 'A topic is 2 to 60 letters, numbers and spaces.' });
+  /** { topic } answers { papers, complete, searchedAs } */
+  'POST /api/feed/topic': (request) => {
+    const topic = readTopic(request.body);
+    if (!topic) return json({ error: 'A topic is 2 to 60 letters, numbers and spaces.' }, 400);
     const collect = (firstLook) => collectTopic(topic, firstLook);
-    return send(req, res, `topic ${topic.toLowerCase()}`, { days: TOPIC_DAYS, freshMs: TOPIC_FRESH_MS, canBeEmpty: true, collect });
-  });
+    return answer(request, `topic ${topic.toLowerCase()}`, { days: TOPIC_DAYS, freshMs: TOPIC_FRESH_MS, canBeEmpty: true, collect });
+  },
 
-  const figures = new Map();
-  const inFigureTurn = createTurns(FIGURE_GAP_MS);
-  app.post('/api/feed/figure', ...guards, async (req, res) => {
-    const ref = String(req.body?.ref ?? '');
-    if (!/^\d{4}\.\d{4,5}$/.test(ref)) return res.status(400).json({ error: 'Send an arXiv ID.' });
-    if (isWorkers) {
-      if (figures.has(ref)) return res.json({ figure: figures.get(ref) });
-      try {
-        const figure = await findArxivFigure(ref);
-        figures.set(ref, figure);
-        if (figures.size > CACHE_FIGURES) figures.delete(figures.keys().next().value);
-        return res.json({ figure });
-      } catch (err) {
-        console.warn('A figure could not be found:', err?.message);
-        return res.json({ figure: null });
-      }
-    }
-    if (!figures.has(ref)) {
-      figures.set(ref, inFigureTurn(() => findArxivFigure(ref)));
-      if (figures.size > CACHE_FIGURES) figures.delete(figures.keys().next().value);
-    }
+  /** { ref } answers { figure } for an arXiv paper */
+  'POST /api/feed/figure': async ({ body }) => {
+    const ref = String(body?.ref ?? '');
+    if (!/^\d{4}\.\d{4,5}$/.test(ref)) return json({ error: 'Send an arXiv ID.' }, 400);
+    if (figures.has(ref)) return json({ figure: figures.get(ref) });
     try {
-      return res.json({ figure: await figures.get(ref) });
+      const figure = await findArxivFigure(ref);
+      figures.set(ref, figure);
+      if (figures.size > CACHE_FIGURES) figures.delete(figures.keys().next().value);
+      return json({ figure });
     } catch (err) {
-      figures.delete(ref);
       console.warn('A figure could not be found:', err?.message);
-      return res.json({ figure: null });
+      return json({ figure: null });
     }
-  });
-}
+  },
+};

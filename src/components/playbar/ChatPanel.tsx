@@ -11,7 +11,6 @@ import { readQuestion, withQuote } from '../../lib/question';
 import { topicKey, topicOf, type AskedTopic } from '../../lib/reader/asked';
 import { textHtml } from '../../lib/reader/render';
 import { countFound, turnsOf, type AskMode, type Literature } from '../../lib/research/literature';
-import { go } from '../../lib/route';
 import type { ChatDoor } from '../../lib/useChatDoor';
 import type { FigureAt } from '../../lib/usePaperPictures';
 import type { PaperNotebook } from '../../lib/useNotebook';
@@ -38,10 +37,10 @@ export interface ChatPanelProps {
   /** Puts an answer on the page, as a note by the AI. Left out where notes can't be saved. */
   onKeep?: (exchange: Exchange) => void;
   /** Opens the full text of an entry that has more than fits here */
-  onOpenExchange?: (exchange: Exchange) => void;
+  onOpenExchange: (exchange: Exchange) => void;
   onOpenSource: (source: ExchangeSource) => void;
   onOpenSettings: () => void;
-  figureAt?: FigureAt;
+  figureAt: FigureAt;
   /** An answer arrived while the chat was closed, to a question about this */
   onNews: (topic: AskedTopic) => void;
   onClose: () => void;
@@ -302,7 +301,7 @@ export function ChatPanel({ paper, player, notebook, door, sent: allSent, setSen
                   <AnswerText answer={e.answer} sources={e.sources} onOpenSource={onOpenSource} foldSources figureAt={figureAt} />
                   <AgentNoteStatus note={notes.find((n) => n.exchangeId === e.id)} onOpenSource={onOpenSource} />
                   <div className="pb-answer-foot">
-                    {onOpenExchange && e.findingId ? (
+                    {e.findingId ? (
                       <button type="button" className="text-btn" onClick={() => onOpenExchange(e)}>
                         Open in full
                       </button>
@@ -343,7 +342,7 @@ export function ChatPanel({ paper, player, notebook, door, sent: allSent, setSen
                   <i />
                   <i />
                   <i />
-                  {s.foundIn ? <em>Reading what was found</em> : <span className="sr-only">Thinking about your question</span>}
+                  {s.foundIn ? <em>Reading what was found</em> : <span>Thinking about your question</span>}
                 </p>
               )}
             </div>

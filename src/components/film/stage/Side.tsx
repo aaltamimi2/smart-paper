@@ -1,5 +1,6 @@
 import type { Film, FilmPanel, FilmScene } from '../../../types/film';
 import type { PaperSegment } from '../../../types/paper';
+import { figureName } from '../../../lib/reader/document';
 import type { Shown } from '../../../lib/film/state';
 import type { StageLayout } from './layout';
 
@@ -21,7 +22,7 @@ export function Side({ film, scene, shown, segment, layout, hasDock }: SideProps
   const lit = panelsInFocus(panels, shown);
   return (
     <section className={`fs-place fs-side${scene.heading.length > 36 ? ' is-long' : ''}`} style={{ left: side.x, top: side.y, width: side.w, height: side.h }}>
-      {segment && <span className="fs-kicker">{segment.figureLabel || (segment.type === 'table' ? 'Table' : 'Figure')}</span>}
+      {segment && <span className="fs-kicker">{figureName(segment)}</span>}
       <h2 className="fs-heading">{scene.heading}</h2>
       {hasList && (
         <ul className={lit.length ? 'has-lit' : ''}>
@@ -48,7 +49,7 @@ export function Side({ film, scene, shown, segment, layout, hasDock }: SideProps
 export const panelsInFocus = (panels: FilmPanel[], shown: Shown) => (panels.length > 1 ? panels.filter((p) => shown.panels.includes(p.id)) : panels.map((p) => ({ ...p, id: '' })));
 
 /** Which panels are looked at, where there is no room to list them all. Names longer than `most` letters are left out. */
-export function PanelNames({ names, most = 70 }: { names: { id: string; name: string }[]; most?: number }) {
+export function PanelNames({ names, most }: { names: { id: string; name: string }[]; most: number }) {
   if (!names.length) return null;
   const hasRoom = names.length < 3 && names.reduce((sum, n) => sum + n.name.length + 5, 0) <= most;
   return (

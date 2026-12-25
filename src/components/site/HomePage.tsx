@@ -22,8 +22,8 @@ interface HomePageProps {
   papers: PaperDocument[];
   ready: boolean;
   user: User | null;
-  compileProgress: CompileProgress;
-  isAdding: boolean;
+  /** Null while nothing is being added */
+  compileProgress: CompileProgress | null;
   added: AddedPapers | null;
   onDismissAdded: () => void;
   onImportArxiv: (input: string) => void;
@@ -35,15 +35,14 @@ interface HomePageProps {
 const RECENT = 6;
 const RAIL = 8;
 
-const EYEBROWS: Record<Shelf, string> = {
+const EYEBROWS = {
   reading: 'Continue listening',
   want: 'Up next',
-  read: 'Listen again',
-  dropped: 'Try again',
 };
+const eyebrowOf = (paper: PaperDocument) => EYEBROWS[shelfOf(paper) === 'reading' ? 'reading' : 'want'];
 
 export function HomePage(props: HomePageProps) {
-  const { papers, ready, user, compileProgress, isAdding, added, onDismissAdded, onAdd } = props;
+  const { papers, ready, user, compileProgress, added, onDismissAdded, onAdd } = props;
   const [query, setQuery] = useState('');
   /** The words that new articles are being looked for with */
   const [asked, setAsked] = useState<string | null>(null);
@@ -56,8 +55,8 @@ export function HomePage(props: HomePageProps) {
     <main className="page">
       <PageHead title={user ? 'Home' : 'Listen'} query={query} onQuery={setQuery} onSearch={search} folds action={user && <ChallengeRing />} {...props} />
       <ErrorNote />
-      {isAdding && <AddingCard progress={compileProgress} />}
-      {added && !isAdding && (
+      {compileProgress && <AddingCard progress={compileProgress} />}
+      {added && !compileProgress && (
         <div className="notice" role="status">
           <span>{plural(added.count, 'paper')} added.</span>
           <button
@@ -100,7 +99,7 @@ function listenNext(papers: PaperDocument[], queued: PaperDocument[]): PaperDocu
 
 function ListenRail({ papers }: { papers: PaperDocument[] }) {
   // The ones under way come first
-  const title = EYEBROWS[shelfOf(papers[0]) === 'reading' ? 'reading' : 'want'];
+  const title = eyebrowOf(papers[0]);
   return (
     <section className="shelf rail-shelf" aria-label={title}>
       <div className="shelf-head">
@@ -123,7 +122,7 @@ function SharedPapers({ papers }: { papers: PaperDocument[] }) {
   const [first, ...rest] = papers;
   return (
     <>
-      <FeaturedPaper paper={first} eyebrow={EYEBROWS[shelfOf(first)]} />
+      <FeaturedPaper paper={first} eyebrow={eyebrowOf(first)} />
       {rest.length > 0 && (
         <section className="shelf">
           <div className="shelf-head">
@@ -141,21 +140,20 @@ function SharedPapers({ papers }: { papers: PaperDocument[] }) {
   );
 }
 
-function FirstSteps({ user, isAdding, onAdd, onImportArxiv }: HomePageProps) {
+function FirstSteps({ user, compileProgress, onAdd, onImportArxiv }: HomePageProps) {
   return (
     <>
       <p className="intro">Hear any paper read in full, with its equations and figures.</p>
       {!user && <FeaturedPaper paper={SAMPLE_PAPER} eyebrow="Try a short sample" />}
       <div className="first-steps">
-        <button type="button" className="btn btn-primary btn-lg" disabled={isAdding} onClick={onAdd}>
+        <button type="button" className="btn btn-primary btn-lg" disabled={compileProgress !== null} onClick={onAdd}>
           <Plus size={20} />
           Add your first paper
         </button>
         <button
           type="button"
-          id="import-full-sample-btn"
           className="btn btn-lg"
-          disabled={isAdding}
+          disabled={compileProgress !== null}
           onClick={() => onImportArxiv(SAMPLE_PAPER.sourceRef)}
         >
           Try a sample paper
@@ -173,7 +171,7 @@ function AddingCard({ progress }: { progress: CompileProgress }) {
         <strong>{progress.label}</strong>
         <span className="quiet">{progress.percent}%</span>
       </div>
-      <div className="track track-small" aria-hidden="true">
+      <div className="track" aria-hidden="true">
         <div className="track-bars">
           {Array.from({ length: bars }, (_, i) => (
             <span

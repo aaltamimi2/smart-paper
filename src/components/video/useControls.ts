@@ -6,7 +6,7 @@ const HIDE_AFTER_MS = 3200;
 const IN_USE = [
   '[aria-expanded="true"]:not(.is-theater .transport-bar *)',
   '.watch-workspace:not(.is-theater) :is(.transport-notice:not(:has(.btn)), .pb-said:not(:empty), .pb-live)',
-  '.companion-panel, .vd-notice, .timeline-track.dragging, .is-dragged',
+  '.companion-panel, .vd-notice, .timeline-track.dragging',
   ':is(.rd-toolbar, .transport-bar, .vd-controls) :focus-visible',
 ].join();
 /** What has a use of its own when it is tapped */

@@ -1,24 +1,26 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ZoomIn } from 'lucide-react';
+import { ZoomIn } from 'lucide-react';
 import type { PaperDocument, PaperSegment } from '../../types/paper';
-import { captionText, type PlacedSegment } from '../../lib/reader/document';
+import { captionText, figureName, type PlacedSegment } from '../../lib/reader/document';
 import { textHtml } from '../../lib/reader/render';
 import { mapSpokenToDisplay, spokenWords, tokenizeDisplay } from '../../lib/reader/wordMap';
 import { figuresBeside, figureScenes } from '../../lib/video/figures';
-import { subtitleLines } from '../../lib/video/subtitles';
+import { captionLines } from '../../lib/video/subtitles';
 import { formatListenTime } from '../../lib/paperView';
 import type { PageNote } from '../../lib/annotate/useAnnotations';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { ShownPlayer } from '../../lib/playback/PaperPlayer';
-import { useCurrentWord, usePlaybackPosition } from '../../lib/playback/usePaperPlayer';
+import { useCurrentWord, useIsPlaying, usePlaybackPosition } from '../../lib/playback/usePaperPlayer';
 import type { NotesOnPage } from '../annotate/PaperNotes';
+import type { BarExtra } from '../playbar/PlayBar';
 import { PaperArticle, useCue } from '../reader/ReaderView';
+import { ReturnButton } from '../reader/ReturnButton';
 import { Zoom } from '../reader/Zoom';
 import type { ReaderLook } from '../reader/ReaderToolbar';
 import { useFollowScroll } from '../reader/useFollowScroll';
 import { FigureScene } from './FigureScene';
 import { createGlide } from './glide';
-import { TheaterControls, type TheaterExtra } from './TheaterControls';
+import { TheaterControls } from './TheaterControls';
 import { useControls } from './useControls';
 import './video.css';
 
@@ -37,7 +39,7 @@ interface VideoViewProps {
   onStage?: boolean;
   /** A phone in full screen, with controls of its own instead of the play bar */
   isTheater?: boolean;
-  extras?: (TheaterExtra | undefined)[];
+  extras?: (BarExtra | undefined)[];
 }
 
 /**
@@ -46,12 +48,12 @@ interface VideoViewProps {
  */
 export function VideoView({ paper, pictures, player, look, subtitles, notes, page, panelOpen = false, onStage = false, isTheater = false, extras }: VideoViewProps) {
   const { segmentIndex, wordIndex } = useCurrentWord(player);
-  const isPlaying = usePlaying(player);
+  const isPlaying = useIsPlaying(player);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [camera] = useState(createGlide);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
-  const { away, returnToVoice, voiceJumped, resume, follow } = useFollowScroll(scrollRef, player, { camera });
+  const { away, returnToVoice, playFrom, follow } = useFollowScroll(scrollRef, player, segmentIndex, { camera });
   const { markerRef, mark } = useMarker(scrollRef);
   useControls(rootRef, player);
 
@@ -62,22 +64,6 @@ export function VideoView({ paper, pictures, player, look, subtitles, notes, pag
     },
     [follow, mark]
   );
-  const playFrom = useCallback(
-    (index: number, word: number, end: number) => {
-      // Must stay inside the tap: phones only let sound start from one
-      player.playFrom(index, word, end);
-      resume();
-    },
-    [player, resume]
-  );
-
-  // A jump made on the playback bar or in the contents brings the page along
-  const lastIndex = useRef(segmentIndex);
-  useLayoutEffect(() => {
-    const jumped = segmentIndex !== lastIndex.current && segmentIndex !== lastIndex.current + 1;
-    lastIndex.current = segmentIndex;
-    if (jumped) voiceJumped();
-  }, [segmentIndex, voiceJumped]);
 
   // The figure beside the text, unless it can be seen in the text itself
   const beside = useMemo(() => figuresBeside(paper), [paper]);
@@ -98,7 +84,6 @@ export function VideoView({ paper, pictures, player, look, subtitles, notes, pag
   useEffect(() => {
     if (!away && !player.getSnapshot().page) returnToVoice();
     // Only when one of them comes or goes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(figure), panelOpen]);
 
   const write = page?.write;
@@ -131,25 +116,10 @@ export function VideoView({ paper, pictures, player, look, subtitles, notes, pag
       <Whereabouts paper={paper} player={player} />
 
       {isTheater && <TheaterControls {...{ player, paper, away, extras }} onReturn={returnToVoice} />}
-      {away && !isTheater && (
-        <button type="button" className="rd-return" onClick={returnToVoice}>
-          {away === 'below' ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
-          Back to the voice
-        </button>
-      )}
+      {away && !isTheater && <ReturnButton away={away} onClick={returnToVoice} />}
       {zoomed && <Zoom {...zoomed} onClose={() => setZoomed(null)} />}
     </div>
   );
-}
-
-function usePlaying(player: ShownPlayer): boolean {
-  const [isPlaying, setPlaying] = useState(player.getSnapshot().isPlaying);
-  useEffect(() => {
-    const read = () => setPlaying(player.getSnapshot().isPlaying);
-    read();
-    return player.subscribe(read);
-  }, [player]);
-  return isPlaying;
 }
 
 /** Whether most of a figure's picture is on screen where it stands in the text. */
@@ -214,7 +184,7 @@ function FigureBeside({ figure, pictures, onZoom }: { figure?: PlacedSegment; pi
   const segment = last.current?.segment;
   const image = segment?.assetKey ? pictures.pictures[segment.assetKey] : undefined;
   if (!segment || !image) return null;
-  const label = segment.figureLabel || (segment.type === 'table' ? 'Table' : 'Figure');
+  const label = figureName(segment);
   return (
     <aside className="vd-beside" inert={!figure} aria-label={label}>
       <figure key={segment.id}>
@@ -238,9 +208,9 @@ function Subtitles({ segment, index, player, range }: { segment: PaperSegment; i
     if (segment.type !== 'figure' && segment.type !== 'table') return false;
     return !mapSpokenToDisplay(words, tokenizeDisplay(captionText(segment))).isReading;
   }, [segment, words]);
-  const [most] = useState(() => (window.matchMedia('(max-width: 720px), (max-height: 500px)').matches ? 9 : 14));
+  const [most] = useState(() => (window.matchMedia('(max-width: 720px), (max-height: 500px)').matches ? 55 : 85));
   const { from = 0, to = Infinity } = range ?? {};
-  const lines = useMemo(() => subtitleLines(words.slice(from, to), most).map(([a, b]): [number, number] => [a + from, b + from]), [from, most, to, words]);
+  const lines = useMemo(() => captionLines(words.slice(from, to), most).map(([a, b]): [number, number] => [a + from, b + from]), [from, most, to, words]);
   if ((!isNeeded && !range) || segmentIndex !== index) return null;
   const line = lines.find(([, to]) => wordIndex < to) ?? lines[lines.length - 1];
   if (!line) return null;

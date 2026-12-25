@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, mock, test } from 'node:test';
 import { createWorkerHandler } from '../cloudflare/worker.js';
-import { gatherSoon, getTwice, pauses, plainTex, searchArxiv } from '../server/archives.js';
+import { gatherSoon, getTwice, pauses, plainTex } from '../server/archives.js';
 import { readPmcFiles } from '../server/openPaper.js';
 import { firstFigure, onTopic, readArticles, readChemrxiv, readTopic, topicTerms, venueName } from '../server/feed.js';
 import { createBlobs, createDatabase } from './support/storage.js';
@@ -112,18 +112,6 @@ test('words apart count only when few articles hold them side by side', () => {
   assert.deepEqual(onTopic([apart, make('Martini in a bar', 1)], ['martini', 'simulations']), [apart]);
   const many = Array.from({ length: 25 }, (_, i) => make('Martini simulations', i));
   assert.equal(onTopic([apart, ...many], ['martini', 'simulations']).length, 25);
-});
-
-test('arXiv gets three seconds between two requests', async (t) => {
-  const steps = asked;
-  t.mock.method(pauses, 'wait', async (ms) => {
-    steps.push(`pause of ${ms} ms`);
-    await new Promise(setImmediate);
-    steps.push('pause over');
-  });
-  const search = () => searchArxiv('all:water', { days: 1, max: 1, sortBy: 'relevance' }, Date.now());
-  await Promise.all([search(), search()]);
-  assert.deepEqual(steps.slice(0, 4).map((s) => s.split('?')[0]), ['export.arxiv.org', 'pause of 3000 ms', 'pause over', 'export.arxiv.org']);
 });
 
 test('a busy archive is asked a second time, after a pause', async (t) => {

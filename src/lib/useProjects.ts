@@ -110,7 +110,7 @@ export function useProjects(ownerId: string | null, onSaveFailed: () => void): P
   );
 }
 
-export interface ProjectNotebook {
+interface Loaded {
   status: NotebookStatus;
   /** Of all its papers */
   notes: PaperNote[];
@@ -120,16 +120,18 @@ export interface ProjectNotebook {
   exchanges: Exchange[];
 }
 
-const EMPTY: ProjectNotebook = { status: 'loading', notes: [], paperExchanges: [], exchanges: [] };
+const EMPTY: Loaded = { status: 'loading', notes: [], paperExchanges: [], exchanges: [] };
+
+export type ProjectNotebook = ReturnType<typeof useProjectNotebook>;
 
 /** What the papers of a project gathered, loaded again when the project was `changedAt` a later time. */
 export function useProjectNotebook(projectId: string, changedAt: number) {
-  const [notebook, setNotebook] = useState<ProjectNotebook>(EMPTY);
+  const [notebook, setNotebook] = useState<Loaded>(EMPTY);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
-    apiJson<Omit<ProjectNotebook, 'status'> & { calls?: PaperCall[] }>(`${pathOf(projectId)}/notebook`).then(
+    apiJson<Omit<Loaded, 'status'> & { calls?: PaperCall[] }>(`${pathOf(projectId)}/notebook`).then(
       ({ notes, paperExchanges, calls = [], exchanges }) => {
         const asked = [...paperExchanges, ...calls.flatMap(exchangesOf)].sort((a, b) => a.createdAt - b.createdAt);
         if (active) setNotebook({ status: 'ready', notes, paperExchanges: asked, exchanges });

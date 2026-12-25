@@ -18,12 +18,6 @@
 .reader-layout.has-panel {
   grid-template-columns: minmax(0, 1fr) var(--rd-panel);
 }
-.reader-layout > .companion-panel {
-  height: auto;
-  min-height: 0;
-  border-width: 0 0 0 1px;
-  border-radius: 0;
-}
 
 .rd-toolbar {
   position: absolute;
@@ -243,9 +237,6 @@
 }
 .rd-h2 {
   font-size: 1.08em;
-}
-.rd-h3 {
-  font-size: 1em;
 }
 .rd-abstract-title {
   font-size: 1.08em;
@@ -501,8 +492,6 @@
     z-index: 26;
     inset: auto 0 var(--transport-height, 0px);
     height: 58dvh;
-    margin: 0;
-    border-width: 1px 0 0;
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.2);
   }
@@ -551,6 +540,10 @@
   background: var(--bg-surface-2);
 }
 @media (max-width: 480px) {
+  /* Four buttons don't fit. The video still offers the whole screen. */
+  .rd-frame ~ .rd-toolbar .vd-fullscreen[aria-label='Full screen'] {
+    display: none;
+  }
   .rd-select {
     gap: 0;
     border-radius: var(--radius-lg);
@@ -665,9 +658,6 @@
   }
   .rd-side {
     gap: 4px;
-  }
-  .rd-views button {
-    padding: 0 10px;
   }
   .rd-round {
     width: 40px;

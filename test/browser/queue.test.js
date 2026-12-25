@@ -226,4 +226,33 @@ browserTests('The queue', () => {
     await page.locator('.queue-row', { hasText: picked }).getByText('Plays when it’s ready').waitFor();
     await page.waitForFunction((id) => !location.hash.includes(id), first, { timeout: 30_000 });
   });
+
+  browserTest('reading papers in turn searches the archives once, and a paper new among the last four searches again', async (reader) => {
+    const subjects = ['lipid membranes', 'crystal growth', 'protein folding', 'machine translation', 'galaxy clusters'];
+    const papers = [];
+    for (const [i, title] of subjects.entries()) papers.push(await reader.addPaper(longPaper, { title, abstract: `On ${title}.`, shelf: 'reading', createdAt: 10 - i, updatedAt: 10 - i }));
+    const page = await (await reader.device({ desktop: true })).visit('library');
+    const searches = [];
+    // Answered here, because the server leaves three seconds between searches of arXiv, which the other tests wait for too
+    await page.route('**/api/suggestions', (route) => {
+      searches.push(route.request().postDataJSON().groups.flat());
+      return route.fulfill({ json: { papers: [], complete: true } });
+    });
+
+    /** Opens a paper and moves on in it, which makes it the one that was read last */
+    const read = async (index, passage) => {
+      await page.evaluate((id) => (location.hash = `#/paper/${id}/read`), papers[index]);
+      await page.locator(`.rd-scroll [data-segment="${passage}"]`).first().click();
+      await until(() => reader.savedSpot(papers[index]).spot?.segmentIndex === passage, 'the reading spot is saved');
+    };
+    for (const [index, passage] of [[1, 2], [0, 2], [1, 3], [0, 3], [4, 2]]) await read(index, passage);
+    assert.equal(searches.length, 1, 'the same four papers were searched for again');
+    assert(!searches[0].includes(subjects[4]));
+
+    await read(0, 2);
+    await until(() => searches.length > 1, 'the paper that joined the last four is searched for');
+    assert.equal(searches.length, 2);
+    assert(searches[1].includes(subjects[4]));
+    assert(!searches[1].includes(subjects[3]), 'more than four papers were searched for');
+  });
 });

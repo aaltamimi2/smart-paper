@@ -15,12 +15,12 @@ import { readPageItems } from './reading/pdfItems';
 import { isSamePicture, matchTables } from './reading/matchTables';
 import { pdfLayoutSteps } from './reading/pdfLayout';
 import type { PdfPageText } from './reading/pdfLines';
-import { bandsIn, buildScript, planCrops, type Crop } from './reading/script';
+import { bandsIn, buildScript, planCrops, type Crop, type PaperScript } from './reading/script';
 import { breathe, inSteps } from './reading/steps';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
-/** firestore.rules refuses larger images */
+/** A chosen size, so that a phone can hold all pictures of a paper at once and send them soon */
 const MAX_IMAGE_CHARS = 740000;
 /** How wide a page is drawn, in pixels, before its figures and tables are cut out */
 const PICTURE_PAGE_WIDTH = 1800;
@@ -37,16 +37,22 @@ export interface CompileParams {
   onProgress?: (p: CompileProgress) => void;
 }
 
+/** What a new paper has, whatever file it came from */
+export function startOfPaper(ownerId: string, { segments, chapters, unread, estimatedDurationMs }: PaperScript) {
+  const now = Date.now();
+  return { ownerId, segments, chapters, unread, estimatedDurationMs, symbolRegistry: [], progressSegmentIndex: 0, createdAt: now, updatedAt: now };
+}
+
 /**
  * Turns a PDF into a paper that can be read aloud. No AI is involved: arXiv papers take their
  * words and equations from arXiv's own HTML, and everything else comes from the PDF's text and layout.
  */
 export async function compilePdfIntoPaper(params: CompileParams): Promise<{ paper: PaperDocument; assets: PaperAssetRecord[] }> {
-  const report = (stage: CompileProgress['stage'], label: string, detail: string, percent: number) => params.onProgress?.({ stage, label, detail, percent });
+  const report = (label: string, detail: string, percent: number) => params.onProgress?.({ label, detail, percent });
 
-  report('reading', 'Opening the PDF', 'Reading the text of every page…', 4);
+  report('Opening the PDF', 'Reading the text of every page…', 4);
   const { pdf, pages } = await openPdf(params.pdfBytes, (n, of) =>
-    report('reading', `Reading page ${n} of ${of}`, 'Putting the text in reading order…', 4 + Math.round((n / of) * 36))
+    report(`Reading page ${n} of ${of}`, 'Putting the text in reading order…', 4 + Math.round((n / of) * 36))
   );
   try {
     return await compilePages(pdf, pages, params, report);
@@ -59,17 +65,17 @@ async function compilePages(
   pdf: pdfjsLib.PDFDocumentProxy,
   pages: PdfPageText[],
   params: CompileParams,
-  report: (stage: CompileProgress['stage'], label: string, detail: string, percent: number) => void
+  report: (label: string, detail: string, percent: number) => void
 ): Promise<{ paper: PaperDocument; assets: PaperAssetRecord[] }> {
   const paperId = `paper_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   if (!pages.some((p) => p.items.some((it) => it.str.trim()))) {
     throw new Error('This PDF has no readable text. It looks like a scan, and scanned papers are not supported yet.');
   }
 
-  report('compiling', 'Building the script', 'Working out headings, paragraphs, equations and figures…', 42);
+  report('Building the script', 'Working out headings, paragraphs, equations and figures…', 42);
   const asked: { listing?: Promise<ArxivListing | null> } = {};
   const { doc: read, arxivId, from } = await readPages(pages, params, (id) => {
-    report('compiling', 'Getting exact equations from arXiv', `arXiv:${id}`, 46);
+    report('Getting exact equations from arXiv', `arXiv:${id}`, 46);
     asked.listing = fetchListing(id, params.idToken);
   });
   const listed = await asked.listing;
@@ -90,7 +96,7 @@ async function compilePages(
   const standIns = script.segments.filter((s) => s.assetKey?.startsWith('page_')).map((s) => s.pageNumber);
   const kept = new Set([...shownPages(script.segments), ...standIns, ...(params.morePages ?? [])]);
   for (let n = 1; n <= pdf.numPages; n++) {
-    report('rendering', `Preparing figures, page ${n} of ${pdf.numPages}`, 'Cutting out figures and tables…', 52 + Math.round((n / pdf.numPages) * 44));
+    report(`Preparing figures, page ${n} of ${pdf.numPages}`, 'Cutting out figures and tables…', 52 + Math.round((n / pdf.numPages) * 44));
     const own = crops.filter((c) => c.page === n);
     if (!own.length && !kept.has(n)) continue;
     const record = (assetKey: string, kind: PaperAssetRecord['kind'], image: Picture): PaperAssetRecord => ({ ownerId: params.ownerId, paperId, assetKey, kind, pageNumber: n, createdAt: Date.now(), ...image });
@@ -119,10 +125,9 @@ async function compilePages(
     if (saved.has(page)) s.pageAssetKey = page;
   }
 
-  const now = Date.now();
   const paper: PaperDocument = {
+    ...startOfPaper(params.ownerId, script),
     id: paperId,
-    ownerId: params.ownerId,
     title,
     authors: doc.authors.length > 580 ? `${doc.authors.slice(0, 560).replace(/,[^,]*$/, '')} and others` : doc.authors,
     venue: arxivId ? `arXiv:${arxivId}` : `${pdf.numPages} pages`,
@@ -131,19 +136,11 @@ async function compilePages(
     sourceType: arxivId ? 'arxiv' : params.sourceType,
     sourceRef: (arxivId ?? params.sourceRef).slice(0, 280),
     pageCount: pdf.numPages,
-    chapters: script.chapters,
-    symbolRegistry: [],
     pronunciationGlossary: [
       { term: 'arXiv', spoken: 'archive' },
       { term: 'ReLU', spoken: 'rel-you' },
     ],
-    segments: script.segments,
-    unread: script.unread,
     readBy: { from, version: READING_VERSION[from] },
-    estimatedDurationMs: script.estimatedDurationMs,
-    progressSegmentIndex: 0,
-    createdAt: now,
-    updatedAt: now,
   };
   return { paper, assets };
 }
@@ -290,8 +287,6 @@ async function readFromArxiv(id: string, fromPdf: ReadingDocument, pages: PdfPag
     return null;
   }
 }
-
-/* ---------------------------------------------------------------- pictures */
 
 export type Picture = Pick<PaperAssetRecord, 'dataUrl' | 'width' | 'height'>;
 

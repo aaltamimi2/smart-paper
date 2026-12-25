@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { joinAccents } from '../../src/lib/reading/accents.ts';
 import { outline, signOfShape } from '../../src/lib/reading/glyphShapes.ts';
 import { readPdfLayout } from '../../src/lib/reading/pdfLayout.ts';
-import { type PdfGraphic, toBox } from '../../src/lib/reading/pdfLines.ts';
+import { type PdfGraphic, type PdfTextItem, toBox } from '../../src/lib/reading/pdfLines.ts';
 import { column, item, long, page, readSheet } from './support.ts';
 
 const body = (lines: number, x = 60, y = 700, chars = 98) => column(Array.from({ length: lines }, (_, i) => (i === lines - 1 ? 'the glass by noon.' : long.slice(0, chars))), x, y);

@@ -218,15 +218,14 @@ function isCount(text: string, { value, units, inWords, from, to }: NumberRead, 
   return !(next && /^\s*(?:to|and|or)\s*$/i.test(text.slice(to, next.from)) && (next.units.length || / to /i.test(text.slice(to, next.from))));
 }
 
-function isIn(said: NumberRead, isRounded: boolean, isSigned: boolean, given: NumberRead[]): boolean {
+function isIn(said: NumberRead, isRounded: boolean, given: NumberRead[]): boolean {
   return given.some(({ value, units }) => {
     // "15-mer" and table cells have no unit of their own, so a unit counts only where both have one
     const sameUnit = !said.units.length || !units.length || said.units.some((u) => units.includes(u));
     const isPercent = said.units.includes('%') && !units.length && Math.abs(value) <= 1;
-    return [isPercent ? value * 100 : value].some((v) => {
-      const other = isSigned || said.value < 0 ? v : Math.abs(v);
-      return sameUnit && (isSame(other, said.value) || (isRounded && Math.abs(other - said.value) <= Math.abs(other) * ROUNDING));
-    });
+    const v = isPercent ? value * 100 : value;
+    const other = said.value < 0 ? v : Math.abs(v);
+    return sameUnit && (isSame(other, said.value) || (isRounded && Math.abs(other - said.value) <= Math.abs(other) * ROUNDING));
   });
 }
 
@@ -251,7 +250,7 @@ export function missingNumbers(said: string, sources: string[], whole: { include
     // In "ten to fifteen angstroms" the ten is in angstroms too
     const isRange = next && !number.units.length && /^\s*(?:-|to|and|or)\s*$/i.test(text.slice(number.to, next.from));
     const read = isRange ? { ...number, units: next.units } : number;
-    return isIn(read, ABOUT.test(text.slice(0, number.from)), false, given) ? [] : [number.text.trim()];
+    return isIn(read, ABOUT.test(text.slice(0, number.from)), given) ? [] : [number.text.trim()];
   });
   for (const [phrase, , part] of text.matchAll(FRACTION)) {
     const share = PARTS[part.toLowerCase()] * Math.max(1, ONES.indexOf(phrase.split(/[\s-]/)[0].toLowerCase()));

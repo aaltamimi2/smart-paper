@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import type { ReadAgain, ReadAgainState } from '../../lib/again/useReadAgain';
 import { isReadingOld } from '../../lib/again/version';
 import { plural } from '../../lib/paperView';
-import { WORD_ACCEPT } from '../../lib/wordFile';
+import { PAPER_ACCEPT } from '../../lib/wordFile';
 import type { PaperDocument } from '../../types/paper';
 
 interface ReadAgainNoteProps {
@@ -48,7 +48,7 @@ export function ReadAgainNote({ paper, readAgain }: ReadAgainNoteProps) {
         ref={fileInput}
         type="file"
         aria-label="The file of this paper"
-        accept={`application/pdf,.pdf,${WORD_ACCEPT}`}
+        accept={PAPER_ACCEPT}
         hidden
         onChange={(e) => {
           const file = e.target.files?.[0];

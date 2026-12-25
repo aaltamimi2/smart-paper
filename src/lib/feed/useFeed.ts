@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MAX_TOPICS } from './articles';
 import { auth } from '../firebase';
-import type { Article } from './articles';
+import { dropKept, readKept, writeKept } from '../kept';
+import { MAX_TOPICS, type Article } from './articles';
 import { dropFigure, forgetFigures, keepFigure, keptFigure } from './figures';
 
 const STORAGE_KEY = 'smart_paper_feed_v1';
@@ -27,32 +27,16 @@ type Key = string;
 
 let kept: Kept | null = null;
 
-function readKept(): Kept {
-  if (kept) return kept;
-  try {
-    kept = (JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') ?? {}) as Kept;
-  } catch {
-    kept = {};
-  }
-  return kept;
-}
+const earlier = (): Kept => (kept ??= readKept<Kept>(STORAGE_KEY, {}));
 
 function keep(key: Key, answer: Answer): void {
-  const all = Object.entries({ ...readKept(), [key]: answer })
+  const all = Object.entries({ ...earlier(), [key]: answer })
     .filter(([, a]) => Date.now() - a.at < KEEP_MS)
     .sort(([, a], [, b]) => b.at - a.at)
     .slice(0, MAX_KEPT);
   kept = Object.fromEntries(all);
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(kept));
-  } catch {
-    // Storage is full or switched off, so this page keeps them until it closes
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // Nothing was stored
-    }
-  }
+  // Where there is no room for them, this page keeps them until it closes
+  if (!writeKept(STORAGE_KEY, kept)) dropKept(STORAGE_KEY);
 }
 
 /** What was fetched follows from the reader's topics, so it leaves this device with the sign-out. */
@@ -60,17 +44,14 @@ export function forgetFeed(): void {
   kept = {};
   figures.clear();
   forgetFigures();
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Nothing was stored
-  }
+  dropKept(STORAGE_KEY);
 }
 
-async function request(path: string, body: object): Promise<Response> {
+/** Asks for articles in the name of the reader */
+export async function postAsReader(path: string, body: object): Promise<Response> {
   const user = auth.currentUser;
   if (!user) throw new Error('Sign in to see new articles.');
-  const resp = await fetch(`/api/feed/${path}`, {
+  const resp = await fetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` },
     body: JSON.stringify(body),
@@ -92,12 +73,12 @@ interface Found {
  */
 async function ask(key: Key, wait: boolean): Promise<{ answer: Answer; due: boolean }> {
   const resp = await (key === 'hot'
-    ? request('hot', { wait })
-    : request('topic', { topic: key.slice('topic '.length), wait }));
+    ? postAsReader('/api/feed/hot', { wait })
+    : postAsReader('/api/feed/topic', { topic: key.slice('topic '.length), wait }));
   const found = (await resp.json()) as Found;
   const due = resp.headers.get('X-Feed-Due') === '1';
   // When an archive was down, what it gave last time still counts
-  const before = found.complete ? [] : (readKept()[key]?.articles ?? []);
+  const before = found.complete ? [] : (earlier()[key]?.articles ?? []);
   const refs = new Set(found.papers.map((p) => p.ref));
   const answer: Answer = {
     // Kept as one that is over its time already, so that a later visit shows it and asks for newer ones
@@ -128,7 +109,7 @@ function load(key: Key): Load {
   const running = loading.get(key);
   if (running) return running;
   let started: Load;
-  if (readKept()[key]) {
+  if (earlier()[key]) {
     const newest = askNewest(key);
     started = { first: newest, newest };
   } else {
@@ -160,7 +141,7 @@ export interface Feed {
  * ones are fetched and take their place while the reader is still at the top of the page.
  */
 export function useFeed(keys: Key[]): Feed {
-  const [answers, setAnswers] = useState<Kept>(() => ({ ...readKept() }));
+  const [answers, setAnswers] = useState<Kept>(() => ({ ...earlier() }));
   const [failed, setFailed] = useState<Key[]>([]);
   const [searching, setSearching] = useState<Key[]>([]);
   const [attempt, setAttempt] = useState(0);
@@ -173,7 +154,7 @@ export function useFeed(keys: Key[]): Feed {
     setFailed([]);
     setSearching([]);
     for (const key of wanted ? wanted.split('\n') : []) {
-      const stored = readKept()[key];
+      const stored = earlier()[key];
       if (stored && !shown.current[key]) setAnswers((a) => ({ ...a, [key]: stored }));
       if (stored && Date.now() - stored.at < FRESH_MS) continue;
       const show = (answer: Answer) => {
@@ -234,11 +215,11 @@ const fromEarlier = new Set<string>();
 export function findFigure(ref: string): Promise<string | null> {
   const known = figures.get(ref);
   if (known) return known;
-  const earlier = keptFigure(ref);
-  if (earlier) fromEarlier.add(ref);
-  const asked = earlier
-    ? Promise.resolve(earlier)
-    : request('figure', { ref })
+  const before = keptFigure(ref);
+  if (before) fromEarlier.add(ref);
+  const asked = before
+    ? Promise.resolve(before)
+    : postAsReader('/api/feed/figure', { ref })
         .then((resp) => resp.json() as Promise<{ figure: string | null }>)
         .then(({ figure }) => {
           // None can also mean that arXiv didn't answer, so that isn't kept. After a sign-out, nothing is.

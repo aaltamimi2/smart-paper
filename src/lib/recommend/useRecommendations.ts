@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { PaperDocument } from '../../types/paper';
-import { auth } from '../firebase';
+import { postAsReader } from '../feed/useFeed';
+import { dropKept, readKept, writeKept } from '../kept';
 import { rankPapers, searchGroups, type Candidate, type Recommendation } from './rank';
 
 const STORAGE_KEY = 'smart_paper_suggestions_v1';
@@ -14,41 +15,20 @@ interface Found {
 }
 
 function readStored(key: string): Found | null {
-  try {
-    const found = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Found | null;
-    return found?.key === key && Date.now() - found.at < KEEP_MS ? found : null;
-  } catch {
-    return null;
-  }
+  const found = readKept<Found | null>(STORAGE_KEY, null);
+  return found?.key === key && Date.now() - found.at < KEEP_MS ? found : null;
 }
 
 /** The stored searches come from the library, so they must not outlive the sign-in. */
 export function forgetSuggestions(): void {
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Storage is switched off, so nothing was kept
-  }
+  dropKept(STORAGE_KEY);
 }
 
 async function fetchCandidates(key: string): Promise<Found> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Sign in to see suggestions.');
-  const resp = await fetch('/api/suggestions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` },
-    body: `{"groups":${key}}`,
-  });
-  if (!resp.ok) throw new Error(`Suggestions could not be loaded (${resp.status}).`);
+  const resp = await postAsReader('/api/suggestions', { groups: JSON.parse(key) });
   const { papers, complete } = (await resp.json()) as { papers: Candidate[]; complete: boolean };
   const found = { key, at: Date.now(), papers };
-  if (complete && auth.currentUser?.uid === user.uid) {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(found));
-    } catch {
-      // A full or switched-off storage only means they are fetched again
-    }
-  }
+  if (complete) writeKept(STORAGE_KEY, found);
   return found;
 }
 
@@ -61,7 +41,8 @@ export interface Recommendations {
 
 /** Recent open-access papers chosen from the shelves. Nothing is fetched until `enabled`. */
 export function useRecommendations(papers: PaperDocument[], enabled: boolean): Recommendations {
-  const key = useMemo(() => JSON.stringify(searchGroups(papers)), [papers]);
+  // Sorted, so that reading the same papers in turn, which only changes which was read last, asks for no new search
+  const key = useMemo(() => JSON.stringify(searchGroups(papers).sort()), [papers]);
   const [found, setFound] = useState<Found | null>(() => readStored(key));
   const [failedKey, setFailedKey] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);

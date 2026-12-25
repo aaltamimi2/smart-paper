@@ -71,7 +71,7 @@ export function usePaperPictures(paper: PaperDocument | null, { userId, previewT
 
     void (async () => {
       const saved = userId
-        ? loadPaperAssets(userId, opened.id)
+        ? loadPaperAssets(opened.id)
         : previewToken
           ? fetchPreviewPaperAssets(previewToken, opened.id)
           : Promise.resolve(NONE);

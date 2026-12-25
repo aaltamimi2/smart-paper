@@ -1,6 +1,6 @@
 import type { CompileProgress, PaperAssetRecord, PaperDocument } from '../types/paper';
 import { READING_VERSION } from './again/version';
-import { release, toPicture, type Picture } from './pdfProcessor';
+import { release, startOfPaper, toPicture, type Picture } from './pdfProcessor';
 import type { ReadingBlock, TableCells } from './reading/blocks';
 import { cellsOfWordTable, openWordParts, readDocx, type CellRun, type TableCell, type WordImage, type WordTable } from './reading/docx';
 import { buildScript, planCrops } from './reading/script';
@@ -17,15 +17,15 @@ export interface CompileWordParams {
 /** Turns a Word document into a paper that can be read aloud. Everything happens in the browser. */
 export async function compileWordIntoPaper(params: CompileWordParams): Promise<{ paper: PaperDocument; assets: PaperAssetRecord[] }> {
   const paperId = `paper_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-  const report = (stage: CompileProgress['stage'], label: string, detail: string, percent: number) => params.onProgress?.({ stage, label, detail, percent });
+  const report = (label: string, detail: string, percent: number) => params.onProgress?.({ label, detail, percent });
 
-  report('reading', 'Opening the Word document', 'Reading its text, equations and tables…', 8);
+  report('Opening the Word document', 'Reading its text, equations and tables…', 8);
   const zip = openZip(new Uint8Array(params.bytes));
   if (!zip) throw new Error('This is an older .doc file, or it is protected by a password. In Word, choose Save As, pick Word Document (.docx), and add that file.');
   const parts = await openWordParts(zip, (xml) => new DOMParser().parseFromString(xml, 'application/xml'));
   if (!parts) throw new Error('This file is not a Word document that can be read.');
 
-  report('compiling', 'Building the script', 'Working out headings, paragraphs, equations and figures…', 35);
+  report('Building the script', 'Working out headings, paragraphs, equations and figures…', 35);
   const { doc, pictures } = readDocx(parts);
 
   // A long table becomes several pictures, each with its header row
@@ -53,7 +53,7 @@ export async function compileWordIntoPaper(params: CompileWordParams): Promise<{
   }
   const unshown = new Set<string>();
   for (const [i, [block, { assetKey, kind }]] of crops.entries()) {
-    report('rendering', `Preparing picture ${i + 1} of ${crops.length}`, 'Getting figures and tables ready…', 45 + Math.round((i / crops.length) * 50));
+    report(`Preparing picture ${i + 1} of ${crops.length}`, 'Getting figures and tables ready…', 45 + Math.round((i / crops.length) * 50));
     const picture = pictures.get(block);
     let canvas = tables.get(block);
     if (!canvas && picture?.kind === 'images') {
@@ -68,10 +68,9 @@ export async function compileWordIntoPaper(params: CompileWordParams): Promise<{
   }
   for (const s of script.segments) if (s.type === 'equation' && s.assetKey && unshown.has(s.assetKey)) s.spokenText = 'An equation that can only be shown in Word.';
 
-  const now = Date.now();
   const paper: PaperDocument = {
+    ...startOfPaper(params.ownerId, script),
     id: paperId,
-    ownerId: params.ownerId,
     title: (doc.title || params.filename.replace(/\.\w+$/, '') || 'Untitled document').slice(0, 380),
     authors: doc.authors.slice(0, 580),
     venue: 'Word document',
@@ -81,16 +80,8 @@ export async function compileWordIntoPaper(params: CompileWordParams): Promise<{
     sourceRef: params.filename.slice(-280),
     // Word lays out its pages only when it opens a file, so there are none to count
     pageCount: 1,
-    chapters: script.chapters,
-    symbolRegistry: [],
     pronunciationGlossary: [],
-    segments: script.segments,
-    unread: script.unread,
     readBy: { from: 'word', version: READING_VERSION.word },
-    estimatedDurationMs: script.estimatedDurationMs,
-    progressSegmentIndex: 0,
-    createdAt: now,
-    updatedAt: now,
   };
   return { paper, assets };
 }
@@ -310,7 +301,6 @@ function drawTable(table: WordTable): { canvas: HTMLCanvasElement; cells: TableC
         ctx.fillStyle = '#f3f1ec';
         ctx.fillRect(1, y, total, heights[r]);
       }
-      ctx.fillStyle = header ? '#8a857b' : '#d9d5cc';
       for (const { column, cell, lines } of wrapped[r]) {
         const x = 1 + sum(widths, 0, column);
         const w = sum(widths, column, cell.colSpan);

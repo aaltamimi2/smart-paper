@@ -192,24 +192,17 @@
 }
 .labs-menu .labs-fine {
   padding-top: 4px;
-  font-size: var(--size-small);
 }
-/* Without a button of its own the menu hangs from the bar */
 .rd-worded .labs-beta {
   margin: 0 -6px 0 0;
 }
+/* Without a button of its own the menu hangs from the bar */
 .labs.is-in-menu {
   display: contents;
 }
 .labs.is-in-menu .labs-menu {
   top: calc(100% - 4px);
   right: 14px;
-}
-@media (max-width: 480px) {
-  /* Four buttons don't fit. The video still offers the whole screen. */
-  .rd-frame ~ .rd-toolbar .vd-fullscreen[aria-label='Full screen'] {
-    display: none;
-  }
 }
 @media (max-width: 400px) {
   .rd-frame ~ .rd-toolbar .rd-views button {

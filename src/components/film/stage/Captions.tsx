@@ -1,6 +1,7 @@
 import { memo, useMemo } from 'react';
 import { wordsOf } from '../../../lib/film/script';
-import { captionLines, type StageLayout } from './layout';
+import { captionLines } from '../../../lib/video/subtitles';
+import type { StageLayout } from './layout';
 
 /** Letters are about half as wide as they are high, and lines are rarely full */
 const LETTER = 0.505;

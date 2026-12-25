@@ -1,6 +1,7 @@
 import type { Exchange } from '../../types/paper';
 import type { PaperCall } from '../../types/call';
 import { editionOf } from '../again/version';
+import { dropKept, readKept, writeKept } from '../kept';
 import { apiJson } from '../paperStore';
 
 // A call is kept on the device until the library has it, so that a lost signal or a closed page loses nothing.
@@ -12,24 +13,12 @@ const RETRY_MS = 15_000;
 /** What this page has changed, for a device that is full or keeps nothing, as in some private windows */
 const unsaved = new Map<string, PaperCall>();
 
-function heldCalls(): Record<string, PaperCall> {
-  let held = {};
-  try {
-    held = JSON.parse(localStorage.getItem(HELD_KEY) ?? '{}');
-  } catch {
-    // Then there are only those of this page
-  }
-  return { ...held, ...Object.fromEntries(unsaved) };
-}
+const heldCalls = (): Record<string, PaperCall> => ({ ...readKept(HELD_KEY, {}), ...Object.fromEntries(unsaved) });
 
 function hold(change: (held: Record<string, PaperCall>) => void): void {
-  try {
-    const held = heldCalls();
-    change(held);
-    localStorage.setItem(HELD_KEY, JSON.stringify(held));
-  } catch {
-    // They are still in `unsaved`
-  }
+  const held = heldCalls();
+  change(held);
+  writeKept(HELD_KEY, held);
 }
 
 function letGo(id: string): void {
@@ -82,20 +71,14 @@ export function sendHeldCalls(): void {
 export function forgetHeldCalls(): void {
   timers.forEach((t) => window.clearTimeout(t));
   unsaved.clear();
-  localStorage.removeItem(HELD_KEY);
-}
-
-export async function deleteCall(call: PaperCall): Promise<void> {
-  window.clearTimeout(timers.get(call.id));
-  letGo(call.id);
-  await apiJson(pathOf(call), { method: 'DELETE' });
+  dropKept(HELD_KEY);
 }
 
 /**
  * Calls from the library, with those this device has a later copy of. One held here from before the paper was read
  * again names places in the old text, so it is shown once it has been to the library.
  */
-export function withHeldCalls(paperId: string, saved: PaperCall[], edition = 1): PaperCall[] {
+export function withHeldCalls(paperId: string, saved: PaperCall[], edition: number): PaperCall[] {
   const calls = new Map(saved.map((c) => [c.id, c]));
   for (const call of Object.values(heldCalls())) {
     if (call.paperId === paperId && editionOf(call) === edition && call.updatedAt > (calls.get(call.id)?.updatedAt ?? 0)) calls.set(call.id, call);

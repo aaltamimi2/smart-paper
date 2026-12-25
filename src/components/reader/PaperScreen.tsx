@@ -6,7 +6,7 @@ import { passageAt } from '../../lib/reader/document';
 import type { FilmScreen } from '../../lib/film/useFilmScreen';
 import { placeKey, spokenWordAt } from '../../lib/reader/notes';
 import { placeQuote } from '../../lib/readers/placeQuote';
-import { go } from '../../lib/route';
+import { go, openSource } from '../../lib/route';
 import type { Annotations } from '../../lib/annotate/useAnnotations';
 import type { Labs } from '../../lib/readers/useLabs';
 import type { DeepResearch } from '../../lib/research/useResearch';
@@ -28,7 +28,7 @@ import { ResearchStrip } from '../research/ResearchStrip';
 import { FinishButton } from '../site/FinishButton';
 import { ErrorContext } from '../site/PageHead';
 import { useQueue } from '../site/queue';
-import type { TheaterExtra } from '../video/TheaterControls';
+import type { BarExtra } from '../playbar/PlayBar';
 import { useDownloads } from '../video/useDownloads';
 import { useTheater } from '../video/useTheater';
 import { VideoView } from '../video/VideoView';
@@ -53,7 +53,7 @@ export interface PaperScreenProps {
   onOpenSettings: () => void;
   onOpenReaders: () => void;
   /** What stays at hand in a phone's full screen, such as a call */
-  extras?: (TheaterExtra | undefined)[];
+  extras?: (BarExtra | undefined)[];
   /** A passage to show first, from a link to it */
   showAt?: string;
   chat: ChatDoor;
@@ -131,9 +131,9 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
   }, [isFilm, lookUp, setView]);
   /** The passage that is looked up from the film, with the words that the film rests on */
   const lookedUp = useMemo(() => {
-    const source = lookUpAt?.source;
-    const found = source && placeQuote(paper.segments, source.segment, source.quote);
     if (!lookUpAt) return null;
+    const { source } = lookUpAt;
+    const found = source && placeQuote(paper.segments, source.segment, source.quote);
     return { at: (found && placeKey(found.place)) || lookUpAt.at, words: { id: LOOKED_UP, paperId: paper.id, quote: '', note: '', place: found?.place, createdAt: 0, updatedAt: 0 } };
   }, [lookUpAt, paper.id, paper.segments]);
   useEffect(() => {
@@ -152,10 +152,9 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
     },
     [paper.segments, player]
   );
-  const openSource = useCallback((source: ExchangeSource) => {
-    if (source.url) window.open(source.url, '_blank', 'noopener');
-    else if (source.paperId === paper.id && source.at) show(source.at);
-    else if (source.paperId) go({ screen: 'read', paperId: source.paperId, at: source.at });
+  const showSource = useCallback((source: ExchangeSource) => {
+    if (!source.url && source.paperId === paper.id && source.at) show(source.at);
+    else openSource(source);
   }, [paper.id, show]);
   const [tappedNote, setTappedNote] = useState<string | null>(null);
   const leaveTapped = useCallback(() => setTappedNote(null), []);
@@ -164,8 +163,8 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
   const { jot, finish, remove, retry, speak, recording } = annotations;
   const figureAt = useMemo(() => figuresOf(paper, pictures), [paper, pictures]);
   const page = useMemo(
-    (): NotesOnPage => ({ write, jot, finish, remove, retry, speak, recording, onListen: listen, onOpenSource: openSource, opened, figureAt }),
-    [figureAt, finish, jot, listen, opened, openSource, recording, remove, retry, speak, write]
+    (): NotesOnPage => ({ write, jot, finish, remove, retry, speak, recording, onListen: listen, onOpenSource: showSource, opened, figureAt }),
+    [figureAt, finish, jot, listen, opened, recording, remove, retry, showSource, speak, write]
   );
   const askAbout = useCallback(
     ({ quote, place }: NoteDraft) => {
@@ -321,9 +320,9 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
           )
         }
         wordRows={
-          (!isTheater || !isVideo) && (
+          !isTheater && (
             <>
-              {!isTheater && <FinishButton paper={paper} look="row" />}
+              <FinishButton paper={paper} look="row" />
               {!isVideo && <LabsRow labs={labs} onOpen={() => setLabsOpen(true)} />}
             </>
           )

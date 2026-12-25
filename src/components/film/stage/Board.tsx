@@ -6,10 +6,10 @@ import { moveTo, type StageLayout } from './layout';
 
 const VERDICTS: Record<Verdict, string> = { yes: 'Yes', no: 'No', partly: 'Partly', open: 'Still open' };
 
-export function VerdictMark({ is }: { is?: Verdict }) {
+function VerdictMark({ is }: { is: Verdict }) {
   return (
-    <span className={`fs-verdict-mark is-${is ?? 'none'}`} aria-hidden="true">
-      {is === 'yes' ? <Check strokeWidth={3.4} /> : is === 'no' ? <X strokeWidth={3.4} /> : is === 'partly' ? <Minus strokeWidth={3.8} /> : is === 'open' ? '?' : null}
+    <span className={`fs-verdict-mark is-${is}`} aria-hidden="true">
+      {is === 'yes' ? <Check strokeWidth={3.4} /> : is === 'no' ? <X strokeWidth={3.4} /> : is === 'partly' ? <Minus strokeWidth={3.8} /> : '?'}
     </span>
   );
 }
@@ -73,7 +73,7 @@ export function Board({ scene, shown, layout, isDocked }: BoardProps) {
         <ul>
           {items.map((item, i) => (
             <li key={i} className={shown.items.includes(i) ? '' : 'is-ahead'}>
-              {shown.verdicts[i] ? <VerdictMark is={shown.verdicts[i]} /> : <span className="fs-verdict-mark is-none">{i + 1}</span>}
+              {shown.verdicts[i] ? <VerdictMark is={shown.verdicts[i]} /> : <span className="fs-verdict-mark">{i + 1}</span>}
               <span>{item.title}</span>
             </li>
           ))}

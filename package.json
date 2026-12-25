@@ -6,35 +6,24 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && node scripts/build-worker.mjs",
-    "build:worker": "node scripts/build-worker.mjs",
     "film:guide": "node scripts/film-guide.mjs",
     "deploy": "npx --yes wrangler@4 pages deploy dist --project-name smart-paper --branch main",
     "deploy:preview": "node scripts/deploy-preview.mjs",
-    "start": "node server.js",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"test/*.test.js\" \"tests/**/*.test.ts\" \"src/**/*.test.ts\"",
-    "test:browser": "node scripts/test-browser.mjs",
-    "lint:rules": "eslint firestore.rules"
-  },
-  "dependencies": {
-    "dotenv": "^16.4.7",
-    "express": "^4.21.2",
-    "firebase-admin": "^13.1.0"
+    "test:browser": "node scripts/test-browser.mjs"
   },
   "devDependencies": {
-    "@firebase/eslint-plugin-security-rules": "0.0.2",
     "@fontsource-variable/instrument-sans": "^5.3.1",
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@fontsource-variable/newsreader": "^5.3.1",
     "@fontsource/caveat": "^5.3.1",
     "@fontsource/cmu-serif": "^5.2.2",
-    "@types/katex": "^0.16.7",
     "@types/node": "^26.6.12",
     "@types/react": "^19.0.8",
     "@types/react-dom": "^19.0.3",
     "@vitejs/plugin-react": "^4.3.4",
-    "eslint": "^9.19.0",
-    "firebase": "^11.3.1",
+    "esbuild": "^0.25.12",
     "katex": "^0.16.21",
     "lucide-react": "^0.475.0",
     "pdfjs-dist": "^4.10.38",
