@@ -15,7 +15,7 @@ import { SilenceWatch } from './silence';
  * - `hearing`: what was said is being turned into text
  * - `unsaved`: neither saved nor turned into text; `problem` says why
  */
-export type NoteState = 'saved' | 'writing' | 'listening' | 'hearing' | 'unsaved';
+type NoteState = 'saved' | 'writing' | 'listening' | 'hearing' | 'unsaved';
 
 /** A note as the page shows it */
 export interface PageNote extends PaperNote {

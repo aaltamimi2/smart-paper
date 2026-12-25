@@ -1,49 +1,10 @@
+import type { CallPlace, PaperCall } from '../../types/call';
 import type { Exchange, ExchangeSource, PaperDocument, PaperNote, PaperSegment } from '../../types/paper';
 import { withoutPictures } from '../answer.ts';
 import { hasPages } from '../paperView.ts';
 import { labName } from '../readers/roster.ts';
 import { inPaperOrder, placeKey } from '../reader/notes.ts';
 import type { NoteConversation, NoteMessage, NotePlace, NoteSource, ProjectNotes } from './notesFolder.ts';
-
-interface SavedCallPlace {
-  segmentIndex: number;
-  label: string;
-  quote: string;
-}
-
-/** The parts of a saved voice call that go in the folder. */
-export interface SavedCall {
-  id: string;
-  paperId: string;
-  startedAt: number;
-  summary: string;
-  turns: {
-    id: string;
-    role: 'user' | 'assistant';
-    text: string;
-    at: number;
-    model?: string;
-    place?: SavedCallPlace;
-    sources?: ExchangeSource[];
-    interrupted?: boolean;
-    noteId?: string;
-    findingId?: string;
-  }[];
-  findings: {
-    id: string;
-    kind: 'literature' | 'analysis';
-    request: string;
-    status: 'working' | 'done' | 'failed';
-    verdict?: string;
-    headline: string;
-    text: string;
-    sources: ExchangeSource[];
-    model: string;
-    at: number;
-    doneAt?: number;
-    place?: SavedCallPlace;
-  }[];
-}
 
 /** A project's saved notes and questions, as GET /api/projects/:id/notebook sends them. */
 export interface SavedNotebook {
@@ -54,7 +15,7 @@ export interface SavedNotebook {
   notes: PaperNote[];
   paperExchanges: Exchange[];
   exchanges: Exchange[];
-  calls?: SavedCall[];
+  calls?: PaperCall[];
 }
 
 /** What is needed of a paper: its citation, and where its passages stand */
@@ -85,15 +46,21 @@ const ORIGINS: Record<ExchangeSource['kind'], NoteSource['kind']> = {
   outside: 'outside',
 };
 
-/** Word files are the reader's own writing, and may not be published yet. */
-const isOwnWriting = (paper: Pick<CitedPaper, 'sourceType' | 'sourceRef'>) => !hasPages(paper);
+type PaperSource = Pick<CitedPaper, 'id' | 'sourceType' | 'sourceRef'>;
+
+/** The papers of a project that anyone may read. Word files are the reader's own writing, and may not be published yet. */
+function openPapers({ paperIds }: Pick<SavedNotebook, 'paperIds'>, papers: PaperSource[]) {
+  const own = paperIds.flatMap((id) => papers.find((p) => p.id === id) ?? []);
+  const open = new Set(own.filter(hasPages).map((p) => p.id));
+  const citesOpen = (sources?: ExchangeSource[]) => (sources ?? []).every((s) => !s.paperId || open.has(s.paperId));
+  return { open, isAllOpen: open.size === own.length, citesOpen };
+}
 
 /** Whether a note may stand where anyone can read it. A question across a project drew on all its papers. */
-export function isForEveryone(note: PaperNote, project: Pick<SavedNotebook, 'id' | 'paperIds'>, papers: Pick<CitedPaper, 'id' | 'sourceType' | 'sourceRef'>[]): boolean {
-  const own = papers.filter((p) => project.paperIds.includes(p.id));
-  const open = new Set(own.filter((p) => !isOwnWriting(p)).map((p) => p.id));
-  if (note.projectId && (note.projectId !== project.id || open.size !== own.length)) return false;
-  return !note.lab && open.has(note.paperId) && (note.sources ?? []).every((s) => !s.paperId || open.has(s.paperId));
+export function isForEveryone(note: PaperNote, project: Pick<SavedNotebook, 'id' | 'paperIds'>, papers: PaperSource[]): boolean {
+  const { open, isAllOpen, citesOpen } = openPapers(project, papers);
+  if (note.projectId && (note.projectId !== project.id || !isAllOpen)) return false;
+  return !note.lab && open.has(note.paperId) && citesOpen(note.sources);
 }
 
 /**
@@ -103,16 +70,14 @@ export function isForEveryone(note: PaperNote, project: Pick<SavedNotebook, 'id'
  * So do the reader's answers to them, which make no sense alone.
  */
 function publicPart(saved: SavedNotebook, papers: CitedPaper[]): SavedNotebook {
-  const own = saved.paperIds.flatMap((id) => papers.find((p) => p.id === id) ?? []);
-  const open = new Set(own.filter((p) => !isOwnWriting(p)).map((p) => p.id));
-  const citesOpen = (sources: ExchangeSource[] = []) => sources.every((s) => !s.paperId || open.has(s.paperId));
+  const { open, isAllOpen, citesOpen } = openPapers(saved, papers);
   const byLabs = new Set(saved.notes.filter((n) => n.lab).map((n) => n.id));
   return {
     ...saved,
     paperIds: [...open],
     notes: saved.notes.filter((n) => !byLabs.has(n.replyTo ?? '') && isForEveryone(n, saved, papers)),
     paperExchanges: saved.paperExchanges.filter((e) => open.has(e.paperId ?? '') && citesOpen(e.sources)),
-    exchanges: own.length === open.size ? saved.exchanges.filter((e) => citesOpen(e.sources)) : [],
+    exchanges: isAllOpen ? saved.exchanges.filter((e) => citesOpen(e.sources)) : [],
     calls: saved.calls?.filter((c) => open.has(c.paperId) && [...c.turns, ...c.findings].every((t) => citesOpen(t.sources))),
   };
 }
@@ -173,7 +138,7 @@ export function projectNotes(notebook: SavedNotebook, papers: CitedPaper[], isPu
   }
 
   for (const call of saved.calls ?? []) {
-    const placeOf = (place?: SavedCallPlace) => {
+    const placeOf = (place?: CallPlace) => {
       if (!place?.quote) return {};
       const found = placeIn(byId.get(call.paperId), place.segmentIndex);
       return { place: { quote: place.quote, ...found, section: found.section || place.label || undefined } };

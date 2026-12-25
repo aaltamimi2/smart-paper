@@ -122,7 +122,7 @@ export function sortLine(paper: PaperDocument, sort: PaperSort, addedAt?: AddedA
   return '';
 }
 
-export const MAX_TAGS = 20;
+const MAX_TAGS = 20;
 export const MAX_TAG_LENGTH = 40;
 
 /** Every tag in use, A to Z, with how many papers carry it. */

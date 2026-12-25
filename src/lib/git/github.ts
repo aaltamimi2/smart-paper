@@ -25,13 +25,6 @@ export interface GitTarget {
   allowPublic: boolean;
 }
 
-export interface SyncResult {
-  /** False when the folder already had these notes */
-  changed: boolean;
-  commit: string;
-  branch: string;
-}
-
 interface TreeEntry {
   path: string;
   type: 'blob' | 'tree' | 'commit';
@@ -95,7 +88,7 @@ function decodeBase64(text: string): string {
 
 /**
  * Makes the folder match the notes. `load` is called again when someone pushed in the meantime, so that
- * older notes can't go over newer ones.
+ * older notes can't go over newer ones. `changed` is false when the folder already had these notes.
  */
 export async function syncFolder(
   token: string,
@@ -103,7 +96,7 @@ export async function syncFolder(
   projectId: string,
   load: (isPublic: boolean) => Promise<FolderFiles>,
   message: string
-): Promise<SyncResult> {
+): Promise<{ changed: boolean }> {
   const call = api(token);
   const base = `/repos/${encodePath(target.repo)}`;
   const { repo, folder } = target;
@@ -171,7 +164,7 @@ export async function syncFolder(
           tree.push({ path: `${folder}/${path}`, mode: '100644', type: 'blob', sha: null });
         }
       }
-      if (tree.length === 0) return { changed: false, commit: head, branch };
+      if (tree.length === 0) return { changed: false };
 
       const newTree = await call<{ sha: string }>(`${base}/git/trees`, 'POST', { base_tree: rootTree, tree });
       const commit = await call<{ sha: string }>(`${base}/git/commits`, 'POST', {
@@ -185,7 +178,7 @@ export async function syncFolder(
         } else {
           await call(`${base}/git/refs/heads/${encodePath(branch)}`, 'PATCH', { sha: commit.sha, force: false });
         }
-        return { changed: true, commit: commit.sha, branch };
+        return { changed: true };
       } catch (err) {
         if (!(err instanceof ApiError)) throw err;
         const moved = /fast.forward|already exists|is at .* but expected/i.test(err.message) || err.status === 409;
