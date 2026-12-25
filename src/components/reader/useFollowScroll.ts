@@ -58,11 +58,11 @@ const pageTurner: Camera = {
   },
 };
 
-/** What is at the top of the view, or lower down: the last block that starts above it, and how far down that block. */
-function readPlace(box: HTMLElement, down = 0): PagePlace | null {
-  const blocks = box.querySelectorAll<HTMLElement>('[data-block]');
-  if (!blocks.length) return null;
-  const top = box.getBoundingClientRect().top + BAR + down;
+/** The blocks of the paper, in order */
+export const blocksOn = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>('[data-block]')];
+
+/** The last of them that starts above a height of the window */
+export function blockAt(blocks: HTMLElement[], top: number): number {
   let low = 0;
   let high = blocks.length - 1;
   while (low < high) {
@@ -70,8 +70,17 @@ function readPlace(box: HTMLElement, down = 0): PagePlace | null {
     if (blocks[middle].getBoundingClientRect().top <= top) low = middle;
     else high = middle - 1;
   }
-  const rect = blocks[low].getBoundingClientRect();
-  return { block: blocks[low].dataset.block!, offset: (top - rect.top) / Math.max(1, rect.height) };
+  return low;
+}
+
+/** What is at the top of the view, or lower down: the last block that starts above it, and how far down that block. */
+function readPlace(box: HTMLElement, down = 0): PagePlace | null {
+  const blocks = blocksOn(box);
+  if (!blocks.length) return null;
+  const top = box.getBoundingClientRect().top + BAR + down;
+  const block = blocks[blockAt(blocks, top)];
+  const rect = block.getBoundingClientRect();
+  return { block: block.dataset.block!, offset: (top - rect.top) / Math.max(1, rect.height) };
 }
 
 /** Puts the page back at a place read earlier, whatever the text size or the width is now. */

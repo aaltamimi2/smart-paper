@@ -13,7 +13,8 @@ function lineOf(page: HTMLElement, segments: PaperSegment[], topic: AskedTopic, 
   const at = topic.segmentIndex;
   const run = page.querySelector<HTMLElement>(`.rd-run[data-segment="${at}"]`);
   const range = run && words && rangeOfWords(run, shownText(segments[at]), words.from[1], words.to[0] === at ? words.to[1] : Infinity);
-  const place = range ?? run ?? page.querySelector(`[data-segment="${at}"]`);
+  // A paragraph that isn't drawn yet has no passages
+  const place = range ?? run ?? page.querySelector(`[data-segment="${at}"], [data-waits~="${at}"]`);
   return place?.getClientRects()[0] ?? undefined;
 }
 

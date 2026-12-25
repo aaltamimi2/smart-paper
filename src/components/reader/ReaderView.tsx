@@ -19,6 +19,7 @@ import { useNoteLayout } from '../annotate/useNoteLayout';
 import { FinishButton } from '../site/FinishButton';
 import { ReturnButton } from './ReturnButton';
 import { SelectionBar } from './SelectionBar';
+import { useDrawnBlocks, type DrawnIn } from './useDrawnBlocks';
 import { useFollowScroll } from './useFollowScroll';
 import { useMargin } from './useMargin';
 import { useAskedLines, useChatInSight, useMarginChat } from './useMarginChat';
@@ -140,6 +141,7 @@ export function ReaderView({ paper, pictures, player, look, annotations, page: n
   useLayoutEffect(() => (holdsPage ? hold() : undefined), [hold, holdsPage]);
 
   useLinkedMarks(scrollRef);
+  const drawnIn = useMemo(() => ({ scroller: scrollRef, textSize: look.size }), [look.size]);
 
   // The page doesn't run off with the voice while someone writes on it
   const isWriting = notes.some((n) => n.state === 'writing');
@@ -169,7 +171,7 @@ export function ReaderView({ paper, pictures, player, look, annotations, page: n
         <div className="rd-chat-rail">
           <div ref={setMarginPlace} className="rd-chat" />
         </div>
-        <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} notes={notes} lookedUp={lookedUp} page={page} onOpenNote={openNote} under={under} end={<FinishButton paper={paper} />}>
+        <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} notes={notes} lookedUp={lookedUp} page={page} onOpenNote={openNote} under={under} end={<FinishButton paper={paper} />} drawnIn={drawnIn} goesTo={visit?.at}>
           {hasMargin && cardsOf(threads)}
         </PaperArticle>
         {canNote && <MarginPen scroller={scrollRef} paper={paper} onWrite={write} />}
@@ -217,13 +219,22 @@ interface PaperArticleProps extends Pick<BlockProps, 'player' | 'onPlayFrom' | '
   end?: ReactNode;
   /** Stands in the margin */
   children?: ReactNode;
+  /** Given where the paper may be drawn in steps. Otherwise all of it is drawn at once. */
+  drawnIn?: DrawnIn;
+  /** The passage, block or note that the page is about to show */
+  goesTo?: string;
 }
 
 /** The paper's title, text, equations and figures in order, with the passage being read marked. */
-export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, lookedUp, page, under, end, children, ...shared }: PaperArticleProps) {
+export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, lookedUp, page, under, end, children, drawnIn, goesTo, ...shared }: PaperArticleProps) {
   const blocks = useMemo(() => buildReaderBlocks(paper), [paper]);
   const marks = useMemo(() => marksOf(lookedUp ? [...notes, lookedUp] : notes), [lookedUp, notes]);
   const written = useMemo(() => notesByBlock(notes.filter((n) => n.note || n.state !== 'saved'), blocks), [blocks, notes]);
+  const blockOf = (at: string) => {
+    if (at.startsWith(NOTE)) return [...written].find(([, here]) => here.some((n) => n.id === at.slice(NOTE.length)))?.[0];
+    return /^\d+$/.test(at) ? blocks.find((b) => holds(b, Number(at)))?.key : at;
+  };
+  const waits = useDrawnBlocks(blocks, paper.id, shared.player, [blockOf(String(segmentIndex)), goesTo && blockOf(goesTo)], drawnIn);
   const lastRead = end ? blocks.filter((b) => b.kind !== 'unread').at(-1)?.key : undefined;
   const title = blocks.find((b) => b.kind === 'heading' && b.isTitle);
   const readsAbstract = blocks.some((b) => b.kind === 'paragraph' && b.isAbstract);
@@ -265,7 +276,7 @@ export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, 
       {blocks.map((b) =>
         b === title ? null : (
           <Fragment key={b.key}>
-            <Block block={b} active={holds(b, segmentIndex) ? segmentIndex : -1} marks={marksIn(b)} {...pictureOf(b)} {...shared} />
+            <Block block={b} active={holds(b, segmentIndex) ? segmentIndex : -1} waits={waits(b)} marks={marksIn(b)} {...pictureOf(b)} {...shared} />
             {under?.(b)}
             <PaperNotes notes={written.get(b.key)} page={page} />
             {b.key === lastRead && <div className="rd-end">{end}</div>}
@@ -298,10 +309,15 @@ interface BlockProps {
   /** Given only when the block has a highlight */
   marks?: Marks;
   onOpenNote?: (id: string) => void;
+  /** Not drawn yet. The room that is kept for it, in lengths of its text size. */
+  waits?: number;
 }
 
+/** What stands on the page for a block that waits. `data-waits` has the passages that will be in it. */
+const roomFor = (waits: number | undefined, passages: number[] = []) => (waits ? { style: { height: `${waits}em` }, 'data-waits': passages.join(' ') } : {});
+
 /** Only the blocks the voice enters or leaves are drawn again. */
-const Block = memo(function Block({ block, active, image, missing, player, onPlayFrom, onZoom, onMove, marks, onOpenNote }: BlockProps) {
+const Block = memo(function Block({ block, active, image, missing, player, onPlayFrom, onZoom, onMove, marks, onOpenNote, waits }: BlockProps) {
   const run = (placed: PlacedSegment, text: string) => (
     <Run
       key={placed.segment.id}
@@ -318,6 +334,7 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
 
   if (block.kind === 'paragraph') {
     const cls = `rd-p${block.isAbstract ? ' rd-abstract' : ''}${block.isFootnote ? ' rd-footnote' : ''}${block.continues ? ' rd-continues' : ''}`;
+    if (waits) return <p className={cls} data-block={block.key} {...roomFor(waits, block.segments.map((s) => s.index))} />;
     return <p className={cls} data-block={block.key}>{block.segments.map((s) => run(s, s.segment.displayText))}</p>;
   }
   if (block.kind === 'heading') {
@@ -332,7 +349,7 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
   }
   if (block.kind === 'unread') {
     const { kind, text } = block.block;
-    const html = { __html: textHtml(text) };
+    const html = { __html: waits ? '' : textHtml(text) };
     if (kind === 'heading') {
       const isAbstract = /^abstract$/i.test(text.trim());
       return <h2 className={`rd-h rd-h1${isAbstract ? ' rd-abstract-title' : ''}`} data-block={block.key} dangerouslySetInnerHTML={html} />;
@@ -340,6 +357,7 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
     const mark = marks?.get(block.key)?.at(-1);
     return (
       <p
+        {...roomFor(waits)}
         className={`rd-p rd-${kind}${mark ? ' rd-marked' : ''}`}
         data-block={block.key}
         data-note={mark?.id}
@@ -350,10 +368,11 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
     );
   }
   if (block.kind === 'equation') {
-    return <Equation blockKey={block.key} placed={block.placed} {...{ active, image, missing, player, onPlayFrom, onMove, marks, onOpenNote }} />;
+    return <Equation blockKey={block.key} placed={block.placed} {...{ active, image, missing, player, onPlayFrom, onMove, marks, onOpenNote, waits }} />;
   }
 
   const { segment, index } = block.placed;
+  if (waits) return <figure className="rd-figure" data-segment={index} data-block={block.key} {...roomFor(waits, [index])} />;
   const label = figureName(segment);
   return (
     <figure className={`rd-figure${active === index ? ' is-active' : ''}`} data-segment={index} data-block={block.key}>
@@ -509,7 +528,7 @@ function Highlight(props: {
 
 type EquationProps = Omit<BlockProps, 'block' | 'onZoom'> & { placed: PlacedSegment; blockKey: string };
 
-function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom, onMove, marks, onOpenNote }: EquationProps) {
+function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom, onMove, marks, onOpenNote, waits }: EquationProps) {
   const { segment, index } = placed;
   const ref = useRef<HTMLDivElement | null>(null);
   const isActive = active === index;
@@ -520,12 +539,13 @@ function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom
     if (isActive && ref.current) onMove(ref.current);
   }, [isActive, onMove]);
 
+  if (waits) return <div className="rd-equation" data-segment={index} data-block={blockKey} {...roomFor(waits, [index])} />;
+
   const onClick = () => {
     if (window.getSelection()?.isCollapsed === false) return;
     if (mark && onOpenNote) onOpenNote(mark.id);
     else onPlayFrom(index, 0, Infinity);
   };
-
   return (
     <div ref={ref} className={`rd-equation${isActive ? ' is-active' : ''}${mark ? ' rd-marked' : ''}`} data-segment={index} data-block={blockKey} data-note={mark?.id} data-lab={mark?.lab} onClick={onClick}>
       <div className="rd-math">

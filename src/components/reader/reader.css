@@ -198,6 +198,10 @@
   font: 500 var(--rd-size) / 1.5 'CMU Serif', 'Latin Modern Roman', Georgia, serif;
   overflow-wrap: break-word;
 }
+/* What changes in one block is no reason to look into the others */
+.rd-page [data-block] {
+  contain: layout;
+}
 .rd-page .katex {
   font-size: 1em;
 }
