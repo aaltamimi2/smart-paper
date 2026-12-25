@@ -184,12 +184,12 @@ browserTests('An explainer film', () => {
   });
 
   for (const desktop of [false, true]) {
-    for (const round of [1, 2]) browserTest(`and the text each keep their place to the word, on a ${desktop ? 'computer' : 'phone'}, round ${round}`, async (reader) => {
+    for (const round of [1, 2, 3]) browserTest(`and the text each keep their place to the word, on a ${desktop ? 'computer' : 'phone'}, round ${round}`, async (reader) => {
       const { paper, screen: first, open } = await openFilm(reader, { desktop }, { isWatching: false });
       let screen = first;
       await screen.tapSentence(12);
       let film = { beat: 0, word: 0 };
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 2; i++) {
         await screen.wait(reader.random(700, 2200));
         await screen.pause();
         const spot = await screen.spot();
@@ -210,12 +210,12 @@ browserTests('An explainer film', () => {
           await screen.page.setViewportSize({ width: 390, height: 664 });
           await screen.wait(300);
         }
-        if (i === 1) {
+        if (i === 0 && round % 2) {
           await screen.reload();
           await screen.stage.waitFor();
           await screen.assertPlace(film, 'after a reload');
         }
-        if (i === 2) {
+        if (i === 0 && !(round % 2)) {
           await screen.close();
           screen = await open();
           await screen.stage.waitFor();
