@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import { after, afterEach, before, mock, test } from 'node:test';
-import express from 'express';
+import { createWorkerHandler } from '../cloudflare/worker.js';
 import { gatherSoon, getTwice, pauses, plainTex, searchArxiv } from '../server/archives.js';
 import { readPmcFiles } from '../server/openPaper.js';
-import { firstFigure, onTopic, readArticles, readChemrxiv, readTopic, registerFeedRoutes, topicTerms, venueName } from '../server/feed.js';
+import { firstFigure, onTopic, readArticles, readChemrxiv, readTopic, topicTerms, venueName } from '../server/feed.js';
+import { createBlobs, createDatabase } from './support/storage.js';
 
 const ABSTRACT = 'We run Martini simulations of lipid membranes. '.repeat(6);
 const article = (doi, title, extra = {}) => ({
@@ -30,8 +30,7 @@ const CHEMRXIV = {
     ],
   },
 };
-const BUCKET = `<Key>PMC111.1/x_Fig10_HTML.webp</Key><Key>PMC111.1/x_Fig2_HTML.webp</Key><Key>PMC111.1/x_Fig1_ESM.webp</Key>
-<Key>PMC111.1/x_Equ1_HTML.webp</Key><Key>PMC111.1/PMC111.1.pdf</Key>`;
+const BUCKET = ['PMC111.1/x_Fig10_HTML.webp', 'PMC111.1/x_Fig2_HTML.webp', 'PMC111.1/x_Fig1_ESM.webp', 'PMC111.1/x_Equ1_HTML.webp', 'PMC111.1/PMC111.1.pdf'];
 const PAGE = `<img src="/logo.svg" alt=""><img src="2612.00001v1/small.png" class="ltx_graphics" width="40" height="40">
 <img src="2612.00001v1/x1.png" id="F1" class="ltx_graphics ltx_centering" width="600" height="400">`;
 
@@ -39,7 +38,7 @@ const realFetch = globalThis.fetch;
 let down = new Set();
 let asked = [];
 function archives(url) {
-  const { hostname, search } = new URL(url);
+  const { hostname, search, searchParams } = new URL(url);
   asked.push(hostname + decodeURIComponent(search.replaceAll('+', ' ')));
   if (down.has(hostname)) return new Response('', { status: 503 });
   if (hostname === 'www.ebi.ac.uk') return Response.json(EUROPE);
@@ -47,32 +46,25 @@ function archives(url) {
   if (hostname === 'huggingface.co') return Response.json([]);
   if (hostname === 'export.arxiv.org') return new Response('<feed></feed>');
   if (hostname === 'arxiv.org') return new Response(PAGE);
-  return new Response(BUCKET);
+  return new Response(BUCKET.filter((key) => key.startsWith(searchParams.get('prefix') ?? '')).map((key) => `<Key>${key}</Key>`).join(''));
 }
 
-let server;
-let base;
-before(async () => {
+before(() => {
   mock.method(pauses, 'wait', async () => {});
-  globalThis.fetch = async (url, options) => (String(url).startsWith(base) ? realFetch(url, options) : archives(String(url)));
-  const app = express();
-  app.use(express.json());
-  registerFeedRoutes(app);
-  server = http.createServer(app);
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  base = `http://127.0.0.1:${server.address().port}`;
+  globalThis.fetch = async (url) => archives(String(url));
 });
 after(() => {
   mock.restoreAll();
   globalThis.fetch = realFetch;
-  server.close();
 });
 afterEach(() => {
   down = new Set();
   asked = [];
 });
+const env = { DB: createDatabase().DB, BLOBS: createBlobs() };
+const handler = createWorkerHandler({ verifyAuth: async () => ({ ok: true, user: { uid: 'me@x.y' } }) });
 const post = (path, body = {}) =>
-  fetch(`${base}/api/feed/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  handler(new Request(`http://localhost/api/feed/${path}`, { method: 'POST', body: JSON.stringify(body) }), env, { waitUntil() {} });
 
 test('news, comments and corrections are left out', () => {
   assert.deepEqual(readArticles(EUROPE).map((a) => a.title), ['Closed Sr2Ru', 'Open to all']);
@@ -215,5 +207,5 @@ test('a figure is found on the arXiv page, and logos are passed over', async () 
 });
 
 test('a paper without a PDF or figure has neither', async () => {
-  assert.deepEqual(await readPmcFiles('PMC999'), { pdf: null, figure: `https://pmc-oa-opendata.s3.amazonaws.com/PMC111.1/x_Fig2_HTML.webp` });
+  assert.deepEqual(await readPmcFiles('PMC999'), { pdf: null, figure: null });
 });

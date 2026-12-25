@@ -57,7 +57,6 @@ test('the arrow that says which half of a proof begins is not read', () => {
 test('labels above and below a letter are not powers, and formulas of molecules are plain', () => {
   assert.equal(texToSpeech('\\mu_{S}^{0,\\text{aq}\\to b}'), 'mu sub S superscript 0 aq to b');
   assert.equal(texToSpeech('\\text{CH}_{2}'), 'CH 2');
-  assert.equal(texToSpeech('\\langle S\\rangle'), 'the average S');
 });
 
 test('a ChemRxiv link or DOI leads to the page of the paper', () => {

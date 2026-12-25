@@ -1,13 +1,9 @@
 // Deep research: a search from the chat of a paper or project, what it finds, and the ways from there into the library.
 
 import assert from 'node:assert/strict';
-import { pauses } from '../../server/archives.js';
 import { askAi, askArchives, TITLES } from '../support/literature.js';
 import { browserTest, browserTests, makePdf, until } from './support/app.js';
 import { longPaper, shortPaper } from './support/paper.js';
-
-// The made-up archives don't have to be spared
-pauses.wait = async () => {};
 
 const QUESTION = 'Does cholesterol stiffen membranes?';
 

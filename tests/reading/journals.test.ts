@@ -2,19 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { joinAccents } from '../../src/lib/reading/accents.ts';
 import { outline, signOfShape } from '../../src/lib/reading/glyphShapes.ts';
-import { readPageItems } from '../../src/lib/reading/pdfItems.ts';
 import { readPdfLayout } from '../../src/lib/reading/pdfLayout.ts';
-import { type PdfGraphic, type PdfPageText, type PdfTextItem, toBox } from '../../src/lib/reading/pdfLines.ts';
+import { type PdfGraphic, toBox } from '../../src/lib/reading/pdfLines.ts';
+import { column, item, long, page, readSheet } from './support.ts';
 
-/* Pages laid out the way journals do, made up here: no text of a real paper is stored. */
-
-const item = (str: string, x: number, y: number, size = 10, font = 'Body-Regular'): PdfTextItem => ({ str, x, y, width: str.length * size * 0.45, size, font, rotated: false });
-const page = (items: PdfTextItem[], pageNumber = 1, graphics: PdfGraphic[] = []): PdfPageText => ({ pageNumber, width: 612, height: 792, items, graphics });
-const column = (text: string[], x: number, y: number, size = 10) => text.map((t, i) => item(t, x, y - i * size * 1.2, size));
-const long = 'the sample was held in water until every part of it had settled and the reading was steady again in';
 const body = (lines: number, x = 60, y = 700, chars = 98) => column(Array.from({ length: lines }, (_, i) => (i === lines - 1 ? 'the glass by noon.' : long.slice(0, chars))), x, y);
 const image = (x0: number, y0: number, x1: number, y1: number): PdfGraphic => ({ x0, y0, x1, y1, image: true });
 const rule = (y: number, x0 = 60, x1 = 500): PdfGraphic => ({ x0, y0: y, x1, y1: y, image: false });
+const FONTS = { F1: { name: 'ABCDEF+Body-Regular' } };
 const of = (doc: ReturnType<typeof readPdfLayout>, kind: string) => doc.blocks.filter((b) => b.kind === kind);
 
 test('a caption whose label stands on its own line belongs to the picture above it', () => {
@@ -61,8 +56,8 @@ test('a table is shown from its heads to its last row', () => {
   const [found] = of(doc, 'table');
   assert.equal(found.label, 'Table 1');
   assert.ok(!of(doc, 'prose').some((b) => /honey/.test(b.text)), 'cells are not read as prose');
-  const [, top, , bottom] = [found.box![0], found.box![1], found.box![2], found.box![1] + found.box![3]];
-  assert.ok(top * 792 < 792 - 566 && bottom * 792 > 792 - 518, 'heads and last row are inside the picture');
+  const [, top, , height] = found.box!;
+  assert.ok(top * 792 < 792 - 566 && (top + height) * 792 > 792 - 518, 'heads and last row are inside the picture');
 });
 
 test('Roman numerals number the sections, and the list of references is found', () => {
@@ -99,16 +94,8 @@ test('words that a cut-out figure keeps out of sight are not read', async () => 
   steps.push(['restore', []]);
   write(60, 200, 'Prose below.');
   const text = [['axis', 120, 400], ['cut away', 120, 650], ['Prose below.', 60, 200]] as const;
-  const sheet = {
-    pageNumber: 1,
-    view: [0, 0, 612, 792],
-    getViewport: () => ({ width: 612, height: 792 }),
-    getTextContent: async () => ({ items: text.map(([str, x, y]) => ({ str, transform: [10, 0, 0, 10, x, y], width: str.length * 4.5, height: 10, fontName: 'F1', hasEOL: false })), styles: { F1: { fontFamily: 'serif' } } }),
-    getOperatorList: async () => ({ fnArray: steps.map(([n]) => OPS[n]), argsArray: steps.map(([, a]) => a) }),
-    commonObjs: { get: () => ({ name: 'ABCDEF+Body-Regular' }), has: () => true },
-    objs: { get: () => null, has: () => false },
-  };
-  const read = await readPageItems(sheet as unknown as Parameters<typeof readPageItems>[0], OPS);
+  const found = text.map(([str, x, y]) => ({ str, x, y, width: str.length * 4.5, font: 'F1' }));
+  const read = await readSheet(found, steps, OPS, FONTS);
   assert.deepEqual(read.items.map((it) => it.str), ['axis', 'Prose below.']);
 });
 
@@ -116,7 +103,7 @@ test('a box beside the abstract is read before it, and never between its lines',
   const box = ['SIGNIFICANCE', 'Drops are everywhere, and yet', 'nobody knew how slowly they', 'come to rest on a warm glass.', 'We show what holds them back', 'and how to set them free.'];
   const doc = readPdfLayout([page([
     item('How drops of honey settle in warm water', 60, 740, 18, 'Body-Bold'),
-    item('Ada Example^a, Bo C. Sample^b, and Cy de Test'.replace(/\^./g, ''), 60, 715, 7.5),
+    item('Ada Example, Bo C. Sample, and Cy de Test', 60, 715, 7.5),
     ...column([...Array.from({ length: 11 }, () => `the ${long}`.slice(0, 70)), 'the end of it.'], 60, 680),
     ...column(box, 410, 670, 8),
     ...body(30, 60, 500),
@@ -427,16 +414,7 @@ test('a narrow caption keeps its figure when the numbers of an axis stand betwee
 
 test('labels set in wide letters are read as one word', async () => {
   const text = [['F I G U R E 1', 60, 400], ['Slow drops.', 130, 400], ['T A B L E 2', 60, 200], ['A B C', 60, 100]] as const;
-  const sheet = {
-    pageNumber: 1,
-    view: [0, 0, 612, 792],
-    getViewport: () => ({ width: 612, height: 792 }),
-    getTextContent: async () => ({ items: text.map(([str, x, y]) => ({ str, transform: [10, 0, 0, 10, x, y], width: str.length * 4.5, height: 10, fontName: 'F1', hasEOL: false })), styles: {} }),
-    getOperatorList: async () => ({ fnArray: [], argsArray: [] }),
-    commonObjs: { get: () => ({ name: 'ABCDEF+Body-Regular' }), has: () => true },
-    objs: { get: () => null, has: () => false },
-  };
-  const read = await readPageItems(sheet as unknown as Parameters<typeof readPageItems>[0], {});
+  const read = await readSheet(text.map(([str, x, y]) => ({ str, x, y, width: str.length * 4.5, font: 'F1' })), [], {}, FONTS);
   assert.deepEqual(read.items.map((it) => it.str), ['FIGURE 1', 'Slow drops.', 'TABLE 2', 'A B C']);
 });
 
@@ -472,39 +450,25 @@ test('pictures at the end of a manuscript, each with its number alone, join thei
 
 test('a letter stays when hidden text begins almost where it does', async () => {
   const OPS = { save: 1, restore: 2, constructPath: 3, clip: 4, endPath: 5, beginText: 6, setFont: 7, setTextMatrix: 8, showText: 9, rectangle: 19 };
-  const write = (str: string, x: number, clip: number[]): [number, unknown[]][] => [
-    [OPS.save, []], [OPS.constructPath, [[OPS.rectangle], [clip[0], clip[1], clip[2] - clip[0], clip[3] - clip[1]], clip]], [OPS.clip, []], [OPS.endPath, []],
-    [OPS.beginText, []], [OPS.setFont, ['F1', 1]], [OPS.setTextMatrix, [9, 0, 0, 9, x, 228]], [OPS.showText, [[{ unicode: str, width: 600 }]]], [OPS.restore, []],
+  const write = (str: string, x: number, clip: number[]): [string, unknown[]][] => [
+    ['save', []], ['constructPath', [[OPS.rectangle], [clip[0], clip[1], clip[2] - clip[0], clip[3] - clip[1]], clip]], ['clip', []], ['endPath', []],
+    ['beginText', []], ['setFont', ['F1', 1]], ['setTextMatrix', [9, 0, 0, 9, x, 228]], ['showText', [[{ unicode: str, width: 600 }]]], ['restore', []],
   ];
   const list = [...write('μ', 468.9, [360, 226, 383, 237]), ...write('V', 468, [468, 226, 528, 237])];
-  const sheet = {
-    pageNumber: 1,
-    getViewport: () => ({ width: 612, height: 792 }),
-    getTextContent: async () => ({ items: [['μ', 468.9], ['V', 468]].map(([str, x]) => ({ str, transform: [9, 0, 0, 9, x, 228], width: 5, height: 9, fontName: 'F1', hasEOL: false })), styles: {} }),
-    getOperatorList: async () => ({ fnArray: list.map(([fn]) => fn), argsArray: list.map(([, args]) => args) }),
-    commonObjs: { get: () => ({ name: 'ABCDEF+Body-Regular' }), has: () => true },
-    objs: { get: () => null, has: () => false },
-  };
-  const read = await readPageItems(sheet as unknown as Parameters<typeof readPageItems>[0], OPS);
+  const found = [{ str: 'μ', x: 468.9 }, { str: 'V', x: 468 }].map((f) => ({ ...f, y: 228, size: 9, width: 5, font: 'F1' }));
+  const read = await readSheet(found, list, OPS, FONTS);
   assert.deepEqual(read.items.map((it) => it.str), ['V']);
 });
 
 test('the leading and the font set inside a drawing end with it', async () => {
   const OPS = { save: 1, restore: 2, constructPath: 3, clip: 4, endPath: 5, beginText: 6, setFont: 7, setTextMatrix: 8, showText: 9, setLeading: 10, nextLine: 11, rectangle: 19 };
-  const list: [number, unknown[]][] = [
-    [OPS.constructPath, [[OPS.rectangle], [0, 350, 612, 442], [0, 350, 612, 792]]], [OPS.clip, []], [OPS.endPath, []],
-    [OPS.setFont, ['F1', 10]], [OPS.setLeading, [100]],
-    [OPS.save, []], [OPS.setLeading, [10]], [OPS.restore, []],
-    [OPS.beginText, []], [OPS.setTextMatrix, [1, 0, 0, 1, 60, 400]], [OPS.showText, [[{ unicode: 'A', width: 600 }]]], [OPS.nextLine, []], [OPS.showText, [[{ unicode: 'B', width: 600 }]]],
+  const list: [string, unknown[]][] = [
+    ['constructPath', [[OPS.rectangle], [0, 350, 612, 442], [0, 350, 612, 792]]], ['clip', []], ['endPath', []],
+    ['setFont', ['F1', 10]], ['setLeading', [100]],
+    ['save', []], ['setLeading', [10]], ['restore', []],
+    ['beginText', []], ['setTextMatrix', [1, 0, 0, 1, 60, 400]], ['showText', [[{ unicode: 'A', width: 600 }]]], ['nextLine', []], ['showText', [[{ unicode: 'B', width: 600 }]]],
   ];
-  const sheet = {
-    pageNumber: 1,
-    getViewport: () => ({ width: 612, height: 792 }),
-    getTextContent: async () => ({ items: [['A', 400], ['B', 300]].map(([str, y]) => ({ str, transform: [10, 0, 0, 10, 60, y], width: 6, height: 10, fontName: 'F1', hasEOL: false })), styles: {} }),
-    getOperatorList: async () => ({ fnArray: list.map(([fn]) => fn), argsArray: list.map(([, args]) => args) }),
-    commonObjs: { get: () => ({ name: 'ABCDEF+Body-Regular' }), has: () => true },
-    objs: { get: () => null, has: () => false },
-  };
-  const read = await readPageItems(sheet as unknown as Parameters<typeof readPageItems>[0], OPS);
+  const found = [{ str: 'A', y: 400 }, { str: 'B', y: 300 }].map((f) => ({ ...f, x: 60, width: 6, font: 'F1' }));
+  const read = await readSheet(found, list, OPS, FONTS);
   assert.deepEqual(read.items.map((it) => it.str), ['A']);
 });

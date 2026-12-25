@@ -32,6 +32,7 @@ import { arrived, dequeue, enqueue, rearrange, refEntry, refOf, resumeIndex } fr
 import { checkApp } from './lib/homeScreen';
 import { forgetFeed } from './lib/feed/useFeed';
 import { forgetTopics } from './lib/feed/useTopics';
+import { forgetCloseness } from './lib/recommend/rank';
 import { forgetSuggestions } from './lib/recommend/useRecommendations';
 import { forgetUpNext, useUpNext } from './lib/recommend/useUpNext';
 import { moveToShelf, shelfOf, toDay } from './lib/shelves';
@@ -1598,6 +1599,7 @@ export function App() {
     setSentQuestions([]);
     waiting.clear();
     forgetSuggestions();
+    forgetCloseness();
     forgetUpNext();
     forgetFeed();
     forgetTopics();
