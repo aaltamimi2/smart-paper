@@ -291,9 +291,10 @@ test('two numbered equations close to each other keep their own fractions', () =
 });
 
 test('a small fraction in a caption doesn\'t end it', () => {
-  const caption = [...column(['Figure 2. Drops on a cold glass plate, seen from above', 'and from the side by the light of a lamp that was hung'], 60, 500), item('where the share is', 60, 476), item('Kin', 146, 480, 6.5), item('1+K', 146, 472, 6.5), item('of all that fell onto it. This', 164, 476), item('lamp was moved twice a day.', 60, 464)];
-  const { blocks } = readPdfLayout([sheet([...caption, ...filler(430, 25), ...filler(720, 48, 330)], [{ x0: 60, y0: 520, x1: 300, y1: 720, image: true }, line(146, 159, 478)])]);
-  assert.match(blocks.find((b) => b.kind === 'figure')?.text ?? '', /of all that fell onto it\. This lamp was moved twice a day\.$/);
+  // The line with the fraction stands a little further down than the others
+  const caption = [...column(['Figure 2. Drops on a cold glass plate, seen from above', 'and from the side by the light of a lamp that was hung'], 60, 500), item('where the share of the fall', 60, 472.5), item('K salt', 200, 476.5, 5.5), item('K salt + 1', 196, 468.5, 5.5), item('k', 224, 472.5), item('salt', 229, 471, 5.5), item('and k', 243, 472.5), item('water', 268, 471, 5.5), item('fell.', 284, 472.5), item('(b) The lamp was moved twice a day.', 60, 460)];
+  const { blocks } = readPdfLayout([sheet([...caption, ...filler(430, 25), ...filler(720, 48, 330)], [{ x0: 60, y0: 520, x1: 300, y1: 720, image: true }, line(196, 221, 474.5)])]);
+  assert.match(blocks.find((b) => b.kind === 'figure')?.text ?? '', /fell\..*The lamp was moved twice a day\.$/);
 });
 
 test('a picture wider than its column is cut only where text stands beside it', () => {
