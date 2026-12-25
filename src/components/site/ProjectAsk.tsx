@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Send, Trash2 } from 'lucide-react';
 import type { Exchange, ExchangeSource, PaperDocument, Project } from '../../types/paper';
+import { hasPages } from '../../lib/paperView';
 import { describeFailure } from '../../lib/noSignal';
+import { countFound, turnsOf, type AskMode, type Literature } from '../../lib/research/literature';
 import { deleteExchange } from '../../lib/useNotebook';
 import { askProject, type useProjectNotebook } from '../../lib/useProjects';
 import { AgentNoteStatus } from '../AgentNoteStatus';
 import { AnswerText } from '../AnswerText';
 import { CopyAnswer } from '../CopyAnswer';
+import { AboutFound, DeepStart, ModeSwitch } from '../research/DeepMode';
+import { ResearchAnswer } from '../research/ResearchAnswer';
 
 export interface AskSetup {
   provider: string;
@@ -22,6 +26,11 @@ interface ProjectAskProps {
   papers: PaperDocument[];
   notebook: ReturnType<typeof useProjectNotebook>;
   setup: AskSetup;
+  literature: Literature;
+  mode: AskMode;
+  onChangeMode: (mode: AskMode) => void;
+  /** Goes up when the reader is sent to the field from elsewhere on the page */
+  sent: number;
   onOpenSource: (source: ExchangeSource) => void;
   /** The conversation, which scrolls by itself on a wide screen */
   list: RefObject<HTMLDivElement | null>;
@@ -31,27 +40,55 @@ interface ProjectAskProps {
   isShown: boolean;
 }
 
+const lastOf = (list: HTMLElement | null) => [...(list?.querySelectorAll<HTMLElement>('.exchange') ?? [])].at(-1);
+
 const PROMPTS = [
   'What do these papers agree and disagree on?',
   'How do their methods differ?',
   'Sum up my notes and what they point to.',
 ];
 
-/** The conversation about a whole project. */
-export function ProjectAsk({ project, papers, notebook, setup, onOpenSource, list, isBack, isShown }: ProjectAskProps) {
+const IDEAS = ['Newer work that builds on these papers', 'Papers that disagree with their claims', 'What is missing from this project?'];
+
+/** The conversation about a whole project, with searches of the literature for it. */
+export function ProjectAsk({ project, papers, notebook, setup, literature, mode, onChangeMode, sent, onOpenSource, list, isBack, isShown }: ProjectAskProps) {
   const [question, setQuestion] = useState('');
   const [asking, setAsking] = useState<string | null>(null);
   const [problem, setProblem] = useState('');
-  const { exchanges, notes, changeExchanges, addNote } = notebook;
+  const { status, exchanges, notes, changeExchanges, addNote } = notebook;
+  const { research } = literature;
+  const isDeep = mode === 'deep';
+  const runs = useMemo(() => research.runs.filter((r) => r.projectId === project.id), [project.id, research.runs]);
+  const turns = turnsOf(exchanges, runs);
+  /** The search that the next question is about: the last one, unless the reader said otherwise */
+  const [chosenSearch, setChosenSearch] = useState<string | null>();
+  const lastTurn = turns.at(-1);
+  const aboutSearch = turns.find((t) => countFound(t) > 0 && t.id === (chosenSearch === undefined ? lastTurn?.id : chosenSearch));
+  const foundIn = isDeep ? undefined : aboutSearch;
+  const field = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (sent) field.current?.focus();
+  }, [sent]);
+
+  // A finished search is a question with its answer from then on
+  useEffect(() => {
+    if (status !== 'ready') return;
+    const fresh = runs.flatMap((r) => (r.exchange && !exchanges.some((e) => e.id === r.id) ? r.exchange : []));
+    if (fresh.length) changeExchanges((now) => [...now, ...fresh.filter((e) => !now.some((n) => n.id === e.id))]);
+  }, [changeExchanges, exchanges, runs, status]);
+  const { finished, dismiss } = research;
+  useEffect(() => {
+    if (finished?.projectId === project.id) dismiss();
+  }, [dismiss, finished, project.id]);
 
   // The latest question is in view when the page opens and when an answer arrives.
   // On a phone the whole page scrolls instead, and only follows a question that was just asked.
   const wasAsking = useRef(false);
-  const count = exchanges.length;
+  const count = turns.length;
   const seen = useRef(0);
   useEffect(() => {
     const box = list.current;
-    const last = box?.lastElementChild as HTMLElement | null | undefined;
+    const last = lastOf(box);
     const wasJustAsked = asking !== null || wasAsking.current;
     const isNew = count > seen.current && !(seen.current === 0 && isBack);
     seen.current = count;
@@ -65,18 +102,38 @@ export function ProjectAsk({ project, papers, notebook, setup, onOpenSource, lis
   const wasShown = useRef(isBack);
   useEffect(() => {
     if (!isShown || count === 0) return;
-    if (!wasShown.current) list.current?.lastElementChild?.scrollIntoView({ block: 'start' });
+    if (!wasShown.current) lastOf(list.current)?.scrollIntoView({ block: 'start' });
     wasShown.current = true;
   }, [count, isShown, list]);
+
+  const [isStarting, setStarting] = useState(false);
+  const search = async (typed: string) => {
+    const q = typed.trim();
+    if (!q || isStarting) return;
+    setStarting(true);
+    setProblem('');
+    try {
+      await research.start(q, { projectId: project.id });
+      setQuestion('');
+      setChosenSearch(undefined);
+      // The next question is a quick one again, so that nobody starts a second search by accident
+      onChangeMode('here');
+    } catch (err) {
+      setProblem((err as { status?: number }).status ? (err as Error).message : 'The search could not begin. Check your connection and try again.');
+    } finally {
+      setStarting(false);
+    }
+  };
 
   const ask = async (typed: string) => {
     const q = typed.trim();
     if (!q || asking) return;
+    if (foundIn) setChosenSearch(foundIn.id);
     setQuestion('');
     setProblem('');
     setAsking(q);
     try {
-      const { exchange, note } = await askProject(project.id, q, setup.provider, setup.keys);
+      const { exchange, note } = await askProject(project.id, q, setup.provider, setup.keys, foundIn?.id);
       changeExchanges((now) => (now.some((e) => e.id === exchange.id) ? now : [...now, exchange]));
       if (note) addNote(note);
     } catch (err) {
@@ -84,6 +141,16 @@ export function ProjectAsk({ project, papers, notebook, setup, onOpenSource, lis
       setProblem(describeFailure(err, 'Your question could not be sent. Check your connection.'));
     } finally {
       setAsking(null);
+    }
+  };
+
+  const removeSearch = async (id: string) => {
+    if (!window.confirm('Delete this search? Papers that you added stay in your library.')) return;
+    try {
+      await literature.remove(id);
+      changeExchanges((now) => now.filter((e) => e.id !== id));
+    } catch {
+      setProblem('This could not be deleted. Check your connection and try again.');
     }
   };
 
@@ -97,10 +164,13 @@ export function ProjectAsk({ project, papers, notebook, setup, onOpenSource, lis
     }
   };
 
+  /** Of an empty project there is nothing to ask, but papers can be found for it */
+  const canAsk = papers.length > 0 || isDeep || Boolean(foundIn);
+
   return (
     <section className="project-ask card" aria-label="Ask across the project">
       <h2>Ask across the project</h2>
-      {exchanges.length === 0 && !asking && (
+      {turns.length === 0 && !asking && !isDeep && (
         <div className="ask-start">
           <p className="quiet">
             Answers draw on the papers, your highlights and notes, and your chats and calls about them, and link to where they
@@ -115,33 +185,74 @@ export function ProjectAsk({ project, papers, notebook, setup, onOpenSource, lis
             ))}
         </div>
       )}
-      {(exchanges.length > 0 || asking) && (
+      {(turns.length > 0 || asking || isDeep) && (
         <div className="ask-list" ref={list}>
-          {exchanges.map((e) => (
-            <article key={e.id} className="exchange">
-              <div className="ask-question">
-                <h3>{e.question}</h3>
-                <button
-                  type="button"
-                  className="exchange-remove"
-                  aria-label="Delete this question and its answer"
-                  onClick={() => void remove(e)}
-                >
-                  <Trash2 size={15} />
-                </button>
-              </div>
-              <AnswerText answer={e.answer} sources={e.sources} onOpenSource={onOpenSource} foldSources />
-              <AgentNoteStatus note={notes.find((n) => n.exchangeId === e.id)} onOpenSource={onOpenSource} />
-              <CopyAnswer {...e} papers={papers} />
-            </article>
-          ))}
+          {turns.map(({ id, exchange: e, run }) => {
+            if (run) {
+              return (
+                <article key={id} className="exchange">
+                  <div className="ask-question">
+                    <h3>{run.question}</h3>
+                    <button type="button" className="exchange-remove" aria-label="Delete this search" onClick={() => void removeSearch(id)}>
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                  <ResearchAnswer run={run} exchange={e} literature={literature} isShown onOpenSource={onOpenSource}>
+                    {run.isDone && aboutSearch?.id !== id && countFound({ id, run, exchange: e }) > 0 && (
+                      <button
+                        type="button"
+                        className="text-btn"
+                        onClick={() => {
+                          onChangeMode('here');
+                          setChosenSearch(id);
+                          field.current?.focus();
+                        }}
+                      >
+                        Ask about these
+                      </button>
+                    )}
+                    {e && <CopyAnswer {...e} papers={papers} />}
+                  </ResearchAnswer>
+                </article>
+              );
+            }
+            if (!e) return null;
+            return (
+              <article key={e.id} className="exchange">
+                <div className="ask-question">
+                  <h3>{e.question}</h3>
+                  <button
+                    type="button"
+                    className="exchange-remove"
+                    aria-label="Delete this question and its answer"
+                    onClick={() => void remove(e)}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+                <AnswerText answer={e.answer} sources={e.sources} onOpenSource={onOpenSource} foldSources />
+                <AgentNoteStatus note={notes.find((n) => n.exchangeId === e.id)} onOpenSource={onOpenSource} />
+                <CopyAnswer {...e} papers={papers} />
+              </article>
+            );
+          })}
           {asking && (
             <article className="exchange">
               <h3>{asking}</h3>
               <p className="quiet" role="status">
-                Reading {papers.length === 1 ? 'your paper' : `your ${papers.length} papers`}…
+                Reading {foundIn ? 'what was found' : papers.length === 1 ? 'your paper' : `your ${papers.length} papers`}…
               </p>
             </article>
+          )}
+          {isDeep && (
+            <DeepStart
+              literature={literature}
+              from={{ projectId: project.id }}
+              // Without a paper that others know there is nothing that "these" could mean
+              ideas={papers.some(hasPages) ? IDEAS : []}
+              shown={turns.map((t) => t.id)}
+              onAsk={(idea) => void search(idea)}
+            />
           )}
         </div>
       )}
@@ -152,29 +263,32 @@ export function ProjectAsk({ project, papers, notebook, setup, onOpenSource, lis
       )}
       {setup.isReady ? (
         <form
-          className="link-field"
+          className="link-field ask-field"
           onSubmit={(e) => {
             e.preventDefault();
-            void ask(question);
+            void (isDeep ? search : ask)(question);
           }}
         >
+          {foundIn && <AboutFound count={countFound(foundIn)} onDrop={() => setChosenSearch(null)} />}
           <input
+            ref={field}
             type="text"
-            placeholder={papers.length ? 'Ask about these papers' : 'Add papers to ask about them'}
-            aria-label="Ask about these papers"
-            maxLength={4000}
-            disabled={papers.length === 0}
+            placeholder={isDeep ? 'What should it look for?' : foundIn ? 'Ask about what was found' : papers.length ? 'Ask about these papers' : 'Add papers to ask about them'}
+            aria-label={isDeep ? 'What to look for' : 'Ask about these papers'}
+            maxLength={isDeep ? 1000 : 4000}
+            disabled={!canAsk}
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
           />
           <button
             type="submit"
             className="round-btn round-accent"
-            disabled={asking !== null || !question.trim() || papers.length === 0}
-            aria-label="Ask"
+            disabled={(isDeep ? isStarting : asking !== null) || !question.trim() || !canAsk}
+            aria-label={isDeep ? 'Start the search' : 'Ask'}
           >
             <Send size={18} />
           </button>
+          {research.enabled && <ModeSwitch here="These papers" mode={mode} onChange={onChangeMode} />}
         </form>
       ) : (
         <div className="ask-key">

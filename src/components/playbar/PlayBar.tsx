@@ -13,6 +13,7 @@ import { Timeline } from './Timeline';
 import { SpeedButton } from './Speed';
 import { useBarHeight } from './useBarHeight';
 import { useKeyboardInset } from './useKeyboardInset';
+import '../chat.css';
 import './playbar.css';
 
 export interface PlayBarProps {
@@ -21,7 +22,7 @@ export interface PlayBarProps {
   playbackRate: number;
   onChangePlaybackRate: (rate: number) => void;
   onOpenSettings: () => void;
-  chat: Pick<ChatPanelProps, 'notebook' | 'sent' | 'setSent' | 'figureAt' | 'onAsk' | 'onShow' | 'onOpenExchange' | 'onOpenSource' | 'onKeep' | 'door'>;
+  chat: Pick<ChatPanelProps, 'notebook' | 'sent' | 'setSent' | 'literature' | 'figureAt' | 'onAsk' | 'onShow' | 'onOpenExchange' | 'onOpenSource' | 'onKeep' | 'door'>;
   call?: BarExtra;
   voiceNote?: BarExtra;
   /** The explainer film, while it is on the screen: its voice, its beats as a paper, and where they are in the real one */
