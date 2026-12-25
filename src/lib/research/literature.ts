@@ -40,3 +40,16 @@ export function turnsOf(exchanges: Exchange[], runs: Research[]): Turn[] {
 
 /** How many papers a finished search came up with */
 export const countFound = ({ run, exchange }: Turn): number => (run?.isDone ? (run.result?.papers.length ?? exchange?.sources?.length ?? 0) : 0);
+
+/**
+ * The search that the next question is about: the one the reader chose, with null for none. Before that it is the
+ * search at the end of the chat, also when the last question was already about what it found.
+ */
+export function searchMeant(turns: Turn[], chosen: string | null | undefined): Turn | undefined {
+  const searches = turns.filter((t) => countFound(t) > 0);
+  if (chosen !== undefined) return searches.find((t) => t.id === chosen);
+  const last = turns.at(-1);
+  // Those of the open papers have a place in the text
+  const named = new Set(last?.exchange?.sources?.filter((s) => s.at === undefined).map((s) => s.title));
+  return searches.filter((t) => t === last || (t.run?.result?.papers ?? t.exchange?.sources ?? []).some((p) => named.has(p.title))).at(-1);
+}

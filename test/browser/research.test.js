@@ -87,6 +87,12 @@ browserTests('Deep research', () => {
       await screen.ready();
       await page.getByText('Only the one on DOPC did').first().waitFor();
       await screen.assertSpot(spot, 'the reader is back where they were');
+      await page.getByText('About these 2 papers').waitFor();
+      const isSeen = (locator) => locator.evaluate((el) => new Promise((done) => new IntersectionObserver(([e]) => done(e.isIntersecting)).observe(el)));
+      assert.ok(await isSeen(page.locator('.exchange').last()), 'the chat is at the last question');
+      await page.getByRole('button', { name: 'Close chat' }).click();
+      const asked = page.locator('.rd-asked').first();
+      await until(async () => (await asked.evaluate((el) => getComputedStyle(el).opacity)) === '1', 'the question stands beside the text');
 
       // It is kept with the paper, and gone everywhere once it is deleted
       await screen.reload();

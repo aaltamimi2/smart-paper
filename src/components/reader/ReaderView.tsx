@@ -116,7 +116,7 @@ export function ReaderView({ paper, pictures, player, look, annotations, page: n
   // In the margin beside their words, or like notes under the paragraph where there is none
   const threads = useMemo(() => (canNote ? threadsAsked(conversation, paper.segments) : []), [canNote, conversation, paper.segments]);
   const lineOf = useAskedLines(threads, paper.segments);
-  useNoteLayout(scrollRef, notes, { lineOf, shown: shownNote?.id });
+  useNoteLayout(scrollRef, notes, { lineOf, hasMargin, shown: shownNote?.id });
   const [marginPlace, setMarginPlace] = useState<HTMLDivElement | null>(null);
   const [textPlace, setTextPlace] = useState<HTMLDivElement | null>(null);
   const { setPlace, close: closeChat } = chat;

@@ -7,6 +7,8 @@ const GAP = 14;
 interface MarginCards {
   /** The first line of what a question's card is about. Its words carry no mark on the page. */
   lineOf: (page: HTMLElement, id: string) => DOMRect | undefined;
+  /** Without one the cards stand elsewhere on the page, and are new ones once there is */
+  hasMargin: boolean;
   /** The note that was asked for, which gets its own line */
   shown?: string;
 }
@@ -15,7 +17,7 @@ interface MarginCards {
  * Puts every note of the margin beside its line. Where there is no margin the notes stand in the text, and
  * the page lays them out itself.
  */
-export function useNoteLayout(scroller: RefObject<HTMLElement | null>, notes: PageNote[], { lineOf, shown }: MarginCards): void {
+export function useNoteLayout(scroller: RefObject<HTMLElement | null>, notes: PageNote[], { lineOf, hasMargin, shown }: MarginCards): void {
   useLayoutEffect(() => {
     const page = scroller.current?.querySelector<HTMLElement>('.rd-page');
     if (!page) return;
@@ -47,5 +49,5 @@ export function useNoteLayout(scroller: RefObject<HTMLElement | null>, notes: Pa
     resized.observe(page);
     cards.forEach((card) => resized.observe(card));
     return () => resized.disconnect();
-  }, [lineOf, notes, scroller, shown]);
+  }, [hasMargin, lineOf, notes, scroller, shown]);
 }
