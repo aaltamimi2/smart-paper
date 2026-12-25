@@ -68,7 +68,7 @@ async function answers(tokens, env = site) {
 test('a token gets in with every form of its claims that Access uses, and the app learns whose it is', async () => {
   const response = await visit(site, '/api/auth/check', withToken(await sign()));
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { authorized: true, uid: ME, email: ME, displayName: 'me', photoURL: null, authMode: 'cloudflare' });
+  assert.deepEqual(await response.json(), { authorized: true, uid: ME, email: ME, displayName: 'me', authMode: 'cloudflare' });
   const good = {
     'the audience as plain text': sign({ aud: 'app' }),
     'more audiences than ours': sign({ aud: ['another', 'app'] }),
@@ -163,7 +163,7 @@ test('the token is taken from the header, or else from the first cookie that has
   assert.equal(await enter(cookie(`a; CF_Authorization=; CF_Authorization = ${good} `)), 200);
   assert.equal(await enter({ ...withToken('false'), ...cookie(`CF_Authorization=${good}`) }), 401);
   for (const text of ['CF_Authorization', 'CF_Authorization=', `XCF_Authorization=${good}`, `cf_authorization=${good}`]) assert.equal(await enter(cookie(text)), 401, text);
-  assert.equal(await enter(cookie('CF_Authorization=a%zz')), 500);
+  assert.equal(await enter(cookie('CF_Authorization=a%zz')), 401);
 });
 
 const saveLink = (token, { owner = ME, scope = 'library', paper = null, active = 1 } = {}) =>
@@ -178,7 +178,7 @@ test('a link opens the preview site alone, and a token from Access the main site
   await saveLink(LINK);
   const response = await visit(previewSite, '/api/auth/check', { 'x-preview-token': LINK });
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { authorized: true, uid: ME, email: ME, displayName: 'me', photoURL: null, authMode: 'agent-preview' });
+  assert.deepEqual(await response.json(), { authorized: true, uid: ME, email: ME, displayName: 'me', authMode: 'agent-preview' });
   assert.equal(await enter({ cookie: `sp_agent_token=${LINK}` }, previewSite), 200);
   assert.equal((await visit(previewSite, `/api/auth/check?preview=${LINK}`)).status, 200);
 
