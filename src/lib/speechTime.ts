@@ -1,5 +1,8 @@
 import type { PaperSegment, WordTiming } from '../types/paper';
 
+/** A word lights up this long before it is heard. */
+const EARLY_MS = 40;
+
 export function resolveActiveWordIndex(
   spokenText: string,
   elapsedMs: number,
@@ -8,7 +11,7 @@ export function resolveActiveWordIndex(
 ): number {
   if (wordTimings && wordTimings.length > 0) {
     for (let i = wordTimings.length - 1; i >= 0; i--) {
-      if (elapsedMs >= wordTimings[i].startMs - 40) {
+      if (elapsedMs >= wordTimings[i].startMs - EARLY_MS) {
         return i;
       }
     }
@@ -18,6 +21,13 @@ export function resolveActiveWordIndex(
   if (words.length === 0) return -1;
   const ratio = Math.min(0.999, Math.max(0, elapsedMs / Math.max(durationMs, 1000)));
   return Math.floor(ratio * words.length);
+}
+
+/** When `resolveActiveWordIndex` goes on from `wordIndex` to the next word, or Infinity at the last one. */
+export function nextWordAt(spokenText: string, wordIndex: number, durationMs: number, wordTimings?: WordTiming[]): number {
+  if (wordTimings && wordTimings.length > 0) return (wordTimings[wordIndex + 1]?.startMs ?? Infinity) - EARLY_MS;
+  const count = spokenText.trim().split(/\s+/).filter(Boolean).length;
+  return wordIndex + 1 < count ? ((wordIndex + 1) / count) * Math.max(durationMs, 1000) : Infinity;
 }
 
 export function estimateSpeechDurationMs(spokenText: string, leastMs: number): number {

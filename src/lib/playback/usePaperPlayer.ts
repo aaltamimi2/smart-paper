@@ -179,6 +179,19 @@ export function useCurrentWord(player: ShownPlayer): { segmentIndex: number; wor
   return useSyncExternalStore(player.subscribe, read);
 }
 
+/** The passage being spoken. Views that hold the whole paper follow this one, so they aren't drawn again at every word. */
+export function useCurrentPassage(player: ShownPlayer): number {
+  return useSyncExternalStore(player.subscribe, () => player.getSnapshot().segmentIndex);
+}
+
+/** The word being spoken of one passage, or -1 while the voice is at another. Updates only while it is at this one. */
+export function useWordIn(player: ShownPlayer, index: number): number {
+  return useSyncExternalStore(player.subscribe, () => {
+    const { segmentIndex, wordIndex } = player.getSnapshot();
+    return segmentIndex === index ? wordIndex : -1;
+  });
+}
+
 /** The passage the reader is at: the one before their eyes when they scrolled away from the voice, or else the voice's. */
 export function passageInView(player: Reading): number {
   const { inView, segmentIndex } = player.getSnapshot();
