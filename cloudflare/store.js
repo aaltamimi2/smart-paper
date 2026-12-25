@@ -79,6 +79,15 @@ function audioKvKey(ownerId, audioId) {
   return `audio:${ownerId}:${audioId}`;
 }
 
+/**
+ * The paragraphs of an open paper from arXiv or PubMed Central, for every reader. The number goes up when
+ * `paragraphsOf` changes. The preview has the same KV, so one key never holds what two versions of it made.
+ */
+function foundTextKvKey(ref) {
+  return `found-text/v1/${ref}`;
+}
+const KEEP_FOUND_SECONDS = 7 * 86_400;
+
 /** Phones and computers set their clocks themselves, so honest ones are this close */
 const CLOCK_DRIFT_MS = 60_000;
 
@@ -346,7 +355,8 @@ const READING_FIELDS = {
   finishedOn: ['finished_on', isDay, 'Invalid finishedOn date.'],
 };
 
-export function createCloudflareStore(env) {
+/** With `ctx`, Cloudflare lets what nobody waits for finish after the answer */
+export function createCloudflareStore(env, ctx) {
   const db = env.DB;
   if (!db) {
     throw new StoreError(503, 'D1 database (DB) is not bound.');
@@ -1647,6 +1657,19 @@ export function createCloudflareStore(env) {
 
     async endResearchTurn(ownerId, id, turn) {
       await db.prepare('UPDATE research SET busy_until = 0 WHERE id = ? AND owner_id = ? AND busy_until = ?').bind(id, ownerId, turn).run();
+    },
+
+    /** The paragraphs of an open paper that a search found, or null when they are not kept */
+    async getFoundText(ref) {
+      const text = safeJsonParse(await blobs.get(foundTextKvKey(ref), 'text').catch(() => null), null);
+      return Array.isArray(text) && text.length && text.every((p) => typeof p === 'string') ? text : null;
+    },
+
+    /** Keeps them for the next question once `reading` has them, also when that is too late for this one. Nobody waits for it. */
+    keepFoundText(ref, reading) {
+      const keep = (text) => text.length && blobs.put(foundTextKvKey(ref), JSON.stringify(text), { expirationTtl: KEEP_FOUND_SECONDS });
+      const kept = reading.then(keep).catch(() => {});
+      ctx?.waitUntil?.(kept);
     },
 
     /** Remembers which paper of the library a found one became */
