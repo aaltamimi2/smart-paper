@@ -438,6 +438,49 @@ browserTests('The pages', () => {
     await page.getByRole('heading', { name: 'New articles on “lipid”' }).waitFor();
   });
 
+  for (const desktop of [false, true]) {
+    browserTest(`a large library opens with its first papers, and going back leads to the same ones, on a ${desktop ? 'computer' : 'phone'}`, async (reader) => {
+      for (let i = 0; i < 70; i++) await reader.addPaper(shortPaper, { title: `Paper ${i}`, createdAt: 1000 - i });
+      const page = await (await reader.device({ desktop })).visit('challenge');
+      await page.getByRole('heading', { name: 'Reading challenge' }).waitFor();
+      await page.waitForFunction(() => !document.querySelector('.skeleton'));
+      const first = await page.evaluate(async () => {
+        [...document.querySelectorAll('nav button')].find((b) => b.textContent.trim() === 'Library').click();
+        while (!document.querySelector('.paper-tile')) await new Promise((resolve) => setTimeout(resolve));
+        return document.querySelectorAll('.paper-tile').length;
+      });
+      assert(first < 40, `${first} papers were drawn at once`);
+      await until(async () => (await page.locator('.paper-tile').count()) === 70, 'the others follow');
+      const last = page.locator('.paper-tile').nth(69);
+      assert.equal(await last.locator('.track-bar').count(), 0, 'the last one is not drawn in full');
+      await last.scrollIntoViewIfNeeded();
+      await until(async () => (await last.locator('.track-bar').count()) > 0, 'its track is drawn when it is near');
+
+      await page.locator('.paper-tile').nth(25).evaluate((card) => window.scrollTo(0, card.getBoundingClientRect().top + window.scrollY - 200));
+      await page.waitForTimeout(300);
+      const seen = () => page.evaluate(() => [Math.round(window.scrollY), document.elementFromPoint(120, 330).closest('.paper-tile')?.querySelector('h3').textContent]);
+      const before = await seen();
+      assert.match(before[1], /Paper \d+/);
+      await page.locator('.paper-tile').nth(25).locator('.cover-link').click();
+      await page.waitForFunction(() => location.hash.startsWith('#/paper/'));
+      await page.goBack();
+      await page.waitForSelector('.paper-tile');
+      await page.waitForTimeout(500);
+      assert.deepEqual(await seen(), before);
+
+      // Further down now, and away and back by the browser's own buttons
+      await page.locator('.paper-tile').nth(64).evaluate((card) => window.scrollTo(0, card.getBoundingClientRect().top + window.scrollY - 200));
+      await page.waitForTimeout(300);
+      const further = await seen();
+      await page.goBack();
+      await page.getByRole('heading', { name: 'Reading challenge', exact: true }).waitFor();
+      await page.goForward();
+      await page.waitForSelector('.paper-tile');
+      await page.waitForTimeout(500);
+      assert.deepEqual(await seen(), further);
+    });
+  }
+
   browserTest('a paper’s page on a phone shows Listen without scrolling, and a way into a project', async (reader) => {
     const paper = await reader.addPaper(longPaper, { title: 'A title long enough to take two or three lines on a phone, as titles do' });
     const page = await (await reader.device()).visit(`paper/${paper}`);
