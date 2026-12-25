@@ -19,6 +19,7 @@ export interface NoteDraft extends Pick<PaperNote, 'via' | 'by' | 'lab' | 'reply
 
 /** The highlights, notes and questions of one paper. */
 export interface PaperNotebook {
+  paperId: string;
   /** False where nothing can be saved: signed out, in a preview, or before the paper is in the library */
   enabled: boolean;
   status: NotebookStatus;
@@ -81,12 +82,17 @@ export function useNotebook(paperId: string, edition: number, enabled: boolean):
   const current = useRef(paperId);
   current.current = paperId;
 
-  useEffect(() => {
+  // Cleared before anything is shown or started with the lists of the paper that was open before
+  const text = `${paperId} ${edition}`;
+  const [listsOf, setListsOf] = useState(text);
+  if (listsOf !== text) {
+    setListsOf(text);
+    setStatus('loading');
     setNotes([]);
     setExchanges([]);
     setCalls([]);
     setLabs([]);
-  }, [edition, paperId]);
+  }
 
   useEffect(() => {
     if (!enabled) return;
@@ -225,7 +231,7 @@ export function useNotebook(paperId: string, edition: number, enabled: boolean):
   );
 
   return useMemo(
-    () => ({ enabled, status, notes, exchanges, conversation, calls, labs, retry, refreshLabs, addLabTurn, save, remove, addExchange, addNote, removeExchange, putCall, removeCall }),
-    [addExchange, addLabTurn, addNote, calls, conversation, enabled, exchanges, labs, notes, putCall, refreshLabs, remove, removeCall, removeExchange, retry, save, status]
+    () => ({ paperId, enabled, status, notes, exchanges, conversation, calls, labs, retry, refreshLabs, addLabTurn, save, remove, addExchange, addNote, removeExchange, putCall, removeCall }),
+    [addExchange, addLabTurn, addNote, calls, conversation, enabled, exchanges, labs, notes, paperId, putCall, refreshLabs, remove, removeCall, removeExchange, retry, save, status]
   );
 }
