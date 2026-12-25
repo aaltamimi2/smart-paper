@@ -97,14 +97,16 @@ export class Screen {
     return this.page.waitForFunction((play) => document.querySelector(play)?.getAttribute('aria-label') === 'Play', PLAY, { timeout });
   }
 
-  /** Plays from the start of a sentence, the first of its passage unless told otherwise */
+  /** Plays from the start of a sentence, the first of its passage unless told otherwise. Answers how many words were said before. */
   tapSentence(passage, which = 'first') {
     return this.page.evaluate(
       ([passage, which]) => {
         const sentences = [...document.querySelectorAll(`.rd-run[data-segment="${passage}"] .rd-sentence`)];
         const sentence = sentences.at(which === 'last' ? -1 : 0);
         sentence.scrollIntoView();
+        const said = window.testSaid.length;
         sentence.click();
+        return said;
       },
       [passage, which]
     );
@@ -224,8 +226,9 @@ export class Screen {
 
   /** Does something that starts the voice, and answers the number of the first word it says */
   async firstWordAfter(act, near) {
-    const skip = await this.wordsSaid();
-    await act();
+    const before = await this.wordsSaid();
+    // A voice that is reading can say another word before the tap
+    const skip = (await act()) ?? before;
     await this.page.waitForFunction((skip) => window.testSaid.length > skip, skip);
     return (await this.said(near, skip))[0];
   }
