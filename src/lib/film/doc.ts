@@ -15,15 +15,12 @@ export function filmAsPaper(paper: PaperDocument, film: Film): PaperDocument {
   const chapters: PaperChapter[] = [];
   const segments = beats.map(({ beat, scene }, index): PaperSegment => {
     if (chapters.at(-1)?.title !== scene.chapter) {
-      chapters.push({ id: `film-chapter-${chapters.length}`, title: scene.chapter, startSegmentIndex: index, endSegmentIndex: index });
+      chapters.push({ id: `film-chapter-${chapters.length}`, title: scene.chapter, startSegmentIndex: index });
     }
-    const chapter = chapters[chapters.length - 1];
-    chapter.endSegmentIndex = index;
     return {
       id: `film-${film.madeAt}-${index}`,
       index,
-      chapterId: chapter.id,
-      chapterTitle: chapter.title,
+      chapterTitle: scene.chapter,
       headingLevel: 1,
       type: 'prose',
       pageNumber: 1,

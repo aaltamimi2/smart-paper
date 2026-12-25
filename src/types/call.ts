@@ -2,7 +2,6 @@ import type { ExchangeSource } from './paper';
 
 /** The passage that was being read when something was said */
 export interface CallPlace {
-  segmentId: string;
   segmentIndex: number;
   /** Index into the segment's spokenText split on whitespace */
   word: number;
@@ -36,8 +35,6 @@ export interface CallTurn {
 /** Work the model did in the background */
 export interface CallFinding {
   id: string;
-  /** What the reader said that led to it */
-  turnId: string;
   kind: 'literature' | 'analysis';
   /** What is being checked or worked out */
   request: string;

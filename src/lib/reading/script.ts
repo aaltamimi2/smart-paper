@@ -113,7 +113,6 @@ function lay(doc: ReadingDocument, crops: Map<ReadingBlock, Crop>, clip: number,
     segments.push({
       id: `seg_${index}`,
       index,
-      chapterId: '',
       chapterTitle,
       ...(b.isBackMatter ? { isBoilerplate: true } : {}),
       pageNumber: b.page,
@@ -267,14 +266,10 @@ function chaptersOf(segments: PaperSegment[]): PaperChapter[] {
   const chapters: PaperChapter[] = [];
   segments.forEach((s, i) => {
     const opens = s.type === 'heading' && (s.headingLevel ?? 1) <= depth;
-    if (opens || !chapters.length) {
-      if (chapters.length < 100)
-        chapters.push({ id: `ch_${chapters.length + 1}`, title: s.chapterTitle, startSegmentIndex: i, endSegmentIndex: i, isBoilerplate: Boolean(s.isBoilerplate) });
+    if (!chapters.length || (opens && chapters.length < 100)) {
+      chapters.push({ id: `ch_${chapters.length + 1}`, title: s.chapterTitle, startSegmentIndex: i });
     }
-    const chapter = chapters[chapters.length - 1];
-    chapter.endSegmentIndex = i;
-    s.chapterId = chapter.id;
-    s.chapterTitle = chapter.title;
+    s.chapterTitle = chapters[chapters.length - 1].title;
   });
   return chapters;
 }

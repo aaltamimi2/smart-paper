@@ -4,7 +4,6 @@ export type MathMode = 'professor' | 'guided' | 'strict';
 export type SegmentType = 'heading' | 'prose' | 'equation' | 'figure' | 'table';
 
 export interface EquationTerm {
-  id: string;
   latex: string;
   label: string;
   spokenCue: string;
@@ -33,8 +32,6 @@ export interface PaperChapter {
   id: string;
   title: string;
   startSegmentIndex: number;
-  endSegmentIndex: number;
-  isBoilerplate?: boolean;
 }
 
 /** The cells of a table, as text */
@@ -52,7 +49,6 @@ export interface TableText {
 export interface PaperSegment {
   id: string;
   index: number;
-  chapterId: string;
   chapterTitle: string;
   isBoilerplate?: boolean;
   type: SegmentType;
@@ -61,7 +57,6 @@ export interface PaperSegment {
   displayText: string;
   /** Exact audio narration script (verbatim prose w/ spoken hygiene, or professor math/caption) */
   spokenText: string;
-  citations?: string[];
   latex?: string;
   equationLabel?: string;
   equationTerms?: EquationTerm[];
@@ -254,7 +249,7 @@ export interface ExchangeSource {
   doi?: string;
 }
 
-/** A question and its answer. One about a paper has `paperId`, one across a project `projectId`. */
+/** A question and its answer. One about a paper has `paperId`, one across a project has none. */
 export interface Exchange {
   id: string;
   /** The language model that answered */
@@ -262,7 +257,6 @@ export interface Exchange {
   question: string;
   answer: string;
   paperId?: string;
-  projectId?: string;
   /** The passage that was open, with its text */
   segmentIndex?: number;
   placeLabel?: string;
@@ -288,7 +282,6 @@ export interface Project {
 }
 
 export interface PaperAssetRecord {
-  id?: string;
   ownerId: string;
   paperId: string;
   assetKey: string;
@@ -308,7 +301,6 @@ export interface WordTiming {
 
 export interface PaperAudioRecord {
   id?: string;
-  ownerId: string;
   paperId: string;
   segmentId: string;
   voiceId: string;

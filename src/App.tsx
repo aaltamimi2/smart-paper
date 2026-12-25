@@ -900,7 +900,6 @@ export function App() {
 
       const data = await resp.json();
       const record: PaperAudioRecord = {
-        ownerId: user.uid,
         paperId: paper.id,
         segmentId: seg.id,
         voiceId: voice.voiceId,

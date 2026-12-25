@@ -68,7 +68,7 @@ export class CallRecord {
     this.change({ findings: this.call.findings.map((f) => (f.id === id ? { ...f, ...patch } : f)) });
   }
 
-  startWork(work: Pick<CallFinding, 'kind' | 'request' | 'turnId' | 'place'>): CallFinding {
+  startWork(work: Pick<CallFinding, 'kind' | 'request' | 'place'>): CallFinding {
     const finding: CallFinding = {
       ...work,
       id: crypto.randomUUID(),
