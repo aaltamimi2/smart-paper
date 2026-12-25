@@ -4,18 +4,13 @@ import assert from 'node:assert/strict';
 import { browserTest, browserTests, makePdf, until } from './support/app.js';
 import { madeUpArxiv } from './support/archive.js';
 import { longPaper, shortPaper } from './support/paper.js';
+import { isInSight } from './support/screen.js';
 
 const SIDEWAYS = { viewport: { width: 750, height: 340 } };
 /** An iPhone whose page also has the space beside the camera */
 const SIDEWAYS_WIDE = { viewport: { width: 844, height: 390 } };
 
 const boxOf = (page, selector) => page.locator(selector).first().boundingBox();
-const isInSight = (page, selector) =>
-  page.locator(selector).first().evaluate((el) => {
-    const { top, bottom, left, right } = el.getBoundingClientRect();
-    const middle = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
-    return top >= 0 && bottom <= innerHeight && el.contains(middle);
-  });
 
 async function addFromLibraryPage(page, link) {
   await page.getByRole('button', { name: /^add/i }).first().click();
@@ -45,9 +40,9 @@ browserTests('The pages', () => {
       await addFromLibraryPage(page, '2501.99999');
       await page.waitForSelector('.notice-error');
       assert.equal(await page.locator('.notice-error').innerText(), 'arXiv has no paper with this number.');
-      assert(await isInSight(page, '.notice-error button'), 'after adding');
+      assert(await isInSight(page.locator('.notice-error button').first()), 'after adding');
       await page.evaluate(() => window.scrollTo(0, 900));
-      assert(await isInSight(page, '.notice-error button'), 'after scrolling on');
+      assert(await isInSight(page.locator('.notice-error button').first()), 'after scrolling on');
       await page.locator('.notice-error button').click();
 
       await page.getByRole('button', { name: /^add/i }).first().click();
@@ -206,6 +201,50 @@ browserTests('The pages', () => {
     }
   });
 
+  browserTest('Home reads a paper’s text to choose articles once, and not again on the next visit', async (reader) => {
+    const add = (title) => reader.addPaper(shortPaper, { title, abstract: `${title}.` });
+    await add('Lipids in a box');
+    await add('Honey in the cold');
+    const device = await reader.device();
+    const papers = ['Lipids', 'Honey', 'Vesicles'].map((name, n) => ({
+      ref: `2612.0000${n}`, source: 'arxiv', title: `${name} in cold water`, authors: 'A. Author', abstract: `${name} settle slowly.`, venue: 'arXiv', publishedOn: '2026-12-20',
+    }));
+    await device.context.route('**/api/feed/hot', (route) => route.fulfill({ json: { papers, complete: true } }));
+    // Every text that is compared goes through this first
+    await device.context.addInitScript(() => {
+      const { normalize } = String.prototype;
+      window.seen = { texts: 0, article: 0 };
+      String.prototype.normalize = function (form) {
+        if (/^Passage 1 of .*Passage 3 of/.test(this)) window.seen.texts += 1;
+        if (this.startsWith('Lipids settle')) window.seen.article += 1;
+        return normalize.call(this, form);
+      };
+    });
+    const page = await device.visit();
+    const articles = page.locator('.article:not(.skeleton)');
+    await articles.first().waitFor();
+    const readOnReturn = async () => {
+      await page.evaluate(() => {
+        window.seen = { texts: 0, article: 0 };
+        location.hash = '#/';
+      });
+      await articles.first().waitFor();
+      await page.waitForTimeout(500);
+      return page.evaluate(() => window.seen);
+    };
+    const toLibrary = () => page.evaluate(() => (location.hash = '#/library'));
+    await toLibrary();
+    await page.getByText('Honey in the cold').first().waitFor();
+    assert.deepEqual(await readOnReturn(), { texts: 0, article: 1 }, 'the articles are put in order once, from what is known');
+
+    await toLibrary();
+    await add('Vesicles in a box');
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.getByText('Vesicles in a box').first().waitFor();
+    assert.equal((await readOnReturn()).texts, 3, 'each of the three papers once');
+    assert.equal(await articles.count(), 3);
+  });
+
   browserTest('opening an abstract on Home moves only the articles under it', async (reader) => {
     const papers = Array.from({ length: 9 }, (_, n) => ({
       ref: `10.1000/made-up-${n}`, source: 'doi', title: `Made-up article ${n}`, authors: 'Jane Doe', venue: 'Nature', published: new Date().toISOString(), field: 'chemistry', citations: 0,
@@ -240,7 +279,7 @@ browserTests('The pages', () => {
     await page.evaluate(() => window.scrollTo(0, 500));
     await page.locator('#share-paper-preview-btn').click();
     await page.getByText('Link copied').waitFor();
-    assert(await isInSight(page, '.preview-share-note input'));
+    assert(await isInSight(page.locator('.preview-share-note input').first()));
     const link = await page.getByLabel('Link to this paper').inputValue();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), link);
     await page.getByRole('button', { name: 'Dismiss' }).click();
@@ -276,6 +315,8 @@ browserTests('The pages', () => {
       const player = await boxOf(page, '.mini-player');
       assert(player.y > context.viewport.height - 80, 'the player is at the bottom');
       const tabs = await page.locator('.tabbar').boundingBox();
+      // A wider phone has them at the top
+      assert.equal(Boolean(tabs), context.viewport.width <= 760);
       if (tabs) {
         assert(tabs.y > context.viewport.height - 80, 'the tabs are at the bottom');
         assert(tabs.x + tabs.width <= player.x, 'they are side by side');
@@ -292,8 +333,8 @@ browserTests('The pages', () => {
     await screen.play();
     await screen.page.waitForSelector('.finish', { timeout: 60_000 });
     await screen.page.waitForTimeout(400);
-    assert(await isInSight(screen.page, '.finish .btn-primary'), 'Done');
-    assert(await isInSight(screen.page, '.finish .text-btn'), 'I haven’t finished it yet');
+    assert(await isInSight(screen.page.locator('.finish .btn-primary').first()), 'Done');
+    assert(await isInSight(screen.page.locator('.finish .text-btn').first()), 'I haven’t finished it yet');
   });
 
   browserTest('a table in an answer is a table', async (reader) => {

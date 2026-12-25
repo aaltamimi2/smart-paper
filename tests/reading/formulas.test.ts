@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { layoutTex } from '../../src/lib/reading/mathLayout.ts';
-import { readPageItems } from '../../src/lib/reading/pdfItems.ts';
 import { readPdfLayout } from '../../src/lib/reading/pdfLayout.ts';
-import type { PdfGraphic, PdfPageText, PdfTextItem } from '../../src/lib/reading/pdfLines.ts';
+import type { PdfGraphic, PdfTextItem } from '../../src/lib/reading/pdfLines.ts';
 import { proseToSpeech } from '../../src/lib/reading/proseToSpeech.ts';
 import { texToSpeech } from '../../src/lib/reading/texToSpeech.ts';
+import { column, item, long, page, readSheet, type Found } from './support.ts';
 
 /* Formulas the way journals' PDFs store them, made up here: no text of a real paper is stored. */
-
-/* What is said */
 
 const said: [string, string][] = [
   // A minus between two numbers can mean "to"
@@ -44,8 +42,6 @@ test('ranges, equilibria, radicals and derivatives at a point are said in formul
   assert.equal(texToSpeech('\\frac{a}{b}|_{Q}+\\frac{c}{d}|_{Q}'), 'a over b, evaluated at Q, plus c over d, evaluated at Q');
   assert.equal(texToSpeech('\\frac{a}{b}|_{Q}(x)\\\\ +c|_{Q}(x)').split(' ')[1], 'over', 'and never fall apart into letters');
 });
-
-/* How letters on a page become a formula */
 
 type Glyph = Parameters<typeof layoutTex>[0][number];
 const glyph = (str: string, x: number, y = 100, size = 10, font = 'CMMI10', width = str.length * size * 0.5): Glyph => ({ str, x, y, size, font, width });
@@ -84,9 +80,7 @@ test('a formula that was put together wrongly stays a picture', () => {
   assert.equal(layoutTex([glyph('y', 0), roman('=', 8), glyph('x', 18), roman('(9)', 60)], []), 'y=x', 'the number of the equation is no part of it');
 });
 
-/* What a page holds besides its text */
-
-interface Run { str: string; x: number; y: number; size?: number; font?: string; width?: number; form?: number }
+interface Run extends Found { form?: number }
 interface Sign { outline: string; box: [number, number, number, number]; points?: [number, number][] }
 const FNS = ['save', 'restore', 'transform', 'beginText', 'endText', 'setTextMatrix', 'moveText', 'setFont', 'showText', 'constructPath', 'fill', 'moveTo', 'lineTo', 'curveTo', 'closePath', 'paintFormXObjectBegin', 'paintFormXObjectEnd'];
 const OPS = Object.fromEntries(FNS.map((n, i) => [n, i + 1]));
@@ -114,16 +108,7 @@ async function read(runs: Run[], signs: Sign[] = [], found: Run[] = runs, paths:
     for (const letter of outline.replace(/z/g, '')) for (let k = 0; k < (letter === 'c' ? 3 : 1); k++) at.push(...corners[(letter === 'c' ? n : n++) % corners.length]);
     steps.push(['constructPath', [[...outline].map((c) => OPS[STEP[c]]), at, [x0, y0, x1, y1]]], ['fill', []]);
   }
-  const page = {
-    pageNumber: 1,
-    view: [0, 0, 612, 792],
-    getViewport: () => ({ width: 612, height: 792 }),
-    getTextContent: async () => ({ items: found.map((r) => ({ str: r.str, transform: [r.size ?? 10, 0, 0, r.size ?? 10, r.x, r.y], width: r.width ?? r.str.length * (r.size ?? 10) * 0.5, height: 10, fontName: r.font ?? 'Body-Regular', hasEOL: false })), styles: {} }),
-    getOperatorList: async () => ({ fnArray: steps.map(([n]) => OPS[n]), argsArray: steps.map(([, a]) => a) }),
-    commonObjs: { get: (id: string) => paths[id] ?? { name: `ABCDEF+${id}` }, has: () => true },
-    objs: { get: () => null, has: () => false },
-  };
-  const { items } = await readPageItems(page as unknown as Parameters<typeof readPageItems>[0], OPS);
+  const { items } = await readSheet(found, steps, OPS, paths);
   return items.filter((it) => it.str.trim());
 }
 const strings = (items: { str: string }[]) => items.map((it) => it.str.trim());
@@ -202,7 +187,7 @@ test('"≠" is read where its stroke has the number of a tab', async () => {
 
 test('"m s⁻¹" is not made milliseconds', async () => {
   const runs = [{ str: 'm s', x: 60, y: 100, width: 15 }, { str: '−1', x: 75, y: 104, size: 7, width: 8 }];
-  assert.deepEqual(strings(await read(runs, [], [{ ...runs[0], str: 'm s' }, runs[1]])), ['m s', '−1']);
+  assert.deepEqual(strings(await read(runs)), ['m s', '−1']);
   // What PDF.js spells with spaces although the page has none
   assert.deepEqual(strings(await read([{ ...runs[0], str: 'ms' }, runs[1]], [], runs)), ['m s', '−1']);
 });
@@ -231,12 +216,7 @@ test('fonts that store a sign as another character', async () => {
   assert.deepEqual(strings(await read([{ str: '1', x: 50, y: 100 }, { str: '=', x: 56, y: 100, font: 'AdvTTd0b5fdba.I' }, { str: '(c − 2)', x: 62, y: 100 }])), ['1', '/', '(c − 2)']);
 });
 
-/* Pictures */
-
-const item = (str: string, x: number, y: number, size = 10, font = 'Body-Regular'): PdfTextItem => ({ str, x, y, width: str.length * size * 0.45, size, font, rotated: false });
-const sheet = (items: PdfTextItem[], graphics: PdfGraphic[] = []): PdfPageText => ({ pageNumber: 1, width: 612, height: 792, items, graphics });
-const column = (text: string[], x: number, y: number, size = 10) => text.map((t, i) => item(t, x, y - i * size * 1.2, size));
-const long = 'the sample was held in water until every part of it had settled and the reading was steady again in';
+const sheet = (items: PdfTextItem[], graphics: PdfGraphic[] = []) => page(items, 1, graphics);
 
 test('the white box around a caption doesn\'t join two figures into one', () => {
   const caption = (n: number, y: number) => column([`Figure ${n}. Slow drops on glass, as seen`, 'from above, and the lamp beside them.'], 66, y, 9);
@@ -260,10 +240,8 @@ test('a wide hat stays with its letter within a sentence', () => {
 });
 
 test('an equation keeps its number when that stands in square brackets', () => {
-  const math = (str: string, x: number, y = 480) => item(str, x, y, 10, 'CMMI10');
-  const equation = [math('v', 130), item('=', 140, 480, 10, 'CMR10'), math('a', 152), math('t', 158), item('+', 168, 480, 10, 'CMR10'), math('w', 180), item('[3]', 285, 480)];
-  const text = (y: number, n: number) => column(Array.from({ length: n }, () => long.slice(0, 54)), 60, y);
-  const { blocks } = readPdfLayout([sheet([...text(720, 18), ...equation, ...text(450, 18)])]);
+  const equation = [math('v', 130, 480), roman('=', 140, 480), math('a', 152, 480), math('t', 158, 480), roman('+', 168, 480), math('w', 180, 480), item('[3]', 285, 480)];
+  const { blocks } = readPdfLayout([sheet([...filler(720, 18), ...equation, ...filler(450, 18)])]);
   const [block] = blocks.filter((b) => b.kind === 'equation');
   assert.equal(block.label, 'Equation (3)');
   assert.equal(block.tex, 'v=at+w');

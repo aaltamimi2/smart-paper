@@ -51,8 +51,7 @@ async function startCall(reader, options, { isPaused = false, more } = {}) {
   return { paper, screen, spot };
 }
 
-const words = async (screen) => (await screen.page.locator('.call-words').first().textContent({ timeout: 1000 }).catch(() => '')) ?? '';
-const waitForWords = (screen, pattern, what, ms) => until(async () => pattern.test(await words(screen)), what, ms);
+const waitForWords = (screen, pattern, what, ms) => until(async () => pattern.test(await screen.callWords()), what, ms);
 const waitToListen = (screen) => waitForWords(screen, /Listening/, 'the call listens', ANSWERED_MS);
 const waitToSpeak = (screen) => screen.page.waitForSelector('.call-orb.is-speaking', { state: 'attached' });
 const waitToRead = (screen) => until(() => screen.isPlaying(), 'the reading goes on', ANSWERED_MS);
@@ -62,7 +61,7 @@ async function say(reader, screen, text) {
   await screen.talk();
 }
 
-const callOn = async (reader, paper) => (await reader.api(`papers/${paper}/notebook`)).calls[0];
+const callOn = async (reader, paper) => (await reader.notebook(paper)).calls[0];
 const waitForCall = (reader, paper, ok, what) =>
   until(async () => {
     const call = await callOn(reader, paper);
@@ -103,7 +102,7 @@ browserTests('A call', () => {
     await until(async () => !(await screen.isPlaying()), 'the reading waits');
     const spot = await screen.spot();
     const [note] = await until(async () => {
-      const { notes } = await reader.api(`papers/${paper}/notebook`);
+      const { notes } = await reader.notebook(paper);
       return notes.length && notes;
     }, 'the note is saved');
     assert.match(note.note, /fails for charged/);
@@ -290,11 +289,7 @@ browserTests('A call', () => {
 
   browserTest('without leave to use the microphone', async (reader) => {
     const screen = await (await reader.device()).open(await reader.addPaper());
-    await screen.page.evaluate(() => {
-      navigator.mediaDevices.getUserMedia = async () => {
-        throw new DOMException('', 'NotAllowedError');
-      };
-    });
+    await screen.refuseMicrophone();
     await screen.play();
     await screen.page.locator('.call-button:visible').first().click();
     await waitForWords(screen, /microphone is off for this site.*try again/, 'it says why');

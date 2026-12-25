@@ -1,7 +1,5 @@
 import { type Line, median, NAMED_HEADING, NUMBERED_HEADING, type PdfPageText } from './pdfLines.ts';
 
-/* ---------------------------------------------------------------- columns */
-
 export interface Column {
   x0: number;
   x1: number;
@@ -30,7 +28,7 @@ export function findColumns(lines: Line[], page: PdfPageText, bodySize: number, 
 
 export function assignColumns(lines: Line[], page: PdfPageText, count: number, bodySize: number): Column[] {
   const prose = lines.filter((l) => l.words >= 3 && Math.abs(l.size - bodySize) < bodySize * 0.25);
-  const edge = (v: number[], q: number) => (v.length ? [...v].sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(v.length * q))] : 0);
+  const edge = (v: number[], q: number) => [...v].sort((a, b) => a - b)[Math.floor(v.length * q)];
   const mid = page.width / 2;
   const span = (ls: Line[], fallback: Column): Column => {
     if (ls.length < 3) return fallback;

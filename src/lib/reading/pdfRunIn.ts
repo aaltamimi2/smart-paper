@@ -1,4 +1,4 @@
-import { BOLD_FONT, type Line, makeLine, NAMED_HEADING } from './pdfLines.ts';
+import { BOLD_FONT, isSentenceEnd, type Line, makeLine, NAMED_HEADING } from './pdfLines.ts';
 
 /**
  * Section titles that share a line with their paragraph: "Sample preparation. We dissolved …".
@@ -22,9 +22,9 @@ interface RunIn {
 }
 
 /** Splits such lines in two; the title gets `runIn`, and the text goes on as a line of its own. */
-export function splitRunIns(pages: Line[][], bodyFont: string | undefined, bodySize: number, except: (l: Line) => boolean): void {
+export function splitRunIns(pages: Line[][], bodyFont: string | undefined, bodySize: number): void {
   const found = pages.flatMap((lines) => lines.flatMap((l, i) => {
-    const r = l.role === 'body' && !except(l) ? runInOf(l, lines.slice(Math.max(0, i - 3), i), bodyFont, bodySize) : null;
+    const r = l.role === 'body' && !l.opensAbstract ? runInOf(l, lines.slice(Math.max(0, i - 3), i), bodyFont, bodySize) : null;
     return r ? [r] : [];
   }));
   const count = new Map<string, number>();
@@ -84,6 +84,6 @@ function runInOf(l: Line, before: Line[], bodyFont: string | undefined, bodySize
   // A name set in italics in the middle of a paragraph is no title: the line above must have ended
   const top = above[0] ?? l;
   const last = before.filter((o) => !above.includes(o)).reverse().find((o) => o.col === l.col && o.y > top.y);
-  if (last?.role === 'body' && !last.styled && last.y - top.y < l.size * 2 && !/[.!?:]["”’)\]]*(?:\^?[\d,–-]+)?$/.test(last.text)) return null;
+  if (last?.role === 'body' && !last.styled && last.y - top.y < l.size * 2 && !isSentenceEnd(last.text)) return null;
   return { line: l, cut, above, style: `${first.font}/${l.size}`, title: title.replace(/(?<![.\s]\p{Lu})[.:—–]\s*$/u, '').trim() };
 }

@@ -1,4 +1,11 @@
-const COMBINING: Record<string, string> = { '´': '\u0301', '¨': '\u0308', 'ˇ': '\u030c', '˚': '\u030a', '˜': '\u0303' };
+const COMBINING: Record<string, string> = { '˜': '\u0303', '´': '\u0301', '`': '\u0300', 'ˆ': '\u0302', '¨': '\u0308', 'ˇ': '\u030c', '˚': '\u030a', '¸': '\u0327' };
+
+/** "n" and "˜" as "ñ", or null when no such letter exists */
+export function compose(letter: string, accent: string): string | null {
+  const whole = `${letter}${COMBINING[accent] ?? ''}`.normalize('NFC');
+  return COMBINING[accent] && [...whole].length === 1 ? whole : null;
+}
+
 /** The letters that carry each accent; the first group is the likelier one */
 const CARRIERS: Record<string, [RegExp, RegExp]> = {
   '´': [/[aeiouyıAEIOU]/, /[cnszCNSZ]/],

@@ -106,9 +106,6 @@ export function githubOnGit(repos, { token = 'good-token' } = {}) {
   const answer = (method, url, authorization, body) => {
     if (authorization !== `Bearer ${token}`) return [401, { message: 'Bad credentials' }];
     const { pathname, searchParams } = new URL(url);
-    if (pathname === '/user/repos') {
-      return [200, Object.entries(repos).map(([full_name, r]) => ({ full_name, private: r.isPrivate, permissions: { push: true } }))];
-    }
     const [, owner, name, rest = ''] = pathname.match(/^\/repos\/([^/]+)\/([^/]+)(?:\/(.*))?$/) ?? [];
     const repo = `${owner}/${name}`;
     if (!repos[repo]) return [404, { message: 'Not Found' }];

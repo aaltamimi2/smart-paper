@@ -48,7 +48,7 @@ test('only finished papers on the Read shelf count, in the year they were finish
     paper({ id: 'a', shelf: 'read', finishedOn: '2026-01-01' }),
     paper({ id: 'b', shelf: 'read', finishedOn: '2025-12-31' }),
     paper({ id: 'c', shelf: 'read' }),
-    paper({ id: 'd', shelf: 'dropped' }),
+    paper({ id: 'd', shelf: 'dropped', finishedOn: '2026-05-01' }),
   ];
   assert.deepEqual(readForYear(papers, 2026).map((p) => p.id), ['a']);
 });

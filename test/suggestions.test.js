@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import { after, afterEach, before, mock, test } from 'node:test';
-import express from 'express';
-import { registerOpenPaperRoute } from '../server/openPaper.js';
+import { createWorkerHandler } from '../cloudflare/worker.js';
 import { pauses, readArxivFeed, readDailyPapers } from '../server/archives.js';
-import { readEuropePmc, readGroups, registerSuggestionRoute } from '../server/suggestions.js';
+import { readEuropePmc, readGroups } from '../server/suggestions.js';
+import { createBlobs, createDatabase } from './support/storage.js';
 
 const FEED = `<feed><title>arXiv Query</title><entry>
 <id>http://arxiv.org/abs/2605.01234v2</id><published>2026-05-10T10:00:00Z</published>
@@ -40,31 +39,22 @@ function archives(url) {
   );
 }
 
-let server;
-let base;
-before(async () => {
+before(() => {
   mock.method(pauses, 'wait', async () => {});
-  globalThis.fetch = async (url, options) => (String(url).startsWith(base) ? realFetch(url, options) : archives(String(url)));
-  const app = express();
-  app.use(express.json());
-  registerOpenPaperRoute(app);
-  registerSuggestionRoute(app);
-  server = http.createServer(app);
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  base = `http://127.0.0.1:${server.address().port}`;
+  globalThis.fetch = async (url) => archives(String(url));
 });
 after(() => {
   mock.restoreAll();
   globalThis.fetch = realFetch;
-  server.close();
 });
 afterEach(() => {
   asked = [];
   down = new Set();
 });
 
-const post = (path, body) =>
-  fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+const env = { DB: createDatabase().DB, BLOBS: createBlobs() };
+const handler = createWorkerHandler({ verifyAuth: async () => ({ ok: true, user: { uid: 'me@x.y' } }) });
+const post = (path, body) => handler(new Request(`http://localhost${path}`, { method: 'POST', body: JSON.stringify(body) }), env, { waitUntil() {} });
 
 test('each archive’s answer becomes the same kind of record', () => {
   assert.deepEqual(readArxivFeed(FEED), [

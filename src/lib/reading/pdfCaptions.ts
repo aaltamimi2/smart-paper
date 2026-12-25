@@ -10,7 +10,8 @@ const SAYS = /^(?:[A-Z](?:\s?[,–-]\s?[A-Z]|,? and [A-Z])*,? )?(?:shows?|is|are
 /** The end of a line that a reference to a figure completes */
 const BREAKS_OFF = /(?:^|\s)(?:and|or|in|of|see|from|by|to|with|the|cf\.|see also)$|[,;(]$/;
 
-export const isCaptionLike = (text: string): boolean => CAPTION.test(text);
+/** "Figure 3" and nothing else */
+export const isLoneLabel = (f: Float) => f.caption.length === 1 && /^\S+\s*\S+$/.test(f.caption[0].text);
 
 /** What journals add under a figure: its own address, the list of files that go with it */
 const FURNITURE = /^(?:https?:\/\/doi\.org\/10\.\d{4,}\/\S+\.[gt]\d{3}$|The online version of this article includes)/;
@@ -77,7 +78,7 @@ function openCaption(start: Line, lines: Line[], columns: Column[], bodySize: nu
   if (!isBold && lineAbove(start, lines, Math.min(leading, start.size * 1.35) * 1.12)) return null;
 
   const isTable = /tab(?:le|\.)/i.test(name);
-  const word = /^(?:Algorithm|Chart|Listing|Video|Appendix|Author)/.test(name) ? name : /^(?:scheme|chart)/i.test(name) ? name[0] + name.slice(1).toLowerCase() : isTable ? 'Table' : 'Figure';
+  const word = /^(?:Algorithm|Listing|Video|Appendix|Author)/.test(name) ? name : /^(?:scheme|chart)/i.test(name) ? name[0] + name.slice(1).toLowerCase() : isTable ? 'Table' : 'Figure';
   // The paper itself can have a figure of the same number
   const series = /^S/.test(number) ? '' : /^(supp|e?si\b)/i.test(name) ? 'S' : /^extended/i.test(name) ? 'E' : '';
   const label = `${word.replace(/\s?[—–-]\s?/, '—')} ${series}${number}${supplement.replace(/^\s?[—–-]\s?/, '—')}`;
@@ -123,7 +124,6 @@ export function findCaptions(lines: Line[], page: PdfPageText, columns: Column[]
     floats.push(f);
   }
   // "Figure 3" can also be printed on the picture itself
-  const isLoneLabel = (f: Float) => f.caption.length === 1 && /^\S+\s*\S+$/.test(f.caption[0].text);
   return floats.filter((f) => {
     if (!isLoneLabel(f) || !floats.some((o) => o !== f && o.label === f.label && !isLoneLabel(o))) return true;
     Object.assign(f.caption[0], { role: 'body', float: undefined });
@@ -240,7 +240,7 @@ function withPieces(f: Float, lines: Line[]): Line[] {
   for (let isGrowing = true; isGrowing; ) {
     isGrowing = false;
     for (const l of lines) {
-      if (own.has(l) || (l.role !== 'body' && l.role !== 'references') || (f.col !== 0 && l.col !== 0 && l.col !== f.col) || l.size > first.size * 1.2 || CAPTION.test(l.text)) continue;
+      if (own.has(l) || l.role !== 'body' || (f.col !== 0 && l.col !== 0 && l.col !== f.col) || l.size > first.size * 1.2 || CAPTION.test(l.text)) continue;
       if (l.x0 < x0 - 2 || l.y > first.y + first.size * 0.5 || l.y < last.y - last.size * 0.9) continue;
       const base = [...pieces.keys()].sort((a, b) => Math.abs(a.y - l.y) - Math.abs(b.y - l.y))[0];
       const row = [base, ...(pieces.get(base) as Line[])];

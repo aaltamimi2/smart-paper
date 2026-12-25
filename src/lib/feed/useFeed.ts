@@ -209,16 +209,21 @@ export function useFeed(keys: Key[]): Feed {
   }, [attempt, wanted]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  // Apart from the rest, because a new `found` has the articles ranked again
+  const found = useMemo(
+    () => (wanted ? wanted.split('\n') : []).flatMap((key) => (answers[key] ? [{ key, articles: answers[key].articles, searchedAs: answers[key].searchedAs }] : [])),
+    [answers, wanted]
+  );
   return useMemo(() => {
     const list = wanted ? wanted.split('\n') : [];
     return {
-      found: list.flatMap((key) => (answers[key] ? [{ key, articles: answers[key].articles, searchedAs: answers[key].searchedAs }] : [])),
+      found,
       loading: list.filter((key) => !answers[key] && !failed.includes(key)),
       searching,
       failed,
       retry,
     };
-  }, [answers, failed, retry, searching, wanted]);
+  }, [answers, failed, found, retry, searching, wanted]);
 }
 
 const figures = new Map<string, Promise<string | null>>();

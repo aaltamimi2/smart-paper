@@ -2,14 +2,12 @@
 // app and the AI say about them is what happened.
 
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, test } from 'node:test';
 import { splitAnswer } from '../cloudflare/agentNotes.js';
 import { createWorkerHandler } from '../cloudflare/worker.js';
 import { githubOnGit } from './support/githubOnGit.js';
+import { createBlobs, createDatabase } from './support/storage.js';
 
-const SCHEMA = fs.readFileSync(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8');
 const REPO = 'me/library';
 const ACCESS = { NOTES_REPO: REPO, NOTES_FOLDER: 'projects', NOTES_PUBLIC: 'true', GITHUB_NOTES_TOKEN: 'good-token' };
 const TEX = '$S_{ij}=\\frac{1}{1+(\\frac{r_{ij}}{r_{0}})^{6}}$';
@@ -32,19 +30,9 @@ beforeEach(() => {
     told.push(JSON.parse(init.body).messages[0].content);
     return Response.json({ choices: [{ message: { content: answer } }] });
   };
-  const sqlite = new DatabaseSync(':memory:');
-  sqlite.exec(SCHEMA);
-  const statement = (sql, bound = []) => ({
-    bind: (...args) => statement(sql, args),
-    first: async () => sqlite.prepare(sql).get(...bound) ?? null,
-    all: async () => ({ results: sqlite.prepare(sql).all(...bound) }),
-    // Rows too, since a batch can read
-    run: async () => (/^SELECT/.test(sql) ? statement(sql, bound).all() : { meta: { changes: sqlite.prepare(sql).run(...bound).changes } }),
-  });
-  const kept = new Map();
   env = {
-    DB: { prepare: (sql) => statement(sql), batch: async (list) => Promise.all(list.map((s) => s.run())) },
-    BLOBS: { get: async (key) => kept.get(key) ?? null, put: async (key, value) => void kept.set(key, value), delete: async (key) => void kept.delete(key) },
+    DB: createDatabase().DB,
+    BLOBS: createBlobs(),
     OPENROUTER_API_KEY: 'stand-in',
     NOTES_REPO: REPO,
   };
@@ -66,8 +54,8 @@ async function call(method, path, body) {
   return data;
 }
 /** Some minutes later the app is used, which sends what is behind */
-async function later(minutes = 2) {
-  clock += minutes * 60_000;
+async function later() {
+  clock += 2 * 60_000;
   await call('GET', 'papers?fields=summary');
 }
 

@@ -7,8 +7,6 @@ import type { PdfPageText, PdfTextItem } from '../../src/lib/reading/pdfLines.ts
 import { readPdfTable, UNREAD } from '../../src/lib/reading/pdfTable.ts';
 import { bandsIn } from '../../src/lib/reading/script.ts';
 
-/* ---------------------------------------------------------------- a printed table */
-
 const X = [60, 160, 260, 360];
 const item = (str: string, x: number, y: number): PdfTextItem => ({ str, x, y, width: str.length * 5, size: 10, font: 'Times' });
 const rule = (y: number) => ({ x0: 55, x1: 420, y0: y, y1: y + 0.5, image: false });
@@ -55,8 +53,6 @@ test('a sign that is drawn and not written marks its value', () => {
   assert.match(table?.rows[2][1] ?? '', /63\.0/);
   assert.ok(table?.rows[2][1].includes(UNREAD));
 });
-
-/* ---------------------------------------------------------------- the table in arXiv's HTML */
 
 /** A DOM of the parts that the reader looks at */
 type Fake = { nodeType: number; tagName: string; attrs: Record<string, string>; childNodes: Fake[]; parentNode: Fake | null; textContent: string; getAttribute(n: string): string | null };

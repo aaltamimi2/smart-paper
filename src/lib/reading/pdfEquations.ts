@@ -1,8 +1,6 @@
 import type { Column } from './pdfColumns.ts';
 import { EQ_NUMBER, type Line, makeLine, MATH_CHAR, NAMED_HEADING, NUMBERED_HEADING, type PdfGraphic } from './pdfLines.ts';
 
-/* -------------------------------------------------------------- equations */
-
 /** "Ada Example1,†,‡" on a title page: the marks point to addresses and notes */
 const AUTHOR_WITH_MARKS = /^\p{Lu}[\p{L}.’'-]*(?:\s\p{Lu}[\p{L}.’'-]*)+\s?(?:[\d,∗*§¶\s]*[†‡§¶∗*][\d,†‡§¶∗*\s]*)$/u;
 
@@ -75,7 +73,7 @@ export function mergeEquations(lines: Line[], columns: Column[], bodySize: numbe
         // The end of an equation, right behind the rest of it: "≈ (1 + Σ" and "P(E, r)) P"
         const [before] = g.filter((o) => !EQ_NUMBER.test(o.text) && o.x0 < l.x0).sort((a, b) => b.x1 - a.x1);
         const behind = l.words <= 3 && l.math > 0 && l.y < top && l.y > bottom && before !== undefined && l.x0 > before.x1 - l.size && l.x0 < before.x1 + l.size * 1.5 && l.x1 - l.x0 < (c.x1 - c.x0) * 0.4;
-        if (l.role === 'body' && (beside || onBar || behind)) {
+        if (beside || onBar || behind) {
           g.push(l);
           rest.delete(l);
           grown = true;
@@ -84,7 +82,7 @@ export function mergeEquations(lines: Line[], columns: Column[], bodySize: numbe
         const inside = l.y < top + leading * 0.35 && l.y > bottom - leading * 0.35;
         const flushText = l.x0 < c.x0 + bodySize && l.words > 0 && l.math < 0.4;
         if (l.words > 2 && l.size < bodySize * 0.95) continue;
-        if (!inside || flushText || l.role !== 'body' || l.bold && NUMBERED_HEADING.test(l.text)) continue;
+        if (!inside || flushText || l.bold && NUMBERED_HEADING.test(l.text)) continue;
         g.push(l);
         rest.delete(l);
         grown = true;
@@ -92,7 +90,7 @@ export function mergeEquations(lines: Line[], columns: Column[], bodySize: numbe
     }
     // Letters and signs left alone between this equation and the text around it are parts of it
     for (const l of [...rest]) {
-      if (l.col !== g[0].col || l.role !== 'body' || l.words > 0 || l.text.length > 8 || NAMED_HEADING.test(l.text) || l.x0 < columns[l.col].x0 + bodySize) continue;
+      if (l.col !== g[0].col || l.words > 0 || l.text.length > 8 || NAMED_HEADING.test(l.text) || l.x0 < columns[l.col].x0 + bodySize) continue;
       const from = g.reduce((a, o) => (Math.abs(o.y - l.y) < Math.abs(a.y - l.y) ? o : a));
       if (Math.abs(from.y - l.y) > leading * 2.6) continue;
       // Of two numbered equations, the one on its line has it

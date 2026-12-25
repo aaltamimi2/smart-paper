@@ -89,8 +89,9 @@ browserTests('The queue', () => {
     const order = await rows(page);
     await page.reload();
     await openQueue(page);
-    await until(async () => (await rows(page)).length === order.length, 'the queue is back');
-    assert.deepEqual(await rows(page), order, 'after a reload');
+    // The end may have been filled up with another recommendation
+    await until(async () => (await rows(page)).length >= order.length, 'the queue is back');
+    assert.deepEqual((await rows(page)).slice(0, order.length), order, 'after a reload');
   });
 
   browserTest('forgets a recommendation that was removed', async (reader) => {
