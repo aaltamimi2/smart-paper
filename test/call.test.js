@@ -124,7 +124,7 @@ test('words that a search would read as commands are left out', () => {
   assert.ok(!words.some((w) => /["()]|^(AND|NOT|the)$/.test(w)));
 });
 
-test('Fish speaks in calls, and the next voice takes over at once when it can’t', async () => {
+test('Fish speaks in calls, and the next voice takes over at once when it can’t', async (t) => {
   const warn = console.warn;
   console.warn = () => {};
   const fishVoiceId = '536d3a5e000945adb7038665781a4aca';
@@ -145,10 +145,19 @@ test('Fish speaks in calls, and the next voice takes over at once when it can’
   fish = () => new Response('', { status: 429 });
   assert.deepEqual(await speak({ fishVoiceId }), ['other', null]);
   // It never answers, until it is told to stop
-  fish = ({ signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
-  const from = Date.now();
-  assert.deepEqual(await speak({ fishVoiceId }), ['other', null]);
-  assert(Date.now() - from < 4000);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { promise: fishAsked, resolve: onFishAsked } = Promise.withResolvers();
+  fish = ({ signal }) => {
+    onFishAsked(signal);
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  };
+  const spoken = speak({ fishVoiceId });
+  const signal = await fishAsked;
+  t.mock.timers.tick(2499);
+  assert.equal(signal.aborted, false, 'it has two and a half seconds');
+  t.mock.timers.tick(1);
+  assert.equal(signal.aborted, true, 'and no longer');
+  assert.deepEqual(await spoken, ['other', null]);
   assert(models.every((m) => /^(fish-audio\/s3-pro:free|hexgrad\/kokoro-82m)$/.test(m)));
   console.warn = warn;
 });
