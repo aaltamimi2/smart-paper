@@ -1,9 +1,16 @@
-import type { PaperAssetRecord, PaperDocument } from '../types/paper';
+import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../types/paper';
 
-/** Page pictures kept with a paper; figures are always kept. */
-export const MAX_STORED_PAGES = 60;
+/** Papers from before only the shown pages were kept have none after this one */
+const MAX_STORED_PAGES = 60;
 
 const isPage = (assetKey: string) => assetKey.startsWith('page_');
+const pageOf = (assetKey: string) => parseInt(assetKey.slice('page_'.length), 10);
+
+/** The pages that something shows: the first on the cover of a paper without figures, and the one where the text begins in the film's title. */
+export function shownPages(segments: PaperSegment[]): Set<number> {
+  const start = segments[0]?.pageNumber;
+  return new Set(start <= MAX_STORED_PAGES ? [1, start] : [1]);
+}
 
 /**
  * Pictures are kept by browsers for good, so those of a paper that was read again have keys of their own:
@@ -11,14 +18,16 @@ const isPage = (assetKey: string) => assetKey.startsWith('page_');
  */
 export const keyInEdition = (assetKey: string, edition = 1): string => (edition > 1 ? `${assetKey}_e${edition}` : assetKey);
 
-/** Every picture that a paper's text and video show. */
+/** Every picture that a paper's text and video show. Older papers name the page of every passage, shown or not. */
 export function pictureKeys(paper: Pick<PaperDocument, 'segments'>): string[] {
   const figures = paper.segments.flatMap((s) => (s.assetKey ? [s.assetKey] : []));
-  const pages = paper.segments
-    .flatMap((s) => (s.pageAssetKey ? [s.pageAssetKey] : []))
-    .filter((k) => parseInt(k.slice('page_'.length), 10) <= MAX_STORED_PAGES);
+  const shown = shownPages(paper.segments);
+  const pages = paper.segments.flatMap((s) => (s.pageAssetKey && shown.has(pageOf(s.pageAssetKey)) ? [s.pageAssetKey] : []));
   return [...new Set([...figures, ...pages])];
 }
+
+/** The pages among the pictures of a paper, which a new import may not need itself */
+export const pagesNeeded = (paper: Pick<PaperDocument, 'segments'>): number[] => pictureKeys(paper).filter(isPage).map(pageOf);
 
 type Cut = Pick<PaperDocument, 'segments' | 'pageCount'>;
 
