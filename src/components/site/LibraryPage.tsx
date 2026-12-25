@@ -17,8 +17,6 @@ interface LibraryPageProps {
   notesWaitingIn: string[];
   ready: boolean;
   user: User | null;
-  errorMessage: string | null;
-  onDismissError: () => void;
   onImportArxiv: (input: string) => void;
   onAdd: () => void;
   onOpenSettings: () => void;
@@ -26,7 +24,7 @@ interface LibraryPageProps {
 }
 
 export function LibraryPage(props: LibraryPageProps) {
-  const { papers, notesWaitingIn, ready, user, errorMessage, onDismissError, onAdd, onSignIn } = props;
+  const { papers, notesWaitingIn, ready, user, onAdd, onSignIn } = props;
   const [query, setQuery] = useState('');
   const found = searchPapers(papers, query);
   const choice = useSort('library', ALL_SORTS);
@@ -41,7 +39,7 @@ export function LibraryPage(props: LibraryPageProps) {
   return (
     <main className="page">
       <PageHead title="Library" query={query} onQuery={setQuery} {...props} />
-      {errorMessage && <ErrorNote message={errorMessage} onDismiss={onDismissError} />}
+      <ErrorNote />
       {noted && (
         <div className="notice" role="status">
           <span>Your notes on “{noted.title}” are not all saved yet. They are kept on this device.</span>

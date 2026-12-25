@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Exchange, LabState, NotePlace, PaperNote } from '../types/paper';
 import type { PaperCall } from '../types/call';
-import { deleteCall, exchangesOf, keepCall, withHeldCalls, withoutExchange } from './call/callStore';
+import { deleteCall, exchangesOf, withHeldCalls } from './call/callStore';
 import { editionOf } from './again/version';
 import { apiJson, reloadLibrary } from './paperStore';
 
@@ -45,6 +45,7 @@ export interface PaperNotebook {
   addExchange: (exchange: Exchange) => void;
   /** A note that the server has saved already */
   addNote: (note: PaperNote) => void;
+  /** For typed questions. Those of a call go through `useCallHost`. */
   removeExchange: (exchange: Exchange) => Promise<void>;
   /** Shows a call as it now is. The call saves itself. */
   putCall: (call: PaperCall) => void;
@@ -67,7 +68,7 @@ interface SavedNotebook {
 
 const pathOf = (paperId: string) => `/api/papers/${encodeURIComponent(paperId)}`;
 
-const loadNotebook = (paperId: string) => apiJson<SavedNotebook>(`${pathOf(paperId)}/notebook`);
+export const loadNotebook = (paperId: string) => apiJson<SavedNotebook>(`${pathOf(paperId)}/notebook`);
 
 export const deleteExchange = (id: string) => apiJson(`/api/exchanges/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
@@ -190,7 +191,7 @@ export function useNotebook(paperId: string, edition: number, enabled: boolean):
 
   const addExchange = useCallback(
     (exchange: Exchange) => {
-      if (exchange.paperId === current.current) setExchanges((list) => [...list, exchange]);
+      if (exchange.paperId === current.current) setExchanges((list) => (list.some((e) => e.id === exchange.id) ? list : [...list, exchange]));
     },
     []
   );
@@ -201,17 +202,6 @@ export function useNotebook(paperId: string, edition: number, enabled: boolean):
     [addNotes]
   );
   const removeExchange = useCallback(async (exchange: Exchange) => {
-    if (exchange.callId) {
-      setCalls((list) =>
-        list.map((call) => {
-          if (call.id !== exchange.callId) return call;
-          const left = withoutExchange(call, exchange.id);
-          keepCall(left);
-          return left;
-        })
-      );
-      return;
-    }
     await deleteExchange(exchange.id);
     setExchanges((list) => list.filter((e) => e.id !== exchange.id));
   }, []);

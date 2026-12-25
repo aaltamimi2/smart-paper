@@ -1,7 +1,7 @@
 /** Writes words the way they are said, as the paper's own list has them. */
 export function applyPronunciationGlossary(text, glossary) {
-  let out = String(text || '');
-  if (!Array.isArray(glossary) || glossary.length === 0) return out;
+  let out = text;
+  if (!Array.isArray(glossary)) return out;
   for (const item of glossary) {
     const term = String(item?.term || '').trim();
     const spoken = String(item?.spoken || '').trim();

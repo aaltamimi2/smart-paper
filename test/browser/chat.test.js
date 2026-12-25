@@ -147,4 +147,53 @@ browserTests('The chat', () => {
     await contents.waitFor();
     assert.equal(await page.locator(IN_VIEW).count(), 0);
   });
+
+  browserTest('opens what an answer of a call rests on', async (reader) => {
+    const [paper, other] = [await reader.addPaper(), await reader.addPaper()];
+    const at = Date.now();
+    const source = { key: 'S1', kind: 'passage', paperId: other, title: 'Another paper', label: 'Part 6', at: '30' };
+    const turns = [{ id: 'q', role: 'user', text: 'Is this so?', at }, { id: 'a', role: 'assistant', text: 'It is.', at, sources: [source] }];
+    await reader.api(`papers/${paper}/calls/c`, { method: 'PUT', body: { id: 'c', paperId: paper, startedAt: at, endedAt: at, updatedAt: at, summary: '', turns, findings: [] } });
+    const { page } = await (await reader.device({ desktop: true })).open(paper);
+    await page.getByRole('button', { name: 'Watch', exact: true }).click();
+    await page.click('.pb-chat-button');
+    await page.locator('.pb-answer .cite').first().click();
+    await until(() => page.url().includes(other), 'the other paper opens');
+  });
+
+  browserTest('still has a question that failed after the paper was left', async (reader) => {
+    const screen = await (await reader.device({ desktop: true })).open(await reader.addPaper());
+    const { page } = screen;
+    let fail;
+    reader.services.refuses = (_, pathname) => pathname === '/api/ask' && new Promise((resolve) => (fail = () => resolve(true)));
+    await openChat(screen);
+    await ask(screen, 'Is it still there?');
+    await until(() => fail, 'the question is sent');
+    const paperUrl = page.url();
+    await page.evaluate(() => (location.hash = '#/'));
+    await until(async () => !(await page.locator('.rd-page').count()), 'the paper is left');
+    fail();
+    await screen.wait(500);
+    await page.evaluate((url) => (location.hash = new URL(url).hash), paperUrl);
+    await page.locator('.pb-chat-button .pb-news').waitFor();
+    await page.click('.pb-chat-button');
+    await page.locator('.pb-question', { hasText: 'Is it still there?' }).waitFor();
+    await page.locator('.pb-problem').getByText('Try again').waitFor();
+  });
+
+  browserTest('opens with Space when the keyboard is on its button, and the voice stays as it is', async (reader) => {
+    const screen = await (await reader.device({ desktop: true })).open(await reader.addPaper());
+    const { page } = screen;
+    await page.keyboard.press('Tab');
+    await page.locator('.pb-chat-button').focus();
+    await page.keyboard.press('Space');
+    await page.waitForSelector(IN_VIEW);
+    assert(!(await screen.isPlaying()));
+
+    // Held down elsewhere, it plays once
+    await page.evaluate(() => document.activeElement.blur());
+    for (let i = 0; i < 4; i += 1) await page.keyboard.down('Space');
+    await page.keyboard.up('Space');
+    assert(await screen.isPlaying());
+  });
 });
