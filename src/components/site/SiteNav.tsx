@@ -14,7 +14,7 @@ interface SiteNavProps {
 export function AccountButton({ user, onOpenSettings, onSignIn }: Omit<SiteNavProps, 'route' | 'onAdd'>) {
   if (!user) {
     return (
-      <button type="button" id="sign-in-btn" className="btn" onClick={onSignIn}>
+      <button type="button" className="btn" onClick={onSignIn}>
         Sign in
       </button>
     );
