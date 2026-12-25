@@ -1557,6 +1557,27 @@ export function createCloudflareStore(env) {
       return { ...(isLaterEdition(edition) ? { edition } : {}), notes: (notes.results || []).map(readNote), exchanges, calls: (calls.results || []).map(readCall), labs };
     },
 
+    /**
+     * What a question about a paper needs. In one batch, so that the places of notes are places in this very text,
+     * also when the paper is being read again. `paper` is missing when it isn't in the library.
+     */
+    async getPaperToAsk(ownerId, paperId) {
+      const kept = (table, time) => db.prepare(`SELECT * FROM ${table} WHERE owner_id = ? AND paper_id = ? ORDER BY ${time}`).bind(ownerId, paperId);
+      const [papers, notes, exchanges, calls] = await db.batch([
+        db.prepare('SELECT * FROM papers WHERE owner_id = ? AND id = ?').bind(ownerId, sanitizeId(paperId, 'paper ID')),
+        kept('paper_notes', 'created_at'),
+        kept('exchanges', 'created_at'),
+        kept('calls', 'started_at'),
+      ]);
+      const [row] = papers.results;
+      return {
+        paper: row && (await hydratePaperRow(row, blobs)),
+        notes: notes.results.map(readNote),
+        exchanges: exchanges.results.map(readExchange),
+        calls: calls.results.map(readCall),
+      };
+    },
+
     /** How far the AI labs are with a paper. */
     async listLabs(ownerId, paperId) {
       const { results } = await db
@@ -1781,11 +1802,12 @@ export function createCloudflareStore(env) {
         created_at: Date.now(),
       };
       const columns = Object.keys(exchange);
-      await db
-        .prepare(`INSERT INTO exchanges (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`)
-        .bind(...Object.values(exchange))
-        .run();
-      await (input.projectId ? touchProject(input.projectId) : touchProjectsOf(input.paperId)).run();
+      await db.batch([
+        db
+          .prepare(`INSERT INTO exchanges (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`)
+          .bind(...Object.values(exchange)),
+        input.projectId ? touchProject(input.projectId) : touchProjectsOf(input.paperId),
+      ]);
       return readExchange(exchange);
     },
 
