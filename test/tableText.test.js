@@ -58,6 +58,14 @@ test('questions get the open table, the one the passage mentions and the ones th
   assert.deepEqual(tablesMeant(segments, { ...prose, referencedFigureLabel: undefined }, 'Why?'), []);
 });
 
+test('a supplementary table is not taken for the table of the same number', () => {
+  const labelled = ['Table 1', 'Table S1', 'Extended Data Table 1'].map((figureLabel, i) => ({ ...segment(lipids), id: `t${i}`, figureLabel }));
+  const meant = (question) => tablesMeant(labelled, { id: 'open', type: 'prose' }, question).map((s) => s.id);
+  assert.deepEqual(meant('What is in Supplementary Table 1?'), ['t1']);
+  assert.deepEqual(meant('What is in Extended Data Table 1?'), ['t2']);
+  assert.deepEqual(meant('What is in Table 1?'), ['t0']);
+});
+
 test('in a project the model reads the cells, and the source shown to the reader is the caption', () => {
   const passages = passagesOf({ segments: [segment(lipids)] });
   const { text, sources } = layOutSources([{ id: 'a', title: 'A', notes: [], exchanges: [], passages }], 'area of POPC');

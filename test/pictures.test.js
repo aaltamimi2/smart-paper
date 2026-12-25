@@ -42,6 +42,24 @@ test('figures are found by their label, whatever its form, and an unknown one is
   assert.equal(await withPictures('[[figure: Figure 3]]', SEGMENTS, noDrawings), 'This picture is not in the paper as the app has it.');
 });
 
+test('figures with a decimal number or a prefix are not taken for others', async () => {
+  const shown = async (labels, wanted) => {
+    const answer = await withPictures(`[[figure: ${wanted}]]`, labels.map((figureLabel) => ({ type: 'figure', figureLabel, assetKey: 'a' })), noDrawings);
+    return answer.match(/^!\[(.*)\]/)?.[1];
+  };
+  assert.equal(await shown(['Figure 2.1', 'Figure 2.2'], 'Fig. 2.2b'), 'Figure 2.2');
+  assert.equal(await shown(['Algorithm 1'], 'Algorithm 1'), 'Algorithm 1');
+  // As the readers of web pages and Word files name them, and as that of PDFs does
+  for (const [first, second] of [['Extended Data Fig. 1', 'Supplementary Figure 1'], ['Figure E1', 'Figure S1']]) {
+    const labels = ['Figure 1', first, second];
+    assert.equal(await shown(labels, 'Fig. 1'), 'Figure 1');
+    for (const wanted of ['Extended Data Figure 1a', 'Fig. E1']) assert.equal(await shown(labels, wanted), first);
+    for (const wanted of ['Supplementary Fig. 1', 'Supplementary Data Figure 1', 'SI Figure S1']) assert.equal(await shown(labels, wanted), second);
+  }
+  assert.equal(await shown(['Figure 1'], 'Extended Data Fig. 1'), undefined);
+  assert.equal(await shown(['Figure 2', 'Figure 2—figure supplement 1'], 'Figure 2—figure supplement 1'), 'Figure 2—figure supplement 1');
+});
+
 test('a picture that a model makes up is taken out', async () => {
   assert.equal(await withPictures('Here: ![x](structure:CHEBI:1) and ![y](figure:0).', SEGMENTS, noDrawings), 'Here:  and .');
 });
