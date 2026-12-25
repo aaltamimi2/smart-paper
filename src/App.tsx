@@ -1599,7 +1599,7 @@ export function App() {
               user={user}
               onAdd={() => setAddOpen(true)}
               onOpenSettings={openSettings}
-              onSignIn={() => void signIn()}
+              onSignIn={noLibrary ? null : () => void signIn()}
             />
           )}
           <AppBanner

@@ -9,7 +9,6 @@ export interface User {
   displayName: string | null;
   photoURL: string | null;
   authMode?: 'cloudflare' | 'agent-preview';
-  getIdToken: () => Promise<string>;
 }
 
 /** Who is here, as the server says. When it can't be reached, that is no answer: nothing is known. */
@@ -49,7 +48,6 @@ async function askServer(): Promise<Session> {
         displayName: data.displayName || null,
         photoURL: data.photoURL || null,
         authMode: data.authMode,
-        getIdToken: async () => 'cloudflare-access-session',
       },
     };
   } catch {
