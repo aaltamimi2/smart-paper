@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bookmark, Check, FolderPlus, ChevronLeft, Ellipsis, ExternalLink, Share2, Trash2, X } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
-import { auth } from '../../lib/firebase';
+import { auth } from '../../lib/session';
 import { pickCover } from '../../lib/covers';
 import { createOrRotatePreviewLink } from '../../lib/previewClient';
 import { sourceLine } from '../../lib/paperName';
@@ -134,8 +134,7 @@ function PaperOverview({
     if (!auth.currentUser || shareState === 'working') return;
     setShareState('working');
     try {
-      const idToken = await auth.currentUser.getIdToken();
-      const link = await createOrRotatePreviewLink(idToken, { scope: 'paper', paperId: paper.id });
+      const link = await createOrRotatePreviewLink({ scope: 'paper', paperId: paper.id });
       setShareUrl(link.readUrl);
       // Without permission to copy, the link is shown for the reader to copy
       const copy = async () => navigator.clipboard.writeText(link.readUrl);

@@ -48,8 +48,8 @@ export function isSameTitle(a: string, b: string): boolean {
 
 const LOOK_UP_MS = 15_000;
 
-async function ask(path: string, idToken: string): Promise<{ title?: string; publishedOn?: string }> {
-  const resp = await fetch(path, { headers: { Authorization: `Bearer ${idToken}` }, signal: AbortSignal.timeout(LOOK_UP_MS) });
+async function ask(path: string): Promise<{ title?: string; publishedOn?: string }> {
+  const resp = await fetch(path, { signal: AbortSignal.timeout(LOOK_UP_MS) });
   if (resp.status === 404) return {};
   if (!resp.ok) throw new Error(`The publication date could not be looked up (${resp.status}).`);
   return resp.json();
@@ -58,13 +58,12 @@ async function ask(path: string, idToken: string): Promise<{ title?: string; pub
 /** Asks when a paper was published. Answers with an empty text when nobody knows, and rejects when nobody answers. */
 export async function findPublished(
   { title, sourceType, sourceRef }: Pick<PaperDocument, 'title' | 'sourceType' | 'sourceRef'>,
-  dois: string[],
-  idToken: string
+  dois: string[]
 ): Promise<string> {
-  if (sourceType === 'arxiv') return (await ask(`/api/arxiv-listing?id=${encodeURIComponent(sourceRef)}`, idToken)).publishedOn ?? '';
-  if (/^PMC\d+$/i.test(sourceRef)) return (await ask(`/api/published?ref=${sourceRef}`, idToken)).publishedOn ?? '';
+  if (sourceType === 'arxiv') return (await ask(`/api/arxiv-listing?id=${encodeURIComponent(sourceRef)}`)).publishedOn ?? '';
+  if (/^PMC\d+$/i.test(sourceRef)) return (await ask(`/api/published?ref=${sourceRef}`)).publishedOn ?? '';
   for (const doi of dois) {
-    const found = await ask(`/api/published?ref=${encodeURIComponent(doi)}`, idToken);
+    const found = await ask(`/api/published?ref=${encodeURIComponent(doi)}`);
     if (found.publishedOn && isSameTitle(found.title ?? '', title)) return found.publishedOn;
   }
   return '';

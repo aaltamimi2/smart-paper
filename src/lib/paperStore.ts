@@ -1,6 +1,4 @@
-// Cloudflare D1 + KV REST storage client for Smart Paper.
-// Keeps identical exported function signatures while syncing library state through `/api/*`
-// and streaming figure/page images directly from immutable HTTP-cached asset URLs.
+// The library as the app sees it: papers, pictures, sound, spots and shelves, saved and loaded through `/api/*`.
 
 import type {
   PaperAssetRecord,
@@ -188,7 +186,7 @@ async function loadLibrary(ownerId: string): Promise<PaperDocument[]> {
 /** Loads the open library again. It also tries by itself after a failure, less and less often. */
 export let reloadLibrary: () => void = () => {};
 
-const FIRST_RETRY_MS = 3000;
+export const FIRST_RETRY_MS = 3000;
 export const MAX_RETRY_MS = 60_000;
 
 export function subscribeUserPapers(
