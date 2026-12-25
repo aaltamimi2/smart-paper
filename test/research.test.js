@@ -153,8 +153,8 @@ test('a question becomes an answer with papers that can be added, and one of the
   assert.equal(rest.length, 0);
   assert.deepEqual([first.key, first.title, first.open, first.role, first.isRead], ['S1', TITLES.b, 'PMC7', 'against', true]);
   assert.match(first.quote, /did not change/);
-  // Its quote was made up, and only its publisher has it
-  assert.deepEqual([second.title, second.open, second.quote], [TITLES.a, undefined, undefined]);
+  // Its quote was made up, and only people may download it
+  assert.deepEqual([second.title, second.open, second.pmcid, second.quote], [TITLES.a, undefined, 'PMC5', undefined]);
   assert.equal(run.result.looked, 4);
   assert.deepEqual(run.result.missed, []);
   assert.match(asked.find((a) => a.step === 'write').text, new RegExp(`${TITLES.a} \\([^)]*in the library\\)`));

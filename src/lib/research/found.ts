@@ -22,12 +22,16 @@ export const ROLES: Record<FoundRole, string> = {
   related: 'Related',
 };
 
-/** The paper's own page, and what the link to it is called */
-export function linkOf({ doi, arxiv, pmcid, epmc, venue = '' }: FoundPaper): { url: string; place: string } {
-  if (doi) return { url: `https://doi.org/${encodeURI(doi)}`, place: publisherOf({ source: 'doi', ref: doi, doi, venue } as Parameters<typeof publisherOf>[0]) };
-  if (arxiv) return { url: `https://arxiv.org/abs/${arxiv}`, place: 'arXiv' };
-  if (pmcid) return { url: `https://pmc.ncbi.nlm.nih.gov/articles/${pmcid}/`, place: 'PubMed Central' };
-  return { url: `https://europepmc.org/article/${epmc}`, place: 'Europe PMC' };
+/**
+ * The paper's own page, and what the link to it is called. Many papers behind a paywall are free to read in PubMed
+ * Central, where only people may download them. The reader gets their PDF there.
+ */
+export function linkOf({ doi, arxiv, pmcid, epmc, open, venue = '' }: FoundPaper): { url: string; label: string } {
+  if (pmcid && !open) return { url: `https://pmc.ncbi.nlm.nih.gov/articles/${pmcid}/`, label: 'Free at PubMed Central' };
+  if (doi) return { url: `https://doi.org/${encodeURI(doi)}`, label: `Open at ${publisherOf({ source: 'doi', ref: doi, doi, venue } as Parameters<typeof publisherOf>[0])}` };
+  if (arxiv) return { url: `https://arxiv.org/abs/${arxiv}`, label: 'Open at arXiv' };
+  if (pmcid) return { url: `https://pmc.ncbi.nlm.nih.gov/articles/${pmcid}/`, label: 'Open at PubMed Central' };
+  return { url: `https://europepmc.org/article/${epmc}`, label: 'Open at Europe PMC' };
 }
 
 /** The paper of the library that a found one is, however it got there */
