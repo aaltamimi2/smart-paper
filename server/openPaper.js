@@ -5,6 +5,8 @@ import { json } from '../cloudflare/http.js';
 const TIMEOUT_MS = 30_000;
 const MAX_BYTES = 35 * 1024 * 1024;
 const PMC_BUCKET = 'https://pmc-oa-opendata.s3.amazonaws.com';
+/** A redirect isn't followed, and as an answer that is not ok it is refused. Cloudflare doesn't know `redirect: 'error'`. */
+const NO_REDIRECT = { redirect: 'manual' };
 
 /** Why a paper can't be had, in words for the reader */
 export class SourceError extends Error {
@@ -35,7 +37,7 @@ const NOT_A_FIGURE = /_ESM\.|i?equ?\d|_si_|supp|thumb|logo/i;
  * Answers the addresses of the newest PDF and of the first figure beside it, each null when there is none.
  */
 export async function readPmcFiles(pmcid, signal = AbortSignal.timeout(TIMEOUT_MS)) {
-  const response = await fetch(`${PMC_BUCKET}/?list-type=2&prefix=${pmcid}.`, { signal, redirect: 'error' });
+  const response = await fetch(`${PMC_BUCKET}/?list-type=2&prefix=${pmcid}.`, { signal, ...NO_REDIRECT });
   if (!response.ok) throw new SourceError(502, `PubMed Central answered with an error (${response.status}).`);
   const listing = await response.text();
   const address = (key) => (key ? `${PMC_BUCKET}/${key}` : null);
@@ -57,7 +59,7 @@ async function downloadPdf(ref) {
   const url = await locatePmcPdf(ref, signal);
   if (!url) throw new SourceError(404, 'This paper has no PDF that can be downloaded.');
 
-  const response = await fetch(url, { signal, redirect: 'error' });
+  const response = await fetch(url, { signal, ...NO_REDIRECT });
   if (!response.ok) throw new SourceError(502, `The paper could not be downloaded (${response.status}).`);
   if (Number(response.headers.get('content-length')) > MAX_BYTES) {
     await response.body?.cancel();
