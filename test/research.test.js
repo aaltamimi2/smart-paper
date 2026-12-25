@@ -1,7 +1,7 @@
 // Deep research on the server: what the archives answer, what is made of it, and that a paper is never found twice.
 import assert from 'node:assert/strict';
 import { afterEach, mock, test } from 'node:test';
-import { cut } from '../cloudflare/found.js';
+import { bracketed, cut } from '../cloudflare/found.js';
 import { createWorkerHandler } from '../cloudflare/worker.js';
 import { pauses } from '../server/archives.js';
 import { cleanSearches, mergeWorks, paragraphsOf, readArxivReferences } from '../server/scholar.js';
@@ -254,6 +254,18 @@ test('a search has its place in the chat about a paper, and more can be asked ab
   // Deleting the question deletes the search
   await send('DELETE', '/api/exchanges/r1');
   assert.equal((await send('GET', '/api/research/r1')).status, 404);
+});
+
+test('an answer names found papers by their numbers in brackets alone', () => {
+  const sources = ['S1', 'S2', 'S5'].map((key) => ({ key }));
+  for (const [written, shown] of [
+    ['The vesicle study [S5, coarse-grained vesicle study], and S2 too.', 'The vesicle study [S5], and [S2] too.'],
+    ['NMR [S1, 2H NMR order study; S2: a review]', 'NMR [S1, S2]'],
+    ['None of them [S1–S2, S4-S6]', 'None of them [S1, S2, S5]'],
+    ['As in [S1, S5], Fig. S2, [Table S2] and [see S1]', 'As in [S1, S5], Fig. S2, [Table S2] and [see S1]'],
+    ['[a link](https://x.org) and [S9, unknown]', '[a link](https://x.org) and [S9, unknown]'],
+  ])
+    assert.equal(bracketed(written, sources), shown);
 });
 
 test('a search for a project knows its papers, and is part of its conversation until it is deleted', async () => {
