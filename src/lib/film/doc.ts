@@ -1,6 +1,6 @@
 import type { Film } from '../../types/film.ts';
 import type { PaperChapter, PaperDocument, PaperSegment } from '../../types/paper.ts';
-import { estimateSpeechDurationMs } from '../mathSpeech.ts';
+import { estimateSpeechDurationMs } from '../speechTime.ts';
 import { beatsOf } from './script.ts';
 
 /** Tells a film's voice, and its place on this device, from the paper's own and from an earlier film's */
@@ -29,7 +29,7 @@ export function filmAsPaper(paper: PaperDocument, film: Film): PaperDocument {
       pageNumber: 1,
       displayText: beat.say,
       spokenText: beat.say,
-      estimatedDurationMs: estimateSpeechDurationMs(beat.say),
+      estimatedDurationMs: estimateSpeechDurationMs(beat.say, 2600),
     };
   });
   return {

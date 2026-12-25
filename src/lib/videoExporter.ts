@@ -1,5 +1,5 @@
 import type { PaperAudioRecord, PaperDocument } from '../types/paper';
-import { computeSegmentStartOffsets, formatTimeMs } from './mathSpeech';
+import { computeSegmentStartOffsets, formatTimeMs } from './speechTime';
 
 function formatSrtTimestamp(ms: number): string {
   const safe = Math.max(0, Math.floor(ms));

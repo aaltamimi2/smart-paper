@@ -19,7 +19,7 @@ import { breathe, inSteps } from './reading/steps';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
-/** firestore.rules refuses larger images */
+/** A chosen size, so that a phone can hold all pictures of a paper at once and send them soon */
 const MAX_IMAGE_CHARS = 740000;
 /** How wide a page is drawn, in pixels, before its figures and tables are cut out */
 const PICTURE_PAGE_WIDTH = 1800;
@@ -298,8 +298,6 @@ async function readFromArxiv(id: string, fromPdf: ReadingDocument, pages: PdfPag
     return null;
   }
 }
-
-/* ---------------------------------------------------------------- pictures */
 
 export type Picture = Pick<PaperAssetRecord, 'dataUrl' | 'width' | 'height'>;
 

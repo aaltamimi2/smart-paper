@@ -2,7 +2,7 @@ import type { PaperDocument, PaperSegment } from '../types/paper';
 import { splitWords } from './playback/speechChunks.ts';
 
 /** What a stretch of a paper's audio contains. */
-export type TrackKind = 'words' | 'equation' | 'figure';
+type TrackKind = 'words' | 'equation' | 'figure';
 
 export interface TrackBar {
   kind: TrackKind;
@@ -52,7 +52,7 @@ export function readChemrxivLink(text: string): string | null {
   return path ? `https://chemrxiv.org${path[1] ?? ''}` : null;
 }
 
-export function trackKind(segment: PaperSegment): TrackKind {
+function trackKind(segment: PaperSegment): TrackKind {
   if (segment.type === 'equation') return 'equation';
   if (segment.type === 'figure' || segment.type === 'table') return 'figure';
   return 'words';

@@ -1,4 +1,5 @@
 import type { PaperChapter, PaperSegment, TableText, UnreadText } from '../../types/paper';
+import { estimateSpeechDurationMs } from '../speechTime.ts';
 import type { Box, ReadingBlock, ReadingDocument, TableCells } from './blocks.ts';
 import { proseToSpeech } from './proseToSpeech.ts';
 import { texToSpeech } from './texToSpeech.ts';
@@ -23,8 +24,6 @@ export interface Crop {
 const CLIP = 420;
 /** firestore.rules refuses papers with more segments than this */
 const MAX_SEGMENTS = 1000;
-
-const durationOf = (spoken: string) => Math.max(900, Math.round((spoken.split(/\s+/).filter(Boolean).length / 2.55) * 1000));
 
 /** Which pictures the script needs: every figure and table, and equations without exact TeX. */
 export function planCrops(doc: Pick<ReadingDocument, 'blocks'>): Map<ReadingBlock, Crop> {
@@ -119,7 +118,7 @@ function lay(doc: ReadingDocument, crops: Map<ReadingBlock, Crop>, clip: number,
       ...(b.isBackMatter ? { isBoilerplate: true } : {}),
       pageNumber: b.page,
       ...(b.box ? { cropBox: b.box.map((v) => Math.round(v * 1e4) / 1e4) as Box } : {}),
-      estimatedDurationMs: durationOf(part.spokenText),
+      estimatedDurationMs: estimateSpeechDurationMs(part.spokenText, 900),
       ...part,
     });
   };

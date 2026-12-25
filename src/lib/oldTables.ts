@@ -32,7 +32,7 @@ function countTry(paperId: string, tries: number): void {
   }
 }
 
-export const lacksTables = (paper: PaperDocument): boolean =>
+const lacksTables = (paper: PaperDocument): boolean =>
   !paper.isSample && paper.segments.some((s) => s.type === 'table' && s.table === undefined);
 
 /** The next paper whose tables are still to be read, the last opened one first */

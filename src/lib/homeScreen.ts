@@ -13,9 +13,8 @@ const SCREEN_KEY = 'smart_paper_last_screen_v1';
 const CHECK_EVERY_MS = 60_000;
 
 export const isHomeScreenApp: boolean =
-  typeof window !== 'undefined' &&
-  ((navigator as Navigator & { standalone?: boolean }).standalone === true ||
-    window.matchMedia('(display-mode: standalone)').matches);
+  (navigator as Navigator & { standalone?: boolean }).standalone === true ||
+  window.matchMedia('(display-mode: standalone)').matches;
 
 /** Call before the first render. Phones start the app at its front page, even in the middle of a paper. */
 export function openLastScreen(): void {
