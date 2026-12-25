@@ -420,8 +420,17 @@ async function uploadPictures(pictures: PaperAssetRecord[]): Promise<void> {
 /** The paper is saved. The rest of its pictures wait on this device. */
 export class PicturesUnsavedError extends Error {}
 
+/** Settles when the uploads of pictures so far are over, also those that failed */
+let uploading: Promise<unknown> = Promise.resolve();
+function underWay(run: Promise<void>): Promise<void> {
+  uploading = Promise.allSettled([uploading, run]).then(() => {});
+  return run;
+}
+
 /** Saves pictures to the library. Those that fail stay on this device until `saveHeldPictures`. */
-export async function savePictures(pictures: PaperAssetRecord[]): Promise<void> {
+export const savePictures = (pictures: PaperAssetRecord[]): Promise<void> => underWay(holdAndUpload(pictures));
+
+async function holdAndUpload(pictures: PaperAssetRecord[]): Promise<void> {
   const held = await holdPictures(pictures);
   try {
     await uploadPictures(pictures);
@@ -431,9 +440,11 @@ export async function savePictures(pictures: PaperAssetRecord[]): Promise<void> 
   }
 }
 
-/** Saves what an earlier import could not. */
-export async function saveHeldPictures(ownerId: string): Promise<void> {
-  await uploadPictures((await heldPictures()).filter((p) => p.ownerId === ownerId));
+/** Saves what an earlier import could not, and waits for uploads under way so that no picture is sent twice. */
+export function saveHeldPictures(ownerId: string): Promise<void> {
+  return underWay(
+    uploading.then(async () => uploadPictures((await heldPictures()).filter((p) => p.ownerId === ownerId)))
+  );
 }
 
 export async function loadPaperAssets(
