@@ -4,12 +4,15 @@ import { describeFailure } from '../noSignal';
 import { hasPages } from '../paperView';
 import { apiJson } from '../paperStore';
 import type { LabTurn, PaperNotebook } from '../useNotebook';
-import { LABS, type LabId } from './roster';
+import type { AiReader, LabId } from './roster';
 import { notesWith, tasksFor, type LabTask } from './threads';
+import type { Readers } from './useReaders';
 
-/** The AI labs that read the open paper along, as the reading screen shows and changes them */
+/** The AI readers of the open paper, as the reading screen shows them and picks who takes part */
 export interface Labs {
   on: boolean;
+  /** Everyone who can take part */
+  readers: AiReader[];
   chosen: LabId[];
   setOn: (on: boolean) => void;
   choose: (lab: LabId, isChosen: boolean) => void;
@@ -30,7 +33,8 @@ interface Options {
   /** The open paper, or null while none is on the screen */
   paper: PaperDocument | null;
   notebook: PaperNotebook;
-  settings: Pick<UserSettings, 'labsOn' | 'labs' | 'llmProvider'>;
+  readers: Readers;
+  settings: Pick<UserSettings, 'labsOn' | 'labsOff' | 'llmProvider'>;
   onChange: (patch: Partial<UserSettings>) => void;
   keys: Record<string, string>;
   hasKey: boolean;
@@ -42,20 +46,21 @@ type Turn = LabTask & { paperId: string };
 const LOOK_AGAIN_MS = 6000;
 
 /** Gives the chosen labs their turns: first each reads the paper, then they answer what is new in the margin. */
-export function useLabs({ paper, notebook, settings, onChange, keys, hasKey }: Options): Labs {
-  const { labsOn: on, labs, llmProvider: provider } = settings;
-  const chosen = useMemo(() => LABS.map((l) => l.id).filter((id) => labs.includes(id)), [labs]);
+export function useLabs({ paper, notebook, readers, settings, onChange, keys, hasKey }: Options): Labs {
+  const { labsOn: on, labsOff, llmProvider: provider } = settings;
+  const { list, status: listStatus, reload: reloadReaders } = readers;
+  const chosen = useMemo(() => list.map((r) => r.id).filter((id) => !labsOff.includes(id)), [labsOff, list]);
   const paperId = paper?.id ?? '';
   const { enabled, status, notes, labs: states, addLabTurn, refreshLabs } = notebook;
 
   const [turns, setTurns] = useState<Turn[]>([]);
   const [failure, setFailure] = useState({ paperId, why: '' });
-  const problem = failure.paperId === paperId ? failure.why : '';
+  const problem = failure.paperId === paperId ? failure.why : listStatus === 'error' ? 'Your AI readers could not be loaded.' : '';
   const [allowed, setAllowed] = useState('');
   const isOwnDocument = Boolean(paper && !hasPages(paper)) && allowed !== paperId && !states.some((s) => s.readAt);
 
   const isReady = Boolean(paperId && enabled && hasKey);
-  const isWorking = on && isReady && status === 'ready' && !isOwnDocument && !problem;
+  const isWorking = on && isReady && status === 'ready' && listStatus === 'ready' && !isOwnDocument && !problem;
   const tasks = useMemo(() => (isWorking ? tasksFor(chosen, states, notes) : []), [chosen, isWorking, notes, states]);
 
   const latest = useRef({ provider, keys, chosen, notes });
@@ -85,15 +90,22 @@ export function useLabs({ paper, notebook, settings, onChange, keys, hasKey }: O
           await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
           await refreshLabs();
         })
-        .catch((err) => setFailure({ paperId, why: describeFailure(err, 'The AI did not answer.') }))
+        .catch((err) => {
+          setFailure({ paperId, why: describeFailure(err, 'The AI did not answer.') });
+          // It may have been removed on another device
+          if ((err as { status?: number })?.status === 404) reloadReaders();
+        })
         .finally(() => change(underWay.current.filter((t) => t !== turn)));
     }
     // `turns` changes when one has ended, and the next can start
-  }, [addLabTurn, paperId, refreshLabs, tasks, turns]);
+  }, [addLabTurn, paperId, refreshLabs, reloadReaders, tasks, turns]);
 
   const busy = useMemo((): Labs['busy'] => Object.fromEntries(turns.filter((t) => t.paperId === paperId).map((t) => [t.lab, t.does])), [paperId, turns]);
 
-  const retry = useCallback(() => setFailure({ paperId: '', why: '' }), []);
+  const retry = useCallback(() => {
+    setFailure({ paperId: '', why: '' });
+    reloadReaders();
+  }, [reloadReaders]);
   // A phone that was locked or lost its signal broke the turn off, which is nobody's concern once it is back
   useEffect(() => {
     if (!problem) return;
@@ -108,15 +120,15 @@ export function useLabs({ paper, notebook, settings, onChange, keys, hasKey }: O
 
   const setOn = useCallback((labsOn: boolean) => onChange({ labsOn }), [onChange]);
   const choose = useCallback(
-    (lab: LabId, isChosen: boolean) => onChange({ labs: isChosen ? [...labs, lab] : labs.filter((l) => l !== lab) }),
-    [labs, onChange]
+    (lab: LabId, isChosen: boolean) => onChange({ labsOff: isChosen ? labsOff.filter((l) => l !== lab) : [...labsOff, lab] }),
+    [labsOff, onChange]
   );
   const shown = useCallback(<T extends PaperNote>(list: T[]) => notesWith(list, on ? chosen : NO_LABS), [chosen, on]);
   const start = useCallback(() => setAllowed(paperId), [paperId]);
 
   return useMemo(
-    () => ({ on, chosen, setOn, choose, busy, problem, retry, start: on && isReady && isOwnDocument ? start : undefined, isReady, shown }),
-    [busy, choose, chosen, isOwnDocument, isReady, on, problem, retry, setOn, shown, start]
+    () => ({ on, readers: list, chosen, setOn, choose, busy, problem, retry, start: on && isReady && isOwnDocument ? start : undefined, isReady, shown }),
+    [busy, choose, chosen, isOwnDocument, isReady, list, on, problem, retry, setOn, shown, start]
   );
 }
 

@@ -40,7 +40,7 @@ export function PaperNotes({ notes, page }: { notes?: PageNote[]; page?: NotesOn
 
 const listed = new Intl.ListFormat('en-GB');
 
-const nameOf = (note: PageNote) => (note.forAgents ? 'For your coding agents' : note.lab ? labName(note.lab) : note.by === 'ai' ? 'AI note' : 'You');
+const nameOf = (note: PageNote) => (note.forAgents ? 'For your coding agents' : note.lab ? labName(note) : note.by === 'ai' ? 'AI note' : 'You');
 
 function PaperNote({ note, page }: { note: PageNote; page: NotesOnPage }) {
   const isByAi = note.by === 'ai';
@@ -83,7 +83,7 @@ function Discussion({ root, replies, page }: NoteThread<PageNote> & { page: Note
       data-lab={root.lab}
       aria-label={`Note by ${root.lab ? nameOf(root) : 'you'}, with ${plural(replies.length, 'answer')}`}
     >
-      <Entry note={root} page={page} onPress={root.lab && (() => setOpen(!isOpen))} />
+      <Entry note={root} page={page} onPress={root.lab ? () => setOpen(!isOpen) : undefined} />
       {isOpen && replies.map((reply) => <Entry key={reply.id} note={reply} page={page} isReply />)}
       {!active && (
         <span className="rd-thread-foot">
