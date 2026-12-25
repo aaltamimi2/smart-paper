@@ -321,6 +321,45 @@ browserTests('Adding a paper', () => {
     assert.deepEqual(await library(reader), []);
   });
 
+  browserTest('that is not saved yet is not thrown away by signing out without a question', async (reader) => {
+    const device = await holdsDrawing(await reader.device());
+    await device.context.route('**/cdn-cgi/access/logout', (route) => route.fulfill({ status: 204 }));
+    const page = await device.visit();
+    const asked = [];
+    page.on('dialog', (dialog) => {
+      asked.push(dialog.message());
+      return dialog.dismiss();
+    });
+    const signOut = async (from) => {
+      await from.evaluate(() => (location.hash = '#/'));
+      await from.getByRole('button', { name: 'Settings' }).filter({ visible: true }).first().click();
+      await from.getByRole('button', { name: 'Sign out' }).click();
+    };
+    const id = await addWithoutPictures(page, pdfFile(await makePdf()));
+    await signOut(page);
+    assert.equal(asked.length, 1);
+    assert.match(asked[0], /^“A tiny made-up paper” is still being added/);
+    await page.getByRole('button', { name: 'Close' }).filter({ visible: true }).first().click();
+    await page.evaluate(() => window.goOnDrawing());
+    await whole(reader, id);
+    await page.waitForTimeout(500);
+
+    // Nothing can get lost any more, so nothing is asked
+    const left = page.waitForRequest('**/cdn-cgi/access/logout');
+    await signOut(page);
+    await left;
+    assert.equal(asked.length, 1);
+
+    await page.close();
+    const again = await device.visit();
+    again.on('dialog', (dialog) => dialog.accept());
+    await addWithoutPictures(again, pdfFile(await makePdf('Another paper')));
+    const leftAgain = again.waitForRequest('**/cdn-cgi/access/logout');
+    await signOut(again);
+    await leftAgain;
+    assert.equal((await library(reader)).length, 1);
+  });
+
   browserTest('while the pictures of another are still being cut, and both are saved whole', async (reader) => {
     const device = await holdsDrawing(await reader.device());
     const page = await device.visit();

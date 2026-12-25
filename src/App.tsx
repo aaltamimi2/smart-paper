@@ -1631,6 +1631,10 @@ export function App() {
   }, []);
 
   const handleSignOut = useCallback(() => {
+    // Signing out clears this device, and until a paper is saved nothing else has it
+    const unsaved = heldNow().filter((h) => h.isJoining);
+    const what = unsaved.length === 1 ? `“${unsaved[0].paper.title}” is` : `${unsaved.length} papers are`;
+    if (unsaved.length && !window.confirm(`${what} still being added to your library, and will be lost if you sign out now. Sign out anyway?`)) return;
     setSettingsTab(null);
     setActivePaper(null);
     setSentQuestions([]);
@@ -1645,7 +1649,7 @@ export function App() {
     forgetLeftInVideo();
     go({ screen: 'home' });
     void Promise.all([forgetUnfinished(), forgetHeldPictures(), forgetKeptNotes(), forgetPaperTexts(), forgetCachedAudio()]).then(signOut);
-  }, [waiting.clear]);
+  }, [heldNow, waiting.clear]);
 
   const importArxiv = (input: string, projectId: string | null = null) => {
     const ids = readArxivIds(input);
