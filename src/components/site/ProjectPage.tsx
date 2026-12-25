@@ -134,7 +134,7 @@ function OpenProject({
             onStarted={(run) => go({ screen: 'research', researchId: run.id })}
           />
           <ResearchList research={research} from={{ projectId: project.id }} />
-          <p className="quiet">It searches Europe PMC, arXiv and Crossref, and takes one to two minutes and less than 1 cent of your AI credit.</p>
+          <p className="quiet">It searches Europe PMC, arXiv and Crossref, and takes two or three minutes and about 1 cent of your AI credit.</p>
         </Sheet>
       )}
       {sheet === 'name' && (
