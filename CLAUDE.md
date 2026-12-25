@@ -14,7 +14,7 @@ What the app does and how it is deployed is in `README.md`. This file is only wh
 
 - Use bun to install and to add packages (`bun add`, `npm i -g bun@1.5.0` where it is missing). GitHub installs from `bun.lock`, so a package added with npm makes every check fail.
 - The browser tests use the build in `dist/`. `npm run test:browser` builds when something has changed; `node --test test/browser/…` does not, and stops when the build is old.
-- Run only the browser files that your change touches. GitHub runs all of them on every pull request, on four machines, so running them all here as well is wasted time, also at the end and after merging `main`. When you do need all of them, run them alone on the machine with a timeout of 600000 ms, because the default of 120000 is too short, and wait for that one command instead of asking for its state in a loop.
+- Run only the browser files that your change touches. GitHub runs all of them on every pull request, on six machines, so running them all here as well is wasted time, also at the end and after merging `main`. When you do need all of them, run them alone on the machine with a timeout of 600000 ms, because the default of 120000 is too short, and wait for that one command instead of asking for its state in a loop.
 - After merging `main`, stop at conflicts, then install, and only then build and test. Chain these with `&&`, never `;`.
 
 ## Reading the code

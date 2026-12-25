@@ -1,14 +1,12 @@
 // The AI readers of a library: described by its owner, kept, changed, removed, and at work on a paper.
 
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, test } from 'node:test';
 import { readList } from '../cloudflare/labs.js';
 import { createWorkerHandler } from '../cloudflare/worker.js';
 import { MOST_READERS, READER_LIMITS } from '../src/lib/readers/roster.ts';
+import { createBlobs, createDatabase } from './support/storage.js';
 
-const SCHEMA = fs.readFileSync(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8');
 const KEY = { 'x-openrouter-key': 'stand-in' };
 const NMR = { name: 'NMR lab', about: 'What can be measured in a tube', persona: '## Who they are\nThey measure.\n\n## What they ask\n- Was it measured?' };
 
@@ -16,20 +14,7 @@ const realFetch = globalThis.fetch;
 let env, reply, requests;
 
 beforeEach(() => {
-  const sqlite = new DatabaseSync(':memory:');
-  sqlite.exec(SCHEMA);
-  const statement = (sql, bound = []) => ({
-    reads: sql.startsWith('SELECT'),
-    bind: (...args) => statement(sql, args),
-    first: async () => sqlite.prepare(sql).get(...bound) ?? null,
-    all: async () => ({ results: sqlite.prepare(sql).all(...bound) }),
-    run: async () => ({ meta: { changes: sqlite.prepare(sql).run(...bound).changes } }),
-  });
-  const kept = new Map();
-  env = {
-    DB: { prepare: (sql) => statement(sql), batch: async (list) => Promise.all(list.map((s) => (s.reads ? s.all() : s.run()))) },
-    BLOBS: { get: async (key) => kept.get(key) ?? null, put: async (key, value) => void kept.set(key, value), delete: async (key) => void kept.delete(key) },
-  };
+  env = { DB: createDatabase().DB, BLOBS: createBlobs() };
   reply = NMR;
   requests = [];
   globalThis.fetch = async (_url, { body }) => {
