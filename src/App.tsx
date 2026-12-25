@@ -11,6 +11,7 @@ import {
   audioCacheKey,
   deletePaperCascade,
   forgetCachedAudio,
+  forgetUnkeptAudio,
   getCachedAudioLocal,
   isRefusal,
   loadSavedAudio,
@@ -1005,7 +1006,9 @@ export function App() {
       const record = await loadPassageAudio(activePaper, segmentIndex, isAwaited);
       // Passages are numbered alike in every paper, so late audio must not reach the next one.
       if (activePaperId.current === activePaper.id) {
-        setActiveAudioMap((prev) => ({ ...prev, [record.segmentId]: record }));
+        // The player has the sound now. Whoever needs it later asks `withSound`, except for the sample's, which is in no store.
+        const known = activePaper.isSample ? record : { ...record, audioBase64: '' };
+        setActiveAudioMap((prev) => ({ ...prev, [record.segmentId]: known }));
       }
       return record;
     },
@@ -1061,6 +1064,7 @@ export function App() {
   useEffect(() => {
     setActiveAudioMap({});
     const [paperId, voiceId] = [activePaper?.id, activeVoice?.voiceId];
+    forgetUnkeptAudio(paperId);
     if (!paperId || !voiceId || !userId) return;
     let isCurrent = true;
     loadSavedAudio(paperId, voiceId, true)

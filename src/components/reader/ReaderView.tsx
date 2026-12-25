@@ -10,7 +10,7 @@ import type { ChatDoor } from '../../lib/useChatDoor';
 import type { NoteDraft } from '../../lib/useNotebook';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { ShownPlayer } from '../../lib/playback/PaperPlayer';
-import { useCurrentWord } from '../../lib/playback/usePaperPlayer';
+import { useCurrentPassage, useCurrentWord, useWordIn } from '../../lib/playback/usePaperPlayer';
 import { AskedCards } from '../annotate/AskedCards';
 import { MarginPen } from '../annotate/MarginPen';
 import { isInSight } from '../annotate/NoteStrip';
@@ -19,6 +19,7 @@ import { useNoteLayout } from '../annotate/useNoteLayout';
 import { FinishButton } from '../site/FinishButton';
 import { ReturnButton } from './ReturnButton';
 import { SelectionBar } from './SelectionBar';
+import { useDrawnBlocks, type DrawnIn } from './useDrawnBlocks';
 import { useFollowScroll } from './useFollowScroll';
 import { useMargin } from './useMargin';
 import { useAskedLines, useChatInSight, useMarginChat } from './useMarginChat';
@@ -60,7 +61,7 @@ export const noteLink = (id: string) => NOTE + id;
 
 /** The whole paper as one page. The part being read is highlighted where it stands. */
 export function ReaderView({ paper, pictures, player, look, annotations, keepsMargin, page: notesPage, visit, lookedUp = null, chat, conversation, onAsk, onLabNote }: ReaderViewProps) {
-  const { segmentIndex } = useCurrentWord(player);
+  const segmentIndex = useCurrentPassage(player);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
   const { away, returnToVoice, playFrom, follow, visit: goTo, hold } = useFollowScroll(scrollRef, player, segmentIndex, { isVisit: lookedUp !== null });
@@ -142,6 +143,7 @@ export function ReaderView({ paper, pictures, player, look, annotations, keepsMa
   useLayoutEffect(() => (holdsPage ? hold() : undefined), [hold, holdsPage]);
 
   useLinkedMarks(scrollRef);
+  const drawnIn = useMemo(() => ({ scroller: scrollRef, textSize: look.size }), [look.size]);
 
   // The page doesn't run off with the voice while someone writes on it
   const isWriting = notes.some((n) => n.state === 'writing');
@@ -171,7 +173,7 @@ export function ReaderView({ paper, pictures, player, look, annotations, keepsMa
         <div className="rd-chat-rail">
           <div ref={setMarginPlace} className="rd-chat" />
         </div>
-        <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} notes={notes} lookedUp={lookedUp} page={page} onOpenNote={openNote} under={under} end={<FinishButton paper={paper} />}>
+        <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} notes={notes} lookedUp={lookedUp} page={page} onOpenNote={openNote} under={under} end={<FinishButton paper={paper} />} drawnIn={drawnIn} goesTo={visit?.at}>
           {hasMargin && cardsOf(threads)}
         </PaperArticle>
         {canNote && <MarginPen scroller={scrollRef} paper={paper} onWrite={write} />}
@@ -189,10 +191,13 @@ export function ReaderView({ paper, pictures, player, look, annotations, keepsMa
 
 /** Draws the eye to something on the page */
 function pointOut(el: HTMLElement) {
+  // The ring lies outside the lines, where a closed-off paragraph shows nothing
+  const paragraph = el.closest('.rd-p');
+  paragraph?.classList.add('is-open');
   el.animate([{ outline: '3px solid var(--accent)', outlineOffset: '4px' }, { outline: '3px solid transparent', outlineOffset: '4px' }], {
     duration: 2200,
     easing: 'ease-in',
-  });
+  }).onfinish = () => paragraph?.classList.remove('is-open');
 }
 
 /** A note's card, if it is on the screen with all its words */
@@ -219,13 +224,22 @@ interface PaperArticleProps extends Pick<BlockProps, 'player' | 'onPlayFrom' | '
   end?: ReactNode;
   /** Stands in the margin */
   children?: ReactNode;
+  /** Given where the paper may be drawn in steps. Otherwise all of it is drawn at once. */
+  drawnIn?: DrawnIn;
+  /** The passage, block or note that the page is about to show */
+  goesTo?: string;
 }
 
 /** The paper's title, text, equations and figures in order, with the passage being read marked. */
-export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, lookedUp, page, under, end, children, ...shared }: PaperArticleProps) {
+export const PaperArticle = memo(function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, lookedUp, page, under, end, children, drawnIn, goesTo, ...shared }: PaperArticleProps) {
   const blocks = useMemo(() => buildReaderBlocks(paper), [paper]);
   const marks = useMemo(() => marksOf(lookedUp ? [...notes, lookedUp] : notes), [lookedUp, notes]);
   const written = useMemo(() => notesByBlock(notes.filter((n) => n.note || n.state !== 'saved'), blocks), [blocks, notes]);
+  const blockOf = (at: string) => {
+    if (at.startsWith(NOTE)) return [...written].find(([, here]) => here.some((n) => n.id === at.slice(NOTE.length)))?.[0];
+    return /^\d+$/.test(at) ? blocks.find((b) => holds(b, Number(at)))?.key : at;
+  };
+  const waits = useDrawnBlocks(blocks, paper.id, shared.player, [blockOf(String(segmentIndex)), goesTo && blockOf(goesTo)], drawnIn);
   const lastRead = end ? blocks.filter((b) => b.kind !== 'unread').at(-1)?.key : undefined;
   const title = blocks.find((b) => b.kind === 'heading' && b.isTitle);
   const readsAbstract = blocks.some((b) => b.kind === 'paragraph' && b.isAbstract);
@@ -267,7 +281,7 @@ export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, 
       {blocks.map((b) =>
         b === title ? null : (
           <Fragment key={b.key}>
-            <Block block={b} active={holds(b, segmentIndex) ? segmentIndex : -1} marks={marksIn(b)} {...pictureOf(b)} {...shared} />
+            <Block block={b} active={holds(b, segmentIndex) ? segmentIndex : -1} waits={waits(b)} marks={marksIn(b)} {...pictureOf(b)} {...shared} />
             {under?.(b)}
             <PaperNotes notes={written.get(b.key)} page={page} />
             {b.key === lastRead && <div className="rd-end">{end}</div>}
@@ -277,7 +291,7 @@ export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, 
       {children}
     </article>
   );
-}
+});
 
 function holds(block: ReaderBlock, index: number): boolean {
   if (block.kind === 'unread') return false;
@@ -300,10 +314,15 @@ interface BlockProps {
   /** Given only when the block has a highlight */
   marks?: Marks;
   onOpenNote?: (id: string) => void;
+  /** Not drawn yet. The room that is kept for it, in lengths of its text size. */
+  waits?: number;
 }
 
+/** What stands on the page for a block that waits. `data-waits` has the passages that will be in it. */
+const roomFor = (waits: number | undefined, passages: number[] = []) => (waits ? { style: { height: `${waits}em` }, 'data-waits': passages.join(' ') } : {});
+
 /** Only the blocks the voice enters or leaves are drawn again. */
-const Block = memo(function Block({ block, active, image, missing, player, onPlayFrom, onZoom, onMove, marks, onOpenNote }: BlockProps) {
+const Block = memo(function Block({ block, active, image, missing, player, onPlayFrom, onZoom, onMove, marks, onOpenNote, waits }: BlockProps) {
   const run = (placed: PlacedSegment, text: string) => (
     <Run
       key={placed.segment.id}
@@ -320,6 +339,7 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
 
   if (block.kind === 'paragraph') {
     const cls = `rd-p${block.isAbstract ? ' rd-abstract' : ''}${block.isFootnote ? ' rd-footnote' : ''}${block.continues ? ' rd-continues' : ''}`;
+    if (waits) return <p className={cls} data-block={block.key} {...roomFor(waits, block.segments.map((s) => s.index))} />;
     return <p className={cls} data-block={block.key}>{block.segments.map((s) => run(s, s.segment.displayText))}</p>;
   }
   if (block.kind === 'heading') {
@@ -334,7 +354,7 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
   }
   if (block.kind === 'unread') {
     const { kind, text } = block.block;
-    const html = { __html: textHtml(text) };
+    const html = { __html: waits ? '' : textHtml(text) };
     if (kind === 'heading') {
       const isAbstract = /^abstract$/i.test(text.trim());
       return <h2 className={`rd-h rd-h1${isAbstract ? ' rd-abstract-title' : ''}`} data-block={block.key} dangerouslySetInnerHTML={html} />;
@@ -342,6 +362,7 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
     const mark = marks?.get(block.key)?.at(-1);
     return (
       <p
+        {...roomFor(waits)}
         className={`rd-p rd-${kind}${mark ? ' rd-marked' : ''}`}
         data-block={block.key}
         data-note={mark?.id}
@@ -352,10 +373,11 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
     );
   }
   if (block.kind === 'equation') {
-    return <Equation blockKey={block.key} placed={block.placed} {...{ active, image, missing, player, onPlayFrom, onMove, marks, onOpenNote }} />;
+    return <Equation blockKey={block.key} placed={block.placed} {...{ active, image, missing, player, onPlayFrom, onMove, marks, onOpenNote, waits }} />;
   }
 
   const { segment, index } = block.placed;
+  if (waits) return <figure className="rd-figure" data-segment={index} data-block={block.key} {...roomFor(waits, [index])} />;
   const label = figureName(segment);
   return (
     <figure className={`rd-figure${active === index ? ' is-active' : ''}`} data-segment={index} data-block={block.key}>
@@ -484,9 +506,20 @@ function Highlight(props: {
   onMove: BlockProps['onMove'];
 }) {
   const { container, html, segment, index, tokens, player, onMove } = props;
-  const current = useCurrentWord(player);
-  const word = current.segmentIndex === index ? current.wordIndex : -1;
+  const word = useWordIn(player, index);
   const map = useMemo(() => mapSpokenToDisplay(spokenWords(segment.spokenText), tokens), [segment.spokenText, tokens]);
+  const shown = useRef<{ lit: HTMLElement[]; token: HTMLElement | null }>({ lit: [], token: null });
+
+  /** Leaves alone what stays lit, since taking a class off and on again styles the whole sentence anew. */
+  const show = (lit: HTMLElement[], token: HTMLElement | null) => {
+    const old = shown.current;
+    shown.current = { lit, token };
+    old.lit.forEach((s) => !lit.includes(s) && s.classList.remove('is-now'));
+    if (old.token !== token) old.token?.classList.remove('is-word');
+    lit.forEach((s) => s.classList.add('is-now'));
+    token?.classList.add('is-word');
+  };
+  useLayoutEffect(() => () => show([], null), []);
 
   useLayoutEffect(() => {
     const root = container.current;
@@ -496,14 +529,9 @@ function Highlight(props: {
     const token = (map.isReading || isBodyText(segment)) && word >= 0 ? root.querySelector<HTMLElement>(`[data-w="${map.tokenOf[word] ?? 0}"]`) : null;
     const sentence = token?.closest<HTMLElement>('.rd-sentence');
     const lit = sentence ? [sentence] : [...root.querySelectorAll<HTMLElement>('.rd-sentence')];
-    lit.forEach((s) => s.classList.add('is-now'));
-    token?.classList.add('is-word');
+    show(lit, token);
     // Before the first word, the page stays at the title
     if (index > 0 || word >= 0) onMove(token ?? lit[0] ?? root, figure);
-    return () => {
-      lit.forEach((s) => s.classList.remove('is-now'));
-      token?.classList.remove('is-word');
-    };
   }, [container, html, index, map, onMove, segment, word]);
 
   return null;
@@ -511,7 +539,7 @@ function Highlight(props: {
 
 type EquationProps = Omit<BlockProps, 'block' | 'onZoom'> & { placed: PlacedSegment; blockKey: string };
 
-function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom, onMove, marks, onOpenNote }: EquationProps) {
+function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom, onMove, marks, onOpenNote, waits }: EquationProps) {
   const { segment, index } = placed;
   const ref = useRef<HTMLDivElement | null>(null);
   const isActive = active === index;
@@ -522,12 +550,13 @@ function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom
     if (isActive && ref.current) onMove(ref.current);
   }, [isActive, onMove]);
 
+  if (waits) return <div className="rd-equation" data-segment={index} data-block={blockKey} {...roomFor(waits, [index])} />;
+
   const onClick = () => {
     if (window.getSelection()?.isCollapsed === false) return;
     if (mark && onOpenNote) onOpenNote(mark.id);
     else onPlayFrom(index, 0, Infinity);
   };
-
   return (
     <div ref={ref} className={`rd-equation${isActive ? ' is-active' : ''}${mark ? ' rd-marked' : ''}`} data-segment={index} data-block={blockKey} data-note={mark?.id} data-lab={mark?.lab} onClick={onClick}>
       <div className="rd-math">
@@ -555,14 +584,8 @@ function EquationTex({ segment, index, isActive, player }: { segment: PaperSegme
   useLayoutEffect(() => {
     const math = ref.current;
     if (!math) return;
-    const fit = () => {
-      math.style.fontSize = '';
-      const ratio = math.clientWidth / math.scrollWidth;
-      if (ratio < 1) math.style.fontSize = `${Math.max(MIN_EQUATION_SCALE, ratio * 0.98)}em`;
-    };
-    const resized = new ResizeObserver(fit);
-    resized.observe(math);
-    return () => resized.disconnect();
+    equationsResized.observe(math);
+    return () => equationsResized.unobserve(math);
   }, []);
 
   return html ? (
@@ -576,6 +599,19 @@ function EquationTex({ segment, index, isActive, player }: { segment: PaperSegme
 }
 
 const MIN_EQUATION_SCALE = 0.7;
+const sizeOf = ({ width, height }: DOMRectReadOnly) => `${width} ${height}`;
+/** The size that the last fit gave an equation. Being told of that one is no reason to fit it again. */
+const fitted = new WeakMap<Element, string>();
+/** One for all equations, so that the page is laid out once for them together and not once for each */
+const equationsResized = new ResizeObserver((entries) => {
+  const all = entries.filter((e) => fitted.get(e.target) !== sizeOf(e.contentRect)).map((e) => e.target as HTMLElement);
+  for (const math of all) math.style.fontSize = '';
+  const ratios = all.map((math) => math.clientWidth / math.scrollWidth);
+  all.forEach((math, i) => {
+    if (ratios[i] < 1) math.style.fontSize = `${Math.max(MIN_EQUATION_SCALE, ratios[i] * 0.98)}em`;
+  });
+  for (const math of all) fitted.set(math, sizeOf(math.getBoundingClientRect()));
+});
 /** Letters in a picture of an equation are about 29 pixels high, and can still be read at 12 */
 const MIN_PICTURE_SCALE = 0.42;
 
@@ -599,7 +635,6 @@ function Callout({ segment, index, player }: { segment: PaperSegment; index: num
 }
 
 export function useCue(cues: { spokenCue?: string }[] | undefined, segment: PaperSegment, index: number, player: ShownPlayer): number {
-  const { segmentIndex, wordIndex } = useCurrentWord(player);
   const spoken = useMemo(() => spokenWords(segment.spokenText), [segment.spokenText]);
-  return segmentIndex === index ? activeCue(spoken, cues, wordIndex) : -1;
+  return activeCue(spoken, cues, useWordIn(player, index));
 }

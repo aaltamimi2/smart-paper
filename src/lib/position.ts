@@ -109,7 +109,9 @@ export function latestPosition(paper: PaperDocument): ReadingPosition {
 /** The paper with its latest place filled in, so that every page shows the same one. */
 export function withLatestPosition(paper: PaperDocument): PaperDocument {
   const position = latestPosition(paper);
-  if (position === paper.position || position.at === 0) return paper;
+  if (position.at === 0) return paper;
+  // The same object for the same place, so that only what changed is drawn again
+  if (paper.progressSegmentIndex === position.segmentIndex && JSON.stringify(position) === JSON.stringify(paper.position)) return paper;
   return { ...paper, position, progressSegmentIndex: position.segmentIndex };
 }
 

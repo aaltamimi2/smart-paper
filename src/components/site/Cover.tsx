@@ -35,9 +35,11 @@ interface CoverImageProps {
   paper: PaperDocument;
   cover: PaperCover | null;
   onMissing?: () => void;
+  /** An equation is drawn once the cover comes near the screen */
+  isNear?: boolean;
 }
 
-export function CoverImage({ paper, cover, onMissing }: CoverImageProps) {
+export function CoverImage({ paper, cover, onMissing, isNear = true }: CoverImageProps) {
   if (cover) {
     return (
       <span className={`cover cover-${cover.kind}`}>
@@ -45,12 +47,12 @@ export function CoverImage({ paper, cover, onMissing }: CoverImageProps) {
       </span>
     );
   }
-  const equation = paper.segments.find((s) => s.type === 'equation' && s.latex)?.latex;
+  const equation = isNear && paper.segments.find((s) => s.type === 'equation' && s.latex)?.latex;
   if (equation) return <FitMath className="cover cover-math" latex={equation} />;
   return <span className="cover cover-math" />;
 }
 
-export function Cover({ paper }: { paper: PaperDocument }) {
+export function Cover({ paper, isNear }: { paper: PaperDocument; isNear?: boolean }) {
   const [cover, onMissing] = useCover(paper);
-  return <CoverImage paper={paper} cover={cover} onMissing={onMissing} />;
+  return <CoverImage paper={paper} cover={cover} onMissing={onMissing} isNear={isNear} />;
 }

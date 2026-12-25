@@ -3,8 +3,8 @@
 
 import assert from 'node:assert/strict';
 import { browserTest, browserTests, until } from './support/app.js';
-import { FILM, filmWord, LAST_BEAT, LOOKED_UP, placeInFilm } from './support/film.js';
-import { shortPaper } from './support/paper.js';
+import { FILM, filmWord, LAST_BEAT, LOOKED_UP, placeInFilm, source } from './support/film.js';
+import { longPaper, shortPaper } from './support/paper.js';
 import { Screen, wordNumber } from './support/screen.js';
 
 const SIDEWAYS = { width: 750, height: 340 };
@@ -427,6 +427,32 @@ browserTests('An explainer film', () => {
     await until(async () => (await reader.api('papers')).papers.find((p) => p.id === paper).shelf === 'read', 'the library has it');
     assert(await screen.isPlaying(), 'the film stopped');
   });
+
+  for (const reducedMotion of ['no-preference', 'reduce']) {
+    browserTest(`clears the stage for the next scene${reducedMotion === 'reduce' ? ', also where animations are turned off' : ''}`, async (reader) => {
+      const more = { 10: { type: 'figure', figureLabel: 'Figure 1', figureCaption: 'Two curves.' } };
+      const panels = [{ id: 'A', name: 'without', box: [0, 0, 0.5, 1] }, { id: 'B', name: 'with', box: [0.5, 0, 0.5, 1] }];
+      const figure = { id: 's6', chapter: 'The figure', kind: 'figure', segment: 10, heading: 'The two curves', panels, beats: [{ say: 'On the right is the second curve, which stays far below the first one all the time.', sources: [source(10)], cues: [{ do: 'focus', panels: ['B'] }] }] };
+      const film = { ...FILM, scenes: [...FILM.scenes.slice(0, 2), figure, ...FILM.scenes.slice(2)] };
+      const make = (title) => {
+        const paper = longPaper(title);
+        return { ...paper, segments: paper.segments.map((s, i) => ({ ...s, ...more[i] })) };
+      };
+      const { screen } = await openFilm(reader, { desktop: true, context: { reducedMotion } }, { film, make });
+      await screen.press('Play the video');
+      const onStage = screen.page.locator('.fs-actor');
+      const sheet = screen.page.locator('.fs-sheet');
+      const shot = () => sheet.evaluate((el) => el.style.transform);
+      for (const scene of ['.fs-statement', '.fs-figure']) {
+        await onStage.locator(scene).waitFor({ timeout: 20_000 });
+        const whole = scene === '.fs-figure' && (await shot());
+        // The figure and the words beside it are two
+        await until(async () => (await onStage.count()) === (whole ? 2 : 1), 'what came before has left the stage', 3000);
+        if (whole && reducedMotion === 'no-preference') await until(async () => (await shot()) !== whole, 'the camera goes to the panel', 3000);
+        if (whole) assert.match(await sheet.getAttribute('class'), /is-dim/, 'the other panel is as bright');
+      }
+    });
+  }
 
   browserTest('has its voice recorded once, a little ahead', async (reader) => {
     reader.services.studio = true;

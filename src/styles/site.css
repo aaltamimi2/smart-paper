@@ -2489,9 +2489,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  /* The video says for itself what it does then */
+  *:not(.fs, .fs *),
+  *:not(.fs, .fs *)::before,
+  *:not(.fs, .fs *)::after {
     animation: none !important;
     transition: none !important;
   }

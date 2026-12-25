@@ -1,6 +1,6 @@
 import { isHomeScreenApp } from '../homeScreen';
 import type { LeftPlace, PagePlace, PaperAudioRecord, PaperSegment, ReadingPosition } from '../../types/paper';
-import { resolveActiveWordIndex } from '../speechTime';
+import { nextWordAt, resolveActiveWordIndex } from '../speechTime';
 import {
   base64ToBytes,
   DEFAULT_SILENCE,
@@ -87,6 +87,12 @@ const TAIL_MS = 12_000;
 const MAX_PART_MS = 15 * 60_000;
 const PREFETCH_AHEAD_MS = 5 * 60_000;
 const PREFETCH_CONCURRENCY = 2;
+/**
+ * A saved passage that is waited for has the connection to itself for this long at most, and only when it then plays
+ * long enough for the next one to arrive meanwhile.
+ */
+const ALONE_MS = 5000;
+const NEXT_ARRIVES_MS = 10_000;
 const RETRY_AFTER_FAILURE_MS = 60_000;
 const RETRY_EVERY_MS = 4000;
 /** While the reader looks on, the device voice soon steps in. Behind a locked screen it can't, so there it's worth waiting. */
@@ -101,6 +107,8 @@ const STALL_MS = 3000;
 /** Audio that stands still again sooner than this is not coming back. */
 const TRY_AGAIN_EVERY_MS = 30_000;
 const WATCH_EVERY_MS = 250;
+/** The place is read again when the next word is due, and between these times apart */
+const LOOK_AFTER_MS = { least: 8, most: 250 };
 /** Long enough for a browser to take on a sentence, and too short for it to be done with one */
 const VOICE_TAKEN_MS = 250;
 /** A voice that has taken on a sentence starts it well within this time. */
@@ -215,8 +223,10 @@ export class PaperPlayer {
   /** Raised on every start, stop or seek, so late callbacks can tell they are out of date */
   private turn = 0;
   private blockedUntil = 0;
+  /** The turn in which the passage that is waited for has the connection to itself */
+  private aloneTurn = 0;
   private inFlight = new Map<number, Promise<AudioUnavailableError | null>>();
-  private raf = 0;
+  private lookTimer = 0;
 
   private chunks: SpeechChunk[] = [];
   private chunkPos = 0;
@@ -511,6 +521,7 @@ export class PaperPlayer {
       this.start(segmentIndex, elapsedMs, wordIndex);
     }
     this.refresh();
+    this.look();
   };
 
   get rate(): number {
@@ -551,7 +562,7 @@ export class PaperPlayer {
     this.turn += 1;
     this.stopSpeech();
     window.clearInterval(this.watchTimer);
-    cancelAnimationFrame(this.raf);
+    window.clearTimeout(this.lookTimer);
     this.detach.forEach((fn) => fn());
     if (!handingOver) {
       this.audio.pause();
@@ -562,6 +573,7 @@ export class PaperPlayer {
     // A passage still on its way is saved with its paper, but must not have this player order the one after it:
     // that would be a passage of the paper that is open now.
     this.records = new Map();
+    this.clips = new Map();
     this.listeners.clear();
   }
 
@@ -584,6 +596,11 @@ export class PaperPlayer {
     }
     this.playSilence();
     this.update({ isBuffering: true });
+    // One that is still to be made mostly waits for the voice, not for the connection.
+    if (this.saved.has(seg.id) && (this.durationOf(index) - ms) / this.opts.rate > NEXT_ARRIVES_MS) {
+      this.aloneTurn = turn;
+      void wait(ALONE_MS).then(() => this.endAlone(turn));
+    }
     void this.waitForAudio(index, turn);
     this.prefetch();
   }
@@ -591,6 +608,13 @@ export class PaperPlayer {
   /** Saved audio can be played even when no more can be made. */
   private canHaveAudio(segment: PaperSegment): boolean {
     return this.opts.recorded || this.saved.has(segment.id);
+  }
+
+  /** Lets the passages after this one download too */
+  private endAlone(turn: number): void {
+    if (this.aloneTurn !== turn) return;
+    this.aloneTurn = 0;
+    if (turn === this.turn) this.prefetch();
   }
 
   private async waitForAudio(index: number, turn: number): Promise<void> {
@@ -604,12 +628,14 @@ export class PaperPlayer {
         if (turn !== this.turn) return;
       }
       if (!failure) {
+        this.aloneTurn = 0;
         this.update({ notice: null });
         // The real length is known now, and addRecord has moved the place to the same word in it.
         this.playPart(index, this.snapshot.elapsedMs);
         return;
       }
       if (!failure.temporary || tries >= (document.hidden ? MAX_TRIES_LOCKED : MAX_TRIES)) {
+        this.endAlone(turn);
         this.blockedUntil = Date.now() + RETRY_AFTER_FAILURE_MS;
         this.update({ notice: `${failure.message} The device voice is reading instead.` });
         this.startSpeech(index);
@@ -717,6 +743,7 @@ export class PaperPlayer {
     this.landing = null;
     if (this.mode !== 'part' || landing === null) return;
     if (Math.abs(this.audio.currentTime - landing) > 0.2) this.audio.currentTime = landing;
+    this.look();
   }
 
   private handleTime(): void {
@@ -788,7 +815,9 @@ export class PaperPlayer {
     const clip = hasSound && isMp3 ? parseMp3(base64ToBytes(record.audioBase64)) : null;
     const { segmentIndex, wordIndex, elapsedMs, durationMs } = this.snapshot;
     if (hasSound) {
-      this.records.set(record.segmentId, { ...record, wordTimings: fitTimings(seg.spokenText, record.wordTimings) });
+      // The clip is the same sound, and a third smaller
+      const audioBase64 = clip ? '' : record.audioBase64;
+      this.records.set(record.segmentId, { ...record, audioBase64, wordTimings: fitTimings(seg.spokenText, record.wordTimings) });
       this.clips.set(record.segmentId, clip);
     } else {
       this.saved.add(record.segmentId);
@@ -810,21 +839,27 @@ export class PaperPlayer {
     const pending = this.inFlight.get(index);
     if (pending) return pending;
     const { records, inFlight } = this;
-    const lost = wait(LOST_AUDIO_MS).then(() => {
-      throw new AudioUnavailableError('The studio voice does not answer.', true);
+    // One that comes after it was given up for lost is still added.
+    const audio = this.opts.loadAudio(index, isAwaited).then((rec) => {
+      // The voice may have been changed while this was being made.
+      if (records === this.records) this.addRecord(rec);
+      return null;
     });
-    const task = Promise.race([this.opts.loadAudio(index, isAwaited), lost])
-      .then((rec) => {
-        // The voice may have been changed while this was being made.
-        if (records === this.records) this.addRecord(rec);
-        return null;
-      })
+    let timer = 0;
+    const lost = new Promise<never>((_, giveUp) => {
+      timer = window.setTimeout(() => giveUp(new AudioUnavailableError('The studio voice does not answer.', true)), LOST_AUDIO_MS);
+    });
+    const task = Promise.race([audio, lost])
       .catch((err: unknown) =>
         err instanceof AudioUnavailableError
           ? err
           : new AudioUnavailableError('The audio could not be loaded.', true)
       )
-      .finally(() => inFlight.delete(index));
+      .finally(() => {
+        // The timer would hold on to this player and all its sound
+        window.clearTimeout(timer);
+        inFlight.delete(index);
+      });
     inFlight.set(index, task);
     return task;
   }
@@ -846,7 +881,7 @@ export class PaperPlayer {
 
   /** Prepares the next few minutes, so a weak signal does not interrupt listening. */
   private prefetch(): void {
-    if (!this.snapshot.isPlaying || Date.now() < this.blockedUntil) return;
+    if (!this.snapshot.isPlaying || Date.now() < this.blockedUntil || this.aloneTurn === this.turn) return;
     let ahead = -this.snapshot.elapsedMs;
     const limit = (this.opts.aheadMs ?? PREFETCH_AHEAD_MS) * Math.max(1, this.opts.rate);
     for (let i = this.snapshot.segmentIndex; i < this.segments.length && ahead < limit; i++) {
@@ -1150,21 +1185,53 @@ export class PaperPlayer {
       }
     }
     this.track();
+    this.look();
   }
 
   // ---- position ------------------------------------------------------------------------------
 
-  /** Smooth updates while the page is visible. When it is hidden, `timeupdate` does the work. */
   private track(): void {
-    cancelAnimationFrame(this.raf);
-    const tick = () => {
-      if (!this.snapshot.isPlaying) return;
-      if (this.mode === 'part') this.handleTime();
-      else if (this.mode === 'speech') this.readSpeechPosition();
-      this.raf = requestAnimationFrame(tick);
-    };
-    this.raf = requestAnimationFrame(tick);
+    this.lookAtNextWord();
     this.watch();
+  }
+
+  /**
+   * Reads the place again at the moment the next word starts. In between nothing changes that can be seen, and
+   * looking at every frame kept phones warm. When the page is hidden, `timeupdate` does the work.
+   */
+  private lookAtNextWord(): void {
+    window.clearTimeout(this.lookTimer);
+    if (!this.snapshot.isPlaying || document.hidden) return;
+    const { least, most } = LOOK_AFTER_MS;
+    this.lookTimer = window.setTimeout(this.look, Math.min(most, Math.max(least, this.msToNextWord())));
+  }
+
+  /** Reads the place now. Where it may be from a while ago, the next word can't be timed by it. */
+  private look = (): void => {
+    window.clearTimeout(this.lookTimer);
+    if (!this.snapshot.isPlaying || document.hidden) return;
+    // Goes on looking also when there is no place to read yet
+    this.lookTimer = window.setTimeout(this.look, LOOK_AFTER_MS.most);
+    if (this.mode === 'part') this.handleTime();
+    else if (this.mode === 'speech') this.readSpeechPosition();
+  };
+
+  /** How long it takes until the next word or passage starts, or Infinity when only the voice can tell */
+  private msToNextWord(): number {
+    const { segmentIndex, wordIndex, elapsedMs, durationMs } = this.snapshot;
+    const segment = this.segments[segmentIndex];
+    if (this.mode === 'part' && segment) {
+      const next = nextWordAt(segment.spokenText, wordIndex, durationMs, this.records.get(segment.id)?.wordTimings);
+      // A file can be a little longer than it was said to be
+      const end = durationMs > elapsedMs ? durationMs : Infinity;
+      return (Math.min(next, end) - elapsedMs) / this.opts.rate;
+    }
+    const chunk = this.chunks[this.chunkPos];
+    const isLast = !chunk || wordIndex >= chunk.firstWord + chunk.wordCount - 1;
+    if (this.mode !== 'speech' || this.hearsWords || isLast || !this.saying?.startedAt) return Infinity;
+    // Counted from the word that shows, so one that came due just now is late and not skipped
+    const dueAt = this.chunkStartedAt + (wordIndex + 1 - chunk.firstWord - this.chunkWord) * this.spokenMsPerWord();
+    return dueAt - performance.now();
   }
 
   private msPerWord(index: number): number {
@@ -1216,6 +1283,7 @@ export class PaperPlayer {
       durationMs: this.durationOf(index),
       wordIndex: word ?? this.msToWord(index, ms),
     });
+    this.lookAtNextWord();
     if (changed) this.opts.onSegmentChange(index);
   }
 

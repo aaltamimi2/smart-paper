@@ -105,7 +105,9 @@ export function VideoView({ paper, pictures, player, look, subtitles, notes, pag
     >
       <div className="vd-scroll" ref={scrollRef} tabIndex={0} aria-label={`Full text of ${paper.title}`}>
         <div className="vd-column">
-          <span ref={markerRef} className="vd-marker" aria-hidden="true" />
+          <div className="vd-marks" aria-hidden="true">
+            <span ref={markerRef} className="vd-marker" />
+          </div>
           <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={onMove} notes={notes} page={page} onOpenNote={openNote} />
         </div>
       </div>

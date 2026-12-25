@@ -68,9 +68,12 @@
   --shadow-float: 0 2px 6px rgba(20, 40, 36, 0.08), 0 14px 40px rgba(20, 40, 36, 0.14);
 }
 
-/* A dark page: its buttons, play bar and side panel go dark with it. */
-.watch-workspace:has(.rd-frame[data-theme='dark']),
-.watch-workspace:has(:is(.vd, .fv)[data-theme='dark']),
+/*
+ * A dark page: its buttons, play bar and side panel go dark with it. Rules like these name the steps down to the
+ * page. Without them the browser goes through the whole paper for each at every sentence that is highlighted.
+ */
+.watch-workspace:has(> * > .rd-frame[data-theme='dark']),
+.watch-workspace:has(> * > :is(.vd, .fv)[data-theme='dark']),
 .vd-film:has(.vd[data-theme='dark']),
 .is-theater :is(.rd-toolbar, .vd-controls, .vd-back, .vd-live) {
   color-scheme: dark;

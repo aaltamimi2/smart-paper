@@ -4,7 +4,7 @@ import { longPaper } from './paper.js';
 
 const { segments } = longPaper('');
 /** Words `from` to `to` of a passage of the long paper */
-const source = (segment, from = 0, to = from + 6) => ({ segment, quote: segments[segment].displayText.split(' ').slice(from, to).join(' ') });
+export const source = (segment, from = 0, to = from + 6) => ({ segment, quote: segments[segment].displayText.split(' ').slice(from, to).join(' ') });
 
 /** The passage and the words that the last beat of the first chapter rests on */
 export const LOOKED_UP = source(20, 8, 15);
