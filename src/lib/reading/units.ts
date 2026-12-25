@@ -89,7 +89,7 @@ function sayCompounds(text: string): string {
       return `${open}${OPEN}${formulas.length - 1}:${units}${CLOSE}${close}`;
     });
   return typed
-    .replace(COMPOUND, (all, ...args) => (all.startsWith('$') ? all : sayCompound(all, args.at(-1) as unknown as string, args.at(-2) as unknown as number)))
+    .replace(COMPOUND, (all, ...args) => (all.startsWith('$') ? all : sayCompound(all, args.at(-1), args.at(-2))))
     .replace(new RegExp(`(\\(?)${OPEN}(\\d+):[^${CLOSE}]*${CLOSE}(\\)?)`, 'g'), (_m, open: string, i: string, close: string) => (/^\$\s*\(/.test(formulas[Number(i)]) ? formulas[Number(i)] : `${open}${formulas[Number(i)]}${close}`));
 }
 
@@ -210,9 +210,7 @@ export function sayUnits(text: string): string {
 }
 
 function sayPer(rest: string): string {
-  return rest
-    .replace(new RegExp(`\\s?\\/\\s?(${UNIT})(?:\\^([23]))?`, 'gu'), (_m, unit: string, power?: string) => ` per ${NAMES[unit]}${powerWords(Number(power ?? 1))}`)
-    .replace(new RegExp(`\\s?${MARKED}`, 'gu'), (_m, minus: string, power: string, unit: string) => `${minus ? ' per' : ''} ${minus ? NAMES[unit] : plural(NAMES[unit])}${powerWords(' abc'.indexOf(power))}`);
+  return rest.replace(new RegExp(`\\s?\\/\\s?(${UNIT})(?:\\^([23]))?`, 'gu'), (_m, unit: string, power?: string) => ` per ${NAMES[unit]}${powerWords(Number(power ?? 1))}`);
 }
 
 const TEX_SPACE = '(?:\\\\[,;:! ]|~|\\s|\\\\cdot(?![a-zA-Z])|·|\\{\\}|\\/)';

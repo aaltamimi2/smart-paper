@@ -1463,7 +1463,6 @@ const ALONE: Record<string, string> = {
 // A name from the paper, such as "constructor", must not find what every object inherits
 for (const table of [GREEK, RELATIONS, BINARY, WORDS, BIG, OPERATORS, FUNCTIONS, ACCENTS, MACROS, BB, ABBREVIATIONS, DERIVATIVE_ORDER, ALONE, ELEMENTS]) Object.setPrototypeOf(table, null);
 
-/** Speaks a TeX expression. Returns an empty string when there is nothing to say. */
 /** An arrow that landed on a bracket or a sign, and a prime that shares its place with a power: "u^{'2}" */
 function settle(tex: string): string {
   return tex
@@ -1474,6 +1473,7 @@ function settle(tex: string): string {
     .replace(/([a-zA-Z]|\})\s*\^\s*\{\s*(?:'|\\prime(?![a-zA-Z]))\s*(\d)\s*\}/g, "$1'^{$2}");
 }
 
+/** Speaks a TeX expression. Returns an empty string when there is nothing to say. */
 export function texToSpeech(tex: string): string {
   const src = plainSigns(String(tex || '')).trim().replace(/^\$+([\s\S]*?)(?<!\\)\$+$/, '$1');
   const alone = ALONE[src.replace(/^\{(.*)\}$/, '$1')];

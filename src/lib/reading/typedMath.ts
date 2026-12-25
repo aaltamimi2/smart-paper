@@ -128,10 +128,8 @@ export function typedMathToSpeech(text: string): string {
     .replace(new RegExp(`${DOWN}+`, 'g'), (sub) => decode(sub, LOWERED))
     // Superscripts, and a range of them: q²–q³
     .replace(new RegExp(`(?<=${UP})\\s?[–-]\\s?(?=[\\p{L}\\d])`, 'gu'), ' to ')
-    .replace(/(?<=\p{N}|\)|[|∣]|(?<![\p{L}\p{N}])\p{L})\^(?:\(([^()]+)\)|\{([^{}]+)\}|([-−]?[\p{L}\p{N}]+))/gu, (_m, ...args: (string | number | undefined)[]) => {
-      const [a, b, c, at] = args;
-      return exponent(String(a ?? b ?? c), text ? String(args[4]).slice(0, at as number).slice(-1) : '');
-    })
+    .replace(/(?<=\p{N}|\)|[|∣]|(?<![\p{L}\p{N}])\p{L})\^(?:\(([^()]+)\)|\{([^{}]+)\}|([-−]?[\p{L}\p{N}]+))/gu, (_m, a: string | undefined, b: string | undefined, c: string, at: number, whole: string) =>
+      exponent(a ?? b ?? c, whole[at - 1]))
     .replace(new RegExp(`${UP}+`, 'gu'), (raw, at: number, all: string) => {
       const before = all.slice(0, at);
       const e = decode(raw, RAISED);

@@ -238,7 +238,7 @@ function withPieces(f: Float, lines: Line[]): Line[] {
   for (let isGrowing = true; isGrowing; ) {
     isGrowing = false;
     for (const l of lines) {
-      if (own.has(l) || (l.role !== 'body' && l.role !== 'references') || (f.col !== 0 && l.col !== 0 && l.col !== f.col) || l.size > first.size * 1.2 || CAPTION.test(l.text)) continue;
+      if (own.has(l) || l.role !== 'body' || (f.col !== 0 && l.col !== 0 && l.col !== f.col) || l.size > first.size * 1.2 || CAPTION.test(l.text)) continue;
       if (l.x0 < x0 - 2 || l.y > first.y + first.size * 0.5 || l.y < last.y - last.size * 0.9) continue;
       const base = [...pieces.keys()].sort((a, b) => Math.abs(a.y - l.y) - Math.abs(b.y - l.y))[0];
       const row = [base, ...(pieces.get(base) as Line[])];

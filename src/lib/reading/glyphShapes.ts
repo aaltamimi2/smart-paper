@@ -4,18 +4,19 @@
  */
 
 /** A drawn sign: where each closed line of it lies, in parts of the font size, and how far it moves the pen */
-type Shape = { parts: [number, number, number, number][]; advance: number; /** The middle of each line's corners */ means?: [number, number][] };
+type Shape = { parts: [number, number, number, number][]; advance: number };
 
 const flat = ([x0, y0, x1, y1]: Shape['parts'][number]) => y1 - y0 < 0.08 && x1 - x0 > 0.4;
 
 /**
  * The fonts of APS journals (MathType's and the AMS's) leave Greek capitals and rarer signs without a name.
  * What is not known for certain has no sign, so that its formula is shown as a picture.
+ * `means`: the middle of each line's corners
  */
-function mathTypeSign({ parts, advance, means = [] }: Shape, font: string): string | null {
+function mathTypeSign({ parts, advance }: Shape, means: [number, number][], font: string): string | null {
   const boxes = parts.map(([x0, y0, x1, y1]) => ({ x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 }));
   const [a, b, c] = boxes;
-  if (!a || means.length !== parts.length) return null;
+  if (!a) return null;
   const near = (value: number, wanted: number, by = 0.03) => Math.abs(value - wanted) < by;
   // Corners lie closer together at the open side of a "<"
   const opensRight = (i: number) => means[i][0] > (boxes[i].x0 + boxes[i].x1) / 2;
@@ -110,7 +111,7 @@ export function readShapes(store: FontStore, operators: { fnArray: number[]; arg
         try {
           const path = store.get(`${font}_path_${glyph.fontChar}`);
           const shape = { parts: outline(path), advance: glyph.width / 1000 };
-          signs.set(`${font} ${char}`, (MATHTYPE_FONT.test(name) ? mathTypeSign({ ...shape, means: middles(path) }, name) : null) ?? (SIGNS.test(name) ? signOfShape(shape) : null));
+          signs.set(`${font} ${char}`, (MATHTYPE_FONT.test(name) ? mathTypeSign(shape, middles(path), name) : null) ?? (SIGNS.test(name) ? signOfShape(shape) : null));
         } catch {
           // The outline was already used to draw the page
         }

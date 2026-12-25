@@ -50,8 +50,7 @@ export function markHeadings(pages: Line[][], bodySize: number, pageColumns: Col
         }
         toc = /^(table of )?contents$/i.test(l.text);
         l.role = toc ? 'toc' : 'heading';
-        if (REFERENCES.test(l.text)) inReferences = true;
-        else if (inReferences) inReferences = false;
+        inReferences = REFERENCES.test(l.text);
         if (inReferences) l.role = 'references';
         return;
       }

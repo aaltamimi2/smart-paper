@@ -110,8 +110,6 @@ export function isMathItem(it: PdfTextItem): boolean {
 /** TeX's wide hats and tildes, which are written before the letter that stands under them */
 const isWideAccent = (it: PdfTextItem) => BIG_FONT.test(it.font) && ACCENT_CHAR.test(decodeBig(it).trim());
 
-/* ------------------------------------------------------------------ lines */
-
 /**
  * Joins items into lines. PDF text arrives in the order it was drawn, so an item continues the
  * line when it starts about where the previous one ended. That keeps sub- and superscripts,
@@ -282,8 +280,6 @@ export function startsWithMark(l: Line): boolean {
   if (/^[a-z]$/.test(mark) && l.items.length > 1 && AFFILIATION.test(l.text) && (first.size < l.size * 0.88 || first.y > l.y + 1)) return true;
   return /^[∗*†‡§¶‖]/.test(l.text) || (/^\d{1,2}$/.test(mark) && first.size < l.size * 0.88) || /^\d{1,2}(?=https?:|[A-Z])/.test(l.text);
 }
-
-/* ---------------------------------------------------------------- boxes */
 
 export type Rect = { x0: number; y0: number; x1: number; y1: number; rules?: number };
 

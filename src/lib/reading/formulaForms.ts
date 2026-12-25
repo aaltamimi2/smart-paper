@@ -6,7 +6,7 @@ import type { PdfGraphic } from './pdfLines.ts';
  * with its own place, they can be read.
  */
 
-/** One letter of a formula, in the form in which PDF.js gives pieces of text */
+/** A piece of text in the form in which PDF.js gives it. Its marks for the structure of a document lack all of this. */
 export interface RawText {
   str: string;
   transform: number[];
@@ -14,23 +14,24 @@ export interface RawText {
   fontName: string;
   /** The drawing it is in */
   form?: number;
+  hasEOL?: boolean;
 }
 
 const MOST_LETTERS = 250;
 
 /** The page's text, letter by letter where a formula is jumbled or holds signs that are drawn */
-export function splitFormulas(items: any[], formulas: Map<number, RawText[]>, withSigns: Set<number | undefined>): any[] {
+export function splitFormulas(items: RawText[], formulas: Map<number, RawText[]>, withSigns: Set<number | undefined>): RawText[] {
   let out = items;
   for (const [form, letters] of formulas) {
     if (!letters.length || letters.length > MOST_LETTERS || !(withSigns.has(form) || isJumbled(letters))) continue;
     const place = (l: { transform: number[] }) => ({ x: l.transform[4], y: l.transform[5] });
-    const starts = (it: any) => typeof it.str === 'string' && letters.some((l) => l.fontName === it.fontName && Math.abs(place(l).x - place(it).x) < 0.6 && Math.abs(place(l).y - place(it).y) < 0.6);
+    const starts = (it: RawText) => typeof it.str === 'string' && letters.some((l) => l.fontName === it.fontName && Math.abs(place(l).x - place(it).x) < 0.6 && Math.abs(place(l).y - place(it).y) < 0.6);
     const first = out.findIndex(starts);
     if (first < 0) continue;
     const last = out.length - 1 - [...out].reverse().findIndex(starts);
     const xs = letters.map((l) => place(l).x);
     const ys = letters.map((l) => place(l).y);
-    const isInside = (it: any) => {
+    const isInside = (it: RawText) => {
       const { x, y } = place(it);
       return x > Math.min(...xs) - 1 && x < Math.max(...xs) + 12 && y > Math.min(...ys) - 2 && y < Math.max(...ys) + 2;
     };

@@ -1,8 +1,6 @@
 import { readNames, tidyNames } from './authors.ts';
 import { AFFILIATION, type Line, NUMBERED_HEADING, type PdfPageText, plainText, plainWords, startsWithMark } from './pdfLines.ts';
 
-/* --------------------------------------------------- front matter, headings */
-
 export function markFrontMatter(first: Line[], bodySize: number, page: PdfPageText | undefined, overleaf: Line[] = []): { title: string; authors: string } {
   if (!page) return { title: '', authors: '' };
   const start = first.findIndex((l) => /^(abstract|summary)\b/i.test(l.text) || /^(?:1|I)\.?\s+introduction\b/i.test(l.text) || /^introduction$/i.test(l.text));

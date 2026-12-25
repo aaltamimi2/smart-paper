@@ -169,8 +169,6 @@ function withoutDoubles(items: PdfTextItem[]): PdfTextItem[] {
 
 const asItem = (str: string, g: PdfGraphic, size: number): PdfTextItem => ({ str, x: g.x0, y: (g.y0 + g.y1) / 2 - size * 0.3, width: g.x1 - g.x0, size, font: '' });
 
-/* ----------------------------------------------------------------- lines */
-
 /** Lines of text from the top, each cut at every gap wider than a word space. Null when text overlaps. */
 function findLines(items: PdfTextItem[], size: number): Line[] | null {
   const isMark = (it: PdfTextItem) => it.str === UNREAD || it.str === PICTURE;
@@ -231,8 +229,6 @@ function findLines(items: PdfTextItem[], size: number): Line[] | null {
   return lines;
 }
 
-/* ------------------------------------------------------------ what is drawn */
-
 function whatIsDrawn(graphics: PdfGraphic[]): Drawn {
   const shapes = graphics.filter((g) => !g.image);
   const frames = shapes.filter((g) => g.y1 - g.y0 >= 6 && g.x1 - g.x0 > 6);
@@ -279,8 +275,6 @@ function drawnSigns(graphics: PdfGraphic[], items: PdfTextItem[], size: number):
   }
   return signs;
 }
-
-/* ----------------------------------------------------------------- parts */
 
 /** The place of a table can take in a link or a figure below it. */
 function upToNextText(lines: Line[], size: number): Line[] {
@@ -357,8 +351,6 @@ function findColumns(body: Line[], drawn: Drawn, size: number): Span[] {
   }
   return columns;
 }
-
-/* ------------------------------------------------------------------ body */
 
 function placeBody(lines: Line[], columns: Span[], drawn: Drawn, size: number): Row[] | null {
   const placed: Row[] = [];
@@ -500,8 +492,6 @@ function namesFor(rows: Row[], ruledOff: (a: Row, b: Row) => boolean, size: numb
   return crowded(out) ? null : out;
 }
 
-/* ------------------------------------------------------------------ head */
-
 /**
  * Finds for each column the headings above it. A heading over several columns goes to each of them.
  * `shared` tells that some columns have no heading of their own yet.
@@ -607,8 +597,6 @@ function headingOver(chunk: Chunk, columns: Span[], before: Chunk | undefined, a
   const spread = hull(touched.map((t) => t.c));
   return Math.abs(middle(spread) - middle(chunk)) < size * 0.8 ? touched.map((t) => t.i) : null;
 }
-
-/* ---------------------------------------------------------------- checks */
 
 /**
  * A row of words over columns of numbers names the rows below it anew: "angle (deg)" after a block of

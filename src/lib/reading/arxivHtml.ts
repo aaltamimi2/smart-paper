@@ -208,15 +208,11 @@ class PageReader {
   /** "1.", "•" or "Theorem 2." waiting for the text it introduces */
   private prefix = '';
 
-  /* -------------------------------------------------------------- roles */
-
   mark(n: Node, role: string): void {
     leaves(n, (leaf) => {
       if (!this.roles.has(leaf)) this.roles.set(leaf, role);
     });
   }
-
-  /* -------------------------------------------------------------- running text */
 
   /** The words of an inline element. Notes are taken out and put in `notes`. */
   inline(n: Node, notes: ReadingBlock[], refs: string[] = this.refs, role = READ): string {
@@ -362,8 +358,6 @@ class PageReader {
     this.unit++;
   }
 
-  /* -------------------------------------------------------------- blocks */
-
   *flow(parent: Node, ctx: Context): Steps<void> {
     for (const n of kids(parent)) yield* this.visit(n, ctx);
   }
@@ -453,12 +447,9 @@ class PageReader {
       return;
     }
     const kind = [...classes(n)].map((c) => c.replace('ltx_title_', '')).find((c) => c in HEADING_LEVEL);
-    const byTag = Number(t(n)) - 1;
-    this.push({ kind: 'heading', page: 1, text, level: kind ? HEADING_LEVEL[kind] : Math.max(1, byTag || 1) }, ctx);
+    const byTag = Math.max(1, Number(tag(n).match(/^h([1-6])$/)?.[1] ?? 2) - 1);
+    this.push({ kind: 'heading', page: 1, text, level: kind ? HEADING_LEVEL[kind] : byTag }, ctx);
     this.unit++;
-    function t(e: Node) {
-      return tag(e).match(/^h([1-6])$/)?.[1] ?? '2';
-    }
   }
 
   private *readItem(n: Node, ctx: Context): Steps<void> {
@@ -517,8 +508,6 @@ class PageReader {
     this.mark(n, CODE);
   }
 
-  /* -------------------------------------------------------------- authors */
-
   private readAuthors(n: Node): void {
     const notes: ReadingBlock[] = [];
     const sentence = (text: string) => countWords(text) >= 2 && !(/@|https?:/.test(text) && countWords(text) < 8);
@@ -554,8 +543,6 @@ class PageReader {
     this.thanks.push(...notes);
     this.mark(n, FRONT);
   }
-
-  /* -------------------------------------------------------------- figures */
 
   private *readFloat(n: Node, ctx: Context): Steps<void> {
     const captions = find(n, (k) => has(k, 'ltx_caption') || tag(k) === 'figcaption');
@@ -653,8 +640,6 @@ class PageReader {
     return out;
   }
 
-  /* -------------------------------------------------------------- equations */
-
   private readEquation(n: Node, ctx: Context): void {
     const numbers = (e: Node) => find(e, (k) => has(k, 'ltx_tag_equation', 'ltx_tag_equationgroup'));
     const number = (e: Node | undefined) => (e ? PageReader.tidy(this.inline(e, [], [], EQUATIONS)).replace(/[$()\s]/g, '') : '');
@@ -733,8 +718,6 @@ class PageReader {
     find(n, (k) => has(k, 'ltx_ERROR')).forEach((e) => this.mark(e, 'conversion errors'));
     this.mark(n, EQUATIONS);
   }
-
-  /* -------------------------------------------------------------- whole page */
 
   *read(article: Node): Steps<ReadingBlock[]> {
     const ctx: Context = { back: false, notes: [] };

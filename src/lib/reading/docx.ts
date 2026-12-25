@@ -8,8 +8,8 @@ import type { ZipFiles } from './zip.ts';
  *
  * The body is walked once, in order. Paragraphs become headings, prose, captions or list items;
  * equations keep their exact form; pictures and tables are handed back separately, because
- * drawing them needs a browser. The walk uses only childNodes, nodeName, getAttribute and
- * textContent. Every piece of text gets a role, and what no rule claimed is counted in the audit.
+ * drawing them needs a browser. The walk uses only childNodes, parentNode, nodeName,
+ * nodeType, getAttribute and textContent. Every piece of text gets a role, and what no rule claimed is counted in the audit.
  */
 
 /** Part of a table cell with one look */
@@ -99,8 +99,6 @@ export async function openWordParts(zip: ZipFiles, parse: (xml: string) => Node)
   return { document, styles, numbering, footnotes, endnotes, relationships, core };
 }
 
-/* ------------------------------------------------------------------ XML helpers */
-
 const kids = (n: Node | undefined | null): Element[] => (n ? (Array.from(n.childNodes).filter((k) => k.nodeType === 1) as Element[]) : []);
 const tag = (n: Node) => (n as Element).nodeName.replace(/^.*:/, '');
 const child = (n: Node | undefined | null, name: string) => kids(n).find((k) => tag(k) === name);
@@ -121,8 +119,6 @@ function find(n: Node | undefined | null, names: string[], out: Element[] = []):
 }
 
 const countWords = (s: string) => (s.match(/\S+/g) || []).length;
-
-/* ------------------------------------------------------------------ styles and lists */
 
 interface Look {
   bold?: boolean;
@@ -281,8 +277,6 @@ class Lists {
   }
 }
 
-/* ------------------------------------------------------------------ text */
-
 /** In a run of Word's Symbol font, ordinary characters stand for its signs as well */
 const fromSymbolFont = (s: string) => s.replace(/[\u0000-\u00ff\uf000-\uf0ff]/g, (c) => {
   const code = c.charCodeAt(0) & 0xff;
@@ -366,8 +360,6 @@ function assemble(pieces: Piece[]): string {
 
 const tidy = (s: string) => s.replace(/[\u200b\u2060\u00ad\ufeff]/g, '').replace(/\s+/g, ' ').trim();
 
-/* ------------------------------------------------------------------ the document */
-
 const READ = 'read';
 const FLOATS = 'inside figures and tables';
 const CAPTION = /^((?:Supplementary|Supporting|Extended Data)\s+)?(Figure|Fig\.?|Scheme|Chart|Graph|Plate|Table|Tab\.?|Algorithm|Listing)\s*((?:[A-Z]\.?)?\d+(?:[.-]\d+)*[a-z]?|[IVXL]+)\b\s*([.:|–—-])?/i;
@@ -432,8 +424,6 @@ class WordReader {
     for (const t of find(n, ['t'])) if (!this.roles.has(t)) this.roles.set(t, role);
   }
 
-  /* -------------------------------------------------------------- blocks */
-
   flow(parent: Node): void {
     const list = kids(parent);
     list.forEach((n, i) => {
@@ -474,7 +464,7 @@ class WordReader {
     // A lone equation is a display, even when Word stores it as inline
     const maths = pieces.filter((x) => x.kind === 'math' || x.kind === 'lost-equation');
     const words = assemble(pieces.filter((x) => x.kind === 'text'));
-    if (maths.length === 1 && (!words || EQUATION_NUMBER.test(words) || /^[.,;]$/.test(words)) && !label) maths[0].kind = maths[0].kind === 'math' ? 'display' : 'lost-equation';
+    if (maths.length === 1 && maths[0].kind === 'math' && (!words || EQUATION_NUMBER.test(words) || /^[.,;]$/.test(words)) && !label) maths[0].kind = 'display';
     const isLostDisplay = maths.length === 1 && maths[0].kind === 'lost-equation' && (!words || EQUATION_NUMBER.test(words));
 
     let current: Piece[] = [];
@@ -538,8 +528,6 @@ class WordReader {
     if (!numId || numId === '0' || !hasContent) return '';
     return this.lists.next(numId, whole(val(numPr, 'ilvl')) ?? this.styles.get(style, 'level') ?? 0);
   }
-
-  /* -------------------------------------------------------------- running text */
 
   private pieces(p: Node, style: string | null, out: Piece[] = []): Piece[] {
     for (const n of kids(p)) {
@@ -650,8 +638,6 @@ class WordReader {
     const text = this.as(READ, () => kids(n).filter((k) => tag(k) === 'p').map((p) => assemble(this.pieces(p, val(child(p, 'pPr'), 'pStyle')).map((x) => (x.kind === 'display' ? { ...x, kind: 'math' as const } : x)))).filter(Boolean).join(' '));
     if (text) this.waiting.push({ kind: 'footnote', page: 1, text, ...(label ? { label } : {}) });
   }
-
-  /* -------------------------------------------------------------- tables */
 
   private table(tbl: Element, next: Element | undefined): void {
     const unwrap = (n: Element, name: string): Element[] => kids(n).flatMap((k) => (tag(k) === name ? [k] : ['sdt', 'sdtContent', 'ins', 'customXml'].includes(tag(k)) ? unwrap(k, name) : []));

@@ -22,9 +22,9 @@ interface RunIn {
 }
 
 /** Splits such lines in two; the title gets `runIn`, and the text goes on as a line of its own. */
-export function splitRunIns(pages: Line[][], bodyFont: string | undefined, bodySize: number, except: (l: Line) => boolean): void {
+export function splitRunIns(pages: Line[][], bodyFont: string | undefined, bodySize: number): void {
   const found = pages.flatMap((lines) => lines.flatMap((l, i) => {
-    const r = l.role === 'body' && !except(l) ? runInOf(l, lines.slice(Math.max(0, i - 3), i), bodyFont, bodySize) : null;
+    const r = l.role === 'body' && !l.opensAbstract ? runInOf(l, lines.slice(Math.max(0, i - 3), i), bodyFont, bodySize) : null;
     return r ? [r] : [];
   }));
   const count = new Map<string, number>();

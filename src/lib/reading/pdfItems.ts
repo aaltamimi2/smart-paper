@@ -144,8 +144,8 @@ export async function readPageItems(page: PdfPageLike, OPS: Record<string, numbe
       // A dash that the font names but doesn't map to a character
       const font = fontName(it.fontName);
       // Wiley's journals set "F I G U R E 1" and "T A B L E 1" with wide letters
-      const str = (it.str as string).replace(/^(?:F I G U R E|T A B L E|S C H E M E)(?=\s|$)/, (label) => label.replace(/ /g, ''));
-      return { str: decode([...str.replace(/[\ufe00-\ufe0f\u20d3]/g, '')].map((c) => signs(it.fontName, c) ?? c).join(''), font), x: e - ox, y: f - oy, width: it.width as number, size: Math.hypot(c, d), font: BIG_ALIAS.test(font) ? 'CMEX10' : font, rotated: Math.abs(b) > Math.abs(a), ...(it.form && { form: it.form as number }), ...(Math.abs(b) > Math.abs(a) && b < 0 ? { isDown: true } : {}) };
+      const str = it.str.replace(/^(?:F I G U R E|T A B L E|S C H E M E)(?=\s|$)/, (label) => label.replace(/ /g, ''));
+      return { str: decode([...str.replace(/[\ufe00-\ufe0f\u20d3]/g, '')].map((c) => signs(it.fontName, c) ?? c).join(''), font), x: e - ox, y: f - oy, width: it.width, size: Math.hypot(c, d), font: BIG_ALIAS.test(font) ? 'CMEX10' : font, rotated: Math.abs(b) > Math.abs(a), ...(it.form && { form: it.form }), ...(Math.abs(b) > Math.abs(a) && b < 0 ? { isDown: true } : {}) };
     });
   // Some fonts number a sign like a tab or a line's end, so PDF.js takes it for a space
   const lost = blanks.flatMap((r) => {
@@ -311,10 +311,10 @@ function decode(raw: string, font: string): string {
   const named = legacy ? [...str].map((c) => legacy[c] ?? c).join('') : /dingbat|wingding/i.test(font) ? str.replace(/[\uf020-\uf0fe]/g, '•') : readSymbolFont(str.replace(/\ufffd/g, '—'));
   if (BIG_ALIAS.test(font)) {
     if (/^(?:ffi)+$/.test(raw)) return ROOT_BAR;
-    // Its first brackets sit one code later than in TeX's font
     // Its roots grow from "p" to "s"; a taller one has its top at "v" and pieces below
     if (/^[pqrsv]$/.test(named)) return '√';
     if (/^[tu]$/.test(named)) return '';
+    // Its first brackets sit one code later than in TeX's font
     return named.replace(/[\u0001-\u0008]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 1)).replace(/\(/g, '{').replace(/\)/g, '}');
   }
   // Letters and accents set one after the other: "Gon˜i", "65 A˚"

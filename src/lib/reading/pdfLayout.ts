@@ -21,8 +21,6 @@ import { allAtOnce, type Steps } from './steps.ts';
  * named reason (page number, running header, references). What no rule claimed is counted at the end.
  */
 
-/* ------------------------------------------------------------------- main */
-
 export const readPdfLayout = (pages: PdfPageText[]): ReadingDocument => allAtOnce(pdfLayoutSteps(pages));
 
 export function* pdfLayoutSteps(pages: PdfPageText[]): Steps<ReadingDocument> {
@@ -40,7 +38,7 @@ export function* pdfLayoutSteps(pages: PdfPageText[]): Steps<ReadingDocument> {
 
 function cellsOf(table: ReadingBlock, pages: PdfPageText[]): ReadingBlock['cells'] {
   const page = pages.find((p) => p.pageNumber === table.page);
-  return (page && table.box && readPdfTable(page, table.box, (items) => lineText(makeLine(items, page)).display)) || null;
+  return (page && table.box && readPdfTable(page, table.box, (items) => lineText(makeLine(items, page)))) || null;
 }
 
 function* analyse(printed: PdfPageText[]) {
@@ -84,9 +82,9 @@ function* analyse(printed: PdfPageText[]) {
     const columns = assignColumns(live, page, cols, bodySize);
     pageColumns.push(columns);
     const leading = lineLeading(live, bodySize);
-    floats.push(...findFloats(live, page, columns, bodySize, leading, i === 0 ? null : floats, notices));
+    floats.push(...findFloats(live, page, columns, bodySize, leading, floats, notices));
     const merged = mergeEquations(live, columns, bodySize, leading);
-    markFootnotes(merged, bodySize, columns);
+    markFootnotes(merged, bodySize);
     const inOrder = readingOrder(merged);
     markTerms(inOrder);
     ordered.push(inOrder);
@@ -117,7 +115,7 @@ function* analyse(printed: PdfPageText[]) {
   if (overleaf >= 0) for (const l of [...ordered[opening], ...ordered[opening + 1].slice(0, overleaf)]) if (l.role === 'body' || l.role === 'footnote') l.role = 'front';
   markReferences(ordered, bodySize);
   markAffiliations(ordered);
-  splitRunIns(ordered, bodyFont, bodySize, (l) => l.opensAbstract === true);
+  splitRunIns(ordered, bodyFont, bodySize);
   markHeadings(ordered, bodySize, pageColumns);
 
   return { pageLines, ordered, floats, pageColumns, bodySize, title, authors, opening };
@@ -210,9 +208,7 @@ function markRunningHeaders(pages: PdfPageText[], pageLines: Line[][]): void {
   });
 }
 
-/* ------------------------------------------------------- footnotes, order */
-
-function markFootnotes(lines: Line[], bodySize: number, columns: Column[]): void {
+function markFootnotes(lines: Line[], bodySize: number): void {
   for (const col of [0, 1, 2]) {
     const inCol = lines.filter((l) => l.col === col && l.role !== 'header').sort((a, b) => a.y - b.y);
     let i = 0;
@@ -222,7 +218,7 @@ function markFootnotes(lines: Line[], bodySize: number, columns: Column[]): void
     while (i < inCol.length && !isPastText(inCol[i]) && (inCol[i].role === 'body' || inCol[i].role === 'equation') && inCol[i].size < bodySize * 0.95 && inCol[i].size > bodySize * 0.6) found.push(inCol[i++]);
     // A footnote starts with a small raised mark; anything above the first one is not a footnote
     while (found.length && !startsWithMark(found[found.length - 1])) found.pop();
-    if (found.length && inCol[i - 1] && columns[col]) found.forEach((l) => (l.role = 'footnote'));
+    if (found.length) found.forEach((l) => (l.role = 'footnote'));
   }
 }
 
@@ -241,8 +237,6 @@ function readingOrder(lines: Line[]): Line[] {
   }
   return [...out, ...pool.filter((l) => l.col === 1).sort(byY), ...pool.filter((l) => l.col === 2).sort(byY)];
 }
-
-/* ----------------------------------------------------------------- blocks */
 
 /** How often each word appears unbroken, whole and by its hyphenated parts. */
 type Vocabulary = Map<string, number>;
@@ -340,14 +334,14 @@ function* toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageC
         } else blocks.push(next);
       } else if (l.role === 'footnote') {
         const prev = waiting[waiting.length - 1];
-        const { display } = lineText(l);
+        const display = lineText(l);
         if (startsWithMark(l) || !prev) {
           const mark = l.text.match(/^([∗*†‡§¶‖]|\d{1,2})/)?.[1] ?? '';
           const body = mark ? display.replace(/^\$?\^?\{?\s*([∗*†‡§¶‖]|\d{1,2})\s*\}?\$?\s*/, '') : display;
           waiting.push({ kind: 'footnote', page: l.page, text: body, label: mark.replace('∗', '*'), isBackMatter: backMatter });
         } else prev.text = append(prev.text, display);
       } else if (l.role === 'body') {
-        let { display } = lineText(l);
+        let display = lineText(l);
         if (l.opensAbstract) {
           flush();
           blocks.push({ kind: 'heading', page: l.page, text: 'Abstract', level: 1, isBackMatter: false });
@@ -366,7 +360,7 @@ function* toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageC
         }
         if (!display) continue;
         const cur = para as { text: string; page: number; last: Line } | null;
-        if (cur && startsParagraph(l, cur.last, columns, pageColumns[cur.last.page - (sizes[0]?.pageNumber ?? 1)] ?? columns, leading, cur.text)) flush();
+        if (cur && startsParagraph(l, cur.last, columns, pageColumns[cur.last.page - sizes[0].pageNumber] ?? columns, leading, cur.text)) flush();
         const open = para as { text: string; page: number; last: Line } | null;
         if (open) {
           open.text = append(open.text, display);
@@ -477,12 +471,12 @@ function placeFloats(blocks: ReadingBlock[], floats: Float[], append: (a: string
     // "Table 1 (continued)" on the next page is a picture of its own
     if (f.label && seen.has(f.label) && (!f.box || seen.get(f.label) === f.page)) continue;
     seen.set(f.label, f.page);
-    const caption = f.caption.reduce((s, l) => append(s, lineText(l).display), '');
+    const caption = f.caption.reduce((s, l) => append(s, lineText(l)), '');
     const block: ReadingBlock = { kind: f.kind, page: f.page, text: caption, label: f.label, box: f.box };
     const mention = mentionOf(f.label);
     let at = !mention ? -1 : blocks.findIndex((b) => (b.kind === 'prose' || b.kind === 'footnote') && mention.test(b.text));
     if (at < 0) for (let i = 0; i < blocks.length; i++) if (blocks[i].page <= f.page && !['figure', 'table'].includes(blocks[i].kind)) at = i;
-    // An equation that finishes the sentence stays attached to it
+    // After the floats already placed there
     while (blocks[at + 1] && (blocks[at + 1].kind === 'figure' || blocks[at + 1].kind === 'table')) at++;
     block.isBackMatter = blocks[at]?.isBackMatter;
     blocks.splice(at + 1, 0, block);
