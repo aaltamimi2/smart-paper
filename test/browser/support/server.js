@@ -7,6 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createWorkerHandler } from '../../../cloudflare/worker.js';
+import { pauses } from '../../../server/archives.js';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
 const DIST = path.join(ROOT, 'dist');
@@ -25,6 +26,9 @@ const TYPES = {
 };
 /** Says which test a request comes from. Each has its own library and its own stand-in services. */
 export const READER_COOKIE = 'test_reader';
+
+// Nobody has to be spared here
+pauses.wait = async () => {};
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

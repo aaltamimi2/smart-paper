@@ -170,6 +170,27 @@ CREATE TABLE IF NOT EXISTS paper_films (
   updated_at INTEGER NOT NULL
 );
 
+-- Questions to the literature: what was found, and the searches that are still going on. They outlive the paper or
+-- project they were asked from.
+CREATE TABLE IF NOT EXISTS research (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  question TEXT NOT NULL,
+  paper_id TEXT,
+  project_id TEXT,
+  result_json TEXT,
+  -- What the steps came to so far. Empty when it is finished.
+  work_json TEXT,
+  -- Which paper of the library a found one became, by its key
+  added_json TEXT NOT NULL DEFAULT '{}',
+  -- Until when nobody else may do the next step. It also tells a request whether the turn is still its own.
+  busy_until INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_research_owner
+  ON research (owner_id, created_at DESC);
+
 -- Questions and the answers they got, asked about one paper or across one project.
 CREATE TABLE IF NOT EXISTS exchanges (
   id TEXT PRIMARY KEY,
