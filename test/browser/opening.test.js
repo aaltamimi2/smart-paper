@@ -252,6 +252,24 @@ browserTests('Opening the app', () => {
     });
   }
 
+  for (const [who, slowDown] of [
+    ['a library that takes 20 seconds before it answers', answerLate],
+    ['a device that takes 20 seconds to read the texts it has', readTextsLate],
+  ]) {
+    browserTest(`${who} is slow, but shows its papers`, async (reader) => {
+      await reader.addPaper(shortPaper, { title: TITLE });
+      const device = await reader.device();
+      await device.context.clock.install();
+      await device.context.addInitScript(slowDown);
+      const page = await device.visit('library');
+      for (let s = 0; s < 150 && (await paperTile(page).count()) === 0; s += 5) {
+        await page.clock.runFor(5000);
+        await page.waitForTimeout(100);
+      }
+      await paperTile(page).waitFor({ timeout: 1000 });
+    });
+  }
+
   browserTest('a load that fails while a newer one is on its way asks for nothing more', async (reader) => {
     await reader.addPaper(shortPaper, { title: TITLE });
     const device = await reader.device();
@@ -393,3 +411,29 @@ browserTests('Opening the app', () => {
     });
   }
 });
+
+/** In the page: the library is silent for 20 seconds before each answer */
+function answerLate() {
+  const realFetch = window.fetch;
+  window.fetch = async (url, init) => {
+    if (/\/api\/papers($|\?ids=)/.test(String(url))) {
+      await new Promise((resolve, reject) => {
+        setTimeout(resolve, 20_000);
+        init.signal?.addEventListener('abort', () => reject(init.signal.reason));
+      });
+    }
+    return realFetch(url, init);
+  };
+}
+
+/** In the page: the texts kept on the device are read or written 20 seconds after they are asked for */
+function readTextsLate() {
+  const { prototype } = IDBTransaction;
+  const done = Object.getOwnPropertyDescriptor(prototype, 'oncomplete');
+  Object.defineProperty(prototype, 'oncomplete', {
+    ...done,
+    set(fn) {
+      done.set.call(this, this.objectStoreNames.contains('texts') ? (e) => setTimeout(() => fn(e), 20_000) : fn);
+    },
+  });
+}

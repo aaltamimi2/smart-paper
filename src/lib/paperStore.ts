@@ -165,8 +165,12 @@ function emitTopics(ownerId: string, next: string[] | null): void {
 }
 
 const PAPERS_PER_REQUEST = 20;
-/** A download of the library from which nothing arrives for this long has failed. A slow one can take longer. */
+/**
+ * A download of the library from which nothing arrives for this long has failed. A slow one can take longer. After a
+ * failure the next has twice the time, up to the most, as it can be the library that is slow to answer.
+ */
 const STANDSTILL_SECONDS = 15;
+const MAX_STANDSTILL_SECONDS = 60;
 
 type Ask = <T>(url: string) => Promise<T>;
 
@@ -174,20 +178,23 @@ type Ask = <T>(url: string) => Promise<T>;
  * Runs `load`, and ends its requests when nothing arrives from any of them for a while. On a train, a request can be
  * left with neither an answer nor an error. They are watched as one, since a weak signal brings one after the other.
  */
-async function endedAtStandstill<T>(load: (ask: Ask) => Promise<T>): Promise<T> {
+async function endedAtStandstill<T>(seconds: number, load: (ask: Ask) => Promise<T>): Promise<T> {
   const standstill = new AbortController();
   let quietSeconds = 0;
+  let underWay = 0;
   const onProgress = () => {
     quietSeconds = 0;
   };
-  // Counted, not read off a clock, so that the time a phone was asleep is no standstill
+  // Counted, not read off a clock, so that the time a phone was asleep is no standstill. Nor is the time in which
+  // nothing is asked for, as while a slow device reads the texts it has.
   const watch = setInterval(() => {
-    if (++quietSeconds >= STANDSTILL_SECONDS) standstill.abort();
+    if (underWay > 0 && ++quietSeconds >= seconds) standstill.abort();
   }, 1000);
   try {
-    return await load((url) => {
+    return await load(<T>(url: string) => {
       onProgress();
-      return apiJson(url, { signal: standstill.signal }, onProgress);
+      underWay += 1;
+      return apiJson<T>(url, { signal: standstill.signal }, onProgress).finally(() => (underWay -= 1));
     });
   } finally {
     clearInterval(watch);
@@ -258,7 +265,8 @@ export function subscribeUserPapers(
     clearTimeout(retry);
     const request = ++requests;
     const before = changesTaken;
-    endedAtStandstill((ask) => loadLibrary(ownerId, ask)).then(
+    const patience = Math.min(MAX_STANDSTILL_SECONDS, STANDSTILL_SECONDS * 2 ** failures);
+    endedAtStandstill(patience, (ask) => loadLibrary(ownerId, ask)).then(
       (papers) => {
         if (!active || request < answered) return;
         if (changesTaken !== before) return refresh();
