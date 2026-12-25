@@ -120,6 +120,13 @@ export const gelAnswers = () => ({
       },
     ],
   },
+  weighed: {
+    weight: { text: 'They build on the strands, and leave the water a small part.', sources: [from(18, 'Our results suggest that salt acts by binding the strands')] },
+    ideas: [
+      { number: 1, said: [from(12, 'Water transport can therefore account for at most a small part of the effect')], is: 'no', say: 'The water explains a small part at most.' },
+      { number: 2, said: [from(18, 'Our results suggest that salt acts by binding the strands, although binding was not measured directly.')], is: 'partly', say: 'They suggest the strands, but nobody measured the binding.' },
+    ],
+  },
   notes: {
     opening: { what: 'A gel is a net of strands that holds water.', why: '', riddle: 'With salt it keeps its shape, and without salt it sags.' },
     names: [{ paper: 'gels prepared in saline', say: 'salted gels', is: 'gels made in salt water' }],
@@ -250,6 +257,7 @@ export function filmStepOf([system, user]) {
   const pictures = typeof user.content === 'string' ? 0 : user.content.filter((c) => c.type === 'image_url').length;
   const is = (words) => system.content.includes(words);
   if (is('You plan such a film')) return { step: 'plan', text, pictures };
+  if (is('what its authors make of their own results')) return { step: 'weigh', text, pictures };
   if (is('You look at one figure')) return { step: 'look', at: Number(text.match(/CAPTION\n\[(\d+)\]/)[1]), text, pictures };
   if (is('You measure where things are')) return { step: 'find', at: Number(user.content[1].text.match(/passage (\d+)/)[1]), text, pictures };
   if (is('You study the paper for the narrator')) return { step: 'study', text, pictures };
@@ -274,6 +282,7 @@ export function filmAi({ answers = gelAnswers(), verdicts = () => null, changes 
     if (other !== undefined) return typeof other === 'string' || other instanceof Response ? other : JSON.stringify(other);
     const answer = {
       plan: () => answers.plan,
+      weigh: () => answers.weighed,
       look: () => answers.looks[asked.at],
       find: () => {
         const { panels, marks } = answers.looks[asked.at];

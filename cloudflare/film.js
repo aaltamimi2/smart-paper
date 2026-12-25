@@ -8,7 +8,7 @@ import { captionOf, isTable, tableForModel } from '../server/tableText.js';
 import { captionScene, checkClaims, checkFilm, checkScenes, cleanBox, figuresToShow, isEquation, isPicture, withoutFailed } from '../src/lib/film/check.ts';
 import { hasPages } from '../src/lib/paperView.ts';
 import { askModel, chooseModel } from './ask.js';
-import { EDIT, FIND, LOOK, MEND, PLAN, REVIEW, STUDY, TELL, WRITE } from './filmPrompts.js';
+import { EDIT, FIND, LOOK, MEND, PLAN, REVIEW, STUDY, TELL, WEIGH, WRITE } from './filmPrompts.js';
 import { numbered } from './labs.js';
 import { StoreError } from './store.js';
 
@@ -311,6 +311,54 @@ function placeFigure(chapters, at) {
 /** The model says "passage", the film "segment" */
 const withPassages = (item) => ({ ...item, sources: asList(item.sources).map(({ passage: at, quote }) => ({ segment: numberOf(at), quote })) });
 
+/* ------------------------------------------- What the authors conclude */
+
+const CONCLUDING = [/\b(?:conclu\w+|summary|significance)\b/i, /\b(?:discussion|outlook|implications|perspectives?)\b/i];
+const CONCLUSIONS_LENGTH = 9000;
+
+/** The abstract and the end of a paper, where its authors say what they make of it */
+export function conclusionsOf(paper) {
+  const inSection = (pattern) => paper.segments.flatMap((s, i) => (s.type === 'prose' && !s.isBoilerplate && pattern.test(s.chapterTitle ?? '') ? [i] : []));
+  const abstract = inSection(/^\W*abstract\b/i);
+  let end = CONCLUDING.map(inSection).find((list) => list.length) ?? [];
+  const size = (list) => list.reduce((sum, i) => sum + paper.segments[i].displayText.length, 0);
+  // A long discussion ends with what it comes to
+  while (end.length > 1 && size([...abstract, ...end]) > CONCLUSIONS_LENGTH) end = end.slice(1);
+  return [...(abstract.length || !paper.abstract ? [] : [`Abstract: ${paper.abstract}`]), ...[...new Set([...abstract, ...end])].map((i) => passage(paper, i))].join('\n');
+}
+
+/** Has the verdicts of a film decided by what the authors conclude, by an AI that doesn't know what the plan has */
+async function weigh(job) {
+  const { paper, work } = job;
+  const ideas = Object.entries(work.plan.boards).flatMap(([board, { style, heading, items }]) =>
+    style === 'questions' ? items.map((item, i) => ({ board, item: i + 1, key: `${board} ${i + 1}`, text: `"${heading}" ${item.title}${item.text ? `, ${item.text}` : ''}` })) : []
+  );
+  const text = joined([
+    `THE PAPER\n\n${numbered(paper, PLAN_LENGTH)}`,
+    `WHAT THE AUTHORS CONCLUDE, once more\n${conclusionsOf(paper) || '(The paper has no section for it.)'}`,
+    `IDEAS TO JUDGE\n${ideas.map(({ text: idea }, i) => `${i + 1}. ${idea}`).join('\n') || '(none, so "ideas" is empty)'}`,
+  ]);
+  const raw = await ask(job, WEIGH, text, { effort: 'medium' });
+  const proven = (sources) => checkClaims([{ text: 'x', sources: withPassages({ sources }).sources }], paper).claims[0]?.sources ?? [];
+  const weight = proven(raw.weight?.sources);
+  work.weight = weight.length ? cleanText(raw.weight.text) : '';
+  work.verdicts = {};
+  for (const [i, { board, item, key }] of ideas.entries()) {
+    const found = asList(raw.ideas).find((x) => numberOf(x.number) === i + 1);
+    const said = proven(found?.said);
+    // Without their own words it is only an opinion
+    if (!VERDICTS.includes(found?.is) || (!said.length && found.is !== 'open')) continue;
+    work.verdicts[key] = { is: found.is, say: cleanText(found.say), said };
+    for (const scene of work.plan.chapters.flatMap((c) => c.scenes)) {
+      for (const s of scene.board === board ? (scene.settles ?? []) : []) {
+        if (s.item !== item || s.is === found.is) continue;
+        if (s.is) work.caught.push({ step: 'weigh', where: key, kind: 'judged', what: `the plan had "${s.is}", and the authors conclude "${found.is}"` });
+        s.is = found.is;
+      }
+    }
+  }
+}
+
 /* ------------------------------------------------------- The pictures */
 
 /** The scale a model measured in: thousandths as it was asked to, or fractions, or pixels */
@@ -489,11 +537,11 @@ const saidBefore = (work, here) =>
     .join('\n');
 
 /** Scenes from the model with ids, and without what has no words */
-function draftOf(raw, here, plan, from = 1) {
+function draftOf(raw, here, { plan, verdicts }, from = 1) {
   const known = new Set(plan.chapters.slice(0, here).flatMap((c) => c.scenes.flatMap((s) => s.board ?? [])));
   const scenesOfBoard = (name, chapters) => chapters.flatMap((c) => c.scenes).filter((s) => s.board === name);
   const settledIn = (name, chapters) => scenesOfBoard(name, chapters).flatMap((s) => (s.settles ?? []).map(({ item }) => item));
-  return withoutEarlyVerdicts(asList(raw).map((scene, i) => ({
+  const draft = asList(raw).map((scene, i) => ({
     ...scene,
     id: `c${here + 1}s${from + i}`,
     ...(scene.passage !== undefined ? { passage: numberOf(scene.passage) } : {}),
@@ -502,7 +550,8 @@ function draftOf(raw, here, plan, from = 1) {
     // The items are the plan's, so that chapters written at the same time have the same ones
     ...(scene.kind === 'board' ? { board: boardName(scene.board) || `board ${here + 1}`, ...plan.boards[boardName(scene.board)] } : {}),
     beats: asList(scene.beats).filter((beat) => cleanText(beat.say)),
-  })), ({ kind, board }) => {
+  }));
+  return withoutEarlyVerdicts(asConcluded(draft, verdicts), ({ kind, board }) => {
     if (kind !== 'board') return () => false;
     const isNew = !known.has(board) && scenesOfBoard(board, plan.chapters).length > 1;
     known.add(board);
@@ -510,6 +559,16 @@ function draftOf(raw, here, plan, from = 1) {
     return (item) => isNew || (later.includes(item) && !soFar.includes(item));
   });
 }
+
+/** The verdicts as the authors have them, where their own words decided it, whatever the writer made of them */
+const asConcluded = (scenes, verdicts) =>
+  scenes.map((scene) => {
+    const cues = scene.kind === 'board' ? scene.beats.flatMap((b) => asList(b.cues)) : [];
+    // Counted from 0, the numbers would mean other items
+    if (!cues.some((c) => c.do === 'verdict') || cues.some((c) => numberOf(c.item) === 0)) return scene;
+    const change = (c) => (c.do === 'verdict' ? { ...c, is: verdicts?.[`${scene.board} ${numberOf(c.item)}`]?.is ?? c.is } : c);
+    return { ...scene, beats: scene.beats.map((b) => (b.cues ? { ...b, cues: asList(b.cues).map(change) } : b)) };
+  });
 
 /** An idea that only just came in, or whose evidence is still to come, isn't settled yet, whatever the narrator says of it */
 const withoutEarlyVerdicts = (scenes, tooEarlyIn) =>
@@ -596,15 +655,21 @@ function wordsFor(plan, { kind, board, passage: at, settles, role }, paper) {
 }
 
 /** A board that comes in has all its items there, and one that comes back what it settles */
-function describeScene(plan, scene, isBack) {
+function describeScene({ plan, verdicts = {} }, scene, isBack) {
   const board = scene.board && plan.boards[scene.board];
-  const settles = scene.settles?.map(({ item, is }) => `item ${item}${is ? `: "${is}"` : ''}`).join(', ');
+  const settles = scene.settles
+    ?.map(({ item, is }) => {
+      const { say, said = [] } = verdicts[`${scene.board} ${item}`] ?? {};
+      const quote = said[0] && ` The authors: "${said.map((s) => s.quote).join('" and "')}".`;
+      return `item ${item}${is ? `: "${is}"` : ''}.${say ? ` What became of it: ${say}` : ''}${quote || ''}`;
+    })
+    .join(' ');
   return [
     `${scene.kind}${scene.passage !== undefined ? `, passage ${scene.passage}` : ''}${scene.board ? `, board "${scene.board}"` : ''}: ${scene.tells}`,
     scene.kind === 'figure' && isBack && 'The viewer has seen this picture before.',
     board && (isBack ? 'The board comes back.' : `Its items come in: ${itemsOf(board.items)}.`),
     scene.kind === 'board' && !board && !isBack && 'The plan has no items for it, so choose 2 to 4, and write its "style", "heading" and "items", each with "title" and "text".',
-    settles && `Settles ${settles}`,
+    settles && `It settles ${settles}`,
   ]
     .filter(Boolean)
     .join(' ');
@@ -621,6 +686,7 @@ function groundFor({ paper, work }) {
     plan.kind && `WHAT KIND OF PAPER IT IS\n${plan.kind}${WEIGHING.includes(plan.kind) ? '' : ', so nothing in it gets a verdict'}`,
     `THE QUESTION\n${plan.question}`,
     `THE CLAIMS\n${plan.claims.map((c, i) => `${i + 1}. ${c.text}`).join('\n')}`,
+    work.weight && `WHERE THE AUTHORS PUT THE WEIGHT, which the film may not shift\n${work.weight}`,
     figures.length && `WHAT IS SEEN IN THE FIGURES\n${figures.map((at) => describeLook(paper, work.looks[at], at)).join('\n\n')}`,
     plan.figures.length && `THEIR FINDINGS\n${describeFindings(plan.figures)}`,
     plan.awkward.length && `AWKWARD RESULTS, which have to be told\n${plan.awkward.map((a) => `- passage ${a.passage}: ${a.text}`).join('\n')}`,
@@ -628,7 +694,8 @@ function groundFor({ paper, work }) {
 }
 
 /** The scenes of the plan as a list, with how many words each has */
-function describeScenes(paper, plan) {
+function describeScenes(paper, work) {
+  const { plan } = work;
   const known = new Set();
   let number = 0;
   let words = 0;
@@ -639,7 +706,7 @@ function describeScenes(paper, plan) {
       known.add(scene.board ?? scene.passage);
       const length = wordsFor(plan, scene, paper);
       words += length;
-      return `  ${++number}. (about ${length} words) ${describeScene(plan, scene, isBack)}`;
+      return `  ${++number}. (about ${length} words) ${describeScene(work, scene, isBack)}`;
     }),
   ]);
   return { scenes: scenes.join('\n'), words, number };
@@ -650,7 +717,7 @@ const joined = (parts) => parts.filter(Boolean).join('\n\n');
 /** Works out what a listener has to be told, before anything is worded */
 async function study(job) {
   const { paper, work } = job;
-  const { scenes } = describeScenes(paper, work.plan);
+  const { scenes } = describeScenes(paper, work);
   const notes = await ask(job, STUDY, joined([...groundFor(job), `THE SCENES OF THE PLAN\n${scenes}`]), { effort: 'medium' });
   if (!notes || typeof notes !== 'object' || !cleanText(notes.opening?.what)) throw unreadable();
   work.notes = notes;
@@ -692,7 +759,7 @@ function toldOf(raw, number) {
 /** Writes what is said in the whole film, scene by scene */
 async function tell(job) {
   const { paper, work } = job;
-  const { scenes, words, number } = describeScenes(paper, work.plan);
+  const { scenes, words, number } = describeScenes(paper, work);
   const text = joined([...groundFor(job), `THE NOTES\n${describeNotes(paper, work.notes)}`, `THE SCENES\n${scenes}`, `Tell it in about ${words} spoken words, all ${number} scenes.`]);
   const told = toldOf(await ask(job, TELL, text, { effort: 'medium' }), number);
   if (told.filter((t) => t.beats.length).length < number * 0.7) throw unreadable();
@@ -800,7 +867,7 @@ async function write(job, here) {
     const isBack = known.has(scene.board ?? scene.passage);
     known.add(scene.board ?? scene.passage);
     return [
-      `${i + 1}. ${describeScene(work.plan, scene, isBack)}`,
+      `${i + 1}. ${describeScene(work, scene, isBack)}`,
       heading && `   heading: ${heading}`,
       text && scene.kind === 'statement' && `   text: ${text}`,
       ...(beats.length ? beats.map((beat) => `   beat: ${beat}`) : ['   (Nothing is written for this one yet, so write its beats too.)']),
@@ -819,7 +886,7 @@ async function write(job, here) {
     .filter(Boolean)
     .join('\n\n');
   const raw = await ask(job, WRITE, text);
-  const draft = draftOf(raw.scenes, here, work.plan).filter((s) => KINDS.includes(s.kind) && s.beats.length);
+  const draft = draftOf(raw.scenes, here, work).filter((s) => KINDS.includes(s.kind) && s.beats.length);
   if (!draft.length) throw unreadable();
   const checked = put(work, here, { draft, stage: 'review' }, paper);
   catching(work, 'write', checked.problems, checked.scenes);
@@ -862,7 +929,8 @@ function judged(work, here, scenes) {
     if (scene.kind === 'figure') scene.panels.forEach((p) => add(`panel${p.id}`, p.name && `Panel ${p.id} of passage ${scene.segment} is called "${p.name}"`));
     scene.beats.forEach((beat, i) => things.set(`${scene.id}.beat${i + 1}`, `The narrator says: "${beat.say}"\n${stageDuring(scene, beat, work.looks[scene.segment])}${quoted(beat.sources)}${closerLook(beat)}`));
     for (const cue of scene.beats.flatMap((b) => b.cues ?? [])) {
-      if (cue.do === 'verdict') add(`verdict${cue.item + 1}`, `The board answers "${scene.items[cue.item].title}${scene.items[cue.item].text ? `: ${scene.items[cue.item].text}` : ''}" with "${cue.is}" (${MEANS[cue.is]})`);
+      // One that rests on the authors' conclusion was judged with care already
+      if (cue.do === 'verdict' && work.verdicts?.[`${scene.board} ${cue.item + 1}`]?.is !== cue.is) add(`verdict${cue.item + 1}`, `The board answers "${scene.items[cue.item].title}${scene.items[cue.item].text ? `: ${scene.items[cue.item].text}` : ''}" with "${cue.is}" (${MEANS[cue.is]})`);
     }
   }
   return things;
@@ -937,7 +1005,7 @@ async function judge(job, here, only = null) {
   for (const at of [...passages]) for (const near of [at - 1, at + 1]) if (paper.segments[near]?.type === 'prose' && !paper.segments[near].isBoilerplate && paper.segments[at].type === 'prose') passages.add(near);
   const shown = [...new Set(about.flatMap((s) => (s.kind === 'figure' ? [s.segment] : [])))];
   const pictures = (await Promise.all(shown.map((at) => pictureOf(job, at)))).filter(Boolean);
-  const text = `THE PASSAGES\n\n${[...passages].sort((a, b) => a - b).map((at) => passage(paper, at)).join('\n')}\n\nTO JUDGE: ${things.size} entries\n\n${[...things].map(([id, what]) => `${id}\n  ${what}`).join('\n')}`;
+  const text = `WHAT THE AUTHORS CONCLUDE\n${[conclusionsOf(paper), work.weight && `In short: ${work.weight}`].filter(Boolean).join('\n') || '(The paper has no section for it.)'}\n\nTHE PASSAGES\n\n${[...passages].sort((a, b) => a - b).map((at) => passage(paper, at)).join('\n')}\n\nTO JUDGE: ${things.size} entries\n\n${[...things].map(([id, what]) => `${id}\n  ${what}`).join('\n')}`;
   const verdicts = new Map(asList((await ask(job, REVIEW, text, { pictures, effort: 'medium' })).verdicts).map((v) => [cleanText(v.id).toLowerCase().replace(/^\W+|\W+$/g, ''), v]));
   const faults = [];
   const open = [];
@@ -1009,7 +1077,7 @@ export function applyChanges(work, here, changes, asked, paper) {
     }
     const scene = chapter.draft.find((s) => s.id === sceneId);
     if (!part) {
-      const [next] = draftOf([change.scene], here, work.plan).filter((s) => KINDS.includes(s.kind) && s.beats.length);
+      const [next] = draftOf([change.scene], here, work).filter((s) => KINDS.includes(s.kind) && s.beats.length);
       if (!next) continue;
       next.id = sceneId;
       if (scene) chapter.draft[chapter.draft.indexOf(scene)] = next;
@@ -1163,7 +1231,8 @@ function withVerdictsAsSaid(film, work) {
       const own = [...stems[item]].filter((stem) => stems.every((others, i) => i === item || !others.has(stem)));
       for (const beat of scenes.slice(1).flatMap((s) => s.beats)) {
         const sentence = beat.say.split(/(?<=[.?!])\s+/).find((x) => ordinal.test(x) || own.some((stem) => stemsOf(x).has(stem)));
-        const is = sentence && SAID.find(([, words]) => words.test(sentence))?.[0];
+        const said = sentence && SAID.find(([, words]) => words.test(sentence))?.[0];
+        const is = said && (work.verdicts?.[`${name} ${item + 1}`]?.is ?? said);
         if (is) return void added.set(beat, [...(added.get(beat) ?? []), { do: 'verdict', item, is, at: sentence.split(' ').slice(0, 3).join(' ') }]);
       }
     });
@@ -1208,13 +1277,15 @@ function withCaptions(film, paper, work, leftOut) {
 
 /* ----------------------------------------------------------- The steps */
 
-const DO = { plan, look, study, tell, edit, write, review, mend, again: reviewAgain };
+const DO = { plan, weigh, look, study, tell, edit, write, review, mend, again: reviewAgain };
 
 /** What can be done next, all at the same time */
 export function nextTasks(work) {
   if (!work.plan) return [{ step: 'plan', doing: 'Reading the paper' }];
   const unseen = [...new Set(work.plan.chapters.flatMap(figuresOf))].filter((at) => !work.looks[at]);
-  if (unseen.length) return unseen.map((at) => ({ step: 'look', at, doing: `Looking at ${work.labels[at] || 'a figure'}` }));
+  const looks = unseen.map((at) => ({ step: 'look', at, doing: `Looking at ${work.labels[at] || 'a figure'}` }));
+  if (!work.verdicts) looks.unshift({ step: 'weigh', doing: 'Reading what the authors conclude' });
+  if (looks.length) return looks;
   if (!work.notes) return [{ step: 'study', doing: 'Working out how to explain it' }];
   if (!work.told) return [{ step: 'tell', doing: 'Writing the story' }];
   if (!work.isEdited) return work.plan.chapters.flatMap((c, at) => (work.edited[at] ? [] : [{ step: 'edit', at, doing: `Reading “${c.name}” aloud` }]));
@@ -1247,6 +1318,9 @@ const newWork = (paper, model) => ({
   labels: Object.fromEntries(paper.segments.flatMap((s, i) => (isPicture(s) ? [[i, s.figureLabel || 'a figure']] : []))),
   plan: null,
   looks: {},
+  /** What the authors conclude about each idea that the film weighs, by its board and number, and where they put the weight */
+  verdicts: null,
+  weight: '',
   /** What a listener has to be told, before it is worded */
   notes: null,
   /** What is said, for every scene of the plan */

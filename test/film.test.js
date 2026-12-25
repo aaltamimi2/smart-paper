@@ -341,11 +341,11 @@ test('a spot that isn’t found again is not pointed at, and the second look say
 test('the narration is written as a whole, and every chapter gets its own part of it', async () => {
   await addPaper();
   await make();
-  assert.deepEqual(ai.steps.map((s) => s.step).slice(0, 13), ['plan', 'look', 'look', 'find', 'find', 'study', 'tell', 'edit', 'edit', 'edit', 'write', 'write', 'write']);
+  assert.deepEqual(ai.steps.map((s) => s.step).slice(0, 14), ['plan', 'weigh', 'look', 'look', 'find', 'find', 'study', 'tell', 'edit', 'edit', 'edit', 'write', 'write', 'write']);
   const [{ text }] = stepsOf('tell');
   assert.match(text, /Colours: blue with salt, grey without/, 'with what the pictures show');
   assert.match(text, /board "why": The two explanations\. Its items come in: 1\. It slows the water; 2\. It binds the strands/);
-  assert.match(text, /board "why": The first is settled: no\. The board comes back\. Settles item 1: "no"/);
+  assert.match(text, /board "why": The first is settled: no\. The board comes back\. It settles item 1: "no"/);
   const [first, second] = stepsOf('write').map((s) => s.text.split('WRITE CHAPTER')[1]);
   assert.match(first, /beat: The authors cast 24 gels/);
   assert.match(second, /beat: For the first 20 hours/);
@@ -377,6 +377,22 @@ test('the narrator tells it from notes, and every chapter is read aloud and writ
   const [, second] = stepsOf('write').map((s) => s.text.split('WRITE CHAPTER')[1]);
   assert.match(second, /beat: If salt slowed the water, salted gels should lose weight/);
   assert.match(second, /beat: So the water can account/);
+});
+
+test('what the authors conclude decides a verdict, and not what the plan made of it', async () => {
+  await addPaper();
+  const answers = gelAnswers();
+  answers.plan.chapters[1].scenes[1].settles[0].is = 'yes';
+  answers.weighed.ideas[1].said = [{ passage: 18, quote: 'salt is the only cause of everything we saw' }];
+  answers.weighed.ideas[1].is = 'no';
+  ai = filmAi({ answers });
+  await make();
+  const [{ text }] = stepsOf('tell');
+  assert.match(text, /settles item 1: "no"\. What became of it: The water explains a small part at most\. The authors: "Water transport can/);
+  assert.match(text, /settles item 2: "partly"\.$/m, 'a verdict without their words changes nothing');
+  assert.doesNotMatch(stepsOf('weigh')[0].text, /The first is settled/, 'it isn’t told what the plan says');
+  assert.match(stepsOf('review')[0].text, /^WHAT THE AUTHORS CONCLUDE\n\[18\]/);
+  assert.match(text, /WHERE THE AUTHORS PUT THE WEIGHT/);
 });
 
 test('what makes a narration stiff is counted', () => {
@@ -471,7 +487,8 @@ test('statements in a row are one scene, and an equation that wasn’t read is n
 
 test('a board without its verdict is sent back, and a verdict is judged and can be weakened', async () => {
   await addPaper();
-  const answers = gelAnswers();
+  // Nothing that the authors say decides them
+  const answers = { ...gelAnswers(), weighed: { ideas: [] } };
   const beat = answers.chapters[2][2].beats[0];
   beat.cues = [];
   const back = { ...answers.chapters[2][2], beats: [{ ...beat, cues: [{ do: 'verdict', item: 2, is: 'yes' }] }] };
@@ -481,19 +498,27 @@ test('a board without its verdict is sent back, and a verdict is judged and can 
   assert.equal(made.scenes.at(-2).beats[0].cues, undefined, 'a verdict that still fails goes');
 
   await film('DELETE');
-  const strong = gelAnswers();
+  const strong = { ...gelAnswers(), weighed: { ideas: [] } };
   strong.chapters[2][2].beats[0].cues[0].is = 'yes';
   ai = filmAi({ answers: strong, verdicts: (id, what) => (id === 'c3s3.verdict2' && /with "yes"/.test(what) ? 'too strong: one part was not measured' : null) });
   const { film: next } = await make();
   assert.equal(next.scenes.at(-2).beats[0].cues[0].is, 'partly');
   assert.equal(stepsOf('mend').length, 0);
   assert.deepEqual(stepsOf('review').at(-1).ids, ['c3s3.verdict2']);
+
+  await film('DELETE');
+  const concluded = gelAnswers();
+  concluded.chapters[2][2].beats[0].cues[0].is = 'yes';
+  ai = filmAi({ answers: concluded });
+  const { film: last } = await make();
+  assert.equal(last.scenes.at(-2).beats[0].cues[0].is, 'partly', 'the authors’ conclusion stands above what the writer made of it');
+  assert.ok(stepsOf('review').every((x) => !x.ids.includes('c3s3.verdict2')), 'and needs no second opinion');
 });
 
 test('a board says what a checked sentence says of an idea, unless that mark was judged wrong', async () => {
   await addPaper();
   const say = 'The second idea holds in part, since nobody measured the binding itself.';
-  const answers = gelAnswers();
+  const answers = { ...gelAnswers(), weighed: { ideas: [] } };
   const beat = answers.chapters[2][2].beats[0];
   Object.assign(beat, { say, cues: [] });
   // The model is asked for the mark, and forgets it again
