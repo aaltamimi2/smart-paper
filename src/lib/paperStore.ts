@@ -282,7 +282,9 @@ export function subscribeUserPapers(
 
 export async function saveCompiledPaper(
   paper: PaperDocument,
-  assets: PaperAssetRecord[]
+  assets: PaperAssetRecord[],
+  /** Called once the paper is in the library, before its pictures are */
+  onTextSaved?: () => void
 ): Promise<void> {
   const { isSample: _skip, ...docBody } = withoutUndefined(paper);
   const { paper: saved } = await apiJson<{ paper: PaperSummary }>('/api/papers?fields=summary', {
@@ -298,6 +300,7 @@ export async function saveCompiledPaper(
   emitPapers(paper.ownerId, [savedDoc, ...remaining]);
   // Reading can start before the paper is saved
   void sendUnsavedPositions([savedDoc]);
+  onTextSaved?.();
 
   await savePictures(assets);
 }
