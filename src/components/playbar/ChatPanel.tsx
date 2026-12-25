@@ -10,7 +10,7 @@ import { hasPages } from '../../lib/paperView';
 import { readQuestion, withQuote } from '../../lib/question';
 import { topicKey, topicOf, type AskedTopic } from '../../lib/reader/asked';
 import { textHtml } from '../../lib/reader/render';
-import { countFound, turnsOf, type AskMode, type Literature } from '../../lib/research/literature';
+import { countFound, searchMeant, turnsOf, type AskMode, type Literature } from '../../lib/research/literature';
 import type { ChatDoor } from '../../lib/useChatDoor';
 import type { FigureAt } from '../../lib/usePaperPictures';
 import type { PaperNotebook } from '../../lib/useNotebook';
@@ -116,8 +116,7 @@ export function ChatPanel({ paper, player, notebook, door, sent: allSent, setSen
 
   /** The search that the next question is about: the last one, unless the reader said otherwise */
   const [chosenSearch, setChosenSearch] = useState<string | null>();
-  const lastTurn = turns.at(-1);
-  const aboutSearch = turns.find((t) => countFound(t) > 0 && t.id === (chosenSearch === undefined ? lastTurn?.id : chosenSearch));
+  const aboutSearch = searchMeant(turns, chosenSearch);
   const foundIn = isDeep || quote ? undefined : aboutSearch;
 
   const isEmpty = !turns.length && !sent.length;
@@ -161,7 +160,7 @@ export function ChatPanel({ paper, player, notebook, door, sent: allSent, setSen
     const box = list.current;
     const last = [...(box?.querySelectorAll<HTMLElement>('.exchange') ?? [])].at(-1);
     if (box && last) box.scrollTop = last.offsetTop - box.offsetTop - 8;
-  }, [turns.length, isOpen, openKey, sent.length]);
+  }, [turns.length, isOpen, openKey, place, sent.length]);
   // What went wrong, and the button to try again, are under the question
   const problems = sent.filter((s) => s.problem).length + Number(removeFailed);
   useEffect(() => {

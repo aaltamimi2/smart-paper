@@ -3,7 +3,7 @@ import { Send, Trash2 } from 'lucide-react';
 import type { Exchange, ExchangeSource, PaperDocument, Project } from '../../types/paper';
 import { hasPages } from '../../lib/paperView';
 import { describeFailure } from '../../lib/noSignal';
-import { countFound, turnsOf, type AskMode, type Literature } from '../../lib/research/literature';
+import { countFound, searchMeant, turnsOf, type AskMode, type Literature } from '../../lib/research/literature';
 import { deleteExchange } from '../../lib/useNotebook';
 import { askProject, type ProjectNotebook } from '../../lib/useProjects';
 import { AgentNoteStatus } from '../AgentNoteStatus';
@@ -62,8 +62,7 @@ export function ProjectAsk({ project, papers, notebook, setup, literature, mode,
   const turns = turnsOf(exchanges, runs);
   /** The search that the next question is about: the last one, unless the reader said otherwise */
   const [chosenSearch, setChosenSearch] = useState<string | null>();
-  const lastTurn = turns.at(-1);
-  const aboutSearch = turns.find((t) => countFound(t) > 0 && t.id === (chosenSearch === undefined ? lastTurn?.id : chosenSearch));
+  const aboutSearch = searchMeant(turns, chosenSearch);
   const foundIn = isDeep ? undefined : aboutSearch;
   const field = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
