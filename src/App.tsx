@@ -675,6 +675,7 @@ export function App() {
   };
 
   // Papers that were open but not saved yet when the page was closed or crashed
+  const lastCut = useRef<Promise<unknown>>(Promise.resolve());
   const finishPaper = (unfinished: UnfinishedPaper) => {
     const { paper, pdf, projectId, uploadedAs } = unfinished;
     if (waiting.find(paper.id)) return;
@@ -685,7 +686,8 @@ export function App() {
       await arrival.here;
       if (!(await claimPaper(paper.id))) {
         void waiting.cancel(paper.id);
-        return [];
+        // Not an empty answer, which would hide the pictures that the other tab saves
+        throw new Error('Another tab is adding this paper.');
       }
       let tools = await importTools().catch(() => null);
       while (!tools && !stop.signal.aborted) {
@@ -698,13 +700,22 @@ export function App() {
       alsoSay(`The pictures of “${paper.title}” could not be made on this device, so it was added without them.`);
       return [];
     };
-    void bringIn(paper, cut(), { projectId, upload, stop, isKept: true });
+    // One paper at a time, so that a phone has the memory for it, and a crash counts for the right one
+    const pictures = lastCut.current.then(cut);
+    lastCut.current = pictures.catch(() => {});
+    void bringIn(paper, pictures, { projectId, upload, stop, isKept: true });
   };
   const latestFinish = useRef(finishPaper);
   latestFinish.current = finishPaper;
   const readerId = user?.uid;
+  /** Before that, a paper that is missing from the library may still be on this device */
+  const [knowsUnfinished, setKnowsUnfinished] = useState(false);
   useEffect(() => {
-    if (readerId) void unfinishedPapers(readerId).then((papers) => papers.forEach((p) => latestFinish.current(p)));
+    if (!readerId) return;
+    void unfinishedPapers(readerId).then((papers) => {
+      papers.forEach((p) => latestFinish.current(p));
+      setKnowsUnfinished(true);
+    });
   }, [readerId]);
 
   // Downloads one paper at a time, leaving the open paper and what is playing alone.
@@ -1842,7 +1853,7 @@ export function App() {
           {!noLibrary && (route.screen === 'paper' || (isReading && !routePaper)) && (
             <PaperPage
               paper={routePaper}
-              ready={libraryReady}
+              ready={libraryReady && (!user || knowsUnfinished)}
               isOpening={isReading}
               userId={user?.uid ?? null}
               pictures={routePaper?.id === activePaper?.id ? pictures : null}

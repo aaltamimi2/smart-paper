@@ -215,6 +215,47 @@ browserTests('Adding a paper', () => {
     assert.equal(left, 0, 'the PDF is still kept on the device');
   });
 
+  browserTest('several of which were closed before they were saved, whose pictures are cut one paper after the other', async (reader) => {
+    const device = await holdsDrawing(await reader.device());
+    const page = await device.visit();
+    const ids = [];
+    for (const title of ['The first paper', 'The second paper']) {
+      await page.evaluate(() => (location.hash = '#/'));
+      ids.push(await addWithoutPictures(page, pdfFile(await makePdf(title))));
+    }
+    await page.close();
+    await device.context.addInitScript(() => {
+      window.holdDrawing = true;
+      window.wasMissed = false;
+      new MutationObserver(() => (window.wasMissed ||= Boolean(document.body?.textContent.includes('isn’t in your library')))).observe(document, { childList: true, subtree: true });
+    });
+    const later = await device.visit(`paper/${ids[1]}`);
+    await later.getByRole('heading', { name: 'The second paper' }).waitFor();
+    assert.equal(await later.evaluate(() => window.wasMissed), false, 'it was said to be missing at first');
+    const underWay = () => later.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('smart_paper_unfinished_crashes_')).length);
+    await until(async () => (await underWay()) > 0, 'the cutting begins');
+    await later.waitForTimeout(1000);
+    assert.equal(await underWay(), 1, 'a crash would count for both, and a phone needs the memory for both');
+    await later.evaluate(() => window.goOnDrawing());
+    for (const id of ids) await whole(reader, id);
+  });
+
+  browserTest('while another tab is opened, which leaves it alone and shows its pictures later', async (reader) => {
+    const device = await holdsDrawing(await reader.device());
+    const page = await device.visit();
+    const id = await addWithoutPictures(page, pdfFile(await makePdf()));
+    const other = await device.visit(`paper/${id}`);
+    // It has the paper for a moment, until it sees that the first tab is at it
+    await other.getByText('This paper isn’t in your library').waitFor();
+    await page.evaluate(() => window.goOnDrawing());
+    await whole(reader, id);
+    await other.evaluate(() => window.dispatchEvent(new Event('online')));
+    await other.getByRole('heading', { name: 'A tiny made-up paper' }).waitFor();
+    await other.evaluate(() => (location.hash += '/read'));
+    await other.locator('.rd-figure img').waitFor();
+    assert.equal((await library(reader)).length, 1);
+  });
+
   browserTest('that the library does not take says so, stays open, and is saved later, also by the next start', async (reader) => {
     let isDown = true;
     reader.services.refuses = (req, pathname) => isDown && req.method === 'POST' && pathname === '/api/papers';
