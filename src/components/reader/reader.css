@@ -267,6 +267,30 @@
   color: var(--rd-soft);
 }
 
+/* A formula is dozens of layers, and Chrome goes through those of the whole paper at each word it paints. It passes by a
+   block that is closed off and out of sight. The room at the sides is for what sticks out: the mark of a sentence.
+   Safari paints only what changed, so it is left as it is. */
+@supports (overflow-clip-margin: 1px) {
+  .rd-scroll :is(.rd-p, .rd-equation, .rd-figure) {
+    contain: paint;
+  }
+  .rd-scroll .rd-p {
+    margin-inline: -4px;
+    padding-inline: 4px;
+  }
+  .rd-scroll .rd-abstract {
+    margin-inline: calc(2.2em - 4px);
+  }
+  .rd-scroll .rd-reference {
+    padding-left: calc(1.8em + 4px);
+  }
+  @media (max-width: 720px) {
+    .rd-scroll .rd-abstract {
+      margin-inline: calc(0.8em - 4px);
+    }
+  }
+}
+
 .rd-end {
   display: flex;
   justify-content: center;
@@ -387,6 +411,12 @@
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
   box-shadow: 0 0 0 2px var(--rd-now);
+}
+/* Every word of the passage has a box and a stroke of its own, too faint to see. If only the spoken word had them,
+   the browser would lay out the whole paper at each word. */
+:where(.rd-scroll) .rd-run [data-w] {
+  background: color-mix(in srgb, currentColor 0.1%, transparent);
+  -webkit-text-stroke: 0.035em transparent;
 }
 .rd-run .is-word {
   background: var(--rd-word);

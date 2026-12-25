@@ -9,6 +9,8 @@
   z-index: 45;
   inset: calc(var(--rd-bar) + 4px + var(--pb-shift, 0px)) 0 var(--pb-keyboard, 0px);
   container: play-bar-area / size;
+  /* The clock changes every second. Without this the browser lays out the whole paper with it. */
+  contain: size layout;
   pointer-events: none;
 }
 @media (min-width: 1081px) {

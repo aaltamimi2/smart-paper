@@ -1,6 +1,6 @@
 import { isHomeScreenApp } from '../homeScreen';
 import type { LeftPlace, PagePlace, PaperAudioRecord, PaperSegment, ReadingPosition } from '../../types/paper';
-import { resolveActiveWordIndex } from '../speechTime';
+import { nextWordAt, resolveActiveWordIndex } from '../speechTime';
 import {
   base64ToBytes,
   DEFAULT_SILENCE,
@@ -101,6 +101,8 @@ const STALL_MS = 3000;
 /** Audio that stands still again sooner than this is not coming back. */
 const TRY_AGAIN_EVERY_MS = 30_000;
 const WATCH_EVERY_MS = 250;
+/** The place is read again when the next word is due, and between these times apart */
+const LOOK_AFTER_MS = { least: 8, most: 250 };
 /** Long enough for a browser to take on a sentence, and too short for it to be done with one */
 const VOICE_TAKEN_MS = 250;
 /** A voice that has taken on a sentence starts it well within this time. */
@@ -216,7 +218,7 @@ export class PaperPlayer {
   private turn = 0;
   private blockedUntil = 0;
   private inFlight = new Map<number, Promise<AudioUnavailableError | null>>();
-  private raf = 0;
+  private lookTimer = 0;
 
   private chunks: SpeechChunk[] = [];
   private chunkPos = 0;
@@ -511,6 +513,7 @@ export class PaperPlayer {
       this.start(segmentIndex, elapsedMs, wordIndex);
     }
     this.refresh();
+    this.lookAtNextWord();
   };
 
   get rate(): number {
@@ -551,7 +554,7 @@ export class PaperPlayer {
     this.turn += 1;
     this.stopSpeech();
     window.clearInterval(this.watchTimer);
-    cancelAnimationFrame(this.raf);
+    window.clearTimeout(this.lookTimer);
     this.detach.forEach((fn) => fn());
     if (!handingOver) {
       this.audio.pause();
@@ -717,6 +720,7 @@ export class PaperPlayer {
     this.landing = null;
     if (this.mode !== 'part' || landing === null) return;
     if (Math.abs(this.audio.currentTime - landing) > 0.2) this.audio.currentTime = landing;
+    this.lookAtNextWord();
   }
 
   private handleTime(): void {
@@ -1154,17 +1158,45 @@ export class PaperPlayer {
 
   // ---- position ------------------------------------------------------------------------------
 
-  /** Smooth updates while the page is visible. When it is hidden, `timeupdate` does the work. */
   private track(): void {
-    cancelAnimationFrame(this.raf);
-    const tick = () => {
-      if (!this.snapshot.isPlaying) return;
-      if (this.mode === 'part') this.handleTime();
-      else if (this.mode === 'speech') this.readSpeechPosition();
-      this.raf = requestAnimationFrame(tick);
-    };
-    this.raf = requestAnimationFrame(tick);
+    this.lookAtNextWord();
     this.watch();
+  }
+
+  /**
+   * Reads the place again at the moment the next word starts. In between nothing changes that can be seen, and
+   * looking at every frame kept phones warm. When the page is hidden, `timeupdate` does the work.
+   */
+  private lookAtNextWord(): void {
+    window.clearTimeout(this.lookTimer);
+    if (!this.snapshot.isPlaying || document.hidden) return;
+    const { least, most } = LOOK_AFTER_MS;
+    this.lookTimer = window.setTimeout(this.look, Math.min(most, Math.max(least, this.msToNextWord())));
+  }
+
+  private look = (): void => {
+    // Goes on looking also when there is no place to read yet
+    this.lookTimer = window.setTimeout(this.look, LOOK_AFTER_MS.most);
+    if (!this.snapshot.isPlaying || document.hidden) window.clearTimeout(this.lookTimer);
+    else if (this.mode === 'part') this.handleTime();
+    else if (this.mode === 'speech') this.readSpeechPosition();
+  };
+
+  /** How long it takes until the next word or passage starts, or Infinity when only the voice can tell */
+  private msToNextWord(): number {
+    const { segmentIndex, wordIndex, elapsedMs, durationMs } = this.snapshot;
+    const segment = this.segments[segmentIndex];
+    if (this.mode === 'part' && segment) {
+      const next = nextWordAt(segment.spokenText, wordIndex, durationMs, this.records.get(segment.id)?.wordTimings);
+      // A file can be a little longer than it was said to be
+      const end = durationMs > elapsedMs ? durationMs : Infinity;
+      return (Math.min(next, end) - elapsedMs) / this.opts.rate;
+    }
+    const chunk = this.chunks[this.chunkPos];
+    const isLast = !chunk || wordIndex >= chunk.firstWord + chunk.wordCount - 1;
+    if (this.mode !== 'speech' || this.hearsWords || isLast || !this.saying?.startedAt) return Infinity;
+    const perWord = this.spokenMsPerWord();
+    return perWord - ((performance.now() - this.chunkStartedAt) % perWord);
   }
 
   private msPerWord(index: number): number {
@@ -1216,6 +1248,7 @@ export class PaperPlayer {
       durationMs: this.durationOf(index),
       wordIndex: word ?? this.msToWord(index, ms),
     });
+    this.lookAtNextWord();
     if (changed) this.opts.onSegmentChange(index);
   }
 
