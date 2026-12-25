@@ -493,13 +493,15 @@ test('the exact reading place is kept, never goes back in time, and is added to 
   assert.deepEqual(await call('/api/papers/p1/progress', 'PATCH', { position: next }), { kept: true, at: now - 4000, before: first });
   assert.deepEqual(await call('/api/papers/p1/progress'), { position: next });
 
-  // A page opened before the update sends only the passage
-  await call('/api/papers/p1/progress', 'PATCH', { progressSegmentIndex: 6 });
-  assert.equal((await place()).position.segmentIndex, 6);
+  // What isn't a place is refused, and the reader's place stays
+  for (const body of [{}, { progressSegmentIndex: 6 }, { position: null }, { position: { segmentIndex: 6, word: 1.5, at: now } }]) {
+    assert.equal((await api('/api/papers/p1/progress', 'PATCH', body)).status, 400, JSON.stringify(body));
+  }
+  assert.deepEqual((await place()).position, next);
 
   // Saving the paper again leaves the place alone, and a clock set years ahead doesn't block later places
   await call('/api/papers', 'POST', { paper: { ...paper, progressSegmentIndex: 0 } });
-  assert.equal((await place()).progressSegmentIndex, 6);
+  assert.equal((await place()).progressSegmentIndex, 5);
   await call('/api/papers/p1/progress', 'PATCH', { position: { segmentIndex: 7, word: 1, at: now * 2 } });
   const { position } = await place();
   assert.ok(position.segmentIndex === 7 && position.at <= Date.now() + 60_000);

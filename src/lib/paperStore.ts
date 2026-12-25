@@ -572,7 +572,7 @@ async function sendSpot(paperId: string, position: ReadingPosition): Promise<Kep
   try {
     const answer = await apiJson<KeptPosition>(`/api/papers/${encodeURIComponent(paperId)}/progress`, {
       method: 'PATCH',
-      body: JSON.stringify({ progressSegmentIndex: position.segmentIndex, position }),
+      body: JSON.stringify({ position }),
       // Lets the request finish when the page is closed or the phone switches to another app
       keepalive: true,
     });

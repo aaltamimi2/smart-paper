@@ -769,12 +769,8 @@ export function createCloudflareStore(env) {
      * place that was there before, so that a device finds out when another one was used in the meantime.
      */
     async updatePaperProgress(ownerId, paperId, input) {
-      // Pages opened before the exact place was kept send only the segment
-      const sent = cleanPosition(input?.position) ?? {
-        segmentIndex: Math.min(10_000, Math.max(0, Math.round(Number(input?.progressSegmentIndex) || 0))),
-        word: 0,
-        at: Date.now(),
-      };
+      const sent = cleanPosition(input?.position);
+      if (!sent) throw new StoreError(400, 'This is not a place in a paper.');
       for (let attempt = 1; ; attempt++) {
         const { position: before, edition } = await placeOf(ownerId, paperId);
         const isOld = editionOf(sent) < edition;
