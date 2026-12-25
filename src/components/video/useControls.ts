@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from 'react';
-import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
+import type { ShownPlayer } from '../../lib/playback/PaperPlayer';
 
 const HIDE_AFTER_MS = 3200;
 /** Something is open, or a key press has put the focus on a control. The play bar has no say while it is hidden. */
@@ -19,7 +19,7 @@ const ALWAYS_THERE = '.vd-live, .vd-back.is-away, .rd-return';
  * Any movement, tap or key brings them back. The first tap only does that, and in a phone's full screen a second one
  * on the picture puts them away again. There, a paused or scrolled page still plays from the sentence that is tapped.
  */
-export function useControls(view: RefObject<HTMLElement | null>, player: PaperPlayer): void {
+export function useControls(view: RefObject<HTMLElement | null>, player: ShownPlayer): void {
   useEffect(() => {
     // The playback bar sits outside this view
     const screen = view.current?.closest<HTMLElement>('.watch-workspace');
