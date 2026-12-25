@@ -268,6 +268,11 @@ export function App() {
   });
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const problem = useMemo(() => ({ message: errorMessage, tell: setErrorMessage }), [errorMessage]);
+  /** For saves that run side by side, so that one failure doesn't hide the other */
+  const alsoSay = useCallback(
+    (message: string) => setErrorMessage((now) => (!now || now === message ? message : `${now} ${message}`)),
+    []
+  );
   const [authNotice, setAuthNotice] = useState<{
     message: string;
     showStandaloneLink?: boolean;
@@ -648,7 +653,7 @@ export function App() {
     [settings.figureInterludes, settings.mathMode, settings.skipBoilerplate]
   );
 
-  /** Puts a paper that was added into the project it was added from, once it is in the library */
+  /** Puts a paper of the library into the project that was chosen when adding it began */
   const putInProject = useRef<(paperId: string, projectId: string | null) => void>(() => {});
   const runCompilationPipeline = useCallback(
     async (bytes: ArrayBuffer, sourceType: 'pdf' | 'arxiv', sourceRef: string, projectId: string | null, upload?: File) => {
@@ -695,23 +700,20 @@ export function App() {
         );
 
         // The paper is already open; a failed save must never take it away
-        void saveCompiledPaper(paper, assets).then(
-          () => {
-            putInProject.current(paper.id, projectId);
-            return upload && paper.sourceType !== 'arxiv' ? saveOriginal(paper.id, upload) : undefined;
-          },
-          (err) => {
-            console.error('Saving the paper failed', err);
-            setErrorMessage(describeSaveFailure(err));
-          }
-        );
+        void saveCompiledPaper(paper, assets, () => {
+          putInProject.current(paper.id, projectId);
+          if (upload && paper.sourceType !== 'arxiv') void saveOriginal(paper.id, upload);
+        }).catch((err) => {
+          console.error('Saving the paper failed', err);
+          alsoSay(describeSaveFailure(err));
+        });
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'This file could not be read.';
         setErrorMessage(msg);
         setCompileProgress({ stage: 'error', label: 'This paper could not be opened', detail: msg, percent: 0 });
       }
     },
-    [compilePaper, settings.figureInterludes, settings.mathMode, settings.skipBoilerplate, signInToAdd]
+    [alsoSay, compilePaper, settings.figureInterludes, settings.mathMode, settings.skipBoilerplate, signInToAdd]
   );
 
   const handleUploadFile = useCallback(
@@ -1251,7 +1253,7 @@ export function App() {
   const canAsk = Boolean(Object.keys(askKeys).length || serverKeys.openrouter || serverKeys.gemini || serverKeys.openai);
 
   const projects = useProjects(user?.uid ?? null, () =>
-    setErrorMessage('That change to your project could not be saved. Check your connection and try again.')
+    alsoSay('That change to your project could not be saved. Check your connection and try again.')
   );
   const openProject = route.screen === 'project' ? projects.projects.find((p) => p.id === route.projectId) : undefined;
   putInProject.current = (paperId, projectId) => {
