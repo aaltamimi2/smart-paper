@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import type { PaperAudioRecord, PaperDocument } from '../../types/paper';
 import { resolveActiveWordIndex } from '../../lib/speechTime';
 import { base64ToBytes } from '../../lib/playback/mp3';
-import type { PaperPlayer, PlayerSnapshot } from '../../lib/playback/PaperPlayer';
+import type { PlayerSnapshot, ShownPlayer } from '../../lib/playback/PaperPlayer';
 import { loadSampleAudio } from '../../lib/playback/sampleAudio';
 import { withSound } from '../../lib/paperStore';
 import type { PaperPictures } from '../../lib/usePaperPictures';
@@ -36,7 +36,7 @@ export interface Film {
 }
 
 /** Stands in for the player, so the film can be shown its own times. */
-class FilmClock {
+class FilmClock implements ShownPlayer {
   private listeners = new Set<() => void>();
   private snapshot: PlayerSnapshot;
   rate = 1;
@@ -62,16 +62,25 @@ class FilmClock {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
   };
-  /** Nobody scrolls a film */
+  /** Nobody scrolls a film, or taps anything in it */
   lookAt = () => {};
   sees = () => {};
+  playFrom = () => {};
+  toggle = () => {};
+  skipBy = () => {};
+  seekToTimeline = () => {};
+  goBack = () => {};
+  dismissNotice = () => {};
+  durationOf(index: number): number {
+    const { id, estimatedDurationMs } = this.paper.segments[index];
+    return this.audio.get(id)?.durationMs ?? estimatedDurationMs;
+  }
   getTimeline(): { currentMs: number; totalMs: number } {
-    const length = (i: number) => this.audio.get(this.paper.segments[i].id)?.durationMs ?? this.paper.segments[i].estimatedDurationMs;
     let currentMs = this.snapshot.elapsedMs;
     let totalMs = 0;
     this.paper.segments.forEach((_, i) => {
-      if (i < this.snapshot.segmentIndex) currentMs += length(i);
-      totalMs += length(i);
+      if (i < this.snapshot.segmentIndex) currentMs += this.durationOf(i);
+      totalMs += this.durationOf(i);
     });
     return { currentMs, totalMs };
   }
@@ -102,7 +111,7 @@ export async function recordFilm({ paper, pictures, audioMap, theme, range, sign
   const sound = new AudioContext();
   try {
     flushSync(() =>
-      root.render(<VideoView paper={paper} pictures={pictures} player={clock as unknown as PaperPlayer} look={{ theme, size: TEXT_SIZE }} subtitles />)
+      root.render(<VideoView paper={paper} pictures={pictures} player={clock} look={{ theme, size: TEXT_SIZE }} subtitles />)
     );
     const stage = set.querySelector<HTMLElement>('.vd')!;
     // Pictures load when they come near the screen, and this stage is never near it
