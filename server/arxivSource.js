@@ -1,5 +1,6 @@
 // Fetches arXiv's own HTML version of a paper, which the browser can't do itself (CORS).
 import { json } from '../cloudflare/http.js';
+import { plainText } from './archives.js';
 import { orRefusal, SourceError } from './openPaper.js';
 
 const ARXIV_ID = /^(?:\d{4}\.\d{4,5}|[a-z]+(?:-[a-z]+)*(?:\.[A-Z]{2})?\/\d{7})(?:v\d{1,3})?$/;
@@ -84,21 +85,13 @@ async function fetchArxivHtml(id) {
   throw new SourceError(502, 'arXiv redirected too many times.');
 }
 
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-const decode = (s) =>
-  s.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|([a-z]+));/gi, (whole, hex, dec, name) => {
-    const code = hex ? parseInt(hex, 16) : dec ? Number(dec) : 0;
-    if (code) return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-    return ENTITIES[name?.toLowerCase()] ?? whole;
-  });
-
 /**
  * Title, authors and the day of the first version as arXiv lists them, from the page about the paper:
  * "Menet, Julien" becomes "Julien Menet"
  */
-export function readArxivListing(html) {
+function readArxivListing(html) {
   const metas = (name) =>
-    [...html.matchAll(new RegExp(`<meta\\s+name="${name}"\\s+content="([^"]*)"`, 'g'))].map((m) => decode(m[1]).replace(/\s+/g, ' ').trim());
+    [...html.matchAll(new RegExp(`<meta\\s+name="${name}"\\s+content="([^"]*)"`, 'g'))].map((m) => plainText(m[1]));
   const authors = metas('citation_author').map((name) => {
     const [last, first, ...suffix] = name.split(/\s*,\s*/);
     return first ? [first, last, ...suffix].join(' ') : last;

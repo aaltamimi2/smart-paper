@@ -34,8 +34,6 @@ function lightFirstLoad(): Plugin {
 export default defineConfig({
   plugins: [react(), lightFirstLoad()],
   build: {
-    outDir: 'dist',
-    sourcemap: false,
     target: 'es2022',
   },
   optimizeDeps: {

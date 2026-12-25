@@ -1,5 +1,5 @@
 // Finds papers of any age on a question, for checking a claim against other work.
-import { DAY_MS, gather, getTwice, plainText, searchArxiv, searchEuropePmc, shorten } from './archives.js';
+import { DAY_MS, europeRecord, gather, getTwice, plainText, searchArxiv, searchEuropePmc, shorten } from './archives.js';
 
 const LONGEST_MS = 12_000;
 const AFTER_FIRST_MS = 4_000;
@@ -23,20 +23,17 @@ export function queryWords(query) {
 
 const yearOf = (date) => Number(String(date ?? '').slice(0, 4)) || undefined;
 
-export function readEurope(data) {
+function readEurope(data) {
   return (data?.resultList?.result ?? []).flatMap((r) => {
-    const title = plainText(r.title).replace(/\.$/, '');
+    const record = europeRecord(r);
     const pmcid = /^PMC\d+$/.test(r.pmcid ?? '') ? r.pmcid : undefined;
     const doi = r.doi ? String(r.doi).toLowerCase() : undefined;
-    if (!title || !(doi || pmcid)) return [];
+    if (!record.title || !(doi || pmcid)) return [];
     return {
       ref: doi ?? pmcid,
-      title,
-      authors: plainText(r.authorString).replace(/\.$/, ''),
+      ...record,
       year: yearOf(r.firstPublicationDate ?? r.pubYear),
       venue: plainText(r.journalInfo?.journal?.title ?? r.bookOrReportDetails?.publisher ?? 'Europe PMC'),
-      abstract: shorten(plainText(r.abstractText)),
-      citations: Number(r.citedByCount) || 0,
       doi,
       url: doi ? `https://doi.org/${doi}` : `https://europepmc.org/article/PMC/${pmcid}`,
       // Its whole text can be read
@@ -45,7 +42,7 @@ export function readEurope(data) {
   });
 }
 
-export function readCrossref(data) {
+function readCrossref(data) {
   return (data?.message?.items ?? []).flatMap((item) => {
     const title = plainText([item.title].flat()[0]);
     if (!title || !item.DOI) return [];

@@ -51,14 +51,10 @@ export async function readPmcFiles(pmcid, signal = AbortSignal.timeout(TIMEOUT_M
 
 export const locatePmcPdf = async (pmcid, signal) => (await readPmcFiles(pmcid, signal)).pdf;
 
-/** Where each kind of reference is downloaded from. `locate` gives the PDF's address, or null when there is none. */
-const SOURCES = [{ pattern: /^PMC\d{1,10}$/, locate: locatePmcPdf }];
-
 async function downloadPdf(ref) {
-  const source = SOURCES.find((s) => s.pattern.test(ref));
-  if (!source) throw new SourceError(400, 'Invalid paper reference (example: PMC10009416).');
+  if (!/^PMC\d{1,10}$/.test(ref)) throw new SourceError(400, 'Invalid paper reference (example: PMC10009416).');
   const signal = AbortSignal.timeout(TIMEOUT_MS);
-  const url = await source.locate(ref, signal);
+  const url = await locatePmcPdf(ref, signal);
   if (!url) throw new SourceError(404, 'This paper has no PDF that can be downloaded.');
 
   const response = await fetch(url, { signal, redirect: 'error' });

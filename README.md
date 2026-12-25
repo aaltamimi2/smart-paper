@@ -1,15 +1,15 @@
 # Smart Paper
 
-Watch any academic paper (PDF upload or arXiv link) like a YouTube-style lecture video—preserving the **verbatim rigor of reading the paper** while rendering **equations with term-by-term spotlighting**, **professor-style spoken math**, and **synchronized cropped figures & tables** on both desktop and mobile.
+Hear any academic paper (PDF upload or arXiv link) read **word for word**, with its **equations spoken the way a professor would** and its **figures and tables** shown as they come up, on desktop and phone.
 
 ## Features
 
 - **Drag & drop a PDF or Word file, or paste an arXiv URL** — column-aware PDF parsing and high-DPI figure cropping right from the source pages.
 - **A home page of new articles** — For you lists the hottest new work from Nature, Science, ACS and other journals, arXiv, bioRxiv and ChemRxiv, moved up when it is close to your library. Following lists the latest on topics you tag yourself.
-- **Professor-style equation narration** — translates LaTeX formulas into natural spoken research language while highlighting each sub-expression in lockstep with the voice, plus a live Symbol X-Ray glossary.
-- **Synchronized figures & tables** — pulls figures into focus when referenced in prose, with animated callout spotlights.
+- **Professor-style equation narration** — translates LaTeX formulas into natural spoken research language, and lights up the formula while it is said.
+- **Synchronized figures & tables** — pulls figures into focus when referenced in prose.
 - **Studio narration with word-by-word sync** — read by Fish Audio S3 Pro through an OpenRouter key, or by ElevenLabs. Each passage is made once, saved with the paper and replayed on every device. The browser's built-in voice takes over when there is no key or the service refuses, and always reads Word files unless ElevenLabs is chosen, because Fish may train on what it is sent.
-- **Read view** — the whole paper as one scrolling page, set like an arXiv paper. The sentence being read is highlighted and its current word is bold, in the text, the captions and the equations. Tap any sentence to play from there.
+- **Read view** — the whole paper as one scrolling page, set like an arXiv paper. The sentence being read is highlighted and its current word is bold, in the text and the captions; a formula lights up as a whole. Tap any sentence to play from there.
 - **Explainer video** — the Watch view explains the paper through its figures: what each one shows, and how the authors arrive at their main claims. The AI writes the video from the paper and checks each statement against it, once you tap **Watch** and **Make the video**. That takes two to three minutes and 5 to 15 cents of your OpenRouter credit, and you can read on meanwhile. How a video is told is written down in [guides](cloudflare/film-guide/README.md), which hold for any paper. The video has a place of its own, kept to the word on each device. Watching never moves your reading spot, and never marks the paper as read. The chip under the picture opens the passage that a sentence rests on, with a button back to the video. Calls, voice notes and the chat know what is on the screen.
 - **Follow the text instead** — in the menu of the Watch view: the whole paper glides past as it is read, word for word. The current sentence is in full ink with its word marked, the text around it stays on the page, and the figure being discussed sits beside it. In white, sepia or dark. The sample paper and shared links have only this one.
 - **Tables the AI can read** — the values of tables in PDFs, arXiv papers and Word files go to the AI as text, each after the heading of its column, in a paper's chat, project questions and calls. Every value is checked against the printed page first. A table that can't be read with certainty is left out, and the AI says so. Readers always see the table as the paper prints it.
@@ -50,7 +50,7 @@ Files in `dist/assets` have their content in their name, and the Worker lets bro
 Smart Paper runs on **Cloudflare Pages** (`smart-paper.pages.dev`) with a bundled Pages Worker (`dist/_worker.js`), **Cloudflare Access** email login, **D1** (`smart-paper-db`) for structured library metadata, and **Workers KV** (`smart-paper-blobs`) for cropped figure/page images, audio chunks, and large paper bodies:
 
 - **Worker & storage code:** `cloudflare/worker.js`, `cloudflare/auth.js`, `cloudflare/store.js`, `cloudflare/schema.sql`, and `wrangler.toml`.
-- **Shared archive routes:** `server/archives.js`, `server/arxivSource.js`, `server/feed.js`, `server/openPaper.js`, and `server/suggestions.js` are mounted directly by both `cloudflare/worker.js` and `server.js`.
+- **Open archives:** `server/` has the routes to arXiv, PubMed Central, Crossref and the other archives, which `cloudflare/worker.js` puts behind the same sign-in, and what the worker and the app both use, such as `server/tableText.js`.
 - **Home page articles:** ChemRxiv's list takes several seconds to arrive, so `server/feed.js` answers with the articles kept in KV (`feed/v1/…`, shared by every instance, gone after 30 days) or with what the quicker archives give. When those are due (2 hours for For you, 6 for a topic), the page shows them and asks once more with `wait` for the newest.
 - **Build & deploy:**
 
@@ -80,14 +80,19 @@ npm run deploy:preview  # deploys token-gated agent mirror (smart-paper-preview.
 
 ## Local Development
 
+`npm run dev` shows the app alone, signed out: the sample paper plays, but there is no library and no archive. The whole site with a library of its own, kept in `.wrangler/` on this computer:
+
 ```bash
 npm install
-cp .env.example .env   # set ALLOWED_EMAILS; API keys are optional
 npm run build
-npm start
+npx wrangler@4 d1 execute smart-paper-db --local --file=cloudflare/schema.sql
+npx wrangler@4 d1 execute smart-paper-db --local --command "INSERT INTO preview_tokens (token, owner_id, scope, created_at) VALUES ('only-on-this-computer-0000', 'me@example.com', 'library', 1)"
+npx wrangler@4 pages dev dist --binding AGENT_PREVIEW_HOST=true ALLOWED_EMAILS=me@example.com
 ```
 
-Run `npm test` to verify access rules, Cloudflare Worker + D1 SQLite storage, archive feeds, reading scripts, and preview links. Open `http://localhost:8080`.
+Then open `http://localhost:8788/?preview=only-on-this-computer-0000`. Cloudflare's sign-in doesn't exist there, so a library link that only this computer knows takes its place.
+
+`npm test` runs the unit tests: who may reach what, the worker with its storage, the archives and how papers are read.
 
 ### Browser tests
 

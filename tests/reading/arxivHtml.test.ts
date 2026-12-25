@@ -176,7 +176,7 @@ test('TeX is cleaned of what only LaTeX needs', () => {
   assert.equal(cleanTex('\\scalebox{0.8}{x+y}\\resizebox{1cm}{2cm}{z}\\mathversion{bold}w'), '{x+y}{z}w');
 });
 
-const doc = (blocks: ReadingBlock[]): HtmlDocument => ({ title: '', authors: '', blocks, audit: { totalWords: 0, leftOut: {}, unaccounted: 0 } });
+const doc = (blocks: ReadingBlock[]): HtmlDocument => ({ title: '', authors: '', blocks, references: [], audit: { totalWords: 0, leftOut: {}, unaccounted: 0 } });
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 /** Sentences of made-up words, all different */
 const words = (from: number, n: number) => Array.from({ length: n }, (_, i) => `w${LETTERS[Math.floor((from + i) / 676) % 26]}${LETTERS[Math.floor((from + i) / 26) % 26]}${LETTERS[(from + i) % 26]}`).join(' ');

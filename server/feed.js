@@ -2,8 +2,10 @@
 // Everything is listed, also articles behind a paywall. Only the open ones can be added with one tap.
 import { json } from '../cloudflare/http.js';
 import {
+  ask,
   DAY_MS,
   day,
+  europeRecord,
   gather,
   gatherSoon,
   getTwice,
@@ -46,8 +48,6 @@ const NOT_RESEARCH = new Set(['comment', 'editorial', 'news', 'letter', 'publish
 const NOTICE = /^(?:(?:author|publisher) )?(?:correction|erratum|corrigendum|retraction|expression of concern)\b/i;
 const MIN_ABSTRACT = 200;
 
-/* ------------------------------------------------------------- journals */
-
 const SMALL_WORDS = new Set(['a', 'an', 'and', 'the', 'of', 'in', 'for', 'on', 'to']);
 
 /** "Journal of chemical theory and computation" as the journal prints it, and "Science (New York, N.Y.)" as Science */
@@ -63,20 +63,16 @@ export function venueName(name) {
 /** Research articles only: no news, comments or corrections */
 export function readArticles(data) {
   return (data?.resultList?.result ?? []).flatMap((r) => {
-    const title = plainText(r.title).replace(/\.$/, '');
-    const abstract = plainText(r.abstractText);
+    const record = europeRecord(r);
     const types = [r.pubTypeList?.pubType ?? []].flat().map((t) => String(t).toLowerCase());
-    if (!title || !r.doi || abstract.length < MIN_ABSTRACT || NOTICE.test(title) || types.some((t) => NOT_RESEARCH.has(t))) return [];
+    if (!record.title || !r.doi || record.abstract.length < MIN_ABSTRACT || NOTICE.test(record.title) || types.some((t) => NOT_RESEARCH.has(t))) return [];
     return {
       ref: String(r.doi).toLowerCase(),
       source: 'doi',
       pmcid: /^PMC\d+$/.test(r.pmcid ?? '') ? r.pmcid : undefined,
-      title,
-      authors: plainText(r.authorString).replace(/\.$/, ''),
-      abstract: shorten(abstract),
+      ...record,
       publishedOn: r.firstPublicationDate ?? '',
       venue: venueName(r.journalInfo?.journal?.title ?? r.bookOrReportDetails?.publisher ?? 'Journal article'),
-      citations: Number(r.citedByCount) || 0,
     };
   });
 }
@@ -93,8 +89,6 @@ async function journals(query, options, now) {
 }
 
 const inJournals = (issns) => `(${issns.map((i) => `ISSN:${i}`).join(' OR ')})`;
-
-/* ------------------------------------------------------------- ChemRxiv */
 
 /** ChemRxiv itself refuses servers, but registers every preprint, with its abstract, at Crossref. */
 export function readChemrxiv(data) {
@@ -132,8 +126,6 @@ async function searchChemrxiv({ words, days, max, sort }, now) {
   const response = await getTwice(`https://api.crossref.org/works?${params}`, CROSSREF_RETRY_MS);
   return readChemrxiv(await response.json());
 }
-
-/* --------------------------------------------------------------- topics */
 
 /** Short forms that papers spell out, and that mean something else elsewhere: MD is also a doctor. */
 const SHORT_FORMS = {
@@ -223,8 +215,6 @@ function collectHot(firstLook) {
   ]);
 }
 
-/* -------------------------------------------------------------- figures */
-
 /** The first real figure in the HTML that arXiv makes of a paper, as an address, or null. */
 export function firstFigure(html, page) {
   for (const [tag] of html.matchAll(/<img\s[^>]*\bltx_graphics\b[^>]*>/g)) {
@@ -241,9 +231,8 @@ export function firstFigure(html, page) {
 
 async function findArxivFigure(id) {
   const page = `https://arxiv.org/html/${id}`;
-  const response = await fetch(page, { signal: AbortSignal.timeout(15_000), headers: { 'User-Agent': 'SmartPaperReader/1.0' } });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`arxiv.org answered ${response.status}`);
+  const response = await ask(page, 15_000);
+  if (!response) return null;
   const decoder = new TextDecoder();
   let html = '';
   // The first figure is near the top, so most of the page is never downloaded
@@ -255,16 +244,12 @@ async function findArxivFigure(id) {
   return null;
 }
 
-/* -------------------------------------------------------- kept answers */
-
 /** While an archive is down, its articles from last time stay, unless they have become too old. */
 function withEarlier(found, earlier, days) {
   const refs = new Set(found.papers.map((p) => p.ref));
   const since = day(Date.now() - days * DAY_MS);
   return { ...found, papers: [...found.papers, ...earlier.papers.filter((p) => !refs.has(p.ref) && p.publishedOn >= since)] };
 }
-
-/* --------------------------------------------------------------- routes */
 
 async function collectAndKeep(store, key, { days, collect }, kept) {
   let found = await collect(false);

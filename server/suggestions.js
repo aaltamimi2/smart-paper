@@ -1,7 +1,7 @@
 // Collects recent open-access papers that might suit the reader. The browser ranks them, because
 // only it knows the library. What leaves the server is a few search phrases, never the library.
 import { json } from '../cloudflare/http.js';
-import { createAnswers, gather, plainText, popularPapers, searchArxiv, searchEuropePmc, shorten } from './archives.js';
+import { createAnswers, europeRecord, gather, plainText, popularPapers, searchArxiv, searchEuropePmc } from './archives.js';
 import { locatePmcPdf } from './openPaper.js';
 
 const CACHE_MS = 12 * 3600_000;
@@ -28,12 +28,9 @@ export function readEuropePmc(data) {
     return {
       ref: r.pmcid,
       source: 'pmc',
-      title: plainText(r.title).replace(/\.$/, ''),
-      authors: plainText(r.authorString).replace(/\.$/, ''),
-      abstract: shorten(plainText(r.abstractText)),
+      ...europeRecord(r),
       publishedOn: r.firstPublicationDate ?? '',
       venue: plainText(r.journalInfo?.journal?.title ?? r.bookOrReportDetails?.publisher ?? 'PubMed Central'),
-      citations: Number(r.citedByCount) || 0,
     };
   });
 }

@@ -4,9 +4,9 @@ import { readPmcFiles } from './openPaper.js';
 export const DAY_MS = 86_400_000;
 const TIMEOUT_MS = 20_000;
 const POPULAR_PAGES = 3;
-export const MAX_ABSTRACT = 1200;
+const MAX_ABSTRACT = 1200;
 
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 /** Tags inside a word or formula, which leave no space behind: Sr<sub>2</sub>Ru. Some archives escape them. */
 const INLINE_TAG = /(?:<|&lt;)\/?(?:sub|sup|i|b|em|strong|jats:(?:sub|sup|italic|bold))(?:>|&gt;)/gi;
 
@@ -14,7 +14,7 @@ export function plainText(markup) {
   return String(markup ?? '')
     .replace(INLINE_TAG, '')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/&(?:#(\d{1,6})|#x([0-9a-f]{1,5})|(amp|lt|gt|quot|apos));/gi, (_all, dec, hex, name) =>
+    .replace(/&(?:#(\d{1,6})|#x([0-9a-f]{1,5})|(amp|lt|gt|quot|apos|nbsp));/gi, (_all, dec, hex, name) =>
       name ? ENTITIES[name.toLowerCase()] : String.fromCodePoint(dec ? Number(dec) : parseInt(hex, 16))
     )
     .replace(/\s+/g, ' ')
@@ -43,18 +43,32 @@ export function plainTex(markup) {
 }
 
 /** Cut between words, with a sign that there was more. */
-export function shorten(text, length = MAX_ABSTRACT) {
-  return text.length <= length ? text : `${text.slice(0, length).replace(/\s+\S*$/, '')}…`;
+export function shorten(text) {
+  return text.length <= MAX_ABSTRACT ? text : `${text.slice(0, MAX_ABSTRACT).replace(/\s+\S*$/, '')}…`;
 }
+
+/** The fields that Europe PMC gives in the same way for every search */
+export const europeRecord = (r) => ({
+  title: plainText(r.title).replace(/\.$/, ''),
+  authors: plainText(r.authorString).replace(/\.$/, ''),
+  abstract: shorten(plainText(r.abstractText)),
+  citations: Number(r.citedByCount) || 0,
+});
 
 export const day = (ms) => new Date(ms).toISOString().slice(0, 10);
 
-export async function get(url) {
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-    headers: { 'User-Agent': 'SmartPaperReader/1.0' },
-  });
-  if (!response.ok) throw new Error(`${new URL(url).hostname} answered ${response.status}`);
+/** The answer of a service, or null when it says that it has no such thing */
+export async function ask(url, ms = TIMEOUT_MS) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(ms), headers: { 'User-Agent': 'SmartPaperReader/1.0' } });
+  if (response.ok) return response;
+  await response.body?.cancel();
+  if (response.status === 404) return null;
+  throw new Error(`${new URL(url).hostname} answered ${response.status}`);
+}
+
+async function get(url) {
+  const response = await ask(url);
+  if (!response) throw new Error(`${new URL(url).hostname} answered 404`);
   return response;
 }
 
@@ -145,8 +159,6 @@ function mergeByRef(papers) {
   return [...merged.values()];
 }
 
-/* ---------------------------------------------------------------- arXiv */
-
 export function readArxivFeed(xml) {
   return [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].flatMap(([, entry]) => {
     const field = (name) => plainText(entry.match(new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}>`))?.[1]);
@@ -176,8 +188,6 @@ export async function searchArxiv(query, { days, max, sortBy }, now) {
   return readArxivFeed(await response.text());
 }
 
-/* --------------------------------------------------------- Hugging Face */
-
 export function readDailyPapers(list) {
   return (Array.isArray(list) ? list : []).flatMap(({ paper }) => {
     if (!/^\d{4}\.\d{4,5}$/.test(paper?.id ?? '') || !paper.title) return [];
@@ -205,8 +215,6 @@ export async function popularPapers(days, now) {
   // The list also brings back older papers that people have found again
   return pages.flatMap(readDailyPapers).filter((p) => p.publishedOn >= since);
 }
-
-/* ----------------------------------------------------------- Europe PMC */
 
 /** Its gateway answers 503 for seconds at a time */
 const EUROPE_RETRY_MS = 800;

@@ -1,6 +1,6 @@
 // Finds out when a paper was published, by its DOI or its number at PubMed Central.
 import { json } from '../cloudflare/http.js';
-import { plainText } from './archives.js';
+import { ask, plainText } from './archives.js';
 
 const REF = /^(?:PMC\d+|10\.\d{4,9}\/[^\s"<>]{1,200})$/i;
 const TIMEOUT_MS = 12_000;
@@ -15,20 +15,12 @@ export function readCrossrefWork(work) {
   };
 }
 
-async function ask(url) {
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-    headers: { 'User-Agent': 'SmartPaperReader/1.0' },
-  });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`${new URL(url).hostname} answered ${response.status}`);
-  return response.json();
-}
+const askFor = async (url) => (await ask(url, TIMEOUT_MS))?.json();
 
 async function lookUp(ref) {
-  if (/^10\./.test(ref)) return readCrossrefWork((await ask(`https://api.crossref.org/works/${encodeURIComponent(ref)}`))?.message);
+  if (/^10\./.test(ref)) return readCrossrefWork((await askFor(`https://api.crossref.org/works/${encodeURIComponent(ref)}`))?.message);
   const params = new URLSearchParams({ query: `PMCID:${ref.toUpperCase()}`, format: 'json', resultType: 'lite' });
-  const found = (await ask(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?${params}`))?.resultList?.result?.[0];
+  const found = (await askFor(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?${params}`))?.resultList?.result?.[0];
   return { title: plainText(found?.title), publishedOn: found?.firstPublicationDate ?? '' };
 }
 
