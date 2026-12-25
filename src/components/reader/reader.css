@@ -293,8 +293,16 @@
 .rd-math .katex-display {
   margin: 0.4em 0;
 }
+/* A picture shrinks to the page and keeps its shape; one that would get too small to read slides sideways */
+.rd-drawn {
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
 .rd-math img {
+  min-width: var(--least);
   max-width: 100%;
+  height: auto;
+  vertical-align: middle;
 }
 
 .rd-figure {
