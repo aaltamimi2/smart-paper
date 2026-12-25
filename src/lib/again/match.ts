@@ -1,7 +1,7 @@
 import type { NoteSpot, PaperDocument } from '../../types/paper';
 import { buildReaderBlocks, isFloat, type ReaderBlock } from '../reader/document.ts';
 import { shownText } from '../reader/notes.ts';
-import { spokenWords, tokenizeDisplay, type DisplayToken } from '../reader/wordMap.ts';
+import { matchWords, spokenWords, tokenizeDisplay, type DisplayToken } from '../reader/wordMap.ts';
 import type { Address, Moves, Run } from './moves.ts';
 
 interface Word {
@@ -195,30 +195,16 @@ type Pair = (i: number, j: number) => void;
 function fillGap(a: Word[], b: Word[], a0: number, a1: number, b0: number, b1: number, pair: Pair) {
   const [n, m] = [a1 - a0, b1 - b0];
   if (!n || !m || n > MOST_COMPARED || m > MOST_COMPARED) return;
-  const width = m + 1;
-  const best = new Uint16Array((n + 1) * width);
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      const { text } = a[a0 + i];
-      best[i * width + j] = text && text === b[b0 + j].text ? best[(i + 1) * width + j + 1] + 1 : Math.max(best[(i + 1) * width + j], best[i * width + j + 1]);
-    }
-  }
-  let [i, j, fromA, fromB] = [0, 0, 0, 0];
-  const between = () => fillRest(a, b, a0 + fromA, a0 + i, b0 + fromB, b0 + j, pair);
+  const texts = (words: Pick<Word, 'text'>[], from: number, to: number) => words.slice(from, to).map((w) => w.text);
+  const pairs = matchWords(texts(a, a0, a1), texts(b, b0, b1));
+  let [fromA, fromB] = [a0, b0];
   // Alone in a long gap a common word such as "the" says nothing
-  const isTelling = best[0] >= Math.min(n, m) * 0.25;
-  while (isTelling && i < n && j < m && best[i * width + j]) {
-    const { text } = a[a0 + i];
-    if (text && text === b[b0 + j].text) {
-      between();
-      pair(a0 + i, b0 + j);
-      [i, j] = [i + 1, j + 1];
-      [fromA, fromB] = [i, j];
-    } else if (best[(i + 1) * width + j] >= best[i * width + j + 1]) i += 1;
-    else j += 1;
+  for (const [i, j] of pairs.length >= Math.min(n, m) * 0.25 ? pairs : []) {
+    fillRest(a, b, fromA, a0 + i, fromB, b0 + j, pair);
+    pair(a0 + i, b0 + j);
+    [fromA, fromB] = [a0 + i + 1, b0 + j + 1];
   }
-  [i, j] = [n, m];
-  between();
+  fillRest(a, b, fromA, a1, fromB, b1, pair);
 }
 
 /** Words that differ, between two that are equal: joined, taken apart, or read differently one by one. */

@@ -30,7 +30,7 @@ const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}
 const HELD_BACK = '[Not sent: this looked like a key or a private link]';
 const NO_EMAIL = '[email address removed]';
 
-export const hasSecret = (text: string) => SECRETS.some((s) => s.test(text));
+const hasSecret = (text: string) => SECRETS.some((s) => s.test(text));
 
 export function cleanText(text: string): string {
   const rest = text.replace(PUBLIC_LINKS, ' ');

@@ -5,8 +5,7 @@
 @import '@fontsource/caveat/500.css';
 
 .rd-frame,
-.vd,
-.rd-swatch {
+.vd {
   --rd-own-pen: #075955;
   --rd-pen: var(--rd-own-pen);
 }

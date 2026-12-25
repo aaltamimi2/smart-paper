@@ -53,11 +53,9 @@
   padding-left: 30px;
   color: var(--text-secondary);
   font-size: var(--size-text);
-  font-weight: 600;
 }
 .sections [data-depth='2'] .section-open {
   padding-left: 46px;
-  font-size: var(--size-text);
 }
 /* Mostly a minute each, and their titles need the room */
 .sections [data-depth='2'] .section-time {

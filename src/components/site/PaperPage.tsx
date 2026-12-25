@@ -7,6 +7,7 @@ import { createOrRotatePreviewLink } from '../../lib/previewClient';
 import { sourceLine } from '../../lib/paperName';
 import { formatPublished, publishedOf } from '../../lib/published';
 import { countKinds, formatListenTime, hasPages, plural } from '../../lib/paperView';
+import { equationNumber } from '../../lib/reader/document';
 import { go, goBack } from '../../lib/route';
 import { datesLine, shelfLabel, shelfOf } from '../../lib/shelves';
 import type { ReadAgain } from '../../lib/again/useReadAgain';
@@ -285,7 +286,7 @@ function PaperOverview({
                     <span className="eq-said">{s.spokenText}</span>
                     <span className="strip-foot">
                       <PlayIcon playing={false} size={14} />
-                      Hear equation{s.equationLabel && ` ${/\(([^)]+)\)\s*$/.exec(s.equationLabel)?.[1] ?? ''}`}
+                      Hear equation{s.equationLabel && ` ${equationNumber(s) ?? ''}`}
                     </span>
                   </button>
                 ))}

@@ -5,6 +5,10 @@
  * `$d_k$` becomes "d sub k". So the highlight can't count words. It lines the two texts up instead.
  */
 
+import { splitWords as spokenWords } from '../playback/speechChunks.ts';
+
+export { spokenWords };
+
 export type TokenPart = { math: boolean; text: string };
 
 /** What sits between two spaces on the page: a word, a formula, or a formula with its comma. */
@@ -44,8 +48,13 @@ export function splitMath(text: string): TokenPart[] {
   return parts;
 }
 
-export function spokenWords(spokenText: string): string[] {
-  return spokenText.trim().split(/\s+/).filter(Boolean);
+/** Which words hold a text, the first and the last, or null. All of them are bare: without signs and spaces. */
+export function wordsHolding(words: string[], wanted: string): [number, number] | null {
+  const at = wanted ? words.join('').indexOf(wanted) : -1;
+  if (at < 0) return null;
+  let end = 0;
+  const ends = words.map((w) => (end += w.length));
+  return [ends.findIndex((e) => e > at), ends.findIndex((e) => e >= at + wanted.length)];
 }
 
 export interface WordMap {
@@ -86,8 +95,8 @@ export function mapSpokenToDisplay(spoken: string[], tokens: DisplayToken[]): Wo
   return { tokenOf, isReading };
 }
 
-/** The longest run of equal words in the same order in both texts. */
-function matchWords(a: string[], b: string[]): [number, number][] {
+/** The longest run of equal words in the same order in both texts. Empty words match nothing. */
+export function matchWords(a: string[], b: string[]): [number, number][] {
   const width = b.length + 1;
   const best = new Uint16Array((a.length + 1) * width);
   for (let i = a.length - 1; i >= 0; i--) {

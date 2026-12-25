@@ -3,7 +3,7 @@ import { Image, Table, X } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
 import { formatTimeMs } from '../../lib/mathSpeech';
 import { hasPages } from '../../lib/paperView';
-import { isFloat } from '../../lib/reader/document';
+import { equationNumber, figureName, isFloat } from '../../lib/reader/document';
 import { proseHtml, texHtml } from '../../lib/tex';
 import { NotesPanel } from '../NotesPanel';
 import { FitMath } from '../site/Cover';
@@ -117,7 +117,7 @@ interface CardProps extends Item {
 }
 
 function FigureCard({ segment, index, where, picture, onJump }: CardProps) {
-  const label = segment.figureLabel || (segment.type === 'table' ? 'Table' : 'Figure');
+  const label = figureName(segment);
   // The caption starts with the label, which stands above it already
   const printed = segment.figureCaption ?? '';
   const caption = printed.slice(printed.startsWith(label) ? label.length : 0).replace(/^[\s.:|]+/, '');
@@ -132,7 +132,7 @@ function FigureCard({ segment, index, where, picture, onJump }: CardProps) {
 }
 
 function EquationCard({ segment, index, where, picture, onJump }: CardProps) {
-  const number = /\(([^)]+)\)\s*$/.exec(segment.equationLabel ?? '')?.[1];
+  const number = equationNumber(segment);
   return (
     <Card {...{ index, where, onJump }} name={number ? `Equation ${number}` : 'Equation'}>
       {segment.latex ? (

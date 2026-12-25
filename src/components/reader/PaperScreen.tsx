@@ -132,9 +132,9 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
   }, [isFilm, lookUp, setView]);
   /** The passage that is looked up from the film, with the words that the film rests on */
   const lookedUp = useMemo(() => {
-    const source = lookUpAt?.source;
-    const found = source && placeQuote(paper.segments, source.segment, source.quote);
     if (!lookUpAt) return null;
+    const { source } = lookUpAt;
+    const found = source && placeQuote(paper.segments, source.segment, source.quote);
     return { at: (found && placeKey(found.place)) || lookUpAt.at, words: { id: LOOKED_UP, paperId: paper.id, quote: '', note: '', place: found?.place, createdAt: 0, updatedAt: 0 } };
   }, [lookUpAt, paper.id, paper.segments]);
   useEffect(() => {
@@ -315,9 +315,9 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
           )
         }
         wordRows={
-          (!isTheater || !isVideo) && (
+          !isTheater && (
             <>
-              {!isTheater && <FinishButton paper={paper} look="row" />}
+              <FinishButton paper={paper} look="row" />
               {!isVideo && <ResearchRow research={research} paperId={paper.id} onOpen={() => setResearchOpen(true)} />}
               {!isVideo && <LabsRow labs={labs} onOpen={() => setLabsOpen(true)} />}
             </>

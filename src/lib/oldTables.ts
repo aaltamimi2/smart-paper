@@ -2,6 +2,7 @@
 // time while nothing plays. Without it the AI can't give a value from them.
 import type { PaperDocument } from '../types/paper';
 import { importTools } from '../parts';
+import { readKept, writeKept } from './kept';
 import { saveTables } from './paperStore';
 
 const TRIED_KEY = 'smart_paper_tables_tried_v1';
@@ -16,21 +17,8 @@ export interface OldPaperFile {
 /** The file isn't there to be had, so trying again is no use */
 export class NoFileError extends Error {}
 
-function tried(): Record<string, number> {
-  try {
-    return JSON.parse(localStorage.getItem(TRIED_KEY) || '{}');
-  } catch {
-    return {};
-  }
-}
-
-function countTry(paperId: string, tries: number): void {
-  try {
-    localStorage.setItem(TRIED_KEY, JSON.stringify({ ...tried(), [paperId]: tries }));
-  } catch {
-    // Without storage it is tried again on the next visit
-  }
-}
+const tried = () => readKept<Record<string, number>>(TRIED_KEY, {});
+const countTry = (paperId: string, tries: number) => writeKept(TRIED_KEY, { ...tried(), [paperId]: tries });
 
 export const lacksTables = (paper: PaperDocument): boolean =>
   !paper.isSample && paper.segments.some((s) => s.type === 'table' && s.table === undefined);

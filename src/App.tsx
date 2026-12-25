@@ -124,22 +124,17 @@ import { useLabs } from './lib/readers/useLabs';
 import { useReaders } from './lib/readers/useReaders';
 import { useFoundPapers } from './lib/research/useFoundPapers';
 import { useResearch } from './lib/research/useResearch';
+import { readKept, writeKept } from './lib/kept';
 import { useNotebook } from './lib/useNotebook';
 
 const KEPT_HERE = 'Your library isn’t answering. The change is kept on this device and saved as soon as it does.';
 const SETTINGS_STORAGE_KEY = 'smart_paper_user_settings_v1';
 
 function loadStoredSettings(): UserSettings {
-  try {
-    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
-    // Settings from before there were more than three AI readers named those that take part
-    const { labs, ...kept } = JSON.parse(raw);
-    const labsOff = Array.isArray(labs) ? LABS.map((l) => l.id).filter((id) => !labs.includes(id)) : [];
-    return { ...DEFAULT_SETTINGS, labsOff, ...kept };
-  } catch {
-    return DEFAULT_SETTINGS;
-  }
+  // Settings from before there were more than three AI readers named those that take part
+  const { labs, ...kept } = readKept<Partial<UserSettings> & { labs?: unknown }>(SETTINGS_STORAGE_KEY, {});
+  const labsOff = Array.isArray(labs) ? LABS.map((l) => l.id).filter((id) => !labs.includes(id)) : [];
+  return { ...DEFAULT_SETTINGS, labsOff, ...kept };
 }
 
 /** What ElevenLabs answered, for the listener. Fish's failures come from our server already in such words. */
@@ -422,11 +417,7 @@ export function App() {
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     setSettings((prev) => {
       const next = { ...prev, ...patch };
-      try {
-        localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore storage quota errors
-      }
+      writeKept(SETTINGS_STORAGE_KEY, next);
       return next;
     });
   }, []);

@@ -12,18 +12,13 @@ interface ProseProps {
   className?: string;
 }
 
-function PlainProse({ text, as: Tag = 'span', className }: ProseProps) {
-  return <Tag className={className} dangerouslySetInnerHTML={{ __html: proseToHtml(text) }} />;
+function PlainProse({ text, as: Tag = 'span', className, draw = proseToHtml }: ProseProps & { draw?: (text: string) => string }) {
+  return <Tag className={className} dangerouslySetInnerHTML={{ __html: draw(text) }} />;
 }
 
 const TexProse = lazy(async () => {
   const tex = await import('../lib/tex').catch(() => null);
-  const draw = tex ? tex.proseHtml : proseToHtml;
-  return {
-    default: ({ text, as: Tag = 'span', className }: ProseProps) => (
-      <Tag className={className} dangerouslySetInnerHTML={{ __html: draw(text) }} />
-    ),
-  };
+  return { default: (props: ProseProps) => <PlainProse {...props} draw={tex?.proseHtml} /> };
 });
 
 /** Text with `$...$` formulas in it, such as a title or an abstract. */

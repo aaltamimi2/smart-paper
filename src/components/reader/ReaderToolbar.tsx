@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AArrowDown, AArrowUp, ChevronLeft, Ellipsis, Type } from 'lucide-react';
+import { readKept, writeKept } from '../../lib/kept';
 import { ContentsIcon } from '../playbar/icons';
 import { useDismiss } from '../useDismiss';
 
 export type PaperView = 'read' | 'video';
-export type ReaderTheme = 'white' | 'sepia' | 'dark';
+type ReaderTheme = 'white' | 'sepia' | 'dark';
 
 export interface ReaderLook {
   theme: ReaderTheme;
@@ -13,9 +14,9 @@ export interface ReaderLook {
 }
 
 /** Each view keeps its own look on this device: a video is watched from further away than a page. */
-const LOOKS: Record<PaperView, { key: string; theme: ReaderTheme; small: number; wide: number; min: number; max: number }> = {
-  read: { key: 'smart_paper_reader_look_v1', theme: 'white', small: 18, wide: 20, min: 14, max: 28 },
-  video: { key: 'smart_paper_video_look_v1', theme: 'white', small: 22, wide: 27, min: 16, max: 44 },
+const LOOKS: Record<PaperView, { key: string; small: number; wide: number; min: number; max: number }> = {
+  read: { key: 'smart_paper_reader_look_v1', small: 18, wide: 20, min: 14, max: 28 },
+  video: { key: 'smart_paper_video_look_v1', small: 22, wide: 27, min: 16, max: 44 },
 };
 const THEMES: { id: ReaderTheme; name: string }[] = [
   { id: 'white', name: 'White' },
@@ -31,22 +32,14 @@ export const NARROW_SCREEN = '(max-width: 1080px)';
 /** A view's text size and page colour, kept on this device. */
 export function useReaderLook(view: PaperView): [ReaderLook, (patch: Partial<ReaderLook>) => void] {
   const [look, setLook] = useState<ReaderLook>(() => {
-    const { key, theme, small, wide } = LOOKS[view];
-    const standard: ReaderLook = { theme, size: window.matchMedia(WIDE_SCREEN).matches ? wide : small };
-    try {
-      return { ...standard, ...JSON.parse(localStorage.getItem(key) ?? '{}') };
-    } catch {
-      return standard;
-    }
+    const { key, small, wide } = LOOKS[view];
+    const standard: ReaderLook = { theme: 'white', size: window.matchMedia(WIDE_SCREEN).matches ? wide : small };
+    return { ...standard, ...readKept(key, {}) };
   });
   const change = (patch: Partial<ReaderLook>) => {
     const next = { ...look, ...patch };
     setLook(next);
-    try {
-      localStorage.setItem(LOOKS[view].key, JSON.stringify(next));
-    } catch {
-      // Private browsing: the choice lasts until the page closes
-    }
+    writeKept(LOOKS[view].key, next);
   };
   return [look, change];
 }
@@ -60,21 +53,21 @@ interface ReaderToolbarProps {
   panelOpen: boolean;
   onTogglePanel: () => void;
   /** False where text size and page colour change nothing */
-  hasLook?: boolean;
+  hasLook: boolean;
   /** More rows for the menu, which then is about more than the look */
-  menuRows?: ReactNode;
+  menuRows: ReactNode;
   /** More buttons, before the one for the contents. Where the bar is tight, those with a word belong in `wordRows`. */
-  buttons?: (isTight: boolean) => ReactNode;
+  buttons: (isTight: boolean) => ReactNode;
   /** What stands in the menu, with its words, where the bar is tight */
-  wordRows?: ReactNode;
+  wordRows: ReactNode;
   /** Something in `wordRows` is at work, or went wrong */
-  news?: 'is-busy' | 'has-problem';
+  news: 'is-busy' | 'has-problem' | undefined;
 }
 
 /** Below this width the bar has no room for words beside the icons */
 const WORDS_FIT = 860;
 
-export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, panelOpen, onTogglePanel, hasLook = true, menuRows, buttons, wordRows, news }: ReaderToolbarProps) {
+export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, panelOpen, onTogglePanel, hasLook, menuRows, buttons, wordRows, news }: ReaderToolbarProps) {
   const [lookOpen, setLookOpen] = useState(false);
   const bar = useRef<HTMLDivElement | null>(null);
   const [isTight, setTight] = useState(() => window.innerWidth < WORDS_FIT);
@@ -141,7 +134,7 @@ export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, 
             </div>
           )}
         </div>
-        {buttons?.(isTight)}
+        {buttons(isTight)}
         <button type="button" className="rd-round rd-contents" aria-pressed={panelOpen} aria-label="Contents and notes" title="Contents and notes" onClick={onTogglePanel}>
           <ContentsIcon />
         </button>

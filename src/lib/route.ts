@@ -49,7 +49,7 @@ export function parseRoute(hash: string): Route {
   return { screen: 'home' };
 }
 
-export function routeHash(route: Route): string {
+function routeHash(route: Route): string {
   if (route.screen === 'library') return '#/library';
   if (route.screen === 'shelf') return `#/library/${route.shelf}`;
   if (route.screen === 'tag') return `#/library/tag/${encodeURIComponent(route.tag)}`;
