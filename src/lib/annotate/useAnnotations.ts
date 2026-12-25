@@ -125,7 +125,7 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
 
   const change = useCallback((id: string, next: OpenNote | null, ofPaper: string) => {
     setOpen((now) => {
-      if (latest.current.paper?.id !== ofPaper) return now;
+      if (now.paperId !== ofPaper && latest.current.paper?.id !== ofPaper) return now;
       const rest = now.paperId === ofPaper ? now.notes.filter((n) => n.id !== id) : [];
       return { paperId: ofPaper, notes: next ? [...rest, next] : rest };
     });
@@ -135,8 +135,11 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
   const store = useCallback(
     async (note: OpenNote, ofPaper: string) => {
       underWay.current.add(note.id);
-      await keepNote({ id: note.id, paperId: ofPaper, draft: { edition: editionOf(latest.current.paper ?? {}), ...note.draft } });
-      const saving = latest.current.notebook.save({ ...note.draft, id: note.id });
+      const kept = { id: note.id, paperId: ofPaper, draft: note.draft };
+      await keepNote(kept);
+      // Another paper may be open by now, and the notebook is always that of the open one
+      const { notebook: book } = latest.current;
+      const saving = book.paperId === ofPaper ? book.save({ ...note.draft, id: note.id }) : sendKeptNote(kept, note.draft);
       // The notebook shows it from here on
       change(note.id, null, ofPaper);
       try {
@@ -275,7 +278,7 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
       }
       // The library deletes a note together with its answers, so they come back together too
       const lost: OpenNote[] = saved
-        ? [saved, ...library.notes.filter((n) => n.replyTo === id)].map((n) => ({ id: n.id, draft: n, state: 'unsaved', at: n.createdAt }))
+        ? [saved, ...library.notes.filter((n) => n.replyTo === id)].map((n) => ({ id: n.id, draft: { ...n, edition }, state: 'unsaved', at: n.createdAt }))
         : own && (own.sound || own.draft.note) ? [own] : [];
       if (!lost.length) return;
       const undo = async () => {
@@ -291,7 +294,7 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
       const { note, quote } = lost[0].draft;
       setNews({ id, title: note || lost[0].sound ? 'Note deleted' : 'Highlight removed', text: note || quote, undo: () => void undo() });
     },
-    [change, paperId, store]
+    [change, edition, paperId, store]
   );
 
   const finish = useCallback(
