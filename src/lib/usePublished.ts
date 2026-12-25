@@ -14,20 +14,18 @@ interface Options {
   enabled: boolean;
   papers: PaperDocument[];
   isPlaying: () => boolean;
-  getIdToken: () => Promise<string>;
   download: (paper: PaperDocument) => Promise<PaperFile>;
 }
 
 /** Resolves to undefined when this device can't tell and another one may. */
-async function lookUp(paper: PaperDocument, { getIdToken, download }: Options): Promise<string | undefined> {
-  const idToken = await getIdToken();
-  const found = await findPublished(paper, doisOf(paper), idToken);
+async function lookUp(paper: PaperDocument, download: Options['download']): Promise<string | undefined> {
+  const found = await findPublished(paper, doisOf(paper));
   if (found || paper.sourceType === 'arxiv' || /^PMC\d+$/i.test(paper.sourceRef)) return found;
   // The DOI at the foot of a first page is not in the text that is kept, so the file is needed. A phone may be on mobile data.
   if (!window.matchMedia('(pointer: fine)').matches) return undefined;
   try {
     const [{ pdfBytes }, { firstDois }] = await Promise.all([download(paper), importTools()]);
-    return await findPublished(paper, await firstDois(pdfBytes), idToken);
+    return await findPublished(paper, await firstDois(pdfBytes));
   } catch (err) {
     if (err instanceof NoFileError) return '';
     throw err;
@@ -50,7 +48,7 @@ export function usePublished(options: Options): void {
       if (paper && !document.hidden && !isPlaying()) {
         tried.add(paper.id);
         try {
-          const publishedOn = await lookUp(paper, latest.current);
+          const publishedOn = await lookUp(paper, latest.current.download);
           if (publishedOn !== undefined && !stopped) await updatePaperReading(paper.id, { publishedOn });
         } catch (err) {
           console.warn('It could not be found out yet when a paper was published', err);

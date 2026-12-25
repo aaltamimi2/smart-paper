@@ -30,7 +30,6 @@ export interface CompileParams {
   sourceType: 'pdf' | 'arxiv';
   sourceRef: string;
   ownerId: string;
-  idToken: string;
   skipBoilerplate: boolean;
   /** Pages whose pictures are wanted besides those that the paper itself shows */
   morePages?: number[];
@@ -76,7 +75,7 @@ async function compilePages(
   const asked: { listing?: Promise<ArxivListing | null> } = {};
   const { doc: read, arxivId, from } = await readPages(pages, params, (id) => {
     report('Getting exact equations from arXiv', `arXiv:${id}`, 46);
-    asked.listing = fetchListing(id, params.idToken);
+    asked.listing = fetchListing(id);
   });
   const listed = await asked.listing;
   const doc = listed ? withListing(read, listed, pages.slice(0, 2).flatMap((p) => p.items.map((it) => it.str)).join(' ')) : read;
@@ -86,7 +85,7 @@ async function compilePages(
   // Without an answer it is asked again later; see usePublished
   const publishedOn = arxivId
     ? Promise.resolve(listed?.publishedOn || undefined)
-    : findPublished({ title, sourceType: 'pdf', sourceRef: params.sourceRef }, doisOn(pages), params.idToken).catch(() => undefined);
+    : findPublished({ title, sourceType: 'pdf', sourceRef: params.sourceRef }, doisOn(pages)).catch(() => undefined);
 
   const assets: PaperAssetRecord[] = [];
   const planned = [...planCrops(doc)];
@@ -195,13 +194,13 @@ export async function firstDois(pdfBytes: ArrayBuffer): Promise<string[]> {
 }
 
 /** The paper in reading order: from arXiv's HTML where there is a good one, else from the PDF */
-async function readPages(pages: PdfPageText[], source: Pick<CompileParams, 'sourceType' | 'sourceRef' | 'idToken'>, onArxiv?: (id: string) => void, rest = breathe) {
+async function readPages(pages: PdfPageText[], source: Pick<CompileParams, 'sourceType' | 'sourceRef'>, onArxiv?: (id: string) => void, rest = breathe) {
   const fromPdf = await inSteps(pdfLayoutSteps(pages), rest);
   const arxivId = findArxivId(pages) ?? (source.sourceType === 'arxiv' ? readArxivId(source.sourceRef) : null);
   const pdf = { doc: fromPdf, arxivId, from: 'pdf' as const };
   if (!arxivId) return pdf;
   onArxiv?.(arxivId);
-  const html = await readFromArxiv(arxivId, fromPdf, pages, source.idToken, rest);
+  const html = await readFromArxiv(arxivId, fromPdf, pages, rest);
   return html ? { doc: html, arxivId, from: 'html' as const } : pdf;
 }
 
@@ -211,7 +210,7 @@ async function readPages(pages: PdfPageText[], source: Pick<CompileParams, 'sour
  * The reader may be using the page, so the work is done in small pieces, with `rest` between them.
  */
 export async function readTablesAgain(
-  source: Pick<CompileParams, 'pdfBytes' | 'sourceType' | 'sourceRef' | 'idToken'>,
+  source: Pick<CompileParams, 'pdfBytes' | 'sourceType' | 'sourceRef'>,
   segments: PaperSegment[],
   rest: () => Promise<void>
 ): Promise<{ id: string; table: TableText | null }[]> {
@@ -248,10 +247,9 @@ interface ArxivListing {
 }
 
 /** Title and authors as arXiv lists them. The paper's own first page is read for them when arXiv doesn't answer. */
-async function fetchListing(id: string, idToken: string): Promise<ArxivListing | null> {
+async function fetchListing(id: string): Promise<ArxivListing | null> {
   try {
     const resp = await fetch(`/api/arxiv-listing?id=${encodeURIComponent(id)}`, {
-      headers: { Authorization: `Bearer ${idToken}` },
       signal: AbortSignal.timeout(10000),
     });
     const listing = resp.ok ? await resp.json() : null;
@@ -262,10 +260,9 @@ async function fetchListing(id: string, idToken: string): Promise<ArxivListing |
 }
 
 /** The paper as arXiv's HTML gives it, or null when there is none or it doesn't match the PDF. */
-async function readFromArxiv(id: string, fromPdf: ReadingDocument, pages: PdfPageText[], idToken: string, rest: () => Promise<void>): Promise<ReadingDocument | null> {
+async function readFromArxiv(id: string, fromPdf: ReadingDocument, pages: PdfPageText[], rest: () => Promise<void>): Promise<ReadingDocument | null> {
   try {
     const resp = await fetch(`/api/arxiv-html?id=${encodeURIComponent(id)}`, {
-      headers: { Authorization: `Bearer ${idToken}` },
       signal: AbortSignal.timeout(30000),
     });
     if (!resp.ok) return null;

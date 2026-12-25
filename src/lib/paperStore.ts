@@ -1,6 +1,4 @@
-// Cloudflare D1 + KV REST storage client for Smart Paper.
-// Keeps identical exported function signatures while syncing library state through `/api/*`
-// and streaming figure/page images directly from immutable HTTP-cached asset URLs.
+// The library as the app sees it: papers, pictures, sound, spots and shelves, saved and loaded through `/api/*`.
 
 import type {
   PaperAssetRecord,

@@ -53,7 +53,7 @@ export async function postAsReader(path: string, body: object): Promise<Response
   if (!user) throw new Error('Sign in to see new articles.');
   const resp = await fetch(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
   if (!resp.ok) throw new Error(`New articles could not be loaded (${resp.status}).`);

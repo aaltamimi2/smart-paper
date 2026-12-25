@@ -31,7 +31,6 @@ export function nextWithoutTables(papers: PaperDocument[]): PaperDocument | unde
 
 export async function readOldTables(
   paper: PaperDocument,
-  idToken: string,
   download: (paper: PaperDocument) => Promise<PaperFile>,
   rest: () => Promise<void>
 ): Promise<void> {
@@ -40,7 +39,7 @@ export async function readOldTables(
   countTry(paper.id, tries);
   try {
     const [file, { readTablesAgain }] = await Promise.all([download(paper), importTools()]);
-    await saveTables(paper, await readTablesAgain({ ...file, idToken }, paper.segments, rest));
+    await saveTables(paper, await readTablesAgain(file, paper.segments, rest));
   } catch (err) {
     if (err instanceof NoFileError) countTry(paper.id, MOST_TRIES);
     else throw err;

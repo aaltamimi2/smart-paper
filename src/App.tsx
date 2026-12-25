@@ -150,14 +150,11 @@ function describeVoiceFailure(status: number, detail: string): AudioUnavailableE
 }
 
 /** Fetches an open-access PDF by its arXiv link or ID, or its PubMed Central ID, such as PMC1234567. */
-async function downloadPaper(user: User, ref: string): Promise<PaperFile> {
+async function downloadPaper(ref: string): Promise<PaperFile> {
   const isPmc = /^PMC\d+$/i.test(ref);
   const resp = await fetch(isPmc ? '/api/fetch-open-paper' : '/api/fetch-arxiv', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${await user.getIdToken()}`,
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(isPmc ? { ref } : { input: ref }),
   });
   if (!resp.ok) {
@@ -171,10 +168,10 @@ async function downloadPaper(user: User, ref: string): Promise<PaperFile> {
 }
 
 /** The file of a paper in the library: from where it is published, or else as it was uploaded. */
-async function downloadAgain(user: User, paper: PaperDocument): Promise<PaperFile> {
+async function downloadAgain(paper: PaperDocument): Promise<PaperFile> {
   const { sourceType, sourceRef } = paper;
-  if (isPublished(paper)) return downloadPaper(user, sourceRef);
-  const file = await uploadOf(user, paper);
+  if (isPublished(paper)) return downloadPaper(sourceRef);
+  const file = await uploadOf(paper);
   if (isWordFile(file)) throw new NoFileError('Not a PDF.');
   return { pdfBytes: await file.arrayBuffer(), sourceType, sourceRef };
 }
@@ -183,8 +180,8 @@ async function downloadAgain(user: User, paper: PaperDocument): Promise<PaperFil
 const isPublished = ({ sourceType, sourceRef }: PaperDocument) => sourceType === 'arxiv' || /^PMC\d+$/i.test(sourceRef);
 
 /** The PDF or Word file as it was uploaded */
-async function uploadOf(user: User, { id, sourceRef }: PaperDocument): Promise<File> {
-  const resp = await fetch(`/api/papers/${encodeURIComponent(id)}/original`, { headers: { Authorization: `Bearer ${await user.getIdToken()}` } });
+async function uploadOf({ id, sourceRef }: PaperDocument): Promise<File> {
+  const resp = await fetch(`/api/papers/${encodeURIComponent(id)}/original`);
   if (resp.status === 404) throw new NoFileError('The uploaded file was not kept.');
   if (!resp.ok) throw new Error(`The paper could not be downloaded (${resp.status}).`);
   return new File([await resp.arrayBuffer()], sourceRef, { type: resp.headers.get('Content-Type') ?? '' });
@@ -572,7 +569,7 @@ export function App() {
         onProgress,
       };
       if (file && isWordFile(file)) return tools.compileWordIntoPaper({ ...options, bytes: source.pdfBytes, filename: file.name });
-      return tools.compilePdfIntoPaper({ ...options, ...source, idToken: await signedUser.getIdToken(), morePages });
+      return tools.compilePdfIntoPaper({ ...options, ...source, morePages });
     },
     [settings.skipBoilerplate]
   );
@@ -645,7 +642,7 @@ export function App() {
         show('Downloading');
         const { paper, assets } = await compilePaper(
           signedUser,
-          await downloadPaper(signedUser, ref),
+          await downloadPaper(ref),
           (progress) => show(progress.label)
         );
         nextArrived(ref, paper.id);
@@ -704,7 +701,7 @@ export function App() {
         detail: `Fetching ${input}…`,
         percent: 6,
       });
-      await runCompilationPipeline(await downloadPaper(signedUser, input), projectId);
+      await runCompilationPipeline(await downloadPaper(input), projectId);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Failed to import arXiv paper.');
       setCompileProgress(null);
@@ -837,7 +834,6 @@ export function App() {
 
       let resp: Response;
       try {
-        headers.Authorization = `Bearer ${await user.getIdToken()}`;
         resp = await fetch(`/api/tts/${voice.service}`, {
           method: 'POST',
           headers,
@@ -919,7 +915,7 @@ export function App() {
     async (paper: PaperDocument): Promise<PaperAssetRecord[]> => {
       const signedUser = auth.currentUser;
       if (!signedUser || !isPublished(paper)) return [];
-      const again = await compilePaper(signedUser, await downloadPaper(signedUser, paper.sourceRef), () => {}, { morePages: pagesNeeded(paper) });
+      const again = await compilePaper(signedUser, await downloadPaper(paper.sourceRef), () => {}, { morePages: pagesNeeded(paper) });
       return picturesThatFit(paper, again.paper, again.assets);
     },
     [compilePaper]
@@ -1010,9 +1006,9 @@ export function App() {
     read: async (paper, chosen, onProgress) => {
       const signedUser = auth.currentUser;
       if (!signedUser) throw new Error('Sign in to read this paper again.');
-      const file = chosen ?? (isPublished(paper) ? undefined : await uploadOf(signedUser, paper));
+      const file = chosen ?? (isPublished(paper) ? undefined : await uploadOf(paper));
       const { sourceRef } = paper;
-      const source = file ? { pdfBytes: await file.arrayBuffer(), sourceType: 'pdf' as const, sourceRef } : await downloadPaper(signedUser, sourceRef);
+      const source = file ? { pdfBytes: await file.arrayBuffer(), sourceType: 'pdf' as const, sourceRef } : await downloadPaper(sourceRef);
       return compilePaper(signedUser, source, onProgress, { file });
     },
     onSaving: () => void writeSpot(),
@@ -1040,8 +1036,7 @@ export function App() {
     enabled: Boolean(user) && libraryReady,
     papers,
     isPlaying: () => Boolean(player?.getSnapshot().isPlaying),
-    getIdToken: () => (auth.currentUser as User).getIdToken(),
-    download: (paper: PaperDocument) => downloadAgain(auth.currentUser as User, paper),
+    download: downloadAgain,
   };
   useOldTables({ ...background, openPaperId: activePaper?.id });
   usePublished(background);
@@ -1286,13 +1281,8 @@ export function App() {
   const handleAskQuestion = async (questionText: string, askedAt: number): Promise<{ exchange: Exchange; note?: PaperNote }> => {
     if (!activePaper) throw new Error('No paper is open.');
     if (!navigator.onLine) throw new Error(NO_SIGNAL);
-    const signedUser = await signedInUser('Sign in to ask questions about this paper.');
-    const idToken = await signedUser.getIdToken();
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-    };
-    Object.assign(headers, askKeys);
+    await signedInUser('Sign in to ask questions about this paper.');
+    const headers = { 'Content-Type': 'application/json', ...askKeys };
 
     const windowSegs = activePaper.segments.slice(
       Math.max(0, askedAt - 2),

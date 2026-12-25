@@ -16,7 +16,6 @@ interface Options {
   papers: PaperDocument[];
   openPaperId?: string;
   isPlaying: () => boolean;
-  getIdToken: () => Promise<string>;
   download: (paper: PaperDocument) => Promise<PaperFile>;
 }
 
@@ -38,14 +37,14 @@ export function useOldTables(options: Options): void {
       while (latest.current.isPlaying()) await wait(WHILE_PLAYING_MS);
     };
     const next = async () => {
-      const { papers, openPaperId, isPlaying, getIdToken, download } = latest.current;
+      const { papers, openPaperId, isPlaying, download } = latest.current;
       const isComputer = window.matchMedia('(pointer: fine)').matches;
       const open = papers.filter((p) => p.id === openPaperId);
       const paper = document.hidden || isPlaying() ? undefined : nextWithoutTables(isComputer ? [...open, ...papers] : open);
       let pause = BETWEEN_MS;
       if (paper) {
         try {
-          await readOldTables(paper, await getIdToken(), download, rest);
+          await readOldTables(paper, download, rest);
         } catch (err) {
           console.warn('The tables of an older paper could not be read yet', err);
           pause = AFTER_FAILURE_MS;
