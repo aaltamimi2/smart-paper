@@ -253,7 +253,7 @@ function Writing({ note, page }: { note: PageNote; page: NotesOnPage }) {
         <button type="button" aria-label="Speak a note" title="Speak a note" onClick={() => page.speak({ ...note, note: text.trim() })}>
           <Mic size={15} />
         </button>
-        {note.note && (
+        {note.note && note.place && 'from' in note.place && (
           <button type="button" aria-label="Listen from here" title="Listen from here" onClick={() => (finish(note.id, text), page.onListen(note))}>
             <Play size={15} />
           </button>

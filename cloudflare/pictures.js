@@ -14,18 +14,28 @@ export const PICTURES = `Your answer stands in the margin of the page, and it ca
 [[structure: name]] draws a molecule. The app looks the name up in ChEBI and PubChem and draws what they have, so write a full name that a chemistry database would list, not one that only this paper uses. More names for exactly the same compound can follow, each after a "|".
 Add these lines when the reader asks to see something, up to ${MAX_PICTURES} of them, and otherwise only when a picture is the answer. When they want to see a structure, give the structure line, and the figure line as well where a figure of the paper shows it. If the database's compound can differ from the one in the paper, such as another chain length or a changed residue, say how. Never write a structure as text, SMILES or atom by atom, and never say that you can't show pictures. The app puts each picture under your answer, or says there why it has none, so don't write that a structure is shown, found or below.`;
 
-/** "Fig. 1A" and "Figure 1" are the same picture: the panels of a figure are kept as one. */
-function figureKey(label) {
-  const [, kind, number] = /\b(fig|tab|scheme|chart|box)[a-z]*\.?\s*((?:[a-z]\.?)?\d+|[ivxl]+\b)/i.exec(label ?? '') ?? [];
-  return kind ? `${kind} ${number}`.toLowerCase() : '';
-}
+const LABEL = /(?:\b(extended data|ed|(?:suppl\w*\.?|supporting)(?: \w+)?|e?si)\s+)?\b(fig|tab|scheme|chart|box|alg|listing)[a-z]*\.?\s*(?:(ev|[a-z])?\.?(\d+(?:\.\d+)*)|([ivxl]+)\b)/g;
+
+/**
+ * The figures and tables that a text names. "Fig. 1A" and "Figure 1" are the same picture: the panels of a figure are
+ * kept as one. "Extended Data Fig. 1" is E1 and "Supplementary Fig. 1" is S1, as they are named when read from a PDF.
+ */
+export const figureKeys = (text) =>
+  [...String(text ?? '').toLowerCase().matchAll(LABEL)].map(([, prefix, kind, letter, number, roman]) => {
+    const series = letter ?? (prefix ? (/^e[xd]/.test(prefix) ? 'e' : 's') : '');
+    return `${kind} ${series}${number ?? roman}`;
+  });
+
+const plainLabel = (label) => label.toLowerCase().replace(/\.$/, '');
 
 const inBrackets = (name) => name.replace(/\[/g, '(').replace(/\]/g, ')').replace(/\s+/g, ' ').trim();
 
 async function pictureLine(kind, wanted, segments, drawings) {
   if (kind === 'figure') {
-    const key = figureKey(wanted);
-    const at = key ? segments.findIndex((s) => s.assetKey && figureKey(s.figureLabel) === key) : -1;
+    const [key] = figureKeys(wanted);
+    const find = (isIt) => segments.findIndex((s) => s.assetKey && s.figureLabel && isIt(s.figureLabel));
+    const exact = find((label) => plainLabel(label) === plainLabel(wanted));
+    const at = exact < 0 && key ? find((label) => figureKeys(label)[0] === key) : exact;
     return at < 0 ? '' : `![${inBrackets(segments[at].figureLabel)}](figure:${at})`;
   }
   const names = wanted.split('|').map((n) => n.replace(/\s+/g, ' ').trim().slice(0, 200)).filter(Boolean).slice(0, MAX_NAMES);

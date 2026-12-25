@@ -76,6 +76,7 @@ test('nothing from a Word file is searched for, but it still counts in the ranki
   const draft = { ...folding, sourceRef: 'my draft.docx' };
   assert.deepEqual(searchGroups([{ ...folding, sourceRef: 'My notes.DOCM' }], NOW), []);
   assert.deepEqual(searchGroups([draft], NOW), []);
+  assert.deepEqual(searchGroups([{ ...folding, sourceRef: 'my template.dotx' }], NOW), []);
   assert.deepEqual(refs([draft]), ['2605.00001']);
 });
 

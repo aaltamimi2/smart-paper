@@ -48,7 +48,7 @@ import { go, goBack, useRoute } from './lib/route';
 import { NoFileError } from './lib/oldTables';
 import { useOldTables } from './lib/useOldTables';
 import { isWordFile } from './lib/wordFile';
-import { fetchLaterParts, importTools, ProjectPage, ReadingScreen, ReadingWorkspace } from './parts';
+import { fetchLaterParts, importTools, ProjectPage, ReadingScreen, ResearchPage, ReadingWorkspace } from './parts';
 import { forgetKeptNotes } from './lib/annotate/keptNotes';
 import { useAnnotations } from './lib/annotate/useAnnotations';
 import { forgetPaperTexts } from './lib/paperTexts';
@@ -118,6 +118,8 @@ import { editionOf } from './lib/again/version';
 import { LABS } from './lib/readers/roster';
 import { useLabs } from './lib/readers/useLabs';
 import { useReaders } from './lib/readers/useReaders';
+import { useFoundPapers } from './lib/research/useFoundPapers';
+import { useResearch } from './lib/research/useResearch';
 import { useNotebook } from './lib/useNotebook';
 
 const KEPT_HERE = 'Your library isn’t answering. The change is kept on this device and saved as soon as it does.';
@@ -263,6 +265,11 @@ export function App() {
     percent: 0,
   });
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  /** For saves that run side by side, so that one failure doesn't hide the other */
+  const alsoSay = useCallback(
+    (message: string) => setErrorMessage((now) => (!now || now === message ? message : `${now} ${message}`)),
+    []
+  );
   const [authNotice, setAuthNotice] = useState<{
     message: string;
     showStandaloneLink?: boolean;
@@ -627,11 +634,10 @@ export function App() {
     [settings.figureInterludes, settings.mathMode, settings.skipBoilerplate]
   );
 
-  /** The project that the paper being added goes into, and what puts it there once it is in the library */
-  const addInto = useRef<string | null>(null);
-  const putInProject = useRef<(paperId: string, projectId?: string | null) => void>(() => {});
+  /** Puts a paper of the library in the project that was chosen when adding it began */
+  const putInProject = useRef<(paperId: string, projectId: string | null) => void>(() => {});
   const runCompilationPipeline = useCallback(
-    async (bytes: ArrayBuffer, sourceType: 'pdf' | 'arxiv', sourceRef: string, upload?: File) => {
+    async (bytes: ArrayBuffer, sourceType: 'pdf' | 'arxiv', sourceRef: string, projectId: string | null, upload?: File) => {
       setErrorMessage(null);
       const signedUser = await ensureSignedInUser();
       if (!signedUser) return;
@@ -653,7 +659,7 @@ export function App() {
         const owned = paper.sourceType === 'arxiv' ? ownedCopy(papersRef.current, paper.sourceRef) : undefined;
         if (owned) {
           setCompileProgress({ stage: 'idle', label: '', detail: '', percent: 0 });
-          putInProject.current(owned.id);
+          putInProject.current(owned.id, projectId);
           go({ screen: 'paper', paperId: owned.id });
           return;
         }
@@ -676,29 +682,26 @@ export function App() {
         );
 
         // The paper is already open; a failed save must never take it away
-        void saveCompiledPaper(paper, assets).then(
-          () => {
-            putInProject.current(paper.id);
-            return upload && paper.sourceType !== 'arxiv' ? saveOriginal(paper.id, upload) : undefined;
-          },
-          (err) => {
-            console.error('Saving the paper failed', err);
-            setErrorMessage(describeSaveFailure(err));
-          }
-        );
+        void saveCompiledPaper(paper, assets, () => {
+          putInProject.current(paper.id, projectId);
+          if (upload && paper.sourceType !== 'arxiv') void saveOriginal(paper.id, upload);
+        }).catch((err) => {
+          console.error('Saving the paper failed', err);
+          alsoSay(describeSaveFailure(err));
+        });
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'This file could not be read.';
         setErrorMessage(msg);
         setCompileProgress({ stage: 'error', label: 'This paper could not be opened', detail: msg, percent: 0 });
       }
     },
-    [compilePaper, ensureSignedInUser, settings.figureInterludes, settings.mathMode, settings.skipBoilerplate]
+    [alsoSay, compilePaper, ensureSignedInUser, settings.figureInterludes, settings.mathMode, settings.skipBoilerplate]
   );
 
   const handleUploadFile = useCallback(
-    async (file: File) => {
+    async (file: File, projectId: string | null) => {
       const buffer = await file.arrayBuffer();
-      await runCompilationPipeline(buffer, 'pdf', file.name, file);
+      await runCompilationPipeline(buffer, 'pdf', file.name, projectId, file);
     },
     [runCompilationPipeline]
   );
@@ -767,7 +770,7 @@ export function App() {
     [changeQueue, compilePaper, heldAs, hold, nextArrived, saveHeld]
   );
   const handleSubmitArxiv = useCallback(
-    async (input: string) => {
+    async (input: string, projectId: string | null) => {
       setErrorMessage(null);
       const signedUser = await ensureSignedInUser();
       if (!signedUser) return;
@@ -778,7 +781,7 @@ export function App() {
           setCompileProgress({ stage: 'reading', label: 'Adding this paper', detail: 'It is on its way to your queue already.', percent: 30 });
           const { id: paperId } = await importPaper({ ref: arxivId, title: `arXiv ${arxivId}` });
           setCompileProgress({ stage: 'idle', label: '', detail: '', percent: 0 });
-          putInProject.current(paperId);
+          putInProject.current(paperId, projectId);
           go({ screen: 'paper', paperId });
           return;
         }
@@ -789,7 +792,7 @@ export function App() {
           percent: 6,
         });
         const file = await downloadPaper(signedUser, input);
-        await runCompilationPipeline(file.pdfBytes, file.sourceType, file.sourceRef);
+        await runCompilationPipeline(file.pdfBytes, file.sourceType, file.sourceRef, projectId);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to import arXiv paper.';
         setErrorMessage(msg);
@@ -1234,14 +1237,44 @@ export function App() {
   const canAsk = Boolean(Object.keys(askKeys).length || serverKeys.openrouter || serverKeys.gemini || serverKeys.openai);
 
   const projects = useProjects(user?.uid ?? null, () =>
-    setErrorMessage('That change to your project could not be saved. Check your connection and try again.')
+    alsoSay('That change to your project could not be saved. Check your connection and try again.')
   );
   const openProject = route.screen === 'project' ? projects.projects.find((p) => p.id === route.projectId) : undefined;
-  putInProject.current = (paperId, projectId = addInto.current) => {
+  putInProject.current = (paperId, projectId) => {
     const project = projects.projects.find((p) => p.id === projectId);
-    if (projectId === addInto.current) addInto.current = null;
     if (project && !project.paperIds.includes(paperId)) projects.setPaper(project, paperId, true);
   };
+
+  const research = useResearch({
+    ownerId: isPreview ? null : (user?.uid ?? null),
+    isNeeded: ['read', 'project', 'research'].includes(route.screen),
+    provider: settings.llmProvider,
+    keys: askKeys,
+  });
+  const found = useFoundPapers({
+    papers: () => papersRef.current,
+    importOpen: importPaper,
+    compile: async (file, onProgress) => {
+      const signedUser = await ensureSignedInUser();
+      if (!signedUser) throw new Error('Sign in to add papers.');
+      return compilePaper(signedUser, { pdfBytes: await file.arrayBuffer(), sourceType: 'pdf', sourceRef: file.name }, onProgress);
+    },
+    save: async (paper, assets, file) => {
+      await saveCompiledPaper(paper, assets).catch((err) => {
+        throw new Error(describeSaveFailure(err));
+      });
+      if (paper.sourceType !== 'arxiv') void saveOriginal(paper.id, file);
+    },
+    putInProject: (paperId, projectId) => putInProject.current(paperId, projectId),
+    link: research.link,
+  });
+  const openResearch = route.screen === 'research' ? research.runs.find((r) => r.id === route.researchId) : undefined;
+  /** Where found papers go, once the reader chose. Before that it is the project that the search came from. */
+  const [foundInto, setFoundInto] = useState<{ researchId: string; projectId: string | null } | null>(null);
+  const intoOfSearch =
+    foundInto && foundInto.researchId === openResearch?.id
+      ? foundInto.projectId
+      : (projects.projects.find((p) => p.id === openResearch?.projectId || (openResearch?.paperId && p.paperIds.includes(openResearch.paperId)))?.id ?? null);
 
   // Kept here, above the reading screen, because the play bar, the page and calls all use it
   const notebook = useNotebook(
@@ -1594,23 +1627,21 @@ export function App() {
         void addSeveral(ids, projectId);
         return;
       }
-      addInto.current = projectId;
       const owned = ownedCopy(papersRef.current, ids[0] ?? input);
       if (owned) {
-        putInProject.current(owned.id);
+        putInProject.current(owned.id, projectId);
         go({ screen: 'paper', paperId: owned.id });
         return;
       }
       goToProgress();
-      void handleSubmitArxiv(ids[0] ?? input);
+      void handleSubmitArxiv(ids[0] ?? input, projectId);
     },
     [addSeveral, handleSubmitArxiv]
   );
   const uploadFile = useCallback(
     (file: File, projectId: string | null = null) => {
-      addInto.current = projectId;
       goToProgress();
-      void handleUploadFile(file);
+      void handleUploadFile(file, projectId);
     },
     [handleUploadFile]
   );
@@ -1621,7 +1652,7 @@ export function App() {
   const canTrack = Boolean(user) || !libraryReady;
   // Without the library there is nothing to show, but it must not look as if the papers are gone.
   const noLibrary = libraryFailed && !libraryReady && Boolean(user) && !(isReading && routePaper);
-  const isShelf = ['shelf', 'tag', 'projects', 'project'].includes(route.screen);
+  const isShelf = ['shelf', 'tag', 'projects', 'project', 'research'].includes(route.screen);
 
   const exitPreview = useCallback(() => {
     clearPreviewToken();
@@ -1659,6 +1690,7 @@ export function App() {
             isBusy={() =>
               isAdding ||
               adding.some((p) => !p.failed) ||
+              found.arrivals.some((a) => !a.failed && !a.label.endsWith('.')) ||
               readAgain.isWorking ||
               Boolean(annotations.recording) ||
               call.active ||
@@ -1680,6 +1712,8 @@ export function App() {
                 annotations={annotations}
                 notebook={notebook}
                 labs={labs}
+                research={research}
+                canAsk={canAsk}
                 onOpenSettings={openSettings}
                 onOpenReaders={() => setSettingsTab('readers')}
                 extras={[callControls, voiceNote]}
@@ -1786,6 +1820,21 @@ export function App() {
               errorMessage={errorMessage}
               onDismissError={() => setErrorMessage(null)}
               onAddNew={() => setAddOpen(true)}
+              research={research}
+            />
+          )}
+          {!noLibrary && route.screen === 'research' && canTrack && (
+            <ResearchPage
+              key={route.researchId}
+              researchId={route.researchId}
+              research={research}
+              found={found}
+              papers={papers}
+              ready={libraryReady}
+              into={intoOfSearch}
+              onChangeInto={(projectId) => setFoundInto({ researchId: route.researchId, projectId })}
+              errorMessage={errorMessage}
+              onDismissError={() => setErrorMessage(null)}
             />
           )}
           {!noLibrary && route.screen === 'challenge' && canTrack && (
@@ -1822,6 +1871,7 @@ export function App() {
             <DropAnywhere
               disabled={isAdding}
               onUploadFile={(file) => uploadFile(file, openProject?.id)}
+              onUploadFiles={openResearch?.result?.papers.length ? (files) => found.addFiles(openResearch, files, null, intoOfSearch) : undefined}
               onRefuse={() => setErrorMessage('Smart Paper takes PDF and Word files. That file is neither.')}
             />
           )}

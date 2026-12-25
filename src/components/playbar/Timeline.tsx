@@ -3,7 +3,7 @@ import type { PaperDocument } from '../../types/paper';
 import { formatTimeMs } from '../../lib/mathSpeech';
 import { formatListenTime } from '../../lib/paperView';
 import { SKIP_MS } from '../../lib/playback/mediaSession';
-import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
+import type { ShownPlayer } from '../../lib/playback/PaperPlayer';
 import { usePlaybackPosition } from '../../lib/playback/usePaperPlayer';
 import { headingLevel } from '../../lib/reader/document';
 
@@ -13,7 +13,7 @@ const MARK_REACH = 7;
 const MOST_MARKS = 16;
 
 interface TimelineProps {
-  player: PaperPlayer;
+  player: ShownPlayer;
   paper: PaperDocument;
   section: string;
   /** With the speed, the end says how long listening takes, instead of the length that is left */

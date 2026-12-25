@@ -14,6 +14,7 @@ import { askAboutPaper, askAcrossProject } from './ask.js';
 import { parseCsvSet, verifyAccessRequest } from './auth.js';
 import { handleCall } from './call.js';
 import { getFilm, takeFilmStep } from './film.js';
+import { getResearch, startResearch, takeResearchStep } from './research.js';
 import { readWithFish } from './fishVoice.js';
 import { applyPronunciationGlossary } from './glossary.js';
 import { takeLabTurn } from './labs.js';
@@ -24,6 +25,8 @@ import { createCloudflareStore, StoreError, withoutText } from './store.js';
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{24,96}$/;
 /** The PDF only passes through here. This is what a phone can still open. */
 const MAX_ARXIV_PDF_BYTES = 100 * 1024 * 1024;
+/** The most that Eleven v3 takes at once. The device voice reads what is longer. */
+const MAX_ELEVENLABS_TEXT = 5000;
 
 function json(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
@@ -105,7 +108,8 @@ function formatLinkResponse(request, record, env) {
   };
 }
 
-function sanitizePaperForPreview(paper) {
+/** A link to one paper is for visitors. One to the library is for the owner's agents, which may know how far they read. */
+function sanitizePaperForPreview(paper, scope) {
   const {
     ownerId: _omitOwner,
     shelf: _shelf,
@@ -116,7 +120,8 @@ function sanitizePaperForPreview(paper) {
     openedAt: _openedAt,
     ...rest
   } = paper;
-  return { ...rest, ownerId: 'preview' };
+  const visited = scope === 'paper' ? { position: undefined, progressSegmentIndex: 0 } : {};
+  return { ...rest, ...visited, ownerId: 'preview' };
 }
 
 function sanitizeAssetForPreview(asset) {
@@ -453,14 +458,14 @@ async function handlePreviewRoute(request, url, store, env) {
       return json({
         scope: 'paper',
         paperId: paper.id,
-        papers: [sanitizePaperForPreview(paper)],
+        papers: [sanitizePaperForPreview(paper, tok.scope)],
       });
     }
     const papers = await store.listPapersForOwner(tok.ownerId);
     return json({
       scope: 'library',
       paperId: null,
-      papers: papers.map(sanitizePaperForPreview),
+      papers: papers.map((paper) => sanitizePaperForPreview(paper, tok.scope)),
     });
   }
 
@@ -486,7 +491,7 @@ async function handlePreviewRoute(request, url, store, env) {
       scope: tok.scope,
       liveUrl: `${previewOrigin}/?preview=${enc}#/paper/${encodeURIComponent(paper.id)}`,
       liveReadUrl: `${previewOrigin}/?preview=${enc}#/paper/${encodeURIComponent(paper.id)}/read`,
-      paper: sanitizePaperForPreview(paper),
+      paper: sanitizePaperForPreview(paper, tok.scope),
       assetKeys: Object.keys(assets),
       assetUrls,
     });
@@ -527,7 +532,7 @@ async function handlePreviewRoute(request, url, store, env) {
     if (sub.length === 2) {
       const paper = await store.getPaper(paperId);
       if (!paper || paper.ownerId !== tok.ownerId) return json({ error: 'Paper not found.' }, 404);
-      return json({ paper: sanitizePaperForPreview(paper) });
+      return json({ paper: sanitizePaperForPreview(paper, tok.scope) });
     }
     if (!(await store.ownsPaper(tok.ownerId, paperId))) return json({ error: 'Paper not found.' }, 404);
 
@@ -727,7 +732,7 @@ export function createWorkerHandler(options = {}) {
           const body = await readJsonBody(request);
           const raw = String(body?.input || '').trim();
           const idMatch = raw.match(
-            /(?:arxiv\.org\/(?:abs|pdf|html)\/)?(\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+\/\d{7}(?:v\d+)?)/i
+            /(?:arxiv\.org\/(?:abs|pdf|html)\/)?(\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+(?:\.[a-z-]+)?\/\d{7}(?:v\d+)?)/i
           );
           if (!idMatch) {
             return json({ error: 'Invalid arXiv URL or ID (example: 1706.03762).' }, 400);
@@ -815,8 +820,9 @@ export function createWorkerHandler(options = {}) {
             nextText = '',
             glossary = [],
           } = body || {};
-          const cleanText = applyPronunciationGlossary(String(text).trim(), glossary).slice(0, 2600);
+          const cleanText = applyPronunciationGlossary(String(text).trim(), glossary);
           if (!cleanText) return json({ error: 'Empty text for speech synthesis.' }, 400);
+          if (cleanText.length > MAX_ELEVENLABS_TEXT) return json({ error: 'This passage is too long for the studio voice.' }, 413);
 
           const payload = {
             text: cleanText,
@@ -1071,6 +1077,27 @@ export function createWorkerHandler(options = {}) {
         // /api/exchanges/:exchangeId: one question with its answer
         if (segs.length === 3 && segs[1] === 'exchanges' && request.method === 'DELETE') {
           return json(await store.deleteExchange(user.uid, segs[2]));
+        }
+
+        // /api/research...
+        if (segs[1] === 'research') {
+          const ownerId = user.uid;
+          if (segs.length === 2 && request.method === 'GET') return json({ research: await store.listResearch(ownerId) });
+          if (segs.length === 2 && request.method === 'POST') {
+            return json({ research: await startResearch({ store, ownerId, body: await readJsonBody(request) }) }, 201);
+          }
+          if (segs.length === 3 && request.method === 'GET') return json({ research: await getResearch({ store, ownerId, id: segs[2] }) });
+          if (segs.length === 3 && request.method === 'POST') {
+            const step = takeResearchStep({ store, ownerId, id: segs[2], headers: request.headers, env, body: await readJsonBody(request) });
+            // Lets it finish when the page closes in the meantime, as far as Cloudflare allows
+            ctx?.waitUntil?.(step.catch(() => {}));
+            return json({ research: await step });
+          }
+          if (segs.length === 3 && request.method === 'DELETE') return json(await store.deleteResearch(ownerId, segs[2]));
+          if (segs.length === 5 && segs[3] === 'papers' && request.method === 'PATCH') {
+            const body = await readJsonBody(request);
+            return json(await store.linkFound(ownerId, segs[2], segs[4], body?.paperId));
+          }
         }
 
         // /api/projects...

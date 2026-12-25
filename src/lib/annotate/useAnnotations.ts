@@ -95,7 +95,8 @@ interface Options {
   voiceKeys: Record<string, string>;
 }
 
-const NOT_SAVED = 'Not saved yet. It is kept on this device.';
+const KEEP_OPEN = 'Keep this page open, or it is lost.';
+const notSaved = (isKept: boolean) => `Not saved yet. ${isKept ? 'It is kept on this device.' : KEEP_OPEN}`;
 const NO_PAPERS: string[] = [];
 
 /** What was said in a voice note, after what was typed before it. Empty when no words were heard. */
@@ -125,27 +126,31 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
 
   const change = useCallback((id: string, next: OpenNote | null, ofPaper: string) => {
     setOpen((now) => {
-      if (latest.current.paper?.id !== ofPaper) return now;
+      if (now.paperId !== ofPaper && latest.current.paper?.id !== ofPaper) return now;
       const rest = now.paperId === ofPaper ? now.notes.filter((n) => n.id !== id) : [];
       return { paperId: ofPaper, notes: next ? [...rest, next] : rest };
     });
   }, []);
 
-  /** Saves a note, or leaves it on the page and on the device when that fails. Answers whether it was saved. */
+  /** Saves a note, or leaves it on the page and on the device when that fails. Answers what went wrong, if anything. */
   const store = useCallback(
     async (note: OpenNote, ofPaper: string) => {
       underWay.current.add(note.id);
-      await keepNote({ id: note.id, paperId: ofPaper, draft: { edition: editionOf(latest.current.paper ?? {}), ...note.draft } });
-      const saving = latest.current.notebook.save({ ...note.draft, id: note.id });
+      const kept = { id: note.id, paperId: ofPaper, draft: note.draft };
+      const isKept = await keepNote(kept);
+      // Another paper may be open by now, and the notebook is always that of the open one
+      const { notebook: book } = latest.current;
+      const saving = book.paperId === ofPaper ? book.save({ ...note.draft, id: note.id }) : sendKeptNote(kept, note.draft);
       // The notebook shows it from here on
       change(note.id, null, ofPaper);
       try {
         await saving;
         await letGoOfNote(note.id);
-        return true;
+        return '';
       } catch {
-        change(note.id, { ...note, state: 'unsaved', problem: NOT_SAVED }, ofPaper);
-        return false;
+        const problem = notSaved(isKept);
+        change(note.id, { ...note, state: 'unsaved', problem }, ofPaper);
+        return problem;
       } finally {
         underWay.current.delete(note.id);
       }
@@ -168,11 +173,12 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
           change(note.id, { ...note, state: 'unsaved', problem: 'No words were heard.' }, ofPaper);
           return;
         }
-        const isSaved = await store({ ...note, sound: undefined, draft: { ...note.draft, note: text } }, ofPaper);
-        tell(isSaved ? 'Note saved' : NOT_SAVED, text);
+        const problem = await store({ ...note, sound: undefined, draft: { ...note.draft, note: text } }, ofPaper);
+        tell(problem || 'Note saved', text);
       } catch (err) {
         const why = err instanceof Error && navigator.onLine ? err.message : 'There is no connection.';
-        const problem = `${why} Your recording is kept on this device.`;
+        const isKept = await keepNote({ id: note.id, paperId: ofPaper, draft: note.draft, sound: note.sound });
+        const problem = `${why} ${isKept ? 'Your recording is kept on this device.' : KEEP_OPEN}`;
         change(note.id, { ...note, state: 'unsaved', problem }, ofPaper);
         tell('Your note', problem);
       } finally {
@@ -275,7 +281,7 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
       }
       // The library deletes a note together with its answers, so they come back together too
       const lost: OpenNote[] = saved
-        ? [saved, ...library.notes.filter((n) => n.replyTo === id)].map((n) => ({ id: n.id, draft: n, state: 'unsaved', at: n.createdAt }))
+        ? [saved, ...library.notes.filter((n) => n.replyTo === id)].map((n) => ({ id: n.id, draft: { ...n, edition }, state: 'unsaved', at: n.createdAt }))
         : own && (own.sound || own.draft.note) ? [own] : [];
       if (!lost.length) return;
       const undo = async () => {
@@ -283,15 +289,15 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
         await gone;
         for (const note of lost) {
           if (note.sound) {
-            await keepNote({ id, paperId, draft: note.draft, sound: note.sound });
-            change(id, { ...note, state: 'unsaved', problem: note.problem ?? NOT_SAVED }, paperId);
+            const isKept = await keepNote({ id, paperId, draft: note.draft, sound: note.sound });
+            change(id, { ...note, state: 'unsaved', problem: note.problem ?? notSaved(isKept) }, paperId);
           } else await store(note, paperId);
         }
       };
       const { note, quote } = lost[0].draft;
       setNews({ id, title: note || lost[0].sound ? 'Note deleted' : 'Highlight removed', text: note || quote, undo: () => void undo() });
     },
-    [change, paperId, store]
+    [change, edition, paperId, store]
   );
 
   const finish = useCallback(

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { joinAccents } from '../../src/lib/reading/accents.ts';
 import { outline, signOfShape } from '../../src/lib/reading/glyphShapes.ts';
 import { readPdfLayout } from '../../src/lib/reading/pdfLayout.ts';
-import type { PdfGraphic } from '../../src/lib/reading/pdfLines.ts';
+import { type PdfGraphic, toBox } from '../../src/lib/reading/pdfLines.ts';
 import { column, item, long, page, readSheet } from './support.ts';
 
 const body = (lines: number, x = 60, y = 700, chars = 98) => column(Array.from({ length: lines }, (_, i) => (i === lines - 1 ? 'the glass by noon.' : long.slice(0, chars))), x, y);
@@ -165,6 +165,23 @@ test('a figure continued on the next page keeps one caption', () => {
   ], 3)]);
   assert.equal(of(doc, 'figure').length, 1);
   assert.match(of(doc, 'figure')[0].text, /when it was taken from the table and put away\.$/);
+});
+
+test('a caption goes on overleaf past a picture that has none', () => {
+  const doc = readPdfLayout([page(body(40)), page([
+    ...column([long, long, long], 60, 740),
+    item('Figure 1.', 60, 90, 8, 'Body-Bold'), item('Slow drops on glass, as seen from above, in the light of a lamp that was set beside it and', 100, 90, 8), item('was left there for a day, so that the glass was as warm as the room when it was taken from the', 60, 80, 8),
+  ], 2, [image(60, 110, 460, 380), image(60, 440, 460, 690)]), page([
+    item('Figure 1. continued', 60, 730, 8, 'Body-Bold'), item('table and put away.', 60, 720, 8),
+    ...body(40, 60, 680),
+  ], 3)]);
+  assert.match(of(doc, 'figure').find((f) => f.label === 'Figure 1')!.text, /when it was taken from the table and put away\.$/);
+});
+
+test('what is cut off at an edge of the page has no size left over', () => {
+  const paper = { width: 100, height: 200 };
+  assert.deepEqual(toBox(paper, -20, 220, 50, 100), [0, 0, 0.5, 0.5]);
+  assert.deepEqual(toBox(paper, 50, 100, 120, -40), [0.5, 0.5, 0.5, 0.5]);
 });
 
 test('a sentence that begins with the name of a figure stays in the text', () => {
@@ -441,4 +458,17 @@ test('a letter stays when hidden text begins almost where it does', async () => 
   const found = [{ str: 'μ', x: 468.9 }, { str: 'V', x: 468 }].map((f) => ({ ...f, y: 228, size: 9, width: 5, font: 'F1' }));
   const read = await readSheet(found, list, OPS, FONTS);
   assert.deepEqual(read.items.map((it) => it.str), ['V']);
+});
+
+test('the leading and the font set inside a drawing end with it', async () => {
+  const OPS = { save: 1, restore: 2, constructPath: 3, clip: 4, endPath: 5, beginText: 6, setFont: 7, setTextMatrix: 8, showText: 9, setLeading: 10, nextLine: 11, rectangle: 19 };
+  const list: [string, unknown[]][] = [
+    ['constructPath', [[OPS.rectangle], [0, 350, 612, 442], [0, 350, 612, 792]]], ['clip', []], ['endPath', []],
+    ['setFont', ['F1', 10]], ['setLeading', [100]],
+    ['save', []], ['setLeading', [10]], ['restore', []],
+    ['beginText', []], ['setTextMatrix', [1, 0, 0, 1, 60, 400]], ['showText', [[{ unicode: 'A', width: 600 }]]], ['nextLine', []], ['showText', [[{ unicode: 'B', width: 600 }]]],
+  ];
+  const found = [{ str: 'A', y: 400 }, { str: 'B', y: 300 }].map((f) => ({ ...f, x: 60, width: 6, font: 'F1' }));
+  const read = await readSheet(found, list, OPS, FONTS);
+  assert.deepEqual(read.items.map((it) => it.str), ['A']);
 });

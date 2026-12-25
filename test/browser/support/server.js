@@ -7,6 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { createWorkerHandler } from '../../../cloudflare/worker.js';
 import { pauses } from '../../../server/archives.js';
+import { isBuildCurrent } from '../../../scripts/sources.mjs';
 import { createBlobs, createDatabase } from '../../support/storage.js';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
@@ -77,7 +78,9 @@ function createServices() {
 }
 
 export async function startServer() {
-  if (!fs.existsSync(path.join(DIST, 'index.html'))) throw new Error('There is no build to test. Run `npm run test:browser`, which makes one.');
+  if (!process.env.BUILD_IS_CURRENT && !isBuildCurrent()) {
+    throw new Error('dist/ has no build of the files as they are now. Run `npm run build` first, or `npm run test:browser -- spot`, which builds when it has to.');
+  }
 
   const { sqlite, DB } = createDatabase();
   const storage = { DB, BLOBS: createBlobs() };

@@ -13,6 +13,8 @@ interface AnswerTextProps {
   onOpenSource?: (source: ExchangeSource) => void;
   /** Shows how many sources there are, and the list once that is tapped. The numbers in the text always work. */
   foldSources?: boolean;
+  /** Where the sources stand on the page anyway */
+  hideSources?: boolean;
   /** The figures of the open paper. Elsewhere a figure is only named. */
   figureAt?: FigureAt;
 }
@@ -23,7 +25,7 @@ const KIND = { passage: '', note: 'Your note', question: 'Your question', call: 
 const whereOf = (s: CitedSource) => [KIND[s.kind], s.label.replace(/\.$/, '')].filter(Boolean).join(', ');
 
 /** A model's answer, set as text, with the sources it cites as links. */
-export function AnswerText({ answer, sources, onOpenSource, foldSources, figureAt }: AnswerTextProps) {
+export function AnswerText({ answer, sources, onOpenSource, foldSources, hideSources, figureAt }: AnswerTextProps) {
   const { blocks, cited } = useMemo(() => readAnswer(answer, sources), [answer, sources]);
   const show = (parts: AnswerPart[]) =>
     parts.map((part, i) => {
@@ -110,7 +112,7 @@ export function AnswerText({ answer, sources, onOpenSource, foldSources, figureA
           {sourceList}
         </details>
       )}
-      {!foldSources && sourceList}
+      {!foldSources && !hideSources && sourceList}
     </div>
   );
 }

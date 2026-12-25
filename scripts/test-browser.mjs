@@ -1,9 +1,10 @@
-// Builds the app and runs its browser tests, all of them or the files named: npm run test:browser -- spot pausing
+// Builds the app if it has changed and runs its browser tests, all of them or the files named: npm run test:browser -- spot pausing
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { run as runTests } from 'node:test';
 import { spec } from 'node:test/reporters';
+import { isBuildCurrent } from './sources.mjs';
 
 /**
  * How many seconds each file takes on GitHub's machines (December 2026). They only decide which files share a machine
@@ -11,7 +12,7 @@ import { spec } from 'node:test/reporters';
  */
 const SECONDS = {
   film: 45, pausing: 43, spot: 41, calls: 40, queue: 31, stuck: 31, elsewhere: 31, moving: 30, notes: 29, playbar: 21,
-  voices: 20, pages: 20, margin: 18, labs: 17, speed: 16, readAgain: 11, adding: 10, silent: 10, projects: 10, sorting: 10,
+  voices: 20, pages: 20, margin: 18, labs: 17, speed: 16, research: 12, readAgain: 11, adding: 10, silent: 10, projects: 10, sorting: 10,
   phoneVideo: 9, chat: 7, agentNotes: 7, opening: 6, contents: 4, nosignal: 4, finished: 2,
 };
 const AVERAGE = 20;
@@ -57,7 +58,9 @@ function share(all) {
 }
 
 fs.rmSync(path.join(folder, '.failures'), { recursive: true, force: true });
-run(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'warn']);
+if (!isBuildCurrent()) run(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'warn']);
+// From here on the files may change. The tests go on with this build.
+process.env.BUILD_IS_CURRENT = '1';
 
 // Node's own command would sort the files by name. The longest go first here, so that none of them is left for the end.
 process.env.TOGETHER ||= String(TESTS_TOGETHER / Math.min(FILES_TOGETHER, chosen.length));

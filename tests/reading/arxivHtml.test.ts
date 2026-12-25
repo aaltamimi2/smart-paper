@@ -113,6 +113,12 @@ test('a page that is not a paper gives an empty document', () => {
   assert.deepEqual(parseArxivHtml('<body><p>No HTML for this paper</p></body>', parseHtml).blocks, []);
 });
 
+test('a label in a formula does not turn the sign of the same name into a word', () => {
+  const formula = (tex: string, name: string) => read(para(`<math alttext="${tex}"><mi>${name}</mi></math>`)).blocks[0].text;
+  assert.equal(formula('E_{\\mathrm{int}}=\\int_{V}\\rho dV', 'int'), '$E_{\\mathrm{int}}=\\int_{V}\\rho dV$');
+  assert.equal(formula('\\diag(x)', 'diag'), '$\\operatorname{diag}(x)$');
+});
+
 test('TeX is cleaned of what only LaTeX needs', () => {
   assert.equal(cleanTex('\\displaystyle a%\n+b\\label{eq:x}\\hbox{}'), 'a+b');
   assert.equal(cleanTex('\\alpha%\nx'), '\\alpha x');
@@ -121,6 +127,8 @@ test('TeX is cleaned of what only LaTeX needs', () => {
   assert.equal(cleanTex('0\\text{ if $x<1$ holds}'), '0\\text{ if }{x<1}\\text{ holds}');
   assert.equal(cleanTex('\\mathds{1}'), '\\mathbb{1}');
   assert.equal(cleanTex('z=$0.3$'), 'z=0.3');
+  assert.equal(cleanTex('x\\hspace{0pt}{\\alpha}y'), 'x\\hspace{0pt}{\\alpha}y');
+  assert.equal(cleanTex('\\scalebox{0.8}{x+y}\\resizebox{1cm}{2cm}{z}\\mathversion{bold}w'), '{x+y}{z}w');
 });
 
 const doc = (blocks: ReadingBlock[]): ReadingDocument => ({ title: '', authors: '', blocks, audit: { source: 'pdf', totalWords: 0, readWords: 0, leftOut: {}, unaccounted: 0 } });

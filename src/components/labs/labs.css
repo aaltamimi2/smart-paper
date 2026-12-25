@@ -71,7 +71,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-@container rd-scroll (min-width: 45.5em) {
+@container rd-scroll (min-width: 44em) {
   .can-note .rd-thread.is-closed .rd-note-words {
     display: block;
     overflow: visible;

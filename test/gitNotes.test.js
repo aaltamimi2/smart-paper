@@ -145,8 +145,15 @@ test('ordinary scientific text is left as it is', () => {
   const texts = [
     'The secret: attention is all you need', 'token = word piece', 'See https://doi.org/10.1021/acs.jctc.6b00778 and arXiv:1706.03762v5',
     'sk-learn-compatible-estimators', '$\\sum_{i=1}^{N} k_{B}T \\ln Z_i$', 'POPC/POPE @ 310 K, 0.5 nm', 'CC(=O)Oc1ccccc1C(=O)O',
+    'See https://proceedings.neurips.cc/paper/2030/hash/0123456789abcdef0123456789abcdef-Abstract.html',
+    'https://www.semanticscholar.org/paper/A-made-up-paper/0123456789abcdef0123456789abcdef01234567',
+    'Fixed in https://github.com/someone/something/commit/0123456789abcdef0123456789abcdef01234567.',
   ];
   for (const text of texts) assert.equal(cleanText(text), text);
+  const key = '0123456789abcdef0123456789abcdef';
+  for (const text of [`the key ${key}`, `https://gist.github.com/someone/${key}`, `https://www.semanticscholar.org/paper/x?token=${key}`]) {
+    assert.notEqual(cleanText(text), text);
+  }
 });
 
 test('in a public repository, the reader’s own Word documents and what was said about them stay out', () => {

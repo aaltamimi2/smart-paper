@@ -85,10 +85,17 @@ test('footnotes follow their paragraph; deleted and hidden text and field codes 
   assert.equal(r.doc.audit.unaccounted, 0);
 });
 
+test('a run in the Symbol font holds signs, and what the font lacks stays as it is', () => {
+  const sign = (code: string) => `<w:r><w:sym w:font="Symbol" w:char="${code}"/></w:r>`;
+  const r = read(para(`${run('A ')}${sign('F0DE')}${run(' B ')}${sign('F0C8')}${run(' ')}${run('Dé\u00a0§', '<w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/>')}`));
+  assert.equal(r.doc.blocks[0].text, 'A ⇒ B ∪ Δé §');
+});
+
 test('references are listed and acknowledgements marked', () => {
   const r = read(styled('H1', 'Results') + para(LONG) + styled('H1', 'Acknowledgements') + para('Thanks.') + styled('H1', 'References') + para('Doe, J. (2010).'));
   assert.deepEqual(r.doc.references, ['Doe, J. (2010).']);
   assert.deepEqual(r.doc.blocks.filter((b) => b.isBackMatter).map((b) => b.text), ['Acknowledgements', 'Thanks.']);
+  assert.deepEqual(read(styled('H1', 'References and Notes') + para('Doe, J. (2010).')).doc.references, ['Doe, J. (2010).']);
 });
 
 test('a zip archive is unpacked, and other files are refused', async () => {
