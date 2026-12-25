@@ -137,7 +137,7 @@ test('two devices never pay twice, and the second one waits for the first', asyn
   assert.deepEqual([tired.film, tired.progress.doing], [null, 'Reading the paper'], 'it answers before the request gets too long');
   release();
   assert.deepEqual((await first).progress, (await second).progress);
-  assert.equal(requests.length, 1);
+  assert.deepEqual(ai.steps.map((s) => s.step), ['plan', 'gather']);
 });
 
 test('a step that fails can be tried again, and finished ones are kept', async () => {
@@ -341,7 +341,7 @@ test('a spot that isn’t found again is not pointed at, and the second look say
 test('the narration is written as a whole, and every chapter gets its own part of it', async () => {
   await addPaper();
   await make();
-  assert.deepEqual(ai.steps.map((s) => s.step).slice(0, 14), ['plan', 'weigh', 'look', 'look', 'find', 'find', 'study', 'tell', 'edit', 'edit', 'edit', 'write', 'write', 'write']);
+  assert.deepEqual(ai.steps.map((s) => s.step).slice(0, 16), ['plan', 'gather', 'weigh', 'look', 'look', 'find', 'find', 'study', 'tell', 'edit', 'edit', 'edit', 'cover', 'write', 'write', 'write']);
   const [{ text }] = stepsOf('tell');
   assert.match(text, /Colours: blue with salt, grey without/, 'with what the pictures show');
   assert.match(text, /board "why": The two explanations\. Its items come in: 1\. It slows the water; 2\. It binds the strands/);
@@ -393,6 +393,51 @@ test('what the authors conclude decides a verdict, and not what the plan made of
   assert.doesNotMatch(stepsOf('weigh')[0].text, /The first is settled/, 'it isn’t told what the plan says');
   assert.match(stepsOf('review')[0].text, /^WHAT THE AUTHORS CONCLUDE\n\[18\]/);
   assert.match(text, /WHERE THE AUTHORS PUT THE WEIGHT/);
+});
+
+test('a conclusion that nobody says comes in where its evidence was shown, with its proof', async () => {
+  await addPaper();
+  const answers = gelAnswers();
+  answers.needed.conclusions[1] = { text: 'New bonds sit along the strands.', sources: [{ passage: 13, quote: 'The additional bonds in the presence of salt are located along the strands.' }] };
+  answers.cover.conclusions[1] = { number: 2, words: 'the bonds are along the strands', missing: '', beat: '5.1', say: 'So the new bonds sit along the strands, and nowhere else.' };
+  answers.cover.limits[0].say = 'This is there already.';
+  answers.cover.words = [
+    { word: 'strands', beat: '2.1', say: answers.chapters[0][1].beats[0].say.replace('the strands', 'the strands, the long molecules of the gel,') },
+    { word: 'gel', beat: '1.1', say: 'Something else altogether, which would lose the opening.' },
+  ];
+  ai = filmAi({ answers });
+  await make();
+  const [first, , third] = stepsOf('write').map((s) => s.text.split('WRITE CHAPTER')[1]);
+  assert.match(third, /they lie along the strands\.\n {3}beat: So the new bonds sit along the strands, and nowhere else\. \(its proof: passage 13, "The additional bonds/);
+  assert.doesNotMatch(third, /This is there already/);
+  assert.match(first, /the strands, the long molecules of the gel,/);
+  assert.match(first, /beat: With salt in the water, a gel keeps its shape/, 'a beat is only explained, never replaced');
+  assert.match(stepsOf('tell')[0].text, /WHAT HAS TO BE SAID\n1\. Salt seems to act/);
+});
+
+test('a beat that says most of a conclusion is told again with the rest of it', async () => {
+  await addPaper();
+  const answers = gelAnswers();
+  const was = answers.chapters[2][0].beats[0].say;
+  answers.cover.conclusions[0] = { number: 1, words: 'salt binds', missing: 'that it was measured', beat: '5.1', say: `${was} Nobody measured it.` };
+  ai = filmAi({ answers });
+  await make();
+  const third = stepsOf('write')[2].text.split('WRITE CHAPTER')[1];
+  assert.equal(third.split(was.slice(0, 30)).length, 2, 'it is told once');
+  assert.match(third, /Nobody measured it\. \(its proof: passage 18/);
+});
+
+test('what comes in doesn’t say a sentence twice in a row', async () => {
+  await addPaper();
+  const answers = gelAnswers();
+  const [beat] = answers.chapters[2][0].beats;
+  const [first, ...rest] = beat.say.split(/(?<=[.?!])\s+/);
+  answers.cover.conclusions[0] = { number: 1, words: 'salt binds', missing: 'more', beat: '5.1', say: `${first.replace(/[.?!]$/, '')}, and nobody measured it.` };
+  ai = filmAi({ answers });
+  await make();
+  const third = stepsOf('write')[2].text.split('WRITE CHAPTER')[1];
+  assert.equal(third.split(first.replace(/[.?!]$/, '')).length, 2);
+  assert.ok(third.includes(rest.join(' ')));
 });
 
 test('what makes a narration stiff is counted', () => {

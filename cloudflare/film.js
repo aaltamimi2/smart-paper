@@ -8,7 +8,7 @@ import { captionOf, isTable, tableForModel } from '../server/tableText.js';
 import { captionScene, checkClaims, checkFilm, checkScenes, cleanBox, figuresToShow, isEquation, isPicture, withoutFailed } from '../src/lib/film/check.ts';
 import { hasPages } from '../src/lib/paperView.ts';
 import { askModel, chooseModel } from './ask.js';
-import { EDIT, FIND, LOOK, MEND, PLAN, REVIEW, STUDY, TELL, WEIGH, WRITE } from './filmPrompts.js';
+import { COVER, EDIT, FIND, GATHER, LOOK, MEND, PLAN, REVIEW, STUDY, TELL, WEIGH, WRITE } from './filmPrompts.js';
 import { numbered } from './labs.js';
 import { StoreError } from './store.js';
 
@@ -39,6 +39,10 @@ const MOST_MARKS = 6;
 const MOST_BOARDS = 4;
 const MOST_ITEMS = 5;
 const MOST_PICTURE_BYTES = 8 * 1024 * 1024;
+/** So many conclusions, limits and words does the narration have to have */
+const MOST_NEEDED = { conclusions: 7, limits: 5, words: 8 };
+/** Sentences that may come in after the edit. More would turn the story into a list. */
+const MOST_ADDED = 6;
 const KINDS = ['title', 'statement', 'board', 'figure', 'equation', 'numbers', 'quote'];
 
 /** What a paper can be, and so the shape of its film. Those of the second list weigh ideas, and only their boards have verdicts. */
@@ -327,6 +331,31 @@ export function conclusionsOf(paper) {
   return [...(abstract.length || !paper.abstract ? [] : [`Abstract: ${paper.abstract}`]), ...[...new Set([...abstract, ...end])].map((i) => passage(paper, i))].join('\n');
 }
 
+/** The sources that hold up, of what the model quoted */
+const proven = (paper, sources) => checkClaims([{ text: 'x', sources: withPassages({ sources }).sources }], paper).claims[0]?.sources ?? [];
+
+/** Lists what the narration must not leave out */
+async function gather(job) {
+  const { paper, work } = job;
+  const raw = await ask(job, GATHER, `THE PAPER\n\n${numbered(paper, PLAN_LENGTH)}\n\nWHAT THE AUTHORS CONCLUDE, once more\n${conclusionsOf(paper) || '(The paper has no section for it.)'}`, { effort: 'medium' });
+  const withProof = (list, most) =>
+    asList(list).flatMap(({ on, text, sources }) => {
+      const found = proven(paper, sources);
+      return cleanText(text) && found.length ? [{ ...(cleanText(on) ? { on: cleanText(on) } : {}), text: cleanText(text), sources: found }] : [];
+    }).slice(0, most);
+  const conclusions = withProof(raw.conclusions, MOST_NEEDED.conclusions);
+  if (!conclusions.length) throw unreadable();
+  const words = asList(raw.words).flatMap(({ word, is }) => (cleanText(word) && cleanText(is) ? [{ word: cleanText(word), is: cleanText(is) }] : []));
+  work.needed = { conclusions, limits: withProof(raw.limits, MOST_NEEDED.limits), words: words.slice(0, MOST_NEEDED.words) };
+}
+
+const describeNeeded = ({ conclusions, limits, words }) =>
+  joined([
+    `WHAT HAS TO BE SAID\n${conclusions.map((c, i) => `${i + 1}. ${c.text}`).join('\n')}`,
+    limits.length && `LIMITS THAT THE AUTHORS SET, each to be said with its result\n${limits.map((l, i) => `${i + 1}. ${l.on ? `On ${l.on}: ` : ''}${l.text}`).join('\n')}`,
+    words.length && `WORDS TO EXPLAIN where they first come up, or to replace by plain ones\n${words.map((w) => `- ${w.word}: ${w.is}`).join('\n')}`,
+  ]);
+
 /** Has the verdicts of a film decided by what the authors conclude, by an AI that doesn't know what the plan has */
 async function weigh(job) {
   const { paper, work } = job;
@@ -339,13 +368,12 @@ async function weigh(job) {
     `IDEAS TO JUDGE\n${ideas.map(({ text: idea }, i) => `${i + 1}. ${idea}`).join('\n') || '(none, so "ideas" is empty)'}`,
   ]);
   const raw = await ask(job, WEIGH, text, { effort: 'medium' });
-  const proven = (sources) => checkClaims([{ text: 'x', sources: withPassages({ sources }).sources }], paper).claims[0]?.sources ?? [];
-  const weight = proven(raw.weight?.sources);
+  const weight = proven(paper, raw.weight?.sources);
   work.weight = weight.length ? cleanText(raw.weight.text) : '';
   work.verdicts = {};
   for (const [i, { board, item, key }] of ideas.entries()) {
     const found = asList(raw.ideas).find((x) => numberOf(x.number) === i + 1);
-    const said = proven(found?.said);
+    const said = proven(paper, found?.said);
     // Without their own words it is only an opinion
     if (!VERDICTS.includes(found?.is) || (!said.length && found.is !== 'open')) continue;
     work.verdicts[key] = { is: found.is, say: cleanText(found.say), said };
@@ -690,6 +718,7 @@ function groundFor({ paper, work }) {
     figures.length && `WHAT IS SEEN IN THE FIGURES\n${figures.map((at) => describeLook(paper, work.looks[at], at)).join('\n\n')}`,
     plan.figures.length && `THEIR FINDINGS\n${describeFindings(plan.figures)}`,
     plan.awkward.length && `AWKWARD RESULTS, which have to be told\n${plan.awkward.map((a) => `- passage ${a.passage}: ${a.text}`).join('\n')}`,
+    work.needed && describeNeeded(work.needed),
   ];
 }
 
@@ -763,7 +792,7 @@ async function tell(job) {
   const text = joined([...groundFor(job), `THE NOTES\n${describeNotes(paper, work.notes)}`, `THE SCENES\n${scenes}`, `Tell it in about ${words} spoken words, all ${number} scenes.`]);
   const told = toldOf(await ask(job, TELL, text, { effort: 'medium' }), number);
   if (told.filter((t) => t.beats.length).length < number * 0.7) throw unreadable();
-  Object.assign(work, { told, edited: {}, isEdited: false });
+  Object.assign(work, { told, edited: {}, isEdited: false, isCovered: false, added: [] });
 }
 
 /** The words that tell a text from others, without their endings */
@@ -772,6 +801,12 @@ const stemsOf = (text) => new Set((text.toLowerCase().match(/[a-z]{5,}/g) ?? [])
 function likeness(a, b) {
   const [x, y] = [stemsOf(a), stemsOf(b)];
   return x.size && y.size ? [...x].filter((stem) => y.has(stem)).length / Math.min(x.size, y.size) : 0;
+}
+
+/** If a text says what a sentence says, nearly word for word */
+function isWithin(sentence, text) {
+  const [x, y] = [stemsOf(sentence), stemsOf(text)];
+  return x.size > 2 && [...x].filter((stem) => y.has(stem)).length / x.size >= 0.8;
 }
 
 const wordsIn = (text) => text.split(/\s+/).filter(Boolean).length;
@@ -851,6 +886,44 @@ async function edit(job, here) {
   if (plan.chapters.every((_, i) => work.edited[i])) Object.assign(work, { told: plan.chapters.flatMap((_, i) => work.edited[i]), isEdited: true });
 }
 
+/** Looks for what the narration still leaves out, and puts it where it belongs */
+async function cover(job) {
+  const { work } = job;
+  const { told, needed } = work;
+  const beats = told.map((t, i) => t.beats.map((say, k) => `${i + 1}.${k + 1} ${say}`).join('\n')).join('\n');
+  const raw = await ask(job, COVER, joined([`THE QUESTION\n${work.plan.question}`, `THE NARRATION\n${beats}`, describeNeeded(needed)]), { effort: 'low', most: 16_000 });
+  const all = told.map((t) => t.beats.join(' ')).join(' ');
+  // What the model says is there is only believed if it is
+  const isThere = (words) => cleanText(words).length > 12 && all.toLowerCase().includes(cleanText(words).toLowerCase().replace(/[.…]+$/, ''));
+  const placeOfBeat = (id) => {
+    const [, scene, beat] = String(id ?? '').match(/(\d+)\.(\d+)/) ?? [];
+    return told[scene - 1]?.beats[beat - 1] ? { scene: scene - 1, beat: beat - 1 } : null;
+  };
+  const missing = [
+    ...asList(raw.conclusions).flatMap((c) => (cleanText(c.say) && (cleanText(c.missing) || !isThere(c.words)) ? [{ at: placeOfBeat(c.beat), say: cleanText(c.say), need: needed.conclusions[numberOf(c.number) - 1] }] : [])),
+    ...asList(raw.limits).flatMap((l) => (cleanText(l.say) && !isThere(l.words) ? [{ at: placeOfBeat(l.tells), say: cleanText(l.say), need: needed.limits[numberOf(l.number) - 1] }] : [])),
+  ].filter(({ at, need }) => at && need);
+  // A beat that only gets a word explained stays the same beat
+  for (const { beat, say } of asList(raw.words)) {
+    const at = placeOfBeat(beat);
+    const was = at && told[at.scene].beats[at.beat];
+    if (was && likeness(was, cleanText(say)) > 0.7 && wordsIn(cleanText(say)) < wordsIn(was) + 25) told[at.scene].beats[at.beat] = cleanText(say);
+  }
+  const added = missing.slice(0, MOST_ADDED);
+  // From the end, so that the places of the others stay right
+  for (const { at, say } of added.toSorted((a, b) => b.at.scene - a.at.scene || b.at.beat - a.at.beat)) {
+    // Most of a conclusion was there: its beat is told again, with the rest of it
+    const was = told[at.scene].beats[at.beat];
+    const isAgain = likeness(was, say) > 0.6 && wordsIn(say) >= wordsIn(was);
+    // Of a beat that stays, a sentence that the new one says again goes
+    const kept = isAgain ? [] : was.split(/(?<=[.?!])\s+/).filter((sentence) => !isWithin(sentence, say));
+    told[at.scene].beats.splice(at.beat, 1, ...(kept.length ? [kept.join(' ')] : []), say);
+  }
+  work.added = added.map(({ say, need }) => ({ say, sources: need.sources }));
+  work.caught.push(...added.map(({ say, need }) => ({ step: 'cover', where: 'film', kind: 'judged', what: `nobody said: ${need.text}`, said: say })));
+  work.isCovered = true;
+}
+
 /* ---------------------------------------------------------- The proof */
 
 async function write(job, here) {
@@ -862,6 +935,10 @@ async function write(job, here) {
   const from = scenesBefore(work, here);
   const told = work.told.slice(from, from + chapter.scenes.length);
   const known = new Set([...boardsBefore(work, here).keys(), ...work.plan.chapters.slice(0, here).flatMap(figuresOf)]);
+  const proofOf = (beat) => {
+    const { sources } = (work.added ?? []).find((a) => a.say === beat) ?? { sources: [] };
+    return sources.length ? ` (its proof: ${sources.map((s) => `passage ${s.segment}, "${s.quote}"`).join('; ')})` : '';
+  };
   const scenes = chapter.scenes.map((scene, i) => {
     const { heading, text, beats } = told[i];
     const isBack = known.has(scene.board ?? scene.passage);
@@ -870,7 +947,7 @@ async function write(job, here) {
       `${i + 1}. ${describeScene(work, scene, isBack)}`,
       heading && `   heading: ${heading}`,
       text && scene.kind === 'statement' && `   text: ${text}`,
-      ...(beats.length ? beats.map((beat) => `   beat: ${beat}`) : ['   (Nothing is written for this one yet, so write its beats too.)']),
+      ...(beats.length ? beats.map((beat) => `   beat: ${beat}${proofOf(beat)}`) : ['   (Nothing is written for this one yet, so write its beats too.)']),
     ]
       .filter(Boolean)
       .join('\n');
@@ -1277,18 +1354,20 @@ function withCaptions(film, paper, work, leftOut) {
 
 /* ----------------------------------------------------------- The steps */
 
-const DO = { plan, weigh, look, study, tell, edit, write, review, mend, again: reviewAgain };
+const DO = { plan, gather, weigh, look, study, tell, edit, cover, write, review, mend, again: reviewAgain };
 
 /** What can be done next, all at the same time */
 export function nextTasks(work) {
-  if (!work.plan) return [{ step: 'plan', doing: 'Reading the paper' }];
+  const list = work.needed ? [] : [{ step: 'gather', doing: 'Reading the paper' }];
+  if (!work.plan) return [{ step: 'plan', doing: 'Reading the paper' }, ...list];
   const unseen = [...new Set(work.plan.chapters.flatMap(figuresOf))].filter((at) => !work.looks[at]);
   const looks = unseen.map((at) => ({ step: 'look', at, doing: `Looking at ${work.labels[at] || 'a figure'}` }));
   if (!work.verdicts) looks.unshift({ step: 'weigh', doing: 'Reading what the authors conclude' });
-  if (looks.length) return looks;
+  if (looks.length || list.length) return [...list, ...looks];
   if (!work.notes) return [{ step: 'study', doing: 'Working out how to explain it' }];
   if (!work.told) return [{ step: 'tell', doing: 'Writing the story' }];
   if (!work.isEdited) return work.plan.chapters.flatMap((c, at) => (work.edited[at] ? [] : [{ step: 'edit', at, doing: `Reading “${c.name}” aloud` }]));
+  if (!work.isCovered) return [{ step: 'cover', doing: 'Looking for what is still missing' }];
   const name = (i) => `“${work.plan.chapters[i].name}”`;
   const doing = { write: 'Finding the proof for', review: 'Checking', mend: 'Correcting', again: 'Checking' };
   return work.chapters.flatMap(({ stage }, i) => (stage === 'done' ? [] : [{ step: stage, at: i, doing: `${doing[stage]} ${name(i)}` }]));
@@ -1328,6 +1407,11 @@ const newWork = (paper, model) => ({
   /** The chapters of it that were read as a listener would and written again */
   edited: {},
   isEdited: false,
+  /** What has to be said in it, and whether somebody looked for that */
+  needed: null,
+  isCovered: false,
+  /** What came in for it, with its sources */
+  added: [],
   chapters: [],
   tries: {},
   /** What the checks found, for whoever wants to know how well the model writes */

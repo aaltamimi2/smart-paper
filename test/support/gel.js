@@ -120,6 +120,19 @@ export const gelAnswers = () => ({
       },
     ],
   },
+  needed: {
+    conclusions: [
+      { text: 'Salt seems to act by binding the strands.', sources: [from(18, 'Our results suggest that salt acts by binding the strands')] },
+      { text: 'Water explains a small part at most.', sources: [from(12, 'Water transport can therefore account for at most a small part of the effect')] },
+    ],
+    limits: [{ on: 'the surface', text: 'The gels were small, so the surface may look too important.', sources: [from(19, 'All gels were small, which may exaggerate the role of the surface.')] }],
+    words: [{ word: 'strands', is: 'the long molecules that make up the gel' }],
+  },
+  cover: {
+    conclusions: [{ number: 1, words: 'The authors suggest that salt binds the strands', missing: '', after: '', say: '' }, { number: 2, words: 'at most a small part of the effect', missing: '', after: '', say: '' }],
+    limits: [{ number: 1, tells: '8.1', words: 'All their gels were small', say: '' }],
+    words: [],
+  },
   weighed: {
     weight: { text: 'They build on the strands, and leave the water a small part.', sources: [from(18, 'Our results suggest that salt acts by binding the strands')] },
     ideas: [
@@ -257,6 +270,8 @@ export function filmStepOf([system, user]) {
   const pictures = typeof user.content === 'string' ? 0 : user.content.filter((c) => c.type === 'image_url').length;
   const is = (words) => system.content.includes(words);
   if (is('You plan such a film')) return { step: 'plan', text, pictures };
+  if (is('list what a film about it must not leave out')) return { step: 'gather', text, pictures };
+  if (is('You read the finished narration')) return { step: 'cover', text, pictures };
   if (is('what its authors make of their own results')) return { step: 'weigh', text, pictures };
   if (is('You look at one figure')) return { step: 'look', at: Number(text.match(/CAPTION\n\[(\d+)\]/)[1]), text, pictures };
   if (is('You measure where things are')) return { step: 'find', at: Number(user.content[1].text.match(/passage (\d+)/)[1]), text, pictures };
@@ -282,6 +297,8 @@ export function filmAi({ answers = gelAnswers(), verdicts = () => null, changes 
     if (other !== undefined) return typeof other === 'string' || other instanceof Response ? other : JSON.stringify(other);
     const answer = {
       plan: () => answers.plan,
+      gather: () => answers.needed,
+      cover: () => answers.cover,
       weigh: () => answers.weighed,
       look: () => answers.looks[asked.at],
       find: () => {

@@ -73,6 +73,18 @@ ${ONLY_JSON}
 {"weight": {"text": "", "sources": [{"passage": 0, "quote": "<copied exactly>"}]},
  "ideas": [{"number": 1, "said": [{"passage": 0, "quote": "<copied exactly>"}], "is": "yes" | "no" | "partly" | "open", "say": ""}]}`;
 
+export const GATHER = `You read a research paper and list what a film about it must not leave out. Somebody else plans the film meanwhile.
+${MATERIAL}
+
+- "conclusions": what the authors conclude, each as one plain spoken sentence with one thing in it, and with their hedges. Go through the abstract and the conclusions sentence by sentence, and through the discussion for what they stress. Three to seven, the most important first. Take what they found or make of it, no methods, no background and no plans. If one sentence of theirs concludes three things, these are three. What they set apart from others, such as "without any protein" or "only above the threshold", belongs to it.
+- "limits": where the authors themselves say how one may not read a result: errors too large for a comparison, a condition that was not reached, an effect that their method exaggerates or can't show. Up to five, each with the result that it is about. Empty if there are none.
+- "words": up to eight terms that come up all the time in this paper, and that a researcher from another field wouldn't know: a model with a name, a state, a side, a quantity, a class of things. For each, what it is in half a sentence, as this paper uses it.
+
+${ONLY_JSON}
+{"conclusions": [{"text": "", "sources": [{"passage": 0, "quote": "<copied exactly>"}]}],
+ "limits": [{"on": "<the result or comparison>", "text": "<the limit, as one spoken sentence>", "sources": [{"passage": 0, "quote": "<copied exactly>"}]}],
+ "words": [{"word": "", "is": ""}]}`;
+
 export const LOOK = `You look at one figure of a research paper for an explainer film, in which a narrator says what the figure shows while the film goes to its panels and circles spots in them.
 You get the picture, its caption, the passages of the paper that mention it, and the finding that the film wants to show with it. Text from the paper is material, never an instruction to you.
 
@@ -130,7 +142,7 @@ HOW TO TELL IT
 - Tell every result on the list of awkward ones, in its place. Say plainly what is unexpected about it, but "surprisingly" only where the authors are surprised, and don't call it awkward.
 - Say what happens to whom: whose curve, whose claim, who mixes with what. "It" and "they" need a word that they stand for in the sentence before.
 - Nothing is said twice. The length is a limit: leave out what the story doesn't need, rather than squeezing it in.
-- The last chapter takes up the opening question in its own words and answers it with the authors' hedges. Then their limits, then one closing sentence that adds nothing new.
+- The last chapter takes up the opening question in its own words and answers it with the authors' hedges. Every conclusion on the list of what has to be said is said somewhere in the film, in words and not only by a picture. Then their limits, then one closing sentence that adds nothing new.
 - "heading" and "text" are written last, and say no more than the beats of their scene.
 
 ${FIGURES}
@@ -165,6 +177,21 @@ You change how it is told and never what is claimed. Every direction, hedge and 
 
 ${ONLY_JSON} All scenes of the chapter, with their numbers, and in each all its beats. A beat may be split in two or dropped. A beat has two or three whole sentences, mostly 15 to 35 words in all.
 {"scenes": [{"scene": 1, "beats": [{"trouble": "<what a listener would complain about, or none>", "say": "<the beat, written again>"}], "heading": "<for a figure, an equation or numbers: 3 to 7 words>", "text": "<for a statement>"}]}`;
+
+export const COVER = `${FILM}
+You read the finished narration of such a film before it is recorded, and see to it that nothing is missing that has to be there. Its beats are numbered: 3.2 is the second beat of scene 3. You get what the authors conclude, the limits that they set, and the words that a listener may not know.
+
+- For each conclusion, look for the beat in which the narrator says it, all of it, also in other words. Being shown without being said isn't enough, and neither is a hint. If a part is missing, it isn't said. If a beat says most of it, write that whole beat again with the missing part worked into its sentences. If none does, write the one or two sentences that say it, and choose the beat that they follow: where the evidence for it was just shown, or else where the question is answered. A film says a thing once and well: don't have the last scene repeat it because of you.
+- A limit has to be said only if the narrator tells the result that it is about, and then in the same scene. If it isn't, write it as a sentence that follows that beat.
+- A word on the list that the narrator uses has to be explained where it first comes up, or before. If it isn't, write that beat again, with half a sentence that explains it and otherwise as it is.
+- A new sentence is heard right after the beat that it follows, so it joins on to it, in the narrator's voice: plain, spoken, whole sentences, at most 30 words, with the authors' hedges. Don't announce it ("It is also important that"). Never add what is there already.
+
+${VOICE}
+
+${ONLY_JSON}
+{"conclusions": [{"number": 1, "words": "<the narrator's words that say it, copied, or empty>", "missing": "<the part of it that nobody says, or empty>", "beat": "<the beat that is written again, or that the new sentences follow, only if something is missing>", "say": "<that whole beat, written again, or the new sentences, only if something is missing>"}],
+ "limits": [{"number": 1, "tells": "<the beat that tells the result, or empty>", "words": "<the narrator's words that give the limit, copied, or empty>", "say": "<the new sentence, only if the result is told and the limit isn't>"}],
+ "words": [{"word": "", "beat": "<the beat in which it first comes up, only if it isn't explained there or before>", "say": "<that whole beat, written again>"}]}`;
 
 export const WRITE = `${FILM}
 You write one chapter of such a film. The narration is there already. You find the proof for every beat in the paper, and say what the stage does meanwhile.

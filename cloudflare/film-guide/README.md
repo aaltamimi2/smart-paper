@@ -8,11 +8,13 @@ Each step of the work gets the guides it needs:
 | Step | What it does | Guides |
 | --- | --- | --- |
 | plan | finds the question, the claims and the order of the figures | shapes, story, truth |
+| gather | lists what the authors conclude, which limits they set, and which words need explaining | – |
 | weigh | finds what the authors conclude about each idea, without knowing what the plan made of it | – |
 | look | looks at each figure, and finds its panels and the spots worth pointing at | – |
 | study | works out what a listener has to be told: who is who, how to read each figure, what one would expect to see | study, figures, truth |
 | tell | writes the whole narration in one go | story, figures, voice, truth, example |
 | edit | reads it as a listener would, with what code counted, and rewrites what is stiff, chapter by chapter | editing, figures, voice, truth, example |
+| cover | reads the narration for what is missing from that list, and adds it | voice |
 | write | finds the proof for each sentence, and moves the stage | truth, sources, voice, stage |
 | review | judges each sentence against the paper | – |
 | mend | corrects what didn't hold up | truth, sources, voice, stage |
