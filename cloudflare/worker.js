@@ -589,6 +589,9 @@ export function createWorkerHandler(options = {}) {
           if (answered) return answered;
         }
 
+        /** For work that the answer doesn't wait for */
+        const finishLater = async (work) => (ctx?.waitUntil ? ctx.waitUntil(work) : work);
+
         // Everything below uses D1 + KV storage
         const segs = pathname.split('/').filter(Boolean).map((s) => decodeURIComponent(s)); // ['api', ...]
 
@@ -613,7 +616,8 @@ export function createWorkerHandler(options = {}) {
           const paperId = segs[2];
 
           if (segs.length === 3 && request.method === 'DELETE') {
-            await store.deletePaperCascade(user.uid, paperId);
+            const { cleanUp } = await store.deletePaperCascade(user.uid, paperId);
+            await finishLater(cleanUp());
             return json({ deleted: true });
           }
 
@@ -688,9 +692,7 @@ export function createWorkerHandler(options = {}) {
           // The paper read anew, in place of the text it has
           if (segs.length === 4 && segs[3] === 'text' && request.method === 'PUT') {
             const { answer, cleanUp } = await store.readAgain(user.uid, paperId, await readJsonBody(request));
-            const cleaning = cleanUp();
-            if (ctx?.waitUntil) ctx.waitUntil(cleaning);
-            else await cleaning;
+            await finishLater(cleanUp());
             return json(answer);
           }
 

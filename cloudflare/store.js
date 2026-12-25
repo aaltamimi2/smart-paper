@@ -29,6 +29,9 @@ const MAX_MOVES_BYTES = 5 * 1024 * 1024;
 /** A spot saved at the same moment makes a new text start over with it */
 const MOST_ATTEMPTS = 5;
 
+/** What goes with a paper besides its pictures and recordings, which also have files */
+const OF_A_PAPER = ['preview_tokens', 'project_papers', 'paper_notes', 'paper_labs', 'paper_films', 'exchanges', 'calls', 'paper_files'];
+
 const VALID_SHELVES = new Set(['want', 'reading', 'read', 'dropped']);
 const VALID_RATINGS = new Set([0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]);
 const VALID_SOURCE_TYPES = new Set(['pdf', 'arxiv']);
@@ -364,6 +367,12 @@ export function createCloudflareStore(env, ctx) {
   const blobs = env.BLOBS;
   if (!blobs) {
     throw new StoreError(503, 'Blob storage (BLOBS KV) is not bound.');
+  }
+
+  /** Takes away files that no row names any more. One that stays costs room and nothing else. */
+  async function removeFiles(keys) {
+    const failed = (await Promise.allSettled(keys.map((key) => blobs.delete(key)))).filter((r) => r.status === 'rejected');
+    if (failed.length) console.error(`${failed.length} of ${keys.length} files could not be deleted:`, failed[0].reason);
   }
 
   async function requirePaperOwner(ownerId, paperId) {
@@ -722,7 +731,7 @@ export function createCloudflareStore(env, ctx) {
         return {
           answer: { paper: paperSummary(summary), lostNotes: lost + late.lost, lostFilm: Boolean(work) },
           /** Takes away what only the old text used. Nothing waits for it. */
-          cleanUp: () => Promise.allSettled(gone.map((key) => blobs.delete(key))),
+          cleanUp: () => removeFiles(gone),
         };
       }
     },
@@ -868,43 +877,24 @@ export function createCloudflareStore(env, ctx) {
       return { updated: true };
     },
 
+    /** Deletes a paper. Its files go with `cleanUp`, once the library has let go of it, and nothing waits for that. */
     async deletePaperCascade(ownerId, paperId) {
       sanitizeId(paperId, 'paper ID');
-      const paperRow = await requirePaperOwner(ownerId, paperId);
-
-      const { results: assetRows } = await db
-        .prepare('SELECT kv_key FROM paper_assets WHERE owner_id = ? AND paper_id = ?')
-        .bind(ownerId, paperId)
-        .all();
-      const { results: audioRows } = await db
-        .prepare('SELECT kv_key FROM paper_audio WHERE owner_id = ? AND paper_id = ?')
-        .bind(ownerId, paperId)
-        .all();
-
-      const kvKeys = [
-        ...(paperRow.body_in_kv ? [paperBodyKvKey(ownerId, paperId, Number(paperRow.edition))] : []),
-        ...Array.from({ length: Number(paperRow.edition) - 1 }, (_, i) => movesKvKey(ownerId, paperId, i + 1)),
-        ...(assetRows || []).map((r) => r.kv_key),
-        ...(audioRows || []).map((r) => r.kv_key),
-        originalKvKey(ownerId, paperId),
-      ];
-      await Promise.allSettled(kvKeys.map((k) => blobs.delete(k)));
-
-      await db.batch([
+      const { body_in_kv: inKv, edition } = await requirePaperOwner(ownerId, paperId);
+      const deleteFrom = (table, answer = '') => db.prepare(`DELETE FROM ${table} WHERE owner_id = ? AND paper_id = ?${answer}`).bind(ownerId, paperId);
+      const [assets, audio] = await db.batch([
+        ...['paper_assets', 'paper_audio'].map((table) => deleteFrom(table, ' RETURNING kv_key')),
         touchProjectsOf(paperId),
-        db.prepare('DELETE FROM paper_assets WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
-        db.prepare('DELETE FROM paper_audio WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
-        db.prepare('DELETE FROM preview_tokens WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
-        db.prepare('DELETE FROM project_papers WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
-        db.prepare('DELETE FROM paper_notes WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
-        db.prepare('DELETE FROM paper_labs WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
-        db.prepare('DELETE FROM paper_films WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
-        db.prepare('DELETE FROM exchanges WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
-        db.prepare('DELETE FROM calls WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
-        db.prepare('DELETE FROM paper_files WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
+        ...OF_A_PAPER.map((table) => deleteFrom(table)),
         db.prepare('DELETE FROM papers WHERE id = ? AND owner_id = ?').bind(paperId, ownerId),
       ]);
-      return { deleted: true };
+      const keys = [
+        ...(inKv ? [paperBodyKvKey(ownerId, paperId, Number(edition))] : []),
+        ...Array.from({ length: Number(edition) - 1 }, (_, i) => movesKvKey(ownerId, paperId, i + 1)),
+        ...[...assets.results, ...audio.results].map((row) => row.kv_key),
+        originalKvKey(ownerId, paperId),
+      ];
+      return { cleanUp: () => removeFiles(keys) };
     },
 
     /* ----------------------------------------------------------- Assets */
@@ -1589,13 +1579,19 @@ export function createCloudflareStore(env, ctx) {
       return meta.changes > 0;
     },
 
-    /** Ends a turn, with the finished film if it is. */
+    /** Ends a turn, with the finished film if it is. The recordings of the film before it go then. */
     async endFilmTurn(ownerId, paperId, turn, film = null) {
       const change = film ? 'film_json = ?, work_json = NULL, ' : '';
-      await db
+      const { meta } = await db
         .prepare(`UPDATE paper_films SET ${change}busy_until = 0, updated_at = ? WHERE paper_id = ? AND owner_id = ? AND busy_until = ?`)
         .bind(...(film ? [JSON.stringify(film)] : []), Date.now(), paperId, ownerId, turn)
         .run();
+      if (!film || !meta.changes) return;
+      const { results } = await db
+        .prepare("DELETE FROM paper_audio WHERE owner_id = ? AND paper_id = ? AND segment_id GLOB 'film-*' AND segment_id NOT GLOB ? RETURNING kv_key")
+        .bind(ownerId, paperId, `film-${film.madeAt}-*`)
+        .all();
+      await removeFiles(results.map((row) => row.kv_key));
     },
 
     /* ------------------------------------------------------------ Research */
