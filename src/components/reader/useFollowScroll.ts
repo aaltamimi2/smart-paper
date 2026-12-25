@@ -313,9 +313,14 @@ export function useFollowScroll(
       }, 1500);
     };
     // Turning the phone, changing the text size and pictures that arrive late move every line
-    const resized = new ResizeObserver(() => {
-      if (following.current) place(false, true);
-      else if (held.current) {
+    let isFilling = false;
+    const resized = new ResizeObserver((entries) => {
+      // A paper that is drawn in steps keeps what is in view where it is
+      const isKept = isFilling && isVoiceInView() && !entries.some((e) => e.target === box);
+      isFilling = Boolean(box.querySelector('[data-waits]'));
+      if (following.current) {
+        if (!isKept) place(false, true);
+      } else if (held.current) {
         showPlace(box, held.current);
         putAt = box.scrollTop;
       }

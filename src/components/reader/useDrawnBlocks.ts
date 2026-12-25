@@ -183,13 +183,17 @@ export function useDrawnBlocks(blocks: ReaderBlock[], paperId: string, player: S
       const blank = all.slice(first, last + 1).filter(waits);
       if (blank.length) draw(blank);
       else keep();
+      // At the top there would be nothing but the margin
+      if (slack > box.scrollTop && !isTouched) settle();
     };
+    const onLift = (e: Event) => (isTouched = (e as TouchEvent).touches.length > 0);
     const onTouch = (e: TouchEvent) => {
       isTouched = true;
-      const end = () => (isTouched = false);
       // On what was touched, because the voice may take that off the page in the meantime
-      for (const kind of ['touchend', 'touchcancel']) e.target!.addEventListener(kind, end, { once: true });
+      for (const kind of ['touchend', 'touchcancel']) e.target!.addEventListener(kind, onLift);
     };
+    /** Before the browser selects everything or looks for words */
+    const onKey = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && ['a', 'f'].includes(e.key) && drawAll();
 
     // Equations that are fitted, and pictures and fonts that arrive, change heights a little later
     const resized = new ResizeObserver(steady);
@@ -202,6 +206,7 @@ export function useDrawnBlocks(blocks: ReaderBlock[], paperId: string, player: S
       box.removeEventListener('scroll', onScroll);
       box.removeEventListener('touchstart', onTouch);
       window.removeEventListener('beforeprint', drawAll);
+      window.removeEventListener('keydown', onKey);
     };
     const finish = () => {
       state.current.isWhole = true;
@@ -212,10 +217,11 @@ export function useDrawnBlocks(blocks: ReaderBlock[], paperId: string, player: S
     box.addEventListener('scroll', onScroll, { passive: true });
     box.addEventListener('touchstart', onTouch, { passive: true });
     window.addEventListener('beforeprint', drawAll);
+    window.addEventListener('keydown', onKey);
     resized.observe(page);
     // The page is about to go elsewhere, so it has nothing to keep here
     leave.current = () => {
-      if (slack < 0) settle();
+      if (slack < 0 && isStill()) settle();
       keep();
     };
     keep();

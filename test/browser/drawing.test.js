@@ -17,6 +17,36 @@ function paperOfEquations(id) {
   return { ...paper, segments: segments.map((s, index) => ({ ...s, index })) };
 }
 
+/** Opens a paper whose rest is not drawn until `letGo` is called */
+async function openHalfDrawn(reader, passage, options) {
+  const id = await reader.addPaper(longPaper, { progressSegmentIndex: passage });
+  const device = await reader.device(options);
+  await device.context.addInitScript(() => {
+    const later = window.setTimeout.bind(window);
+    // The steps are short timers
+    let kept = [];
+    window.setTimeout = (run, ms = 0, ...rest) => later(() => (kept && ms <= 150 ? kept.push(run) : run(...rest)), ms);
+    window.testLetGo = () => {
+      const all = kept;
+      kept = null;
+      all.forEach((run) => run());
+    };
+  });
+  const page = await device.visit(`paper/${id}/read`);
+  await page.waitForSelector('.rd-sentence');
+  await page.waitForTimeout(300);
+  assert((await page.locator('[data-waits]').count()) > 5, 'the whole paper was drawn at once');
+  return {
+    page,
+    screen: new Screen(page, device),
+    letGo: async () => {
+      await page.evaluate(() => window.testLetGo());
+      await page.waitForFunction(() => !document.querySelector('[data-waits]'));
+      await page.waitForTimeout(400);
+    },
+  };
+}
+
 browserTests('Opening a paper', () => {
   browserTest('fits all equations to a phone without a layout of the page for each', async (reader) => {
     const device = await reader.device();
@@ -128,5 +158,52 @@ browserTests('Opening a paper', () => {
     }
     await screen.ready();
     await assertPlace('with the whole paper there');
+  });
+
+  browserTest('leaves the line where a small scroll put it while the rest is drawn', async (reader) => {
+    const { page, letGo } = await openHalfDrawn(reader, 40);
+    const line = () => page.evaluate(() => document.querySelector('.is-now, .is-word').getBoundingClientRect().top);
+    const before = await line();
+    await page.mouse.move(200, 300);
+    await page.mouse.wheel(0, -330);
+    // The page follows the voice again, because its line is still on the screen
+    await page.waitForTimeout(2000);
+    const put = await line();
+    assert(put > before + 300, `the line went from ${before} to ${put}`);
+    await letGo();
+    assert(Math.abs((await line()) - put) < 3, `the line went from ${put} to ${await line()} by itself`);
+  });
+
+  browserTest('shows the title at once to a reader who goes to the top before it is all drawn', async (reader) => {
+    const id = await reader.addPaper(longPaper, { progressSegmentIndex: 70 });
+    const device = await reader.device();
+    const page = await device.visit();
+    const devtools = await device.context.newCDPSession(page);
+    await devtools.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+    const { margin, top } = await page.evaluate(async (id) => {
+      const frame = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+      location.hash = `#/paper/${id}/read`;
+      const marginOf = () => parseFloat(document.querySelector('.rd-page')?.style.marginTop) || 0;
+      while (marginOf() < 60) {
+        if (document.querySelector('.rd-sentence') && !document.querySelector('[data-waits]')) break;
+        await frame();
+      }
+      const margin = marginOf();
+      const box = document.querySelector('.rd-scroll');
+      box.dispatchEvent(new Event('touchmove'));
+      box.scrollTop = 0;
+      await frame();
+      return { margin, top: document.querySelector('.rd-front').getBoundingClientRect().top - box.getBoundingClientRect().top };
+    }, id);
+    assert(margin >= 60, 'there was no margin above the paper to test with');
+    assert(top < 120, `the title was ${top} pixels down an empty page`);
+  });
+
+  browserTest('is whole before all of it is selected or searched', async (reader) => {
+    for (const key of ['a', 'f']) {
+      const { page } = await openHalfDrawn(reader, 40, { desktop: true });
+      await page.keyboard.press(`Control+${key}`);
+      assert.equal(await page.locator('[data-waits]').count(), 0, `after Ctrl+${key}`);
+    }
   });
 });
