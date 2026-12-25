@@ -64,8 +64,8 @@ browserTests('Deep research', () => {
       const free = mine.getByRole('link', { name: 'Free at PubMed Central' });
       assert.equal(await free.getAttribute('href'), 'https://pmc.ncbi.nlm.nih.gov/articles/PMC5/');
       assert.match(await card(page, TITLES.b).locator('blockquote').innerText(), /did not change with cholesterol/);
-      // Nothing stands out over the side of the screen
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      // Nothing stands out over the side of the screen. A phone then zooms out, so innerWidth grows along.
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), page.viewportSize().width);
 
       await screen.button('Back').click();
       await screen.ready();

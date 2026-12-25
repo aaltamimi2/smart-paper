@@ -234,7 +234,9 @@ Answer with JSON only: {"quotes": [{"paper": "S1", "quote": "<8 to 40 words, cop
 }
 
 /** Numbers the papers as the answer names them, and keeps of each what the reader sees */
-function finish(work, text, papers) {
+function finish(work, written, papers) {
+  // Now and then the model names a paper without the brackets
+  const text = written.replace(/\[[^\]]*\]|\bS(\d+)\b/g, (all, n) => (n && papers[n - 1] ? `[S${n}]` : all));
   const cited = [...new Set([...text.matchAll(CITE)].flatMap((m) => m[1].match(/\d+/g).map(Number)))].filter((n) => papers[n - 1]);
   const order = [...cited, ...papers.map((_p, i) => i + 1).filter((n) => !cited.includes(n))];
   const answer = text.replace(CITE, (_all, list) => {
