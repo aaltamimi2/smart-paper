@@ -328,7 +328,7 @@ function YourReading({ paper }: { paper: PaperDocument }) {
       </button>
       <FinishButton paper={paper} />
       {hasProjects && inside.length === 0 && (
-        <button type="button" className="btn" onClick={() => setEditing(true)} aria-haspopup="dialog">
+        <button type="button" className="btn shelf-btn" onClick={() => setEditing(true)} aria-haspopup="dialog">
           <FolderPlus size={18} />
           Add to project
         </button>

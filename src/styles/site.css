@@ -62,6 +62,16 @@
   background: var(--accent);
 }
 
+/* Where the page has a main button of its own, the one in the bar at the top steps back */
+:root:has(main .btn-primary:not(:disabled)) .topbar .btn-primary {
+  background: var(--bg-surface-2);
+  color: var(--text-primary);
+}
+
+:root:has(main .btn-primary:not(:disabled)) .topbar .btn-primary:hover {
+  background: var(--bg-surface-hover);
+}
+
 .text-btn {
   border: 0;
   background: none;
@@ -93,7 +103,6 @@
 
 .round-btn.account {
   overflow: hidden;
-  color: var(--accent);
 }
 
 .round-btn.account img {
@@ -103,6 +112,17 @@
 
 .round-accent {
   border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.round-play {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.round-play:hover {
   background: var(--accent);
   color: var(--on-accent);
 }
@@ -137,8 +157,8 @@
 
 .pill-switch button[aria-current='page'],
 .pill-switch button[aria-pressed='true'] {
-  background: var(--accent-soft);
-  color: var(--accent-bright);
+  background: var(--bg-surface);
+  box-shadow: 0 1px 3px rgba(20, 40, 36, 0.14);
 }
 
 /* Navigation */
@@ -1148,14 +1168,14 @@
   min-height: 40px;
   border: 0;
   background: none;
-  color: var(--accent);
+  color: var(--text-primary);
   font: inherit;
   font-weight: 600;
 }
 
 .sort-row .btn[aria-pressed='true'] {
-  background: var(--accent-soft);
-  color: var(--accent-bright);
+  background: var(--chosen);
+  color: var(--text-primary);
 }
 
 .shelf-list {
@@ -1237,8 +1257,8 @@
 
 .tag[aria-pressed='true'] {
   border-color: transparent;
-  background: var(--accent-soft);
-  color: var(--accent-bright);
+  background: var(--chosen);
+  color: var(--text-primary);
 }
 
 .your-reading {
@@ -1256,14 +1276,9 @@
   align-self: center;
 }
 
-.shelf-btn {
-  background: var(--accent-soft);
-  color: var(--accent-bright);
-}
-
 .finish-btn.is-finished {
-  background: var(--accent-soft);
-  color: var(--accent-bright);
+  background: var(--chosen);
+  color: var(--text-primary);
 }
 
 .shelf-choice {
@@ -1283,8 +1298,8 @@
 }
 
 .shelf-choice button[aria-pressed='true'] {
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--chosen);
+  box-shadow: inset 0 0 0 2px var(--text-primary);
 }
 
 .date-pair label {
@@ -1585,8 +1600,8 @@
   min-width: 20px;
   padding: 0 5px;
   border-radius: var(--radius-pill);
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--text-primary);
+  color: var(--bg-surface);
   font-size: 0.75rem;
   font-weight: 700;
   line-height: 20px;
@@ -1600,8 +1615,8 @@
 
 .queue-toggle[aria-pressed='true'] {
   border-color: transparent;
-  background: var(--accent-soft);
-  color: var(--accent-bright);
+  background: var(--chosen);
+  color: var(--text-primary);
 }
 
 .paper-actions .queue-toggle {
@@ -2727,31 +2742,8 @@
 }
 
 .venue {
-  padding: 4px 11px;
-  border-radius: var(--radius-pill);
-  background: var(--bg-surface-2);
-  font-size: 0.85rem;
-  font-weight: 700;
-}
-
-.venue-arxiv {
-  background: var(--accent-soft);
-  color: var(--accent-bright);
-}
-
-.venue-preprint {
-  background: var(--accent-sage-soft);
-  color: #1f6a44;
-}
-
-.venue-flagship {
-  background: var(--mark-figure-soft);
-  color: #7a5000;
-}
-
-.venue-journal {
-  background: var(--mark-equation-soft);
-  color: var(--mark-equation);
+  font-size: 0.9375rem;
+  font-weight: 600;
 }
 
 .article h3 {
@@ -3267,8 +3259,8 @@
   padding: 12px 18px;
   border: 0;
   border-radius: 22px;
-  background: var(--accent-soft);
-  color: var(--accent-bright);
+  background: var(--bg-surface-2);
+  color: var(--text-primary);
   font-weight: 600;
   text-align: left;
 }
@@ -3291,8 +3283,8 @@
   }
 
   .project-page[data-tab='ask'] .project-tabs .tab-papers {
-    background: var(--accent-soft);
-    color: var(--accent-bright);
+    background: var(--bg-surface);
+    box-shadow: 0 1px 3px rgba(20, 40, 36, 0.14);
   }
 }
 
@@ -3411,7 +3403,7 @@
 
 .pick-list button:hover,
 .pick-list button[aria-checked='true'] {
-  background: var(--accent-soft);
+  background: var(--bg-surface-2);
 }
 
 .pick-text {

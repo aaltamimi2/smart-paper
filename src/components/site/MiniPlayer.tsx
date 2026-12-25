@@ -27,7 +27,7 @@ export function MiniPlayer({ paper, overTabs }: { paper: PaperDocument; overTabs
       <QueueButton />
       <button
         type="button"
-        className="round-btn round-accent"
+        className="round-btn round-play"
         onClick={() => playback.onListen(paper)}
         aria-label={playback.isPlaying ? 'Pause' : 'Play'}
       >

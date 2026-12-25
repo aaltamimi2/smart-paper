@@ -21,7 +21,13 @@
   --text-secondary: #54605d;
   --text-muted: #6b7673;
 
-  /* Accent: buttons, progress and the spoken word */
+  /* What is chosen: a tab, a tag, a shelf */
+  --chosen: #e2e7e6;
+
+  /*
+   * Accent: filled for the one main button of a screen, soft for what plays or adds a paper, and as text for
+   * links. Also progress and the spoken word.
+   */
   --accent: #0b6e69;
   --accent-bright: #075955;
   --accent-soft: #e0f1ee;
@@ -73,6 +79,7 @@
   --text-primary: #f2f6f5;
   --text-secondary: #aebab6;
   --text-muted: #87938f;
+  --chosen: #34403d;
   --accent: #45b8ac;
   --accent-bright: #6fd0c5;
   --accent-soft: rgba(69, 184, 172, 0.18);

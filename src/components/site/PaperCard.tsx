@@ -137,7 +137,7 @@ export function RailCard({ paper }: { paper: PaperDocument }) {
       </div>
       <button
         type="button"
-        className="round-btn round-accent"
+        className="round-btn round-play"
         onClick={() => playback.onListen(paper)}
         aria-label={listenLabel(paper, playback)}
       >

@@ -54,8 +54,8 @@
   }
 }
 .speed-usual button[aria-pressed='true'] {
-  background: var(--accent-soft);
-  color: var(--accent-bright);
+  background: var(--chosen);
+  color: var(--text-primary);
 }
 
 /* Above its button in the play bar */

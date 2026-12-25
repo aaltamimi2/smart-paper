@@ -67,7 +67,7 @@
 }
 .rd-round[aria-pressed='true'],
 .rd-round[aria-expanded='true'] {
-  background: var(--accent-soft);
+  background: var(--chosen);
 }
 .rd-views {
   display: flex;
@@ -533,7 +533,7 @@
   white-space: nowrap;
 }
 .rd-select button:hover {
-  background: var(--accent-soft);
+  background: var(--bg-surface-2);
 }
 @media (max-width: 480px) {
   .rd-select {
