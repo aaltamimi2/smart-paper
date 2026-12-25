@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AArrowDown, AArrowUp, ChevronLeft, Ellipsis, Type } from 'lucide-react';
 import { ContentsIcon } from '../playbar/icons';
 import { useDismiss } from '../useDismiss';
@@ -63,21 +63,40 @@ interface ReaderToolbarProps {
   hasLook?: boolean;
   /** More rows for the menu, which then is about more than the look */
   menuRows?: ReactNode;
-  /** More buttons, before the one for the contents */
-  buttons?: ReactNode;
+  /** More buttons, before the one for the contents. Where the bar is tight, those with a word belong in `wordRows`. */
+  buttons?: (isTight: boolean) => ReactNode;
+  /** What stands in the menu, with its words, where the bar is tight */
+  wordRows?: ReactNode;
+  /** Something in `wordRows` is at work, or went wrong */
+  news?: 'is-busy' | 'has-problem';
 }
 
-export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, panelOpen, onTogglePanel, hasLook = true, menuRows, buttons }: ReaderToolbarProps) {
+/** Below this width the bar has no room for words beside the icons */
+const WORDS_FIT = 860;
+
+export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, panelOpen, onTogglePanel, hasLook = true, menuRows, buttons, wordRows, news }: ReaderToolbarProps) {
   const [lookOpen, setLookOpen] = useState(false);
-  const menuName = menuRows ? 'Watch options' : 'Text size and page colour';
+  const bar = useRef<HTMLDivElement | null>(null);
+  const [isTight, setTight] = useState(() => window.innerWidth < WORDS_FIT);
+  const extraRows = isTight && wordRows;
+  const menuName = menuRows ? 'Watch options' : extraRows ? 'More' : 'Text size and page colour';
   const { min, max } = LOOKS[view];
   const menu = useDismiss<HTMLDivElement>(lookOpen, () => setLookOpen(false));
 
   // The menu can lead to the contents or the other view, and has done its work then
   useEffect(() => setLookOpen(false), [view, panelOpen]);
 
+  // The bar is as wide as the paper, which the contents beside it make narrower
+  useEffect(() => {
+    const element = bar.current;
+    if (!element) return;
+    const watcher = new ResizeObserver(() => setTight(element.clientWidth < WORDS_FIT));
+    watcher.observe(element);
+    return () => watcher.disconnect();
+  }, []);
+
   return (
-    <div className="rd-toolbar">
+    <div className="rd-toolbar" ref={bar}>
       <div className="rd-side">
         <button type="button" className="rd-round" aria-label="Back" title="Back" onClick={onBack}>
           <ChevronLeft size={22} />
@@ -89,8 +108,8 @@ export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, 
       </div>
       <div className="rd-side">
         <div className="rd-look" ref={menu}>
-          <button type="button" className="rd-round" aria-expanded={lookOpen} aria-label={menuName} title={menuName} onClick={() => setLookOpen(!lookOpen)}>
-            {menuRows ? <Ellipsis size={20} /> : <Type size={18} />}
+          <button type="button" className={`rd-round${extraRows && news ? ` has-news ${news}` : ''}`} aria-expanded={lookOpen} aria-label={menuName} title={menuName} onClick={() => setLookOpen(!lookOpen)}>
+            {menuRows || extraRows ? <Ellipsis size={20} /> : <Type size={18} />}
           </button>
           {lookOpen && (
             <div className="rd-look-menu">
@@ -114,10 +133,15 @@ export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, 
                 </>
               )}
               {menuRows}
+              {extraRows && (
+                <div className="rd-word-rows" onClick={() => setLookOpen(false)}>
+                  {extraRows}
+                </div>
+              )}
             </div>
           )}
         </div>
-        {buttons}
+        {buttons?.(isTight)}
         <button type="button" className="rd-round rd-contents" aria-pressed={panelOpen} aria-label="Contents and notes" title="Contents and notes" onClick={onTogglePanel}>
           <ContentsIcon />
         </button>

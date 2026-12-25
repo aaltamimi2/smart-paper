@@ -18,7 +18,7 @@ import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { SpeedPicker } from '../playbar/Speed';
 import { ContentsPanel, type ContentsTab } from '../contents/ContentsPanel';
 import { LabNoteStrip } from '../labs/LabNoteStrip';
-import { LabsMenu } from '../labs/LabsMenu';
+import { labsNews, LabsMenu, LabsRow } from '../labs/LabsMenu';
 import { FilmCard } from '../film/FilmCard';
 import { FilmView } from '../film/FilmView';
 import { ContentsIcon } from '../playbar/icons';
@@ -71,6 +71,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
   const looks = { read: useReaderLook('read'), video: useReaderLook('video') };
   const [look, changeLook] = looks[view];
   const [subtitles, setSubtitles] = useState(true);
+  const [labsOpen, setLabsOpen] = useState(false);
   const downloads = useDownloads({ paper, pictures, audioMap, player, theme: looks.video[0].theme });
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [isFullscreen, toggleFullscreen] = useFullscreen(rootRef);
@@ -302,22 +303,31 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
             </>
           )
         }
-        buttons={
+        wordRows={
+          (!isTheater || !isVideo) && (
+            <>
+              {!isTheater && <FinishButton paper={paper} look="row" />}
+              {!isVideo && <LabsRow labs={labs} onOpen={() => setLabsOpen(true)} />}
+            </>
+          )
+        }
+        news={isVideo ? undefined : labsNews(labs)}
+        buttons={(isTight) => (
           <>
             {isFilm && (
               <button type="button" className="rd-round" aria-pressed={captions} aria-label="Captions" title="Captions (C)" onClick={() => setCaptions(!captions)}>
                 <Captions size={19} />
               </button>
             )}
-            {!isTheater && <FinishButton paper={paper} round />}
-            {!isVideo && <LabsMenu labs={labs} notes={notebook.notes} onOpenSettings={onOpenSettings} />}
+            {!isTheater && !isTight && <FinishButton paper={paper} look="bar" />}
+            {!isVideo && <LabsMenu labs={labs} isOpen={labsOpen} onOpen={setLabsOpen} hasButton={!isTight} notes={notebook.notes} onOpenSettings={onOpenSettings} />}
             {(document.fullscreenEnabled || isTheater) && (
               <button type="button" className="rd-round vd-fullscreen" aria-label={isTheater ? 'Leave the video' : isFull ? 'Leave full screen' : 'Full screen'} title="Full screen (F)" onClick={toggleFull}>
                 {isFull ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
               </button>
             )}
           </>
-        }
+        )}
       />
       {downloads.status}
       {hasPanel && (

@@ -57,7 +57,9 @@ browserTests('Mark as finished', () => {
     assert.equal(await page.locator('.rd-scroll').evaluate((el) => el.scrollTop), top, 'the page moved');
     await screen.assertSpot(before, 'the spot moved');
     await until(async () => (await paperOf(reader, id)).shelf === 'read', 'the library has it');
-    assert.equal(await page.locator('.rd-toolbar .finish-btn').isVisible(), false, 'a phone has no room for a second one');
+    assert.equal(await page.locator('.rd-toolbar .finish-btn').count(), 0, 'a phone has no room for a second one');
+    await screen.button('More').click();
+    await page.locator('.rd-look-menu').getByRole('button', { name: 'Finished', exact: true }).waitFor();
   });
 
   browserTest('is among the controls on a computer, and the voice reads on', async (reader) => {

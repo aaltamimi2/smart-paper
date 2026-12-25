@@ -365,6 +365,15 @@
     display: none;
   }
 }
+/* A phone's row of buttons, with the same room between all of them */
+@container play-bar-area (max-width: 430px) {
+  .pb-deck .pb-tools .pb-tool:not(.transport-speed) {
+    width: 38px;
+  }
+  .transport-main .skip-btn {
+    width: 40px;
+  }
+}
 /* Little room for the row of buttons */
 @container play-bar-area (max-width: 372px) {
   .pb-deck {

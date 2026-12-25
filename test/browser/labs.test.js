@@ -12,6 +12,13 @@ const quoteOf = (passage) => PAPER[passage].displayText.split(' ').slice(2, 8).j
 const labOf = (messages) => NAMES.find((name) => messages[0].content.startsWith(`You are the "${name}"`));
 const isReading = (messages) => messages[1].content.startsWith('THE PAPER');
 
+/** Their button on a computer, and a row of the reader's menu on a phone */
+const openLabs = async (screen) => {
+  const button = screen.page.getByRole('button', { name: /^AI readers/ });
+  if (!(await button.isVisible())) await screen.button('More').click();
+  await button.click();
+};
+
 /** Labs that leave two notes each, and answer whatever they are shown. `read` and `answered` count their turns. */
 function lively() {
   const labs = { read: [], answered: [], seen: [] };
@@ -56,7 +63,7 @@ browserTests('AI labs', () => {
       await screen.wait(800);
       assert.equal(reader.services.asked.length, 0, 'nothing is asked before they are switched on');
 
-      await screen.button('AI readers').click();
+      await openLabs(screen);
       await page.getByRole('switch', { name: 'AI readers' }).check();
       await page.locator('.rd-thread').first().waitFor();
       await page.keyboard.press('Escape');
@@ -114,7 +121,7 @@ browserTests('AI labs', () => {
     await untilQuiet(labs);
     assert.equal(labs.answered.length, 1);
 
-    await screen.button('AI readers').click();
+    await openLabs(screen);
     await page.getByRole('switch', { name: 'AI readers' }).uncheck();
     await page.locator('.rd-note', { hasText: 'Would more data help?' }).waitFor();
     assert.equal(await page.locator('.rd-page [data-lab]').count(), 0);
@@ -126,7 +133,7 @@ browserTests('AI labs', () => {
     reader.services.aiRefuses = 429;
     const paper = await reader.addPaper();
     const screen = await (await reader.device({ desktop: true, ...ON })).open(paper);
-    await screen.button('AI readers').click();
+    await openLabs(screen);
     const alert = screen.page.locator('.labs-problem');
     await alert.waitFor();
     assert.equal((await alert.innerText()).match(/try again/gi).length, 1);
@@ -154,7 +161,7 @@ browserTests('AI labs', () => {
     });
     await device.context.route('**/labs/**', async (route) => (await held, route.continue()));
     const screen = await device.open(paper);
-    await screen.button('AI readers').click();
+    await openLabs(screen);
     await screen.page.getByRole('switch', { name: 'AI readers' }).check();
     await screen.page.keyboard.press('Escape');
     await screen.scrollTo(0.7);
@@ -282,7 +289,7 @@ browserTests('AI labs', () => {
     const paper = await reader.addPaper();
     for (const [width, height] of [[667, 375], [750, 342], [844, 390]]) {
       const screen = await (await reader.device({ ...ON, context: { viewport: { width, height } } })).open(paper);
-      await screen.button('AI readers').click();
+      await openLabs(screen);
       const menu = await screen.page.locator('.labs-menu').evaluate((el) => {
         const { left, right } = el.getBoundingClientRect();
         return { isWhole: el.scrollHeight <= el.clientHeight + 1, fits: left >= 0 && right <= innerWidth };
@@ -300,7 +307,7 @@ browserTests('AI labs', () => {
     const screen = await (await reader.device({ desktop: true, ...ON })).open(paper);
     await screen.wait(1000);
     assert.equal(reader.services.asked.length, 0);
-    await screen.button('AI readers').click();
+    await openLabs(screen);
     await screen.button('Let them read it').click();
     await untilQuiet(labs);
     assert.equal(labs.read.length, 3);

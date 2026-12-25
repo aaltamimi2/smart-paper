@@ -112,11 +112,26 @@
   justify-content: center;
 }
 
-/* A phone's row of controls is full. It has the button below the text. */
-@media (max-width: 640px) {
-  .rd-round.finish-btn {
-    display: none;
-  }
+.rd-word-rows {
+  display: grid;
+  margin: 0 -4px -4px;
+}
+.rd-look-menu > * + .rd-word-rows {
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* A word beside the icon, where the bar has room for it */
+.rd-round.rd-worded {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: auto;
+  padding: 0 15px 0 12px;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 /* Page colours */

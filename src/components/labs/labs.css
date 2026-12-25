@@ -102,14 +102,14 @@
 .labs {
   position: relative;
 }
-.labs-button {
+.rd-round.has-news {
   position: relative;
 }
-.labs-button.is-on {
+.rd-round.is-on {
   color: var(--accent);
 }
-.labs-button.is-busy::after,
-.labs-button.has-problem::after {
+.has-news.is-busy::after,
+.has-news.has-problem::after {
   content: '';
   position: absolute;
   top: 1px;
@@ -121,7 +121,7 @@
   background: var(--accent);
   animation: labs-busy 1.1s ease-in-out infinite alternate;
 }
-.labs-button.has-problem::after {
+.has-news.has-problem::after {
   background: var(--danger);
   animation: none;
 }
@@ -131,7 +131,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .labs-button.is-busy::after {
+  .has-news.is-busy::after {
     animation: none;
   }
 }
@@ -209,15 +209,18 @@
   padding-top: 4px;
   font-size: 0.78rem;
 }
+/* Without a button of its own the menu hangs from the bar */
+.rd-worded .labs-beta {
+  margin: 0 -6px 0 0;
+}
+.labs.is-in-menu {
+  display: contents;
+}
+.labs.is-in-menu .labs-menu {
+  top: calc(100% - 4px);
+  right: 14px;
+}
 @media (max-width: 480px) {
-  /* The menu hangs from the bar, since the button isn't at the edge of the screen */
-  .labs {
-    position: static;
-  }
-  .labs-menu {
-    top: calc(100% - 4px);
-    right: 14px;
-  }
   /* Four buttons don't fit. The video still offers the whole screen. */
   .rd-frame ~ .rd-toolbar .vd-fullscreen[aria-label='Full screen'] {
     display: none;

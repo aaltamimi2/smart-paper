@@ -858,8 +858,12 @@
   .vd ~ .rd-toolbar .rd-side:has(.vd-fullscreen) > .rd-contents {
     display: none;
   }
-  .rd-look-menu:has(.vd-rows, .vd-row) {
-    right: -52px;
+  .rd-look {
+    position: static;
+  }
+  .rd-look-menu {
+    top: calc(100% - 4px);
+    right: 14px;
   }
 }
 @media (max-width: 389px) {
