@@ -172,6 +172,14 @@ function cleanNoteOrigin(input) {
   return json === '{}' ? null : json;
 }
 
+const readToken = (row) => ({
+  token: row.token,
+  ownerId: row.owner_id,
+  scope: row.scope,
+  paperId: row.paper_id || null,
+  createdAt: Number(row.created_at) || 0,
+});
+
 function readNote(row) {
   const kept = safeJsonParse(row.place_json, null);
   const place = cleanNotePlace(kept);
@@ -472,12 +480,6 @@ export function createCloudflareStore(env) {
       return row?.owner_id === ownerId;
     },
 
-    async getPaper(paperId) {
-      const row = await db.prepare('SELECT * FROM papers WHERE id = ?').bind(paperId).first();
-      if (!row) return null;
-      return hydratePaperRow(row, blobs);
-    },
-
     async savePaper(ownerId, input) {
       if (!input || typeof input !== 'object') {
         throw new StoreError(400, 'Missing paper payload.');
@@ -767,12 +769,8 @@ export function createCloudflareStore(env) {
      * place that was there before, so that a device finds out when another one was used in the meantime.
      */
     async updatePaperProgress(ownerId, paperId, input) {
-      // Pages opened before the exact place was kept send only the segment
-      const sent = cleanPosition(input?.position) ?? {
-        segmentIndex: Math.min(10_000, Math.max(0, Math.round(Number(input?.progressSegmentIndex) || 0))),
-        word: 0,
-        at: Date.now(),
-      };
+      const sent = cleanPosition(input?.position);
+      if (!sent) throw new StoreError(400, 'This is not a place in a paper.');
       for (let attempt = 1; ; attempt++) {
         const { position: before, edition } = await placeOf(ownerId, paperId);
         const isOld = editionOf(sent) < edition;
@@ -1444,7 +1442,7 @@ export function createCloudflareStore(env) {
     async getPaperToAsk(ownerId, paperId) {
       const kept = (table, time) => db.prepare(`SELECT * FROM ${table} WHERE owner_id = ? AND paper_id = ? ORDER BY ${time}`).bind(ownerId, paperId);
       const [papers, notes, exchanges, calls] = await db.batch([
-        db.prepare('SELECT * FROM papers WHERE owner_id = ? AND id = ?').bind(ownerId, sanitizeId(paperId, 'paper ID')),
+        db.prepare('SELECT * FROM papers WHERE owner_id = ? AND id = ?').bind(ownerId, paperId),
         kept('paper_notes', 'created_at'),
         kept('exchanges', 'created_at'),
         kept('calls', 'started_at'),
@@ -1817,14 +1815,7 @@ export function createCloudflareStore(env) {
         )
         .bind(ownerId)
         .all();
-      return (results || []).map((row) => ({
-        token: row.token,
-        ownerId: row.owner_id,
-        scope: row.scope,
-        paperId: row.paper_id || null,
-        active: Boolean(row.active),
-        createdAt: Number(row.created_at) || 0,
-      }));
+      return (results || []).map(readToken);
     },
 
     async getToken(token) {
@@ -1832,15 +1823,7 @@ export function createCloudflareStore(env) {
         .prepare('SELECT token, owner_id, scope, paper_id, active, created_at FROM preview_tokens WHERE token = ?')
         .bind(token)
         .first();
-      if (!row || !row.active) return null;
-      return {
-        token: row.token,
-        ownerId: row.owner_id,
-        scope: row.scope,
-        paperId: row.paper_id || null,
-        active: true,
-        createdAt: Number(row.created_at) || 0,
-      };
+      return row?.active ? readToken(row) : null;
     },
 
     async saveToken(record) {

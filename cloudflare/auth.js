@@ -21,36 +21,42 @@ function decodeJsonSegment(segment) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-export function parseCsvSet(raw) {
-  return new Set(
-    String(raw || '')
-      .split(/[,;]+/)
-      .map((item) => item.trim().toLowerCase())
-      .filter(Boolean)
-  );
-}
-
-export function parseCsvList(raw) {
+function parseCsvList(raw) {
   return String(raw || '')
     .split(/[,;]+/)
     .map((item) => item.trim())
     .filter(Boolean);
 }
 
-export function extractAccessJwt(request) {
-  const headerToken = request.headers.get('cf-access-jwt-assertion')?.trim();
-  if (headerToken) return headerToken;
-  const cookieHeader = request.headers.get('cookie') || '';
-  for (const part of cookieHeader.split(';')) {
+/** The first cookie of this name that isn't empty. One that can't be decoded comes as it is. */
+export function getCookie(request, name) {
+  for (const part of (request.headers.get('cookie') || '').split(';')) {
     const idx = part.indexOf('=');
-    if (idx < 0) continue;
-    const name = part.slice(0, idx).trim();
-    if (name === 'CF_Authorization') {
-      const value = part.slice(idx + 1).trim();
-      if (value) return decodeURIComponent(value);
+    const value = part.slice(idx + 1).trim();
+    if (idx < 0 || !value || part.slice(0, idx).trim() !== name) continue;
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
     }
   }
   return '';
+}
+
+/** The emails that may get in. None can when it is empty, and `NO_OWNER` says so. */
+export const allowedEmailsOf = (env) => new Set(parseCsvList(env?.ALLOWED_EMAILS).map((email) => email.toLowerCase()));
+
+export const NO_OWNER = {
+  ok: false,
+  status: 503,
+  error: 'This Smart Paper server has no owner account configured. Set ALLOWED_EMAILS on the server.',
+};
+
+/** The account of this email when it is on the list, or else the refusal */
+export function admit(rawEmail, allowedEmails, error) {
+  const email = String(rawEmail || '').trim().toLowerCase();
+  if (!allowedEmails.has(email)) return { ok: false, status: 403, error };
+  return { ok: true, user: { uid: email, email, displayName: email.split('@')[0] } };
 }
 
 async function loadJwks(teamDomain, forceRefresh = false, fetchImpl = fetch) {
@@ -91,30 +97,27 @@ async function verifyRs256Signature(tokenParts, jwk) {
 
 /**
  * Verifies the incoming Cloudflare Access request and checks ALLOWED_EMAILS.
- * Returns either `{ ok: true, user }` or `{ ok: false, status, error, code? }`.
+ * Returns either `{ ok: true, user }` or `{ ok: false, status, error }`.
  */
 export async function verifyAccessRequest(request, env, options = {}) {
-  const allowedEmails = parseCsvSet(env?.ALLOWED_EMAILS);
-  if (allowedEmails.size === 0) {
-    return {
-      ok: false,
-      status: 503,
-      code: 'OWNER_NOT_CONFIGURED',
-      error: 'This Smart Paper server has no owner account configured. Set ALLOWED_EMAILS on the server.',
-    };
-  }
+  const allowedEmails = allowedEmailsOf(env);
+  if (allowedEmails.size === 0) return NO_OWNER;
 
   const teamDomain = String(env?.CF_ACCESS_TEAM_DOMAIN || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
   if (!teamDomain) {
     return {
       ok: false,
       status: 503,
-      code: 'ACCESS_NOT_CONFIGURED',
       error: 'Cloudflare Access team domain is not configured.',
     };
   }
 
-  const jwt = extractAccessJwt(request);
+  const expectedAuds = parseCsvList(env?.CF_ACCESS_AUD);
+  if (expectedAuds.length === 0) {
+    return { ok: false, status: 503, error: 'Cloudflare Access audience is not configured. Set CF_ACCESS_AUD on the server.' };
+  }
+
+  const jwt = request.headers.get('cf-access-jwt-assertion')?.trim() || getCookie(request, 'CF_Authorization');
   if (!jwt) {
     return {
       ok: false,
@@ -141,7 +144,7 @@ export async function verifyAccessRequest(request, env, options = {}) {
     return { ok: false, status: 401, error: 'Unsupported token signing algorithm.' };
   }
 
-  const nowSec = Math.floor((options.nowMs ?? Date.now()) / 1000);
+  const nowSec = Math.floor(Date.now() / 1000);
   if (typeof payload?.exp !== 'number' || payload.exp <= nowSec) {
     return { ok: false, status: 401, error: 'Session expired. Please sign in again.' };
   }
@@ -154,17 +157,13 @@ export async function verifyAccessRequest(request, env, options = {}) {
     return { ok: false, status: 401, error: 'Authentication token issuer mismatch.' };
   }
 
-  const expectedAuds = parseCsvList(env?.CF_ACCESS_AUD);
-  if (expectedAuds.length > 0) {
-    const tokenAuds = Array.isArray(payload?.aud)
-      ? payload.aud.map(String)
-      : payload?.aud
-        ? [String(payload.aud)]
-        : [];
-    const audMatches = tokenAuds.some((aud) => expectedAuds.includes(aud));
-    if (!audMatches) {
-      return { ok: false, status: 401, error: 'Authentication token audience mismatch.' };
-    }
+  const tokenAuds = Array.isArray(payload?.aud)
+    ? payload.aud.map(String)
+    : payload?.aud
+      ? [String(payload.aud)]
+      : [];
+  if (!tokenAuds.some((aud) => expectedAuds.includes(aud))) {
+    return { ok: false, status: 401, error: 'Authentication token audience mismatch.' };
   }
 
   const fetchImpl = options.fetchImpl || fetch;
@@ -201,23 +200,5 @@ export async function verifyAccessRequest(request, env, options = {}) {
     return { ok: false, status: 401, error: 'Session signature invalid. Please sign in again.' };
   }
 
-  const email = String(payload?.email || '').trim().toLowerCase();
-  if (!email || !allowedEmails.has(email)) {
-    return {
-      ok: false,
-      status: 403,
-      code: 'OWNER_ONLY',
-      error: 'This private Smart Paper instance is restricted to the owner account.',
-    };
-  }
-
-  return {
-    ok: true,
-    user: {
-      uid: email,
-      email,
-      displayName: email.split('@')[0],
-      photoURL: null,
-    },
-  };
+  return admit(payload?.email, allowedEmails, 'This private Smart Paper instance is restricted to the owner account.');
 }

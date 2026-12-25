@@ -54,7 +54,7 @@ async function addPaper(paper = paperOf(TEXTS)) {
 const ask = (more, who) => api('ask', 'POST', { question: 'Why do they last?', paperId: 'p', paperTitle: 'Salted gels', segmentIndex: 2, ...more }, who);
 const changed = (project) => sqlite.prepare('SELECT updated_at FROM projects WHERE id = ?').get(project).updated_at;
 
-test('a question goes to the database twice before the model and once after it', async () => {
+test('a question goes to the database once before the model and once after it', async () => {
   await addPaper();
   await api('projects', 'POST', { id: 'a', name: 'Gels' });
   await api('projects/a/papers/p', 'PUT');
@@ -64,7 +64,7 @@ test('a question goes to the database twice before the model and once after it',
   whileAnswering = () => (before = trips);
   trips = 0;
   const { exchange } = await ask();
-  assert.deepEqual([before, trips - before], [2, 1]);
+  assert.deepEqual([before, trips - before], [1, 1]);
   // It is kept as it was answered, and the project's notes on GitHub are now behind
   assert.deepEqual((await api('papers/p/notebook')).exchanges, [exchange]);
   assert.ok(changed('a') > 1);
