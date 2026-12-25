@@ -54,11 +54,13 @@ export function useProjects(ownerId: string | null, onSaveFailed: () => void): P
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
-  const putPaper = useCallback((projectId: string, paperId: string, inside: boolean) => {
+  /** `order` is that of the papers before one was taken out, to put it back at its place with the time it had */
+  const putPaper = useCallback((projectId: string, paperId: string, inside: boolean, order?: string[]) => {
     setProjects((list) =>
       list.map((p) => {
         if (p.id !== projectId || p.paperIds.includes(paperId) === inside) return p;
         const paperIds = inside ? [paperId, ...p.paperIds] : p.paperIds.filter((id) => id !== paperId);
+        if (inside && order) return { ...p, paperIds: paperIds.sort((a, b) => order.indexOf(a) - order.indexOf(b)) };
         return { ...p, paperIds, addedAt: inside ? { ...p.addedAt, [paperId]: Date.now() } : p.addedAt };
       })
     );
@@ -71,7 +73,7 @@ export function useProjects(ownerId: string | null, onSaveFailed: () => void): P
         // The new time tells the project's page to load the notes of its papers again
         () => setProjects((list) => list.map((p) => (p.id === project.id ? { ...p, updatedAt: Date.now() } : p))),
         () => {
-          putPaper(project.id, paperId, !inside);
+          putPaper(project.id, paperId, !inside, project.paperIds);
           failed.current();
         }
       );

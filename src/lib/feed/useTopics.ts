@@ -46,13 +46,12 @@ export function useTopics(ownerId: string): FollowedTopics {
       saveTopics(ownerId, next).then(
         () => setOnlyHere(false),
         () => {
-          // A refused write is rolled back by the database; the reader's choice still counts here
-          show(next);
-          setOnlyHere(true);
+          // A later change may be saved by now
+          if (current.current === next) setOnlyHere(true);
         }
       );
     },
-    [ownerId, show]
+    [ownerId]
   );
 
   useEffect(
