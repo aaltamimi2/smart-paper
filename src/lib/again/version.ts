@@ -9,9 +9,9 @@ import type { PaperDocument, ReadBy } from '../../types/paper';
  */
 export const READING_VERSION: Record<ReadBy['from'], number> = {
   /** arXiv's web page of a paper */
-  html: 1,
-  pdf: 1,
-  word: 1,
+  html: 2,
+  pdf: 2,
+  word: 2,
 };
 
 /** Whether the paper would come out better if it were read today. Papers from before versions were kept count as old. */

@@ -5,6 +5,7 @@ import { placeSigns, addDrawnSigns, type DrawnPath, isDrawnSign } from './drawnS
 import { orderFormulas, type RawText, splitFormulas } from './formulaForms.ts';
 import { MATHTYPE_FONT, readShapes } from './glyphShapes.ts';
 import type { PdfGraphic, PdfPageText } from './pdfLines.ts';
+import { readSymbolFont } from './symbolFont.ts';
 
 /** The parts of pdf.js used here, so this file runs in the browser and in Node tests. */
 interface PdfPageLike {
@@ -79,22 +80,6 @@ const LEGACY_FONTS: Record<string, Record<string, string>> = {
 };
 /** Joined letters that some fonts keep where Unicode has none: "signi\ue103cant" */
 const JOINED: Record<string, string> = { '\ue09a': 'fj', '\ue09d': 'ft', '\ue103': 'fi', '\ue104': 'fl' };
-/** Word keeps the characters of its Symbol font at U+F020 to U+F0FE, where no other font has a letter */
-const SYMBOL_LETTERS = 'αβχδεφγηιϕκλμνοπθρστυϖωξψζ';
-const SYMBOL_CAPITALS = 'ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ';
-const SYMBOL_SIGNS: Record<number, string> = {
-  0x22: '∀', 0x24: '∃', 0x27: '∋', 0x2a: '∗', 0x2d: '−', 0x40: '≅', 0x5c: '∴', 0x5e: '⊥', 0x7e: '∼', 0xa2: '′', 0xa3: '≤', 0xa4: '/', 0xa5: '∞', 0xab: '↔', 0xac: '←', 0xad: '↑', 0xae: '→', 0xaf: '↓',
-  0xb0: '°', 0xb1: '±', 0xb2: '″', 0xb3: '≥', 0xb4: '×', 0xb5: '∝', 0xb6: '∂', 0xb7: '•', 0xb8: '÷', 0xb9: '≠', 0xba: '≡', 0xbb: '≈', 0xbc: '…', 0xc4: '⊗', 0xc5: '⊕', 0xc6: '∅', 0xc7: '∩', 0xc8: '∪',
-  0xcc: '⊂', 0xcd: '⊆', 0xce: '∈', 0xcf: '∉', 0xd0: '∠', 0xd1: '∇', 0xd5: '∏', 0xd6: '√', 0xd7: '⋅', 0xd8: '¬', 0xd9: '∧', 0xda: '∨', 0xdb: '⇔', 0xdc: '⇐', 0xde: '⇒', 0xe1: '⟨', 0xe5: '∑', 0xf1: '⟩', 0xf2: '∫',
-};
-export function readSymbolFont(str: string): string {
-  return str.replace(/[\uf020-\uf0fe]/g, (c) => {
-    const code = c.charCodeAt(0) - 0xf000;
-    if (code >= 0x61 && code <= 0x7a) return SYMBOL_LETTERS[code - 0x61];
-    if (code >= 0x41 && code <= 0x5a) return SYMBOL_CAPITALS[code - 0x41];
-    return SYMBOL_SIGNS[code] ?? (code < 0x7f ? String.fromCharCode(code) : c);
-  });
-}
 /** One of them is TeX's own font of large brackets under another name */
 const BIG_ALIAS = /^AdvP4C4E46/;
 /** The bar over a root, drawn as a row of ligatures */
@@ -345,7 +330,6 @@ function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record
   // Drawings are often cut off by a clip region, so what counts is the visible part
   let clip: Bounds = [0, 0, page.width, page.height];
   let clipNext = false;
-  const stack: [Matrix, Bounds][] = [];
   let pending: Bounds | null = null;
   let steps: { fns: number[]; at: ArrayLike<number> } | null = null;
   const paths: DrawnPath[] = [];
@@ -367,6 +351,9 @@ function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record
   let leading = 0;
   let rise = 0;
   let fontId = '';
+  const state = () => [ctm, clip, fontId, size, spacing, wordSpacing, stretch, leading, rise] as const;
+  const stack: ReturnType<typeof state>[] = [];
+  const restore = () => ([ctm, clip, fontId, size, spacing, wordSpacing, stretch, leading, rise] = stack.pop() ?? state());
   /** The letters of each small drawing with text in it, which is how some publishers place formulas */
   const formulas = new Map<number, RawText[]>();
   const runs: TextRun[] = [];
@@ -463,11 +450,11 @@ function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record
     const args = list.argsArray[i];
     const write = writes.get(fn);
     if (write) write(args ?? []);
-    else if (fn === OPS.save) stack.push([ctm, clip]);
-    else if (fn === OPS.restore) [ctm, clip] = stack.pop() ?? [ctm, clip];
+    else if (fn === OPS.save) stack.push(state());
+    else if (fn === OPS.restore) restore();
     else if (fn === OPS.transform) ctm = multiply(ctm, args as Matrix);
     else if (fn === OPS.paintFormXObjectBegin) {
-      stack.push([ctm, clip]);
+      stack.push(state());
       if (args?.[0]) ctm = multiply(ctm, args[0] as Matrix);
       if (args?.[1]) {
         pending = [...(args[1] as number[])] as Bounds;
@@ -478,7 +465,7 @@ function readGraphics(list: { fnArray: number[]; argsArray: any[] }, OPS: Record
       forms.push(++form);
       if (clip[2] - clip[0] < page.width * 0.5 && clip[3] - clip[1] < 90) formulas.set(form, []);
     } else if (fn === OPS.paintFormXObjectEnd) {
-      [ctm, clip] = stack.pop() ?? [ctm, clip];
+      restore();
       forms.pop();
     }
     else if (fn === OPS.constructPath) {
