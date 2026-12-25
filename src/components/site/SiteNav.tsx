@@ -27,7 +27,7 @@ export function AccountButton({ user, onOpenSettings, onSignIn }: Omit<SiteNavPr
   );
 }
 
-/** A bar across the top on wide screens, floating tabs at the bottom on phones. */
+/** A bar across the top on wide screens, tabs along the bottom on phones. */
 export function SiteNav({ route, user, onAdd, onOpenSettings, onSignIn }: SiteNavProps) {
   const inLibrary = ['library', 'shelf', 'tag', 'projects', 'project'].includes(route.screen);
   const current = (tab: 'home' | 'library') => ((tab === 'library') === inLibrary ? 'page' : undefined);

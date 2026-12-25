@@ -172,7 +172,7 @@ browserTests('A call', () => {
     await screen.assertSpot(spot);
   });
 
-  browserTest('goes on in the Video view and in full screen, and closing the page keeps the spot', async (reader) => {
+  browserTest('goes on in the Watch view and in full screen, and closing the page keeps the spot', async (reader) => {
     const { screen } = await startCall(reader, { desktop: true });
     const { page } = screen;
     const assertGoesOn = async (where) => {
@@ -181,8 +181,8 @@ browserTests('A call', () => {
     };
     await say(reader, screen, QUESTION);
     await waitToSpeak(screen);
-    await screen.show('Video');
-    await assertGoesOn('the Video view');
+    await screen.show('Watch');
+    await assertGoesOn('the Watch view');
     await screen.button('Full screen').click();
     await page.waitForFunction(() => document.fullscreenElement);
     await assertGoesOn('full screen');

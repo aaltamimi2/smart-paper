@@ -1640,7 +1640,7 @@ export function createCloudflareStore(env) {
     /** Keeps what a step came to. False when the turn went to someone else or the film was deleted in the meantime. */
     async saveFilmWork(ownerId, paperId, turn, work) {
       const text = JSON.stringify(work);
-      if (new TextEncoder().encode(text).byteLength > MAX_FILM_BYTES) throw new StoreError(413, 'This film is too long to save.');
+      if (new TextEncoder().encode(text).byteLength > MAX_FILM_BYTES) throw new StoreError(413, 'This video is too long to save.');
       const { meta } = await db
         .prepare('UPDATE paper_films SET work_json = ?, updated_at = ? WHERE paper_id = ? AND owner_id = ? AND busy_until = ?')
         .bind(text, Date.now(), paperId, ownerId, turn)

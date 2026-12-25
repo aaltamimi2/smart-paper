@@ -1089,7 +1089,7 @@ export function finishFilm(paper, work) {
     ({ film, problems } = checkFilm(film, paper, leftOut));
     if (!film.claims.length) break;
   }
-  throw new StoreError(502, 'Too little of this film held up when it was checked against the paper. Try again, and it is written anew.');
+  throw new StoreError(502, 'Too little of this video held up when it was checked against the paper. Try again, and it is written anew.');
 }
 
 const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth'];
@@ -1186,7 +1186,7 @@ const STAGES = { write: 0, review: 0.5, mend: 0.7, again: 0.85, done: 1 };
 
 export function progressOf(work) {
   const [first] = nextTasks(work).toSorted((a, b) => Number(b.step === 'write') - Number(a.step === 'write'));
-  const doing = first?.doing ?? 'Checking the whole film';
+  const doing = first?.doing ?? 'Checking the whole video';
   if (!work.plan) return { done: 0.02, doing };
   const figures = [...new Set(work.plan.chapters.flatMap(figuresOf))];
   const seen = figures.length ? figures.filter((at) => work.looks[at]).length / figures.length : 1;
@@ -1232,8 +1232,8 @@ function modelFor(headers, env, wanted) {
   throw new StoreError(
     400,
     isPreview
-      ? 'Making a film needs an AI key, and this preview has none on purpose. Make the film on the main site, and it shows here too.'
-      : 'Making a film needs an AI key. Add an OpenRouter, Gemini or OpenAI key in Settings.'
+      ? 'Making a video needs an AI key, and this preview has none on purpose. Make the video on the main site, and it shows here too.'
+      : 'Making a video needs an AI key. Add an OpenRouter, Gemini or OpenAI key in Settings.'
   );
 }
 

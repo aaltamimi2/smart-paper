@@ -192,7 +192,7 @@ browserTests('The queue', () => {
     await reader.api('queue', { method: 'PUT', body: { paperIds: [second] } });
     const screen = await (await reader.device({ desktop: true })).open(first);
     const { page } = screen;
-    await screen.show('Video');
+    await screen.show('Watch');
     await page.locator('.vd-scroll [data-segment="2"]').first().click();
     if (!(await screen.isPlaying())) await screen.play();
     const strip = page.locator('.finish-strip');

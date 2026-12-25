@@ -30,15 +30,47 @@ export function GoalTrack({ read, target, pace }: { read: number; target: number
   );
 }
 
-/** The challenge in one line, for Home. It opens the challenge, or asks for a goal when there is none. */
-export function ChallengeBar() {
+function useChallenge() {
   const { papers, goals } = useReading();
-  const [editing, setEditing] = useState(false);
   const today = new Date();
   const year = challengeYear(goals, today);
-  const target = goals[year];
-  const read = readForYear(papers, year).length;
-  const upcoming = toDay(today) < challengeStart(year);
+  return { year, target: goals[year], read: readForYear(papers, year).length, upcoming: toDay(today) < challengeStart(year) };
+}
+
+/** The challenge as a ring that fills up, for the top of Home on phones */
+export function ChallengeRing() {
+  const { year, target, read } = useChallenge();
+  const [editing, setEditing] = useState(false);
+  const name = `${year} reading challenge`;
+  return (
+    <>
+      <button
+        type="button"
+        className="round-btn challenge-ring"
+        aria-label={target ? `${name}, ${read} of ${plural(target, 'paper')} read` : `${name}, set a goal`}
+        onClick={() => (target ? go({ screen: 'challenge' }) : setEditing(true))}
+      >
+        {target ? (
+          <>
+            <svg className="ring" viewBox="0 0 44 44" aria-hidden="true">
+              <circle cx="22" cy="22" r="19.5" />
+              {read > 0 && <circle className="done" cx="22" cy="22" r="19.5" pathLength={1} strokeDasharray={`${Math.min(1, read / target)} 1`} />}
+            </svg>
+            <span aria-hidden="true">{read}</span>
+          </>
+        ) : (
+          <Target size={20} aria-hidden="true" />
+        )}
+      </button>
+      {editing && <GoalSheet year={year} onClose={() => setEditing(false)} />}
+    </>
+  );
+}
+
+/** The challenge in one line, for Home on wider screens. It opens the challenge, or asks for a goal when there is none. */
+export function ChallengeBar() {
+  const { year, target, read, upcoming } = useChallenge();
+  const [editing, setEditing] = useState(false);
   return (
     <>
       <button
@@ -47,9 +79,7 @@ export function ChallengeBar() {
         onClick={() => (target ? go({ screen: 'challenge' }) : setEditing(true))}
       >
         <Target size={22} aria-hidden="true" />
-        <span className="challenge-bar-title">
-          {year} <span className="only-wide">reading </span>challenge
-        </span>
+        <span className="challenge-bar-title">{year} reading challenge</span>
         {!target && <span className="challenge-bar-end">Set a goal</span>}
         {target && upcoming && <span className="quiet">{plural(target, 'paper')}, starts Jan 1</span>}
         {target && !upcoming && (

@@ -10,7 +10,7 @@ function load(): string[] {
   }
 }
 
-/** Whether this device last showed the paper in Video. Any other paper opens in Read. */
+/** Whether this device last showed the paper in Watch. Any other paper opens in Read. */
 export const wasLeftInVideo = (paperId: string): boolean => load().includes(paperId);
 
 export function keepLeftInVideo(paperId: string, isVideo: boolean): void {

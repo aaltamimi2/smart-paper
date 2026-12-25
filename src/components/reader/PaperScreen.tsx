@@ -51,7 +51,7 @@ export interface PaperScreenProps {
   chat: ChatDoor;
   playbackRate: number;
   onChangePlaybackRate: (rate: number) => void;
-  /** Which view is open, and the explainer film that Video shows */
+  /** Which view is open, and the explainer film that Watch shows */
   screen: FilmScreen;
   onBack: () => void;
 }
@@ -191,7 +191,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
       {isFilm ? (
         <FilmView {...{ paper, screen, isTheater, extras, pictures }} />
       ) : isCard ? (
-        <FilmCard screen={screen} onOpenSettings={onOpenSettings} />
+        <FilmCard paper={paper} screen={screen} onOpenSettings={onOpenSettings} />
       ) : isVideo ? (
         <VideoView
           {...{ paper, pictures, player, look, subtitles, isTheater, extras }}
@@ -208,7 +208,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
         <div className="fv-back-bar">
           <button type="button" onClick={screen.backToFilm}>
             <Play size={17} fill="currentColor" strokeWidth={1} />
-            Back to the film
+            Back to the video
           </button>
           <button type="button" onClick={screen.stayInText} aria-label="Stay in the text">
             <X size={18} />
@@ -255,9 +255,9 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
                 </label>
               )}
               {isFilm && (
-                <button type="button" className="vd-row" onClick={() => window.confirm('Make a new film of this paper? It takes the place of this one and costs about as much again.') && screen.makeAgain()}>
+                <button type="button" className="vd-row" onClick={() => window.confirm('Make a new video about this paper? It takes the place of this one and costs about as much again.') && screen.makeAgain()}>
                   <RefreshCw size={18} />
-                  Make the film again
+                  Make the video again
                 </button>
               )}
               {drawn === 'film' ? (
@@ -269,7 +269,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
                 screen.options.isPossible && (
                   <button type="button" className="vd-row" onClick={screen.leaveText}>
                     <Clapperboard size={18} />
-                    Watch the film instead
+                    Watch the video instead
                   </button>
                 )
               )}
