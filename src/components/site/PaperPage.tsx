@@ -35,7 +35,7 @@ interface PaperPageProps {
   previewToken?: string | null;
   isPreview?: boolean;
   onDelete: (paper: PaperDocument) => void;
-  /** Opens the paper in Video, where its film is */
+  /** Opens the paper in Watch, where its film is */
   onWatch: (paper: PaperDocument) => void;
   errorMessage: string | null;
   onDismissError: () => void;

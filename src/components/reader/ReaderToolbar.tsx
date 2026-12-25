@@ -69,7 +69,7 @@ interface ReaderToolbarProps {
 
 export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, panelOpen, onTogglePanel, hasLook = true, menuRows, buttons }: ReaderToolbarProps) {
   const [lookOpen, setLookOpen] = useState(false);
-  const menuName = menuRows ? 'Video options' : 'Text size and page colour';
+  const menuName = menuRows ? 'Watch options' : 'Text size and page colour';
   const { min, max } = LOOKS[view];
   const menu = useDismiss<HTMLDivElement>(lookOpen, () => setLookOpen(false));
 
@@ -85,7 +85,7 @@ export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, 
       </div>
       <div className="rd-views" role="group" aria-label="View">
         <button type="button" aria-pressed={view === 'read'} onClick={() => onChangeView('read')}>Read</button>
-        <button type="button" aria-pressed={view === 'video'} onClick={() => onChangeView('video')}>Video</button>
+        <button type="button" aria-pressed={view === 'video'} onClick={() => onChangeView('video')}>Watch</button>
       </div>
       <div className="rd-side">
         <div className="rd-look" ref={menu}>

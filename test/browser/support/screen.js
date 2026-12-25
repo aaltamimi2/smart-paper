@@ -168,7 +168,7 @@ export class Screen {
     await this.page.mouse.move(200, 300);
     await this.page.mouse.move(210, 310);
     await this.page.getByRole('button', { name: view, exact: true }).click();
-    await this.page.waitForSelector(view === 'Video' ? '.vd-scroll' : '.rd-scroll');
+    await this.page.waitForSelector(view === 'Watch' ? '.vd-scroll' : '.rd-scroll');
     await this.wait(900);
   }
 

@@ -76,7 +76,7 @@ function Cover({ player, onRead }: { player: PaperPlayer; onRead: () => void }) 
   if (player.isFinished()) {
     return (
       <div className="fv-cover is-end">
-        <h2>That was the film.</h2>
+        <h2>That was the video.</h2>
         <div className="fv-choices">
           <button type="button" className="btn btn-primary" onClick={onRead}>
             <BookOpen size={18} />
@@ -93,7 +93,7 @@ function Cover({ player, onRead }: { player: PaperPlayer; onRead: () => void }) 
   if (!isAtStart(now)) return null;
   return (
     <div className="fv-cover">
-      <button type="button" className="fv-play" onClick={player.play} aria-label="Play the film">
+      <button type="button" className="fv-play" onClick={player.play} aria-label="Play the video">
         <Play size={38} fill="currentColor" strokeWidth={1} />
       </button>
     </div>

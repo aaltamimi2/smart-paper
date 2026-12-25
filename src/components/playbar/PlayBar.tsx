@@ -26,6 +26,8 @@ export interface PlayBarProps {
   voiceNote?: BarExtra;
   /** The explainer film, while it is on the screen: its voice, its beats as a paper, and where they are in the real one */
   film?: { player: PaperPlayer; text: PaperDocument; guide: Reading };
+  /** There is nothing on the screen to play, as before a video is made */
+  isIdle?: boolean;
 }
 
 /** Something else to do while listening: a button beside the chat's, and a strip that stays in the bar while it goes on */
@@ -37,7 +39,7 @@ interface BarExtra {
 const LOCK_TIP_KEY = 'smart_paper_lock_tip_dismissed';
 
 /** Playback and chat for the open paper, in one low bar along the bottom of the screen. The page ends above it. */
-export function PlayBar({ player: ownPlayer, paper, playbackRate, onChangePlaybackRate, onOpenSettings, chat, call, voiceNote, film }: PlayBarProps) {
+export function PlayBar({ player: ownPlayer, paper, playbackRate, onChangePlaybackRate, onOpenSettings, chat, call, voiceNote, film, isIdle = false }: PlayBarProps) {
   const player = film?.player ?? ownPlayer;
   const text = film?.text ?? paper;
   /** Questions are about the paper, also while the film plays */
@@ -46,7 +48,7 @@ export function PlayBar({ player: ownPlayer, paper, playbackRate, onChangePlayba
   const barRef = useRef<HTMLDivElement | null>(null);
   useBarHeight(barRef);
   useKeyboardInset(areaRef);
-  useShortcuts(player);
+  useShortcuts(player, !isIdle);
 
   const { segmentIndex, isPlaying, isBuffering, source, notice, leftAt } = usePlaybackPosition(player);
   const { door } = chat;
@@ -64,7 +66,7 @@ export function PlayBar({ player: ownPlayer, paper, playbackRate, onChangePlayba
   useEffect(() => {
     if (chatOpen) setNews(null);
   }, [chatOpen]);
-  // Opened in the Video view, it goes on at the passage that the page shows
+  // Opened in the Watch view, it goes on at the passage that the page shows
   const needsTopic = chatOpen && door.isOnPage && !door.topic;
   const { openAt } = door;
   useEffect(() => {
@@ -96,46 +98,50 @@ export function PlayBar({ player: ownPlayer, paper, playbackRate, onChangePlayba
             <Cover paper={paper} />
             <div className="pb-now-text">
               <span className="pb-section one-line" title={section}>{section}</span>
-              <span className="transport-voice one-line">{isBuffering ? 'Preparing…' : voice}</span>
+              {!isIdle && <span className="transport-voice one-line">{isBuffering ? 'Preparing…' : voice}</span>}
             </div>
           </div>
 
-          <Timeline player={player} paper={text} section={section} rate={playbackRate} isBuffering={isBuffering} />
+          {!isIdle && (
+            <>
+              <Timeline player={player} paper={text} section={section} rate={playbackRate} isBuffering={isBuffering} />
 
-          <div className="transport-main">
-            <button
-              type="button"
-              className="pb-tool pb-passage"
-              onClick={() => player.seekTo(segmentIndex - 1)}
-              disabled={segmentIndex === 0}
-              aria-label="Previous passage"
-              title="Previous passage (←)"
-            >
-              <SkipBack size={17} fill="currentColor" />
-            </button>
-            <button type="button" className="pb-tool skip-btn" onClick={() => player.skipBy(-SKIP_MS)} aria-label="Back 15 seconds" title="Back 15 seconds">
-              <SkipIcon to="back" seconds={SKIP_MS / 1000} />
-            </button>
-            <button type="button" id="play-pause-btn" className="pb-tool play-btn" onClick={player.toggle} aria-label={isPlaying ? 'Pause' : 'Play'} title={`${isPlaying ? 'Pause' : 'Play'} (space)`}>
-              {isBuffering ? <Loader2 className="spin" strokeWidth={2.6} /> : isPlaying ? <PauseIcon /> : <PlayIcon />}
-            </button>
-            <button type="button" className="pb-tool skip-btn" onClick={() => player.skipBy(SKIP_MS)} aria-label="Forward 15 seconds" title="Forward 15 seconds">
-              <SkipIcon to="forward" seconds={SKIP_MS / 1000} />
-            </button>
-            <button
-              type="button"
-              className="pb-tool pb-passage"
-              onClick={() => player.seekTo(segmentIndex + 1)}
-              disabled={segmentIndex >= text.segments.length - 1}
-              aria-label="Next passage"
-              title="Next passage (→)"
-            >
-              <SkipForward size={17} fill="currentColor" />
-            </button>
-          </div>
+              <div className="transport-main">
+                <button
+                  type="button"
+                  className="pb-tool pb-passage"
+                  onClick={() => player.seekTo(segmentIndex - 1)}
+                  disabled={segmentIndex === 0}
+                  aria-label="Previous passage"
+                  title="Previous passage (←)"
+                >
+                  <SkipBack size={17} fill="currentColor" />
+                </button>
+                <button type="button" className="pb-tool skip-btn" onClick={() => player.skipBy(-SKIP_MS)} aria-label="Back 15 seconds" title="Back 15 seconds">
+                  <SkipIcon to="back" seconds={SKIP_MS / 1000} />
+                </button>
+                <button type="button" id="play-pause-btn" className="pb-tool play-btn" onClick={player.toggle} aria-label={isPlaying ? 'Pause' : 'Play'} title={`${isPlaying ? 'Pause' : 'Play'} (space)`}>
+                  {isBuffering ? <Loader2 className="spin" strokeWidth={2.6} /> : isPlaying ? <PauseIcon /> : <PlayIcon />}
+                </button>
+                <button type="button" className="pb-tool skip-btn" onClick={() => player.skipBy(SKIP_MS)} aria-label="Forward 15 seconds" title="Forward 15 seconds">
+                  <SkipIcon to="forward" seconds={SKIP_MS / 1000} />
+                </button>
+                <button
+                  type="button"
+                  className="pb-tool pb-passage"
+                  onClick={() => player.seekTo(segmentIndex + 1)}
+                  disabled={segmentIndex >= text.segments.length - 1}
+                  aria-label="Next passage"
+                  title="Next passage (→)"
+                >
+                  <SkipForward size={17} fill="currentColor" />
+                </button>
+              </div>
+            </>
+          )}
 
           <div className="pb-tools">
-            <SpeedButton rate={playbackRate} onChange={onChangePlaybackRate} />
+            {!isIdle && <SpeedButton rate={playbackRate} onChange={onChangePlaybackRate} />}
             <QueueButton className="pb-tool" />
           </div>
           <div className="pb-tools pb-ask">
@@ -226,8 +232,9 @@ function Notices({
 }
 
 /** Space plays and pauses, and the arrow keys move by passage, unless something is being typed. */
-function useShortcuts(player: PaperPlayer) {
+function useShortcuts(player: PaperPlayer, isOn: boolean) {
   useEffect(() => {
+    if (!isOn) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -241,5 +248,5 @@ function useShortcuts(player: PaperPlayer) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [player]);
+  }, [player, isOn]);
 }

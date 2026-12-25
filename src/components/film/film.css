@@ -116,33 +116,66 @@
 }
 .fv-card {
   display: grid;
-  justify-items: center;
-  gap: 18px;
+  gap: 24px;
   width: 100%;
-  max-width: 440px;
-  text-align: center;
+  max-width: 560px;
 }
-.fv-card > svg:first-child {
-  color: #5cc9bd;
+.fv-card.is-loading {
+  justify-items: center;
+}
+.fv-poster {
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: #1b2624;
+}
+.fv-poster .cover {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+.fv-poster .cover-figure {
+  padding: 14px;
+}
+.fv-poster .cover-math {
+  font-size: 1.25rem;
+}
+.fv-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 14px;
+}
+.fv-strip > span {
+  flex: 1 1 120px;
+  color: rgba(238, 245, 243, 0.78);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+.fv-making {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  padding: 4px 2px;
+}
+.fv-about {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
 }
 .fv-card h2,
 .fv-card p {
   margin: 0;
 }
 .fv-card h2 {
-  font-size: 1.55rem;
+  font-size: 1.25rem;
   font-weight: 600;
   letter-spacing: -0.01em;
   text-wrap: balance;
 }
-.fv-card p {
+.fv-about p {
   color: rgba(238, 245, 243, 0.78);
-  line-height: 1.55;
+  line-height: 1.5;
   text-wrap: pretty;
-}
-.fv-card .fv-small {
-  color: rgba(238, 245, 243, 0.6);
-  font-size: 0.86rem;
 }
 .fv .btn {
   min-height: 48px;
@@ -150,7 +183,7 @@
 }
 .fv-quiet {
   min-height: 44px;
-  padding: 0 14px;
+  padding: 0;
   border: 0;
   background: none;
   color: rgba(238, 245, 243, 0.72);
@@ -174,17 +207,26 @@
   transform-origin: left;
   transition: transform 900ms ease;
 }
-/* A phone on its side has little height */
-@media (max-height: 480px) {
-  .fv-card {
-    gap: 10px;
-    max-width: 560px;
+/* A phone on its side has little height, so the words stand beside the picture */
+@media (max-height: 480px) and (min-width: 600px) {
+  .fv-card:not(.is-loading) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    max-width: 760px;
   }
-  .fv-card > svg:first-child {
-    display: none;
+  /* The button under the picture is in sight above the play bar */
+  .fv-poster .cover {
+    aspect-ratio: auto;
+    height: max(84px, calc(100dvh - var(--rd-bar) - var(--transport-height, 0px) - 104px));
   }
-  .fv-card h2 {
-    font-size: 1.25rem;
+  .fv-poster .cover-figure {
+    padding: 8px;
+  }
+  .fv-strip {
+    padding: 10px;
+  }
+  .fv-about {
+    gap: 6px;
   }
 }
 

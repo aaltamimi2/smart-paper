@@ -29,7 +29,7 @@ browserTests('The video on a phone', () => {
     await screen.wait(1200);
     await screen.pause();
     const spot = await screen.spot();
-    await screen.show('Video');
+    await screen.show('Watch');
     await screen.page.close();
 
     const again = await device.visit(`paper/${paper}`);
@@ -56,7 +56,7 @@ browserTests('The video on a phone', () => {
     const spot = await screen.spot();
     const upright = screen.page.viewportSize();
 
-    await screen.show('Video');
+    await screen.show('Watch');
     await until(() => screen.page.locator('.is-theater .vd.on-stage').count(), 'the video fills the window');
     assert(!(await screen.page.locator('.transport-bar').isVisible()), 'the play bar lies over the video');
     for (const size of [SIDEWAYS, upright, SIDEWAYS, upright]) {
@@ -79,7 +79,7 @@ browserTests('The video on a phone', () => {
     await screen.wait(800);
     await screen.pause();
     const spot = await screen.spot();
-    await screen.show('Video');
+    await screen.show('Watch');
     await screen.page.waitForSelector('.is-theater .vd-scroll');
     await screen.page.setViewportSize(SIDEWAYS);
     await screen.wait(600);
@@ -98,9 +98,9 @@ browserTests('The video on a phone', () => {
     const paper = await reader.addPaper();
     const screen = await (await reader.device()).open(paper);
     const { page } = screen;
-    await screen.show('Video');
+    await screen.show('Watch');
     await page.waitForSelector('.is-theater .vd-scroll');
-    await screen.button('Video options').tap();
+    await screen.button('Watch options').tap();
     const menu = page.locator('.rd-look-menu');
     const { x, width } = await menu.boundingBox();
     assert(x >= 0 && x + width <= page.viewportSize().width, `the menu goes from ${x} to ${x + width}`);
@@ -112,7 +112,7 @@ browserTests('The video on a phone', () => {
     // Closed or used, they lead back to the video
     await page.locator('.companion-panel [aria-label="Close panel"]').tap();
     await page.waitForSelector('.is-theater .vd-scroll');
-    await screen.button('Video options').tap();
+    await screen.button('Watch options').tap();
     await menu.getByRole('button', { name: 'Contents and notes' }).tap();
     await page.locator('.companion-panel li button').nth(3).tap();
     await page.waitForSelector('.is-theater .vd-scroll');
@@ -123,7 +123,7 @@ browserTests('The video on a phone', () => {
     const paper = await reader.addPaper();
     const screen = await (await reader.device()).open(paper);
     const { page } = screen;
-    await screen.show('Video');
+    await screen.show('Watch');
     await page.waitForSelector('.is-theater .vd-scroll');
     await screen.tapSentence(6);
     await until(async () => (await screen.isPlaying()) && (await screen.spot()).passage === 6, 'it reads');
@@ -147,10 +147,10 @@ browserTests('The video on a phone', () => {
   browserTest('sideways, the whole menu can be reached', async (reader) => {
     const screen = await (await reader.device()).open(await reader.addPaper());
     const { page } = screen;
-    await screen.show('Video');
+    await screen.show('Watch');
     await page.waitForSelector('.is-theater .vd-scroll');
     await page.setViewportSize(SIDEWAYS);
-    await screen.button('Video options').tap();
+    await screen.button('Watch options').tap();
     const last = page.locator('.rd-look-menu button').last();
     await last.scrollIntoViewIfNeeded();
     for (const what of [last, page.locator('.rd-look-menu')]) {
@@ -164,9 +164,9 @@ browserTests('The video on a phone', () => {
     await reader.api('queue', { method: 'PUT', body: { paperIds: [next] } });
     const screen = await (await reader.device()).open(paper);
     const { page } = screen;
-    await screen.show('Video');
+    await screen.show('Watch');
     await page.waitForSelector('.is-theater .vd-scroll');
-    await screen.button('Video options').tap();
+    await screen.button('Watch options').tap();
     await screen.button('1.25 times').tap();
     await screen.button('Faster').tap();
     await page.locator('.speed output', { hasText: '1.3x' }).waitFor();

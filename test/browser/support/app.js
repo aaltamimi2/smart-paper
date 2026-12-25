@@ -140,7 +140,7 @@ class Reader {
    * @param {number} [options.slower]
    * @param {boolean} [options.onSilent] an iPhone that is on silent
    * @param {boolean} [options.clashes] a phone on which the voice and an audio file cut each other off
-   * @param {boolean} [options.films] whether Video shows the explainer film, as it does for a new reader. Otherwise it
+   * @param {boolean} [options.films] whether Watch shows the explainer film, as it does for a new reader. Otherwise it
    *   follows the text, as for a reader who chose that.
    * @param {object} [options.settings] what this browser has in Settings. The device's voice reads unless the
    *   services have a recorded one.
