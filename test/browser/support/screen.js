@@ -72,8 +72,8 @@ export class Screen {
     const end = Date.now() + 3000;
     for (;;) {
       const spot = await this.spot();
-      // Equations have no word to look for
-      if (spot.word < 0 || spot.isVisible) return;
+      // Equations have no word to look for, but something has to be marked
+      if (spot.isVisible || (spot.word < 0 && spot.passage >= 0)) return;
       assert(Date.now() < end, message);
       await this.wait(100);
     }

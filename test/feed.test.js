@@ -30,8 +30,7 @@ const CHEMRXIV = {
     ],
   },
 };
-const BUCKET = `<Key>PMC111.1/x_Fig10_HTML.webp</Key><Key>PMC111.1/x_Fig2_HTML.webp</Key><Key>PMC111.1/x_Fig1_ESM.webp</Key>
-<Key>PMC111.1/x_Equ1_HTML.webp</Key><Key>PMC111.1/PMC111.1.pdf</Key>`;
+const BUCKET = ['PMC111.1/x_Fig10_HTML.webp', 'PMC111.1/x_Fig2_HTML.webp', 'PMC111.1/x_Fig1_ESM.webp', 'PMC111.1/x_Equ1_HTML.webp', 'PMC111.1/PMC111.1.pdf'];
 const PAGE = `<img src="/logo.svg" alt=""><img src="2612.00001v1/small.png" class="ltx_graphics" width="40" height="40">
 <img src="2612.00001v1/x1.png" id="F1" class="ltx_graphics ltx_centering" width="600" height="400">`;
 
@@ -39,7 +38,7 @@ const realFetch = globalThis.fetch;
 let down = new Set();
 let asked = [];
 function archives(url) {
-  const { hostname, search } = new URL(url);
+  const { hostname, search, searchParams } = new URL(url);
   asked.push(hostname + decodeURIComponent(search.replaceAll('+', ' ')));
   if (down.has(hostname)) return new Response('', { status: 503 });
   if (hostname === 'www.ebi.ac.uk') return Response.json(EUROPE);
@@ -47,7 +46,7 @@ function archives(url) {
   if (hostname === 'huggingface.co') return Response.json([]);
   if (hostname === 'export.arxiv.org') return new Response('<feed></feed>');
   if (hostname === 'arxiv.org') return new Response(PAGE);
-  return new Response(BUCKET);
+  return new Response(BUCKET.filter((key) => key.startsWith(searchParams.get('prefix'))).map((key) => `<Key>${key}</Key>`).join(''));
 }
 
 let server;
@@ -215,5 +214,5 @@ test('a figure is found on the arXiv page, and logos are passed over', async () 
 });
 
 test('a paper without a PDF or figure has neither', async () => {
-  assert.deepEqual(await readPmcFiles('PMC999'), { pdf: null, figure: `https://pmc-oa-opendata.s3.amazonaws.com/PMC111.1/x_Fig2_HTML.webp` });
+  assert.deepEqual(await readPmcFiles('PMC999'), { pdf: null, figure: null });
 });

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { browserTest, browserTests, until } from './support/app.js';
 import { FILM, filmWord, LAST_BEAT, LOOKED_UP, placeInFilm } from './support/film.js';
 import { longPaper, shortPaper } from './support/paper.js';
-import { Screen } from './support/screen.js';
+import { Screen, wordNumber } from './support/screen.js';
 
 const SIDEWAYS = { width: 750, height: 340 };
 /** Long enough for anything the app sends when it is left */
@@ -69,6 +69,10 @@ class FilmScreen extends Screen {
   async firstFilmWordAfter(act) {
     const skip = await this.wordsSaid();
     await act();
+    return this.firstFilmWord(skip);
+  }
+  /** The first word of the film that was said once `skip` words had been said */
+  firstFilmWord(skip) {
     return until(async () => {
       const said = await this.page.evaluate((skip) => window.testSaid.slice(skip), skip);
       const place = said.map(placeInFilm).find(Boolean);
@@ -180,12 +184,12 @@ browserTests('An explainer film', () => {
   });
 
   for (const desktop of [false, true]) {
-    browserTest(`and the text each keep their place to the word, on a ${desktop ? 'computer' : 'phone'}`, async (reader) => {
+    for (const round of [1, 2]) browserTest(`and the text each keep their place to the word, on a ${desktop ? 'computer' : 'phone'}, round ${round}`, async (reader) => {
       const { paper, screen: first, open } = await openFilm(reader, { desktop }, { isWatching: false });
       let screen = first;
       await screen.tapSentence(12);
       let film = { beat: 0, word: 0 };
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < 3; i++) {
         await screen.wait(reader.random(700, 2200));
         await screen.pause();
         const spot = await screen.spot();
@@ -206,7 +210,7 @@ browserTests('An explainer film', () => {
           await screen.page.setViewportSize({ width: 390, height: 664 });
           await screen.wait(300);
         }
-        if (i % 2) {
+        if (i === 1) {
           await screen.reload();
           await screen.stage.waitFor();
           await screen.assertPlace(film, 'after a reload');
@@ -263,9 +267,10 @@ browserTests('An explainer film', () => {
     const said = (await screen.page.evaluate(() => window.testSaid)).map(placeInFilm);
     const film = said.slice(said.findIndex(Boolean));
     assert(film.length > 3 && film.every(Boolean), 'the paper was read on');
-    // Read is quiet, and exactly where it was
+    // Read is quiet, and where the voice was
     await screen.toRead();
     assert(!(await screen.isPlaying()), 'something still plays');
+    assert.equal((await screen.spot()).passage, 6, 'the text moved');
   });
 
   browserTest('shows the passage a sentence rests on, and goes on afterwards', async (reader) => {
@@ -309,7 +314,7 @@ browserTests('An explainer film', () => {
     assert.equal(await screen.button('Back to the video').count(), 0);
     await screen.assertSpot(spot, 'staying moved the reading spot');
     const went = await screen.firstWordAfter(() => screen.play(), spot);
-    assert(went > 0);
+    assert.equal(went, wordNumber(spot), 'the voice went on somewhere else');
   });
 
   for (const desktop of [false, true]) {
@@ -329,13 +334,14 @@ browserTests('An explainer film', () => {
       await screen.talk();
       await until(async () => !(await screen.isPlaying()), 'the film waits');
       const waitsAt = await screen.place();
+      const skip = await screen.wordsSaid();
       await until(async () => /short runs/.test(await words()), 'the answer is shown');
       await screen.assertPlace(waitsAt, 'the film moved during the answer');
       assert(await page.locator(desktop ? '.fv' : '.is-theater .fv').count(), 'the call left the film');
       await until(() => screen.isPlaying(), 'the film goes on', ANSWERED_MS);
-      const after = await screen.place();
-      const moved = filmWord(after) - filmWord(waitsAt);
-      assert(moved >= 0 && moved <= 3, JSON.stringify({ waitsAt, after }));
+      // Where it is by now depends on how busy the machine is
+      const moved = (await screen.firstFilmWord(skip)) - filmWord(waitsAt);
+      assert(moved >= 0 && moved <= 1, `it went on ${moved} words further`);
 
       const told = String(reader.services.asked.find((m) => /What does this mean/.test(m.at(-1).content))?.at(-1).content);
       assert.match(told, /explainer film/);
@@ -383,13 +389,15 @@ browserTests('An explainer film', () => {
     await screen.press('Voice note here');
     await until(async () => !(await screen.isPlaying()), 'the film waits');
     const waitsAt = filmWord(await screen.place());
+    const skip = await screen.wordsSaid();
     await screen.talk();
     const { place, note } = await until(async () => (await reader.api(`papers/${paper}/notebook`)).notes[0], 'the note is saved');
     assert.match(note, /our own runs/);
     assert.equal(place.from[0], LOOKED_UP.segment);
     await until(() => screen.isPlaying(), 'the film goes on', ANSWERED_MS);
-    const moved = filmWord(await screen.place()) - waitsAt;
-    assert(moved >= 0 && moved <= 3, `it went on ${moved} words further`);
+    // Where it is by now depends on how busy the machine is
+    const moved = (await screen.firstFilmWord(skip)) - waitsAt;
+    assert(moved >= 0 && moved <= 1, `it went on ${moved} words further`);
   });
 
   browserTest('ends with a choice, and neither finishes the paper nor goes on to the next', async (reader) => {

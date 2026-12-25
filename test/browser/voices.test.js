@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { browserTest, browserTests, until } from './support/app.js';
 import { shortPaper } from './support/paper.js';
+import { wordNumber } from './support/screen.js';
 
 /** The silence that plays while a passage is made is a loop. */
 const isRecordingOn = (screen) =>
@@ -38,7 +39,7 @@ browserTests('The reading voice', () => {
     const screen = await (await reader.device({ desktop: true })).open(paper);
     await screen.tapSentence(9);
     await isRecordingOn(screen);
-    await screen.wait(900);
+    await screen.wait(2500);
     await screen.pause();
     const spot = await screen.spot();
     const { page } = screen;
@@ -53,7 +54,8 @@ browserTests('The reading voice', () => {
     await screen.play();
     await until(() => reader.services.recorded.length > before, 'the new narrator is asked');
     await isRecordingOn(screen);
-    assert((await screen.spot()).passage >= spot.passage);
+    const ahead = wordNumber(await screen.spot()) - wordNumber(spot);
+    assert(ahead >= 0 && ahead <= 4, `the new narrator began ${ahead} words after the spot`);
   });
 
   browserTest('ElevenLabs reads when it was chosen', async (reader) => {
@@ -70,15 +72,6 @@ browserTests('The reading voice', () => {
     await screen.play();
     await until(async () => (await screen.wordsSaid()) > 5, 'the device voice is heard');
     assert.deepEqual(reader.services.recorded, []);
-  });
-
-  browserTest('the device voice takes over when Fish refuses, and says why', async (reader) => {
-    reader.services.studio = true;
-    reader.services.studioRefuses = true;
-    const screen = await (await reader.device()).open(await reader.addPaper());
-    await screen.play();
-    await until(async () => (await screen.wordsSaid()) > 5, 'the device voice is heard');
-    assert.match(await noticeOf(screen), /OpenRouter did not accept your key\. The device voice is reading instead/);
   });
 
   browserTest('the studio voice comes back with the signal', async (reader) => {

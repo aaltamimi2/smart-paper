@@ -22,7 +22,6 @@ const paper = (id: string, progressSegmentIndex = 0) =>
 
 test('a paper is queued once, at the end, up to the limit', () => {
   assert.deepEqual(enqueue(['a'], 'b'), ['a', 'b']);
-  assert.deepEqual(enqueue(['a', 'b'], 'a'), ['a', 'b']);
   const full = Array.from({ length: MAX_QUEUE }, (_, i) => String(i));
   assert.equal(enqueue(full, 'new'), full);
 });

@@ -40,6 +40,7 @@ browserTests('Moving around', () => {
       await screen.wait(400);
     }
     const all = await screen.said({ passage: 18, word: 0 });
+    assert(all.length > 12, 'the voice fell silent');
     for (const [i, word] of all.entries()) assert(i === 0 || [0, 1].includes(word - all[i - 1]), 'a change of speed moved the voice');
   });
 
@@ -199,28 +200,43 @@ browserTests('Moving around', () => {
   });
 
   for (const desktop of [false, true]) {
-    browserTest(`the Watch view on a ${desktop ? 'computer' : 'phone'}`, async (reader) => {
+    const where = desktop ? 'computer' : 'phone';
+    for (const round of [1, 2]) {
+      browserTest(`pauses in the Watch view on a ${where}, round ${round}`, async (reader) => {
+        const screen = await (await reader.device({ desktop })).open(await reader.addPaper());
+        const { page } = screen;
+        await screen.tapSentence(20);
+        await screen.wait(1500);
+        await screen.pause();
+        let spot = await screen.spot();
+        await screen.show('Watch');
+        for (let i = 0; i < 7; i++) {
+          const first = await screen.firstWordAfter(() => page.keyboard.press('Space'), spot);
+          if (spot.word >= 0) assert.equal(first, wordNumber(spot), 'the video went on somewhere else');
+          await screen.wait(reader.random(400, 2100));
+          await page.keyboard.press('Space');
+          assert(!(await screen.isPlaying()));
+          spot = await screen.spot();
+          await screen.wait(reader.random(100, 700));
+          await screen.assertSpot(spot, 'the video moved while it was paused');
+        }
+        await screen.wait(900);
+        await screen.assertVisible('off the screen after pauses in the video');
+        await screen.show('Read');
+        await screen.assertSpot(spot, 'back to Read');
+        await screen.assertVisible('off the screen back in Read');
+      });
+    }
+
+    browserTest(`the Watch view and back on a ${where}`, async (reader) => {
       const screen = await (await reader.device({ desktop })).open(await reader.addPaper());
-      const { page } = screen;
       await screen.tapSentence(20);
       await screen.wait(1500);
       await screen.pause();
-      let spot = await screen.spot();
+      const spot = await screen.spot();
       await screen.show('Watch');
       await screen.assertSpot(spot, 'into the video');
       await screen.assertVisible('off the screen in the video');
-      for (let i = 0; i < 14; i++) {
-        const first = await screen.firstWordAfter(() => page.keyboard.press('Space'), spot);
-        if (spot.word >= 0) assert.equal(first, wordNumber(spot), 'the video went on somewhere else');
-        await screen.wait(reader.random(400, 2100));
-        await page.keyboard.press('Space');
-        assert(!(await screen.isPlaying()));
-        spot = await screen.spot();
-        await screen.wait(reader.random(100, 700));
-        await screen.assertSpot(spot, 'the video moved while it was paused');
-      }
-      await screen.wait(900);
-      await screen.assertVisible('off the screen after pauses in the video');
       await screen.show('Read');
       await screen.assertSpot(spot, 'back to Read');
       await screen.assertVisible('off the screen back in Read');
