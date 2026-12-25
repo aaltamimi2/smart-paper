@@ -196,7 +196,11 @@ browserTests('AI labs', () => {
     // Two of them write about the same words
     reader.services.answers = (messages) => {
       const lab = labOf(messages);
-      if (!isReading(messages)) return JSON.stringify({ answers: lab === 'DFT lab' ? [{ thread: 1, text: 'The functional matters more.' }] : [] });
+      if (!isReading(messages)) {
+        // The lab that finished first has the first thread
+        const thread = 1 + messages[1].content.split(/=== THREAD \d+/).slice(1).findIndex((t) => t.includes('Van Lehn lab has doubts'));
+        return JSON.stringify({ answers: lab === 'DFT lab' && thread ? [{ thread, text: 'The functional matters more.' }] : [] });
+      }
       return JSON.stringify({ notes: [{ passage: lab === 'AI lab' ? 30 : 2, quote: quoteOf(lab === 'AI lab' ? 30 : 2), note: `${lab} has doubts. ${'More runs would settle it. '.repeat(6)}` }] });
     };
     const paper = await reader.addPaper();
