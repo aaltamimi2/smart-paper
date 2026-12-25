@@ -63,7 +63,8 @@ export async function get(url) {
 const IS_WORKERS =
   typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
 
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** The pauses between requests. Tests replace `wait`, so that they don't sit through them. */
+export const pauses = { wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
 
 /** Runs tasks one at a time, with a pause after each, however many are waiting. */
 export function createTurns(gapMs) {
@@ -71,7 +72,7 @@ export function createTurns(gapMs) {
   let last = Promise.resolve();
   return (task) => {
     const result = last.then(task);
-    const pause = () => wait(gapMs);
+    const pause = () => pauses.wait(gapMs);
     last = result.then(pause, pause);
     return result;
   };
@@ -82,7 +83,7 @@ export async function getTwice(url, pauseMs) {
   try {
     return await get(url);
   } catch {
-    await wait(pauseMs);
+    await pauses.wait(pauseMs);
     return get(url);
   }
 }

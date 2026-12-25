@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { after, afterEach, before, test } from 'node:test';
+import { after, afterEach, before, mock, test } from 'node:test';
 import express from 'express';
 import { registerOpenPaperRoute } from '../server/openPaper.js';
-import { readArxivFeed, readDailyPapers } from '../server/archives.js';
+import { pauses, readArxivFeed, readDailyPapers } from '../server/archives.js';
 import { readEuropePmc, readGroups, registerSuggestionRoute } from '../server/suggestions.js';
 
 const FEED = `<feed><title>arXiv Query</title><entry>
@@ -43,6 +43,7 @@ function archives(url) {
 let server;
 let base;
 before(async () => {
+  mock.method(pauses, 'wait', async () => {});
   globalThis.fetch = async (url, options) => (String(url).startsWith(base) ? realFetch(url, options) : archives(String(url)));
   const app = express();
   app.use(express.json());
@@ -53,6 +54,7 @@ before(async () => {
   base = `http://127.0.0.1:${server.address().port}`;
 });
 after(() => {
+  mock.restoreAll();
   globalThis.fetch = realFetch;
   server.close();
 });
