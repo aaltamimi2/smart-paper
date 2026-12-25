@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PaperDocument } from '../../types/paper.ts';
+import { atOnce } from '../steps.ts';
 import { addTopics, mergeTopics, pageOf, publisherOf, rankForYou, type Article } from './articles.ts';
 
 const NOW = Date.parse('2026-06-01');
@@ -13,20 +14,20 @@ const paper = (title: string, abstract: string) =>
 test('sources take turns, however many votes one of them has', () => {
   const voted = Array.from({ length: 10 }, (_, i) => article(`Voted ${'abcdefghij'[i]}`, { source: 'arxiv', venue: 'arXiv', votes: 300 }));
   const others = ['Nature', 'Science', 'ChemRxiv', 'Journal of the American Chemical Society'].map((venue) => article(`One in ${venue}`, { venue }));
-  const venues = rankForYou([...voted, ...others], [], NOW).slice(0, 7).map((a) => a.venue);
+  const venues = atOnce(rankForYou([...voted, ...others], [], NOW)).slice(0, 7).map((a) => a.venue);
   assert.ok(new Set(venues).size >= 4, venues.join(', '));
 });
 
 test('an article close to the shelves moves up and says why', () => {
   const near = article('Lipid membrane simulations', { abstract: 'Coarse-grained simulations of lipid membrane curvature.' });
   const far = Array.from({ length: 6 }, (_, i) => article(`Galaxy cluster ${'abcdef'[i]}`, { abstract: 'We observe galaxy clusters.' }));
-  const [first] = rankForYou([...far, near], [paper('Simulations of lipid membranes', 'Lipid membrane simulations with a coarse-grained model.')], NOW);
+  const [first] = atOnce(rankForYou([...far, near], [paper('Simulations of lipid membranes', 'Lipid membrane simulations with a coarse-grained model.')], NOW));
   assert.equal(first.title, near.title);
   assert.match(first.reason ?? '', /^Because you’re reading/);
 });
 
 test('the copy that opens here is the one listed', () => {
-  const listed = rankForYou([article('Same work'), article('Same work.', { ref: 'PMC1', source: 'pmc' })], [], NOW);
+  const listed = atOnce(rankForYou([article('Same work'), article('Same work.', { ref: 'PMC1', source: 'pmc' })], [], NOW));
   assert.deepEqual(listed.map((a) => a.ref), ['PMC1']);
 });
 

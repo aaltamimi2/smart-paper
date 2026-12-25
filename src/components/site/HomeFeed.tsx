@@ -1,9 +1,11 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Loader2, Plus, Search, X } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
-import { addTopics, MAX_TOPICS, mergeTopics, rankForYou, type FeedArticle } from '../../lib/feed/articles';
+import { addTopics, MAX_TOPICS, mergeTopics, rankForYou, type Article, type FeedArticle } from '../../lib/feed/articles';
 import { useFeed } from '../../lib/feed/useFeed';
 import { useTopics, type FollowedTopics } from '../../lib/feed/useTopics';
+import type { Steps } from '../../lib/steps';
+import { useInSteps } from '../../lib/useInSteps';
 import { ArticleCard } from './ArticleCard';
 import { ChallengeBar } from './Challenge';
 import { useReading } from './reading';
@@ -59,13 +61,30 @@ export function HomeFeed({ ownerId, onAdd }: { ownerId: string; onAdd: () => voi
 /** Whether there is a figure to show large */
 const canLead = (a: FeedArticle) => Boolean(a.figure) || a.source === 'arxiv';
 
+/** The first one has a figure, if there is one near the top. */
+function* chooseForYou(hot: Article[] | undefined, library: PaperDocument[]): Steps<FeedArticle[] | undefined> {
+  if (!hot) return undefined;
+  const ranked = yield* rankForYou(hot, library);
+  const lead = ranked.slice(0, LEAD_AMONG).find(canLead);
+  return lead ? [lead, ...ranked.filter((a) => a !== lead)] : ranked;
+}
+
+/** The list that was last shown, and what it was chosen from */
+let lastList: { hot?: Article[]; articles?: FeedArticle[] } = {};
+
 function ForYou({ library, onAdd }: { library: PaperDocument[]; onAdd: () => void }) {
   const { found, failed, retry } = useFeed(HOT);
-  const articles = useMemo(() => {
-    const ranked = found[0] && rankForYou(found[0].articles, library);
-    const lead = ranked?.slice(0, LEAD_AMONG).find(canLead);
-    return lead ? [lead, ...ranked.filter((a) => a !== lead)] : ranked;
-  }, [found, library]);
+  const hot = found[0]?.articles;
+  const chosen = useInSteps(() => chooseForYou(hot, library), [hot, library]);
+  // Choosing for a very large library takes a moment. Back on the page, the last list shows until then, and it
+  // stays when the reader has scrolled into it.
+  const [before] = useState(() => (chosen ? {} : lastList));
+  const stays = useRef<boolean | null>(null);
+  if (chosen && stays.current === null) stays.current = window.scrollY >= 200;
+  const articles = before.articles && before.hot === hot && (!chosen || stays.current) ? before.articles : chosen;
+  useEffect(() => {
+    if (articles) lastList = { hot, articles };
+  }, [articles, hot]);
   if (failed.length > 0) return <LoadFailed onRetry={retry} />;
   if (!articles) return <Waiting />;
   return <ArticleList articles={articles} onAdd={onAdd} />;

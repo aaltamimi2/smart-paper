@@ -19,6 +19,29 @@ async function addFromLibraryPage(page, link) {
 }
 
 browserTests('The pages', () => {
+  browserTest('the kept texts of the papers are unpacked one at a time', async (reader) => {
+    for (let i = 0; i < 6; i++) await reader.addPaper();
+    const device = await reader.device();
+    await device.context.addInitScript(() => {
+      /** How many values were taken in each event */
+      window.testUnpacked = new Map();
+      const { get } = Object.getOwnPropertyDescriptor(IDBRequest.prototype, 'result');
+      Object.defineProperty(IDBRequest.prototype, 'result', {
+        get() {
+          const value = get.call(this);
+          if (value?.segments) window.testUnpacked.set(window.event, (window.testUnpacked.get(window.event) ?? 0) + 1);
+          return value;
+        },
+      });
+    });
+    const page = await device.visit('library');
+    await page.waitForSelector('.paper-tile');
+    await page.waitForTimeout(800);
+    await page.reload();
+    await page.waitForSelector('.paper-tile');
+    assert.deepEqual(await page.evaluate(() => [...window.testUnpacked.values()]), [1, 1, 1, 1, 1, 1]);
+  });
+
   browserTest('a paper that is in the library already opens, instead of a second copy', async (reader) => {
     const id = await reader.addPaper(shortPaper, { sourceType: 'arxiv', sourceRef: '2501.10000v2' });
     reader.services.outside = madeUpArxiv(await makePdf());
@@ -241,7 +264,7 @@ browserTests('The pages', () => {
     await add('Vesicles in a box');
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await page.getByText('Vesicles in a box').first().waitFor();
-    assert.equal((await readOnReturn()).texts, 3, 'each of the three papers once');
+    assert.equal((await readOnReturn()).texts, 1, 'only the new paper');
     assert.equal(await articles.count(), 3);
   });
 
