@@ -456,9 +456,9 @@ export function layOutSources(papers, question, previousQuestion = '') {
 /** The place of a note as the reading page knows it: a passage's number, or the key of a block. */
 const placeOf = (place) => place?.from?.[0] ?? place?.block;
 
-function describeNote({ quote, note, via, by, lab, forAgents }) {
+function describeNote({ quote, note, via, by, lab, labName: name, forAgents }) {
   if (forAgents) return `the reader left this for their coding agents: "${note}"${quote ? ` on "${quote}"` : ''}`;
-  if (by === 'ai') return `${lab ? `an AI in the role of the ${labName(lab)}` : 'the AI'} noted "${asAsked(note)}"${quote ? ` on "${quote}"` : ''}`;
+  if (by === 'ai') return `${lab ? `an AI in the role of the ${labName({ lab, labName: name })}` : 'the AI'} noted "${asAsked(note)}"${quote ? ` on "${quote}"` : ''}`;
   return [quote && `highlighted "${quote}"`, note && `${via ? 'said' : 'wrote'} "${note}"`].filter(Boolean).join(' and ');
 }
 

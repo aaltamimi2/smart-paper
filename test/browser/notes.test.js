@@ -316,7 +316,7 @@ browserTests('Notes', () => {
     const paper = await reader.addPaper();
     await reader.addNote(paper, 'Is this per bead?', { passage: 3, from: 0, to: 3 });
     const [mine] = await notesOn(reader, paper);
-    const answer = { quote: mine.quote, note: 'Yes, see the table.', place: mine.place, by: 'ai', lab: 'md', replyTo: mine.id };
+    const answer = { quote: mine.quote, note: 'Yes, see the table.', place: mine.place, by: 'ai', replyTo: mine.id };
     await reader.api(`papers/${paper}/notes/${reader.id}-answer`, { method: 'PUT', body: answer });
     const before = await notesOn(reader, paper);
     const screen = await (await reader.device({ desktop: true })).open(paper);
