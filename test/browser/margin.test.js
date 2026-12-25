@@ -185,7 +185,8 @@ browserTests('The margin', () => {
 
     // A click on an empty line of the margin starts a note, and the chat makes way
     const margin = await page.locator('.rd-margin').boundingBox();
-    await page.mouse.click(margin.x + 60, list.y + list.height + 88);
+    const chat = await page.locator('.rd-chat .mc').boundingBox();
+    await page.mouse.click(margin.x + 60, chat.y + chat.height + 30);
     await page.locator('.rd-note-writing textarea').waitFor();
     assert.equal(await page.locator('.rd-chat .mc').count(), 0);
   });

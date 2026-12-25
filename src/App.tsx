@@ -118,6 +118,8 @@ import { editionOf } from './lib/again/version';
 import { LABS } from './lib/readers/roster';
 import { useLabs } from './lib/readers/useLabs';
 import { useReaders } from './lib/readers/useReaders';
+import type { Research } from './types/research';
+import type { Literature } from './lib/research/literature';
 import { useFoundPapers } from './lib/research/useFoundPapers';
 import { useResearch } from './lib/research/useResearch';
 import { useNotebook } from './lib/useNotebook';
@@ -1269,12 +1271,11 @@ export function App() {
     link: research.link,
   });
   const openResearch = route.screen === 'research' ? research.runs.find((r) => r.id === route.researchId) : undefined;
-  /** Where found papers go, once the reader chose. Before that it is the project that the search came from. */
-  const [foundInto, setFoundInto] = useState<{ researchId: string; projectId: string | null } | null>(null);
-  const intoOfSearch =
-    foundInto && foundInto.researchId === openResearch?.id
-      ? foundInto.projectId
-      : (projects.projects.find((p) => p.id === openResearch?.projectId || (openResearch?.paperId && p.paperIds.includes(openResearch.paperId)))?.id ?? null);
+  /** Where the papers of a search go, once the reader chose. Before that it is the project that the search came from. */
+  const [foundInto, setFoundInto] = useState<Record<string, string | null>>({});
+  const projectFor = ({ id, paperId, projectId }: Research) =>
+    projects.projects.find((p) => (id in foundInto ? p.id === foundInto[id] : p.id === projectId || (paperId && p.paperIds.includes(paperId)))) ?? null;
+  const intoOfSearch = (openResearch && projectFor(openResearch)?.id) ?? null;
 
   // Kept here, above the reading screen, because the play bar, the page and calls all use it
   const notebook = useNotebook(
@@ -1283,6 +1284,19 @@ export function App() {
     Boolean(user) && papers.some((p) => p.id === activePaper?.id)
   );
   const conversation = useMemo(() => ({ ...notebook, exchanges: notebook.conversation }), [notebook]);
+  const literature: Literature = {
+    research,
+    found,
+    papers,
+    canAsk,
+    onOpenSettings: openSettings,
+    projectFor,
+    remove: async (id) => {
+      await research.remove(id);
+      const asked = notebook.exchanges.find((e) => e.id === id);
+      if (asked) await notebook.removeExchange(asked);
+    },
+  };
   const saveSpokenNote = async ({ id = crypto.randomUUID(), spot, ...written }: NoteToSave, callId: string) => {
     if (!activePaper) return null;
     await notebook.save({ ...noteHere(activePaper, spot), ...written, id, via: 'call', callId });
@@ -1306,7 +1320,7 @@ export function App() {
     saveNote: saveSpokenNote,
   });
 
-  const chatDoor = useChatDoor(route.screen === 'read' ? activePaper?.id : undefined);
+  const chatDoor = useChatDoor(route.screen === 'read' ? activePaper?.id : undefined, route.screen === 'research');
   const annotations = useAnnotations({
     paper: route.screen === 'read' ? activePaper : null,
     library: user && libraryReady ? papers : null,
@@ -1364,7 +1378,7 @@ export function App() {
     : undefined;
 
   const handleAskQuestion = useCallback(
-    async (questionText: string, askedAt: number): Promise<{ exchange: Exchange; note?: PaperNote }> => {
+    async (questionText: string, askedAt: number, foundIn?: string): Promise<{ exchange: Exchange; note?: PaperNote }> => {
       if (!activePaper) throw new Error('No paper is open.');
       if (!navigator.onLine) throw new Error(NO_SIGNAL);
       const signedUser = await ensureSignedInUser();
@@ -1395,6 +1409,7 @@ export function App() {
           currentSegment: activePaper.segments[askedAt],
           symbolRegistry: activePaper.symbolRegistry,
           surroundingContext,
+          foundIn,
           provider: settings.llmProvider,
         }),
       });
@@ -1713,7 +1728,6 @@ export function App() {
                 notebook={notebook}
                 labs={labs}
                 research={research}
-                canAsk={canAsk}
                 onOpenSettings={openSettings}
                 onOpenReaders={() => setSettingsTab('readers')}
                 extras={[callControls, voiceNote]}
@@ -1743,14 +1757,16 @@ export function App() {
                   chat: {
                     door: chatDoor,
                     notebook: conversation,
+                    literature,
                     figureAt: figuresOf(activePaper, pictures),
                     onKeep: notebook.enabled ? (e) => annotations.highlight(answerNote(activePaper, e)) : undefined,
-                    onAsk: async (question, askedAt) => {
-                      if (call.session) {
+                    onAsk: async (question, askedAt, foundIn) => {
+                      // The call knows nothing of what a search found
+                      if (call.session && !foundIn) {
                         call.session.type(question, askedAt);
                         return null;
                       }
-                      const { exchange, note } = await handleAskQuestion(question, askedAt);
+                      const { exchange, note } = await handleAskQuestion(question, askedAt, foundIn);
                       if (note) notebook.addNote(note);
                       return exchange;
                     },
@@ -1820,7 +1836,7 @@ export function App() {
               errorMessage={errorMessage}
               onDismissError={() => setErrorMessage(null)}
               onAddNew={() => setAddOpen(true)}
-              research={research}
+              literature={literature}
             />
           )}
           {!noLibrary && route.screen === 'research' && canTrack && (
@@ -1828,11 +1844,12 @@ export function App() {
               key={route.researchId}
               researchId={route.researchId}
               research={research}
+              onRemove={literature.remove}
               found={found}
               papers={papers}
               ready={libraryReady}
               into={intoOfSearch}
-              onChangeInto={(projectId) => setFoundInto({ researchId: route.researchId, projectId })}
+              onChangeInto={(projectId) => setFoundInto((now) => ({ ...now, [route.researchId]: projectId }))}
               errorMessage={errorMessage}
               onDismissError={() => setErrorMessage(null)}
             />
