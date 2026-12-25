@@ -26,8 +26,6 @@ interface HomePageProps {
   isAdding: boolean;
   added: AddedPapers | null;
   onDismissAdded: () => void;
-  errorMessage: string | null;
-  onDismissError: () => void;
   onImportArxiv: (input: string) => void;
   onAdd: () => void;
   onOpenSettings: () => void;
@@ -45,7 +43,7 @@ const EYEBROWS: Record<Shelf, string> = {
 };
 
 export function HomePage(props: HomePageProps) {
-  const { papers, ready, user, compileProgress, isAdding, added, onDismissAdded, errorMessage, onDismissError, onImportArxiv, onAdd } = props;
+  const { papers, ready, user, compileProgress, isAdding, added, onDismissAdded, onAdd } = props;
   const [query, setQuery] = useState('');
   /** The words that new articles are being looked for with */
   const [asked, setAsked] = useState<string | null>(null);
@@ -57,7 +55,7 @@ export function HomePage(props: HomePageProps) {
   return (
     <main className="page">
       <PageHead title={user ? 'Home' : 'Listen'} query={query} onQuery={setQuery} onSearch={search} folds action={user && <ChallengeRing />} {...props} />
-      {errorMessage && <ErrorNote message={errorMessage} onDismiss={onDismissError} />}
+      <ErrorNote />
       {isAdding && <AddingCard progress={compileProgress} />}
       {added && !isAdding && (
         <div className="notice" role="status">
@@ -78,9 +76,9 @@ export function HomePage(props: HomePageProps) {
         </div>
       )}
 
-      {found && <PaperGrid papers={found} empty={`No papers in your library match “${query.trim()}”.`} />}
+      {ready && found && <PaperGrid papers={found} empty={`No papers in your library match “${query.trim()}”.`} />}
       {found && user && <TopicSearch words={query} asked={asked} onAsk={search} ownerId={user.uid} onAdd={onAdd} />}
-      {!found && !ready && <div className="card featured skeleton" aria-label="Loading your papers" />}
+      {!ready && <div className="card featured skeleton" aria-label="Loading your papers" />}
       {!found && ready && papers.length === 0 && <FirstSteps {...props} />}
 
       {!found && ready && user && (

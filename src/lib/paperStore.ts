@@ -13,66 +13,50 @@ import type {
 import type { NextEdition } from './again/edition';
 import { editionOf } from './again/version';
 import { forgetPaperTexts, keepPaperTexts, keptPaperTexts, textOf, type PaperSummary, type PaperText } from './paperTexts';
+import { deviceStore } from './deviceStore';
 import { figuresFirst } from './pictureKeys';
 import { MAX_QUEUE } from './queue';
 import { devicePosition, forgetOnDevice, keepOnDevice, markSent, readPosition, withLatestPosition } from './position';
+import { lastOpened } from './shelves';
 import { mergeQueues, keepUnsent, undoOf, unsentOf, withPatch } from './unsent';
 import { forgetHeldPictures, heldPictures, holdPictures, releasePicture } from './unsavedPictures';
 
 export type Unsubscribe = () => void;
 
-// Light browser IndexedDB cache for instant offline/mobile audio replay
-const IDB_NAME = 'smart_paper_audio_cache_v1';
-const IDB_STORE = 'audio_chunks';
-
-function openAudioIdb(): Promise<IDBDatabase | null> {
-  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
-  return new Promise((resolve) => {
-    try {
-      const req = indexedDB.open(IDB_NAME, 1);
-      req.onupgradeneeded = () => {
-        const database = req.result;
-        if (!database.objectStoreNames.contains(IDB_STORE)) {
-          database.createObjectStore(IDB_STORE, { keyPath: 'cacheKey' });
-        }
-      };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
-}
+/** Recordings that this device has heard, so that they play at once and without a signal */
+const audioCache = deviceStore('smart_paper_audio_cache_v1', 'audio_chunks', { keyPath: 'cacheKey' });
+/** The passages of about ten papers. The library has them too, so what is dropped here is only downloaded again. */
+const MAX_KEPT_PASSAGES = 1000;
 
 export async function getCachedAudioLocal(cacheKey: string): Promise<PaperAudioRecord | null> {
-  const idb = await openAudioIdb();
-  if (!idb) return null;
-  return new Promise((resolve) => {
-    try {
-      const tx = idb.transaction(IDB_STORE, 'readonly');
-      const store = tx.objectStore(IDB_STORE);
-      const req = store.get(cacheKey);
-      req.onsuccess = () => resolve(req.result?.record || null);
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
+  const found = await audioCache.run<{ record: PaperAudioRecord } | undefined>('readonly', (s) => [s.get(cacheKey)]);
+  return found?.[0]?.record ?? null;
 }
 
 export async function setCachedAudioLocal(cacheKey: string, record: PaperAudioRecord): Promise<void> {
-  const idb = await openAudioIdb();
-  if (!idb) return;
-  return new Promise((resolve) => {
-    try {
-      const tx = idb.transaction(IDB_STORE, 'readwrite');
-      tx.objectStore(IDB_STORE).put({ cacheKey, record, savedAt: Date.now() });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
+  await audioCache.run<unknown>('readwrite', (s) => [s.put({ cacheKey, record })]);
+}
+
+/** Without a paper, forgets the recordings of all papers. */
+export async function forgetCachedAudio(paperId?: string): Promise<void> {
+  await audioCache.run<unknown>('readwrite', (s) => [paperId ? s.delete(IDBKeyRange.bound(`${paperId}__`, `${paperId}__\uffff`)) : s.clear()]);
+}
+
+/** Drops the recordings of papers that are gone, and, when there are too many, of those opened longest ago */
+async function dropOldAudio(papers: PaperDocument[]): Promise<void> {
+  const [keys = []] = (await audioCache.run<IDBValidKey[]>('readonly', (s) => [s.getAllKeys()])) ?? [];
+  const passages = new Map<string, number>();
+  for (const key of keys) {
+    const [paperId] = String(key).split('__');
+    passages.set(paperId, (passages.get(paperId) ?? 0) + 1);
+  }
+  const opened = new Map(papers.map((p) => [p.id, lastOpened(p) ?? 0]));
+  let kept = keys.length;
+  for (const [paperId, count] of [...passages].sort(([a], [b]) => (opened.get(a) ?? -1) - (opened.get(b) ?? -1))) {
+    if (opened.has(paperId) && (kept <= MAX_KEPT_PASSAGES || kept === count)) return;
+    kept -= count;
+    await forgetCachedAudio(paperId);
+  }
 }
 
 /* ----------------------------------------------------- REST helpers & reactive local state */
@@ -97,7 +81,8 @@ export async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
     try {
       data = JSON.parse(text) as Record<string, unknown>;
     } catch {
-      // Non-JSON response (for example, an expired Cloudflare Access HTML redirect)
+      // Error pages may be HTML. Where all is well, the answer must be there.
+      if (resp.ok) throw new Error('The library gave an answer that can’t be read.');
     }
   }
   if (!resp.ok) {
@@ -151,6 +136,9 @@ const queueListeners = new Set<(paperIds: string[]) => void>();
 let cachedTopicsOwner: string | null = null;
 let cachedTopics: string[] | null = null;
 const topicListeners = new Set<(topics: string[] | null) => void>();
+
+/** How many changes of this device the library has taken. A list that was asked for before the last one may lack it. */
+let changesTaken = 0;
 
 function emitPapers(ownerId: string, next: PaperDocument[]): void {
   cachedPapersOwner = ownerId;
@@ -231,13 +219,20 @@ export function subscribeUserPapers(
   let lastFetch = 0;
   let failures = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let requests = 0;
+  let answered = 0;
 
   const refresh = () => {
     lastFetch = Date.now();
     clearTimeout(retry);
+    const request = ++requests;
+    const before = changesTaken;
     loadLibrary(ownerId).then(
       (papers) => {
-        if (!active) return;
+        if (!active || request < answered) return;
+        if (changesTaken !== before) return refresh();
+        if (answered === 0) void dropOldAudio(papers);
+        answered = request;
         failures = 0;
         onArrived?.(papers);
         emitPapers(ownerId, papers);
@@ -245,7 +240,7 @@ export function subscribeUserPapers(
         void sendUnsentChanges(ownerId);
       },
       (err) => {
-        if (!active) return;
+        if (!active || request < answered) return;
         retry = setTimeout(refresh, Math.min(MAX_RETRY_MS, FIRST_RETRY_MS * 2 ** failures));
         failures += 1;
         if (failures === 1) onError?.(err instanceof Error ? err.message : 'Could not load library.');
@@ -293,6 +288,7 @@ export async function saveCompiledPaper(
   });
 
   const savedDoc: PaperDocument = { ...docBody, ...saved };
+  changesTaken += 1;
   void keepPaperTexts([savedDoc]);
   const remaining = cachedPapersOwner === paper.ownerId
     ? cachedPapers.filter((p) => p.id !== savedDoc.id)
@@ -311,6 +307,7 @@ export async function saveTables(paper: PaperDocument, tables: { id: string; tab
     method: 'PATCH',
     body: JSON.stringify({ tables, edition: paper.edition }),
   });
+  changesTaken += 1;
   const read = new Map(tables.map((t) => [t.id, t.table]));
   const withTables = (p: PaperDocument): PaperDocument => ({
     ...p,
@@ -347,6 +344,7 @@ export async function saveReadAgain({ paper, pictures, moves }: NextEdition): Pr
     if (!now || editionOf(text) <= moves.from) throw err;
     answer = { paper: text, lostNotes: 0, lostFilm: false };
   }
+  changesTaken += 1;
   const saved: PaperDocument = { ...answer.paper, ...textOf(text), textRev: answer.paper.textRev };
   void keepPaperTexts([saved]);
   if (cachedPapersOwner) emitPapers(cachedPapersOwner, cachedPapers.map((p) => (p.id === saved.id ? saved : p)));
@@ -650,6 +648,7 @@ function sendReading(ownerId: string, paperId: string): Promise<void> {
   const running = sendingReading.get(paperId);
   if (running) return running;
   const letGo = () => {
+    changesTaken += 1;
     const { [paperId]: _, ...reading } = unsentOf(ownerId).reading;
     keepUnsent(ownerId, { reading });
   };
@@ -725,14 +724,22 @@ export function subscribeReadingGoals(
   goalListeners.add(onChange);
   let active = true;
   if (cachedGoalsOwner === ownerId) onChange(cachedGoals);
-  apiJson<{ goals: Record<number, number> }>('/api/reading-goals').then(
-    ({ goals }) => {
-      if (active) emitGoals(ownerId, goals || {});
-    },
-    (err) => console.error('Reading goals could not be loaded', err)
-  );
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  const load = (retryMs: number) => {
+    apiJson<{ goals: Record<number, number> }>('/api/reading-goals').then(
+      ({ goals }) => {
+        if (active) emitGoals(ownerId, goals || {});
+      },
+      (err) => {
+        console.error('Reading goals could not be loaded', err);
+        if (active) retry = setTimeout(load, retryMs, Math.min(MAX_RETRY_MS, retryMs * 2));
+      }
+    );
+  };
+  load(FIRST_RETRY_MS);
   return () => {
     active = false;
+    clearTimeout(retry);
     goalListeners.delete(onChange);
   };
 }
@@ -875,9 +882,11 @@ export async function deletePaperCascade(ownerId: string, paperId: string): Prom
   await apiJson(`/api/papers/${encodeURIComponent(paperId)}`, {
     method: 'DELETE',
   });
+  changesTaken += 1;
   void forgetHeldPictures(paperId);
   forgetOnDevice(paperId);
   void forgetPaperTexts(paperId);
+  void forgetCachedAudio(paperId);
   if (cachedPapersOwner === ownerId) {
     emitPapers(
       ownerId,

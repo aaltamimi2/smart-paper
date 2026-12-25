@@ -43,13 +43,26 @@ export interface CompileParams {
  * words and equations from arXiv's own HTML, and everything else comes from the PDF's text and layout.
  */
 export async function compilePdfIntoPaper(params: CompileParams): Promise<{ paper: PaperDocument; assets: PaperAssetRecord[] }> {
-  const paperId = `paper_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   const report = (stage: CompileProgress['stage'], label: string, detail: string, percent: number) => params.onProgress?.({ stage, label, detail, percent });
 
   report('reading', 'Opening the PDF', 'Reading the text of every page…', 4);
   const { pdf, pages } = await openPdf(params.pdfBytes, (n, of) =>
     report('reading', `Reading page ${n} of ${of}`, 'Putting the text in reading order…', 4 + Math.round((n / of) * 36))
   );
+  try {
+    return await compilePages(pdf, pages, params, report);
+  } finally {
+    await pdf.destroy();
+  }
+}
+
+async function compilePages(
+  pdf: pdfjsLib.PDFDocumentProxy,
+  pages: PdfPageText[],
+  params: CompileParams,
+  report: (stage: CompileProgress['stage'], label: string, detail: string, percent: number) => void
+): Promise<{ paper: PaperDocument; assets: PaperAssetRecord[] }> {
+  const paperId = `paper_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   if (!pages.some((p) => p.items.some((it) => it.str.trim()))) {
     throw new Error('This PDF has no readable text. It looks like a scan, and scanned papers are not supported yet.');
   }
@@ -118,7 +131,7 @@ export async function compilePdfIntoPaper(params: CompileParams): Promise<{ pape
     abstract: script.abstract.slice(0, 3800),
     sourceType: arxivId ? 'arxiv' : params.sourceType,
     sourceRef: (arxivId ?? params.sourceRef).slice(0, 280),
-    pageCount: Math.min(500, pdf.numPages),
+    pageCount: pdf.numPages,
     status: 'ready',
     mathMode: params.mathMode,
     figureInterludes: params.figureInterludes,
@@ -136,7 +149,6 @@ export async function compilePdfIntoPaper(params: CompileParams): Promise<{ pape
     createdAt: now,
     updatedAt: now,
   };
-  await pdf.destroy();
   return { paper, assets };
 }
 
@@ -147,19 +159,24 @@ const writtenTitle = (pdf: pdfjsLib.PDFDocumentProxy): Promise<unknown> =>
 async function openPdf(bytes: ArrayBuffer, onPage?: (n: number, of: number) => void | Promise<void>, most = Infinity): Promise<{ pdf: pdfjsLib.PDFDocumentProxy; pages: PdfPageText[] }> {
   // Letters are drawn as shapes. Otherwise PDF.js adds every font of the PDF to our own page, and each
   // time Safari lays out all the text of the open paper again, which takes it half a second.
-  const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(bytes), disableFontFace: true, StandardFontDataFactory: StandardFonts }).promise.catch((err: Error) => {
-    if (err.name === 'PasswordException') throw new Error('This PDF is locked with a password. Add a copy that opens without one.');
-    if (err.name === 'InvalidPDFException') throw new Error('This file isn’t a PDF that can be opened.');
+  const opening = pdfjsLib.getDocument({ data: new Uint8Array(bytes), disableFontFace: true, StandardFontDataFactory: StandardFonts });
+  try {
+    const pdf = await opening.promise;
+    const pages: PdfPageText[] = [];
+    for (let n = 1; n <= Math.min(pdf.numPages, most); n++) {
+      const page = await pdf.getPage(n);
+      pages.push(await readPageItems(page, pdfjsLib.OPS));
+      page.cleanup();
+      await onPage?.(n, pdf.numPages);
+    }
+    return { pdf, pages };
+  } catch (err) {
+    await opening.destroy();
+    const { name } = err as Error;
+    if (name === 'PasswordException') throw new Error('This PDF is locked with a password. Add a copy that opens without one.');
+    if (name === 'InvalidPDFException') throw new Error('This file isn’t a PDF that can be opened.');
     throw err;
-  });
-  const pages: PdfPageText[] = [];
-  for (let n = 1; n <= Math.min(pdf.numPages, most); n++) {
-    const page = await pdf.getPage(n);
-    pages.push(await readPageItems(page, pdfjsLib.OPS));
-    page.cleanup();
-    await onPage?.(n, pdf.numPages);
   }
-  return { pdf, pages };
 }
 
 /** A journal prints a paper's DOI on its first page, or on the second behind a cover */
@@ -415,7 +432,10 @@ export function toPicture(source: HTMLCanvasElement, x: number, y: number, w: nu
     ctx.fillRect(0, 0, out.width, out.height);
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(source, x, y, w, h, 0, 0, out.width, out.height);
-    const picture = { dataUrl: out.toDataURL('image/jpeg', Math.max(0.5, quality - attempt * 0.08)), width: out.width, height: out.height };
+    const dataUrl = out.toDataURL('image/jpeg', Math.max(0.5, quality - attempt * 0.08));
+    // What a canvas gives when it has no memory
+    if (dataUrl === 'data:,') throw new Error('This browser could not prepare the figures.');
+    const picture = { dataUrl, width: out.width, height: out.height };
     if (picture.dataUrl.length <= MAX_IMAGE_CHARS || attempt > 6) {
       release(out);
       return picture;
