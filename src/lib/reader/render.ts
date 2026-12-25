@@ -1,9 +1,7 @@
 import katex from 'katex';
+import { escapeHtml, plainHtml } from '../prose.ts';
 import type { Mark } from './notes.ts';
 import { splitMath, type DisplayToken } from './wordMap.ts';
-
-const escapeHtml = (raw: string) =>
-  raw.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 
 const cache = new Map<string, string | null>();
 
@@ -22,14 +20,13 @@ function katexHtml(tex: string, displayMode: boolean): string | null {
   return html;
 }
 
-/** Citation numbers printed as superscripts reach the text as "word.^12,13". */
-const raised = (html: string) => html.replace(/\^(\d+(?:[,−–-]\d+)*|[*†‡]|[a-f](?![\p{L}\d]))/gu, '<sup>$1</sup>');
+/** A formula, on a line of its own if `displayMode`, or its source when KaTeX can't read it */
+export const texHtml = (tex: string, displayMode = false) => katexHtml(tex.trim(), displayMode) ?? `<code>${escapeHtml(tex)}</code>`;
 
-/** Money is stored with a wide dollar sign, because an ordinary one marks mathematics. */
-const money = (html: string) => html.replace(/＄/g, '$');
+const partHtml = (part: { math: boolean; text: string }) => (part.math ? texHtml(part.text) : plainHtml(part.text));
 
-const partHtml = (part: { math: boolean; text: string }) =>
-  part.math ? (katexHtml(part.text, false) ?? `<code>${escapeHtml(part.text)}</code>`) : money(raised(escapeHtml(part.text)));
+/** For prose outside the paper's page, whose letters the marks around a formula keep */
+export const proseHtml = (text: string) => splitMath(text).map(partHtml).join('');
 
 const OPENING = /[([“‘"']+$/;
 const CLOSING = /^[)\]”’"'.,;:!?]+/;
