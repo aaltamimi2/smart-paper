@@ -4,12 +4,12 @@ export interface DeviceStore {
   run<T>(mode: IDBTransactionMode, requests: (store: IDBObjectStore) => { readonly result: T }[]): Promise<T[] | null>;
 }
 
-export function deviceStore(databaseName: string, storeName: string): DeviceStore {
+export function deviceStore(databaseName: string, storeName: string, options?: IDBObjectStoreParameters): DeviceStore {
   const open = () =>
     new Promise<IDBDatabase | null>((resolve) => {
       try {
         const request = indexedDB.open(databaseName, 1);
-        request.onupgradeneeded = () => request.result.createObjectStore(storeName);
+        request.onupgradeneeded = () => request.result.createObjectStore(storeName, options);
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => resolve(null);
       } catch {

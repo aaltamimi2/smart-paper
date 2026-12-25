@@ -18,11 +18,9 @@ interface ShelfPageProps {
   /** Shows one shelf, or every paper with a tag */
   shelf?: Shelf;
   tag?: string;
-  errorMessage: string | null;
-  onDismissError: () => void;
 }
 
-export function ShelfPage({ papers, ready, shelf, tag, errorMessage, onDismissError }: ShelfPageProps) {
+export function ShelfPage({ papers, ready, shelf, tag }: ShelfPageProps) {
   const choice = useSort(shelf ?? 'tag', sortsOf(shelf));
   const info = SHELVES.find((s) => s.id === shelf);
   const inside = papers.filter((p) => (shelf ? shelfOf(p) === shelf : p.tags?.includes(tag ?? '')));
@@ -32,7 +30,7 @@ export function ShelfPage({ papers, ready, shelf, tag, errorMessage, onDismissEr
       <BackTitle title={info?.label ?? tag ?? ''} fallback={() => goBack({ screen: 'library' })}>
         {ready && <span className="quiet">{plural(inside.length, 'paper')}</span>}
       </BackTitle>
-      {errorMessage && <ErrorNote message={errorMessage} onDismiss={onDismissError} />}
+      <ErrorNote />
       {!ready && <div className="card featured skeleton" aria-label="Loading your papers" />}
 
       {ready && inside.length > 1 && <SortRow choice={choice} labels={SORT_LABELS} />}
