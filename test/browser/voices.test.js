@@ -45,7 +45,8 @@ browserTests('The reading voice', () => {
     const before = reader.services.recorded.length;
     await openSettings(page);
     await page.getByLabel('Narrator').selectOption({ label: 'Aria' });
-    await page.locator('#save-settings-btn').click();
+    await page.getByRole('status').getByText('Saved').waitFor();
+    await page.getByRole('button', { name: 'Close' }).click();
     await page.evaluate((id) => (location.hash = `#/paper/${id}/read`), paper);
     await screen.ready();
     await screen.assertSpot(spot, 'the highlight moved');

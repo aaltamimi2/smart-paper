@@ -1883,6 +1883,30 @@
   font-size: 1.1rem;
 }
 
+.settings-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.settings-keys > :not(summary) {
+  margin-top: 14px;
+}
+
+.settings-keys > summary {
+  display: grid;
+  gap: 2px;
+  min-height: 44px;
+  padding-right: 32px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%2354605d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 8 5 5 5-5'/%3E%3C/svg%3E") no-repeat right center;
+  cursor: pointer;
+  list-style: none;
+}
+
+.settings-keys > summary::-webkit-details-marker {
+  display: none;
+}
+
 .settings-form .field-group label {
   font-size: 0.95rem;
 }
@@ -1900,10 +1924,6 @@
   border-radius: var(--radius-md);
   background: var(--bg-surface-2);
   font-size: 1rem;
-}
-
-.settings-form .chip-sage {
-  color: #1f6a44;
 }
 
 .field-pair {
