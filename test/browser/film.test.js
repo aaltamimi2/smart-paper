@@ -465,4 +465,28 @@ browserTests('An explainer film', () => {
     await until(async () => (await there.sound()).time > 0.5, 'it plays there');
     assert.equal(texts().filter((t) => t === before[0]).length, 1, 'it was recorded again');
   });
+
+  browserTest('is not recorded again on a device that keeps nothing', async (reader) => {
+    reader.services.studio = true;
+    const { screen, device, paper } = await openFilm(reader, {}, { isWatching: false });
+    await device.context.addInitScript(() => Object.defineProperty(window, 'indexedDB', { value: undefined }));
+    await screen.reload();
+    await screen.toFilm();
+    await screen.press('Play the video');
+    await until(async () => (await screen.sound()).time > 0.5, 'the recording plays');
+    await screen.press('Pause');
+    await screen.wait(SETTLE_MS);
+    const made = reader.services.recorded.length;
+    // Elsewhere in the app, which doesn't ask the library for its recordings again
+    await screen.page.evaluate(() => (location.hash = '#/library'));
+    await screen.page.locator('.fv').waitFor({ state: 'detached' });
+    await screen.page.evaluate((id) => (location.hash = `#/paper/${id}/read`), paper);
+    await screen.ready();
+    if (await screen.page.locator('.rd-run').count()) await screen.toFilm();
+    await screen.press('Play the video');
+    await screen.wait(SETTLE_MS);
+    const texts = reader.services.recorded.map(([, text]) => text);
+    assert(made > 0);
+    assert.equal(new Set(texts).size, texts.length, 'something was recorded twice');
+  });
 });

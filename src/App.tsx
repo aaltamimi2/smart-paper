@@ -13,6 +13,7 @@ import {
   deletePaperCascade,
   getCachedAudioLocal,
   loadSavedAudio,
+  noteSavedAudio,
   PicturesUnsavedError,
   saveCompiledPaper,
   saveOriginal,
@@ -305,7 +306,7 @@ export function App() {
     let unsubPapers: (() => void) | null = null;
     let unsubGoals: (() => void) | null = null;
     let cancelled = false;
-    const unsubAuth = onAuthStateChanged(auth, (nextUser) => {
+    const unsubAuth = onAuthStateChanged(auth, (nextUser, justOpened) => {
       unsubPapers?.();
       unsubPapers = null;
       unsubGoals?.();
@@ -321,7 +322,7 @@ export function App() {
         return;
       }
       void (async () => {
-        const ok = await verifyOwnerAccess(nextUser);
+        const ok = justOpened || (await verifyOwnerAccess(nextUser));
         if (cancelled) return;
         setAuthResolved(true);
         if (!ok) {
@@ -330,19 +331,30 @@ export function App() {
         }
         setUser(nextUser);
         setAuthNotice(null);
+        // On opening, the sign-in can run out between its only check and the library
+        let checkOnFailure = justOpened;
         unsubGoals = subscribeReadingGoals(nextUser.uid, setGoals);
         unsubPapers = subscribeUserPapers(
           nextUser.uid,
           (list) => {
+            checkOnFailure = false;
             setPapers(list);
             setLibraryReady(true);
             setLibraryFailed(false);
           },
-          () => {
+          async () => {
+            if (checkOnFailure) {
+              await verifyOwnerAccess(nextUser);
+              if (cancelled) return;
+              if (!auth.currentUser) {
+                unsubGoals?.();
+                unsubPapers?.();
+                setLibraryReady(true);
+                return;
+              }
+            }
             // When the sign-in has run out, AppBanner says so.
-            void checkApp().then((state) => {
-              if (state !== 'signedOut') setLibraryFailed(true);
-            });
+            if ((await checkApp()) !== 'signedOut') setLibraryFailed(true);
           },
           (saved) => onLibraryArrived.current(saved)
         );
@@ -862,7 +874,7 @@ export function App() {
   // Recorded audio for one passage: the sample's own files, this browser's cache, the library, or the studio voice
   const { find: findHeld } = waiting;
   const fetchPassageAudio = useCallback(
-    async (paper: PaperDocument, segmentIndex: number): Promise<PaperAudioRecord> => {
+    async (paper: PaperDocument, segmentIndex: number, isAwaited: boolean): Promise<PaperAudioRecord> => {
       const seg = paper.segments[segmentIndex];
       if (!seg) throw new AudioUnavailableError('This passage does not exist.', false);
       if (paper.isSample) return loadSampleAudio(paper.id, seg);
@@ -902,6 +914,9 @@ export function App() {
             text: seg.spokenText,
             voiceId: voice.voiceId,
             modelId: voice.modelId,
+            // With these the server saves it before it answers. A listener who is waiting gets it sooner without,
+            // and a paper that isn't in the library yet has nowhere to save it.
+            ...(isAwaited || findHeld(paper.id) ? {} : { paperId: paper.id, segmentId: seg.id }),
             previousText: paper.segments[segmentIndex - 1]?.spokenText || '',
             nextText: paper.segments[segmentIndex + 1]?.spokenText || '',
             glossary: paper.pronunciationGlossary || [],
@@ -932,6 +947,7 @@ export function App() {
       void setCachedAudioLocal(key, record);
       const held = findHeld(paper.id);
       if (held) held.audio.push(record);
+      else if (data.saved?.id) void noteSavedAudio(record, data.saved.id);
       else void savePaperAudioChunk(record).catch(() => {});
       return record;
     },
@@ -940,11 +956,11 @@ export function App() {
   // A paper can start while its opening is still being prepared, and must not ask for the same passage twice.
   const passagesUnderWay = useRef(new Map<string, Promise<PaperAudioRecord>>());
   const loadPassageAudio = useCallback(
-    (paper: PaperDocument, segmentIndex: number): Promise<PaperAudioRecord> => {
+    (paper: PaperDocument, segmentIndex: number, isAwaited = false): Promise<PaperAudioRecord> => {
       const key = `${paper.id}|${segmentIndex}|${readingVoiceFor(paper, settings, serverKeys)?.voiceId}`;
       const known = passagesUnderWay.current.get(key);
       if (known) return known;
-      const passage = fetchPassageAudio(paper, segmentIndex).finally(() => passagesUnderWay.current.delete(key));
+      const passage = fetchPassageAudio(paper, segmentIndex, isAwaited).finally(() => passagesUnderWay.current.delete(key));
       passagesUnderWay.current.set(key, passage);
       return passage;
     },
@@ -954,9 +970,9 @@ export function App() {
   const activePaperId = useRef<string | null>(null);
   activePaperId.current = activePaper?.id ?? null;
   const handleLoadAudio = useCallback(
-    async (segmentIndex: number): Promise<PaperAudioRecord> => {
+    async (segmentIndex: number, isAwaited: boolean): Promise<PaperAudioRecord> => {
       if (!activePaper) throw new AudioUnavailableError('No paper is open.', false);
-      const record = await loadPassageAudio(activePaper, segmentIndex);
+      const record = await loadPassageAudio(activePaper, segmentIndex, isAwaited);
       // Passages are numbered alike in every paper, so late audio must not reach the next one.
       if (activePaperId.current === activePaper.id) {
         setActiveAudioMap((prev) => ({ ...prev, [record.segmentId]: record }));
