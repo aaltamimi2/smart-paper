@@ -61,7 +61,8 @@ export interface Recommendations {
 
 /** Recent open-access papers chosen from the shelves. Nothing is fetched until `enabled`. */
 export function useRecommendations(papers: PaperDocument[], enabled: boolean): Recommendations {
-  const key = useMemo(() => JSON.stringify(searchGroups(papers)), [papers]);
+  // Sorted, so that reading the same papers in turn, which only changes which was read last, asks for no new search
+  const key = useMemo(() => JSON.stringify(searchGroups(papers).sort()), [papers]);
   const [found, setFound] = useState<Found | null>(() => readStored(key));
   const [failedKey, setFailedKey] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
