@@ -139,9 +139,29 @@ function createAudio(): HTMLAudioElement {
 
 const noSubscription = () => () => {};
 
-/** Every detail of playback. Updates many times a second, so prefer useCurrentWord in large views. */
+/** In this time the line through a paper of ordinary length moves less than a pixel. The clocks show whole seconds. */
+const POSITION_STEP_MS = 250;
+
+/** Whether nothing of a snapshot changed but a little of the time that has passed in the passage */
+function isAlmost(was: PlayerSnapshot, now: PlayerSnapshot): boolean {
+  if (!now.isPlaying || now.isBuffering) return false;
+  if (Math.floor(was.elapsedMs / POSITION_STEP_MS) !== Math.floor(now.elapsedMs / POSITION_STEP_MS)) return false;
+  return (Object.keys(now) as (keyof PlayerSnapshot)[]).every((key) => key === 'elapsedMs' || key === 'wordIndex' || was[key] === now[key]);
+}
+
+/**
+ * Every detail of playback, for what shows how far it is. While the voice speaks the time comes in steps, since
+ * drawing the play bar again for each frame costs more than all else that happens while a paper is read. For the
+ * word being spoken there is useCurrentWord.
+ */
 export function usePlaybackPosition(player: PaperPlayer): PlayerSnapshot {
-  return useSyncExternalStore(player.subscribe, player.getSnapshot);
+  const last = useRef<PlayerSnapshot | null>(null);
+  const read = useCallback(() => {
+    const now = player.getSnapshot();
+    if (!last.current || !isAlmost(last.current, now)) last.current = now;
+    return last.current;
+  }, [player]);
+  return useSyncExternalStore(player.subscribe, read);
 }
 
 /** The passage and word being spoken. Updates only when one of them changes. */
