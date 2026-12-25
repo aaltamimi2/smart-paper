@@ -7,7 +7,6 @@ export function Zoom({ src, alt, onClose }: { src: string; alt: string; onClose:
   const ref = useRef<HTMLDialogElement | null>(null);
   const [isLarge, setLarge] = useState(false);
   useEffect(() => ref.current?.showModal(), []);
-  /** Larger around the place that was tapped, or back to all of it */
   const zoom = (e: React.MouseEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
     const box = img.parentElement!;

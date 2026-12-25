@@ -166,7 +166,6 @@
   align-self: center;
   color: var(--text-muted);
   font-size: var(--size-small);
-  font-weight: 400;
   font-variant-numeric: tabular-nums;
   word-spacing: 0.12em;
 }

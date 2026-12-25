@@ -1,23 +1,13 @@
 import { useCallback, useState } from 'react';
+import { readKept, writeKept } from './kept';
 
 /** Yes or no, kept on this device. */
 export function useKeptChoice(key: string, standard: boolean): [boolean, (on: boolean) => void] {
-  const [on, setOn] = useState(() => {
-    try {
-      const kept = localStorage.getItem(key);
-      return kept === null ? standard : kept === '1';
-    } catch {
-      return standard;
-    }
-  });
+  const [on, setOn] = useState(() => Boolean(readKept<boolean | number>(key, standard)));
   const change = useCallback(
     (next: boolean) => {
       setOn(next);
-      try {
-        localStorage.setItem(key, next ? '1' : '0');
-      } catch {
-        // Without storage, the choice lasts until the page closes
-      }
+      writeKept(key, next ? 1 : 0);
     },
     [key]
   );

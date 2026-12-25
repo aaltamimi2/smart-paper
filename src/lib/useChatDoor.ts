@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { AskedTopic } from './reader/asked';
 
 /** Words of the paper that a question is about */
-export interface AskedQuote extends AskedTopic {
+interface AskedQuote extends AskedTopic {
   text: string;
 }
 

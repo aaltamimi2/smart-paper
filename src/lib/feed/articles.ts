@@ -1,5 +1,5 @@
 import type { PaperDocument } from '../../types/paper';
-import { inLibrary, matchLibrary, reasonFor, titleKey, type Candidate } from '../recommend/rank.ts';
+import { freshness, inLibrary, matchLibrary, reasonFor, share, titleKey, type Candidate } from '../recommend/rank.ts';
 
 /** An article on the home page. With the source 'doi' it can only be opened at its publisher. */
 export interface Article extends Candidate {
@@ -37,8 +37,7 @@ function groupOf(a: Article): string {
  * 0 to 1. ChemRxiv papers have neither votes nor citations at first, so they get a head start.
  * Votes, citations and a journal's own selection are different scales, so the strongest one counts.
  */
-export function heat(a: Article): number {
-  const share = (count: number, ceiling: number) => Math.min(1, Math.log1p(count) / Math.log1p(ceiling));
+function heat(a: Article): number {
   const venue = FLAGSHIPS.has(a.venue) ? 0.55 : LEADING.has(a.venue) ? 0.4 : a.venue === 'ChemRxiv' ? 0.3 : 0.15;
   return Math.max(venue, share(a.votes ?? 0, 1000), share(a.citations ?? 0, 12));
 }
@@ -74,11 +73,9 @@ export function rankForYou(articles: Article[], papers: PaperDocument[], now = D
   const waiting = fresh.map((article, i) => {
     const { because, raw, match } = matches[i];
     const suits = raw >= CLOSE && because;
-    const ageDays = Math.max(0, now - Date.parse(article.publishedOn)) / 86_400_000;
-    const newness = Number.isFinite(ageDays) ? Math.exp(-ageDays / 21) : 0;
     return {
       article: { ...article, reason: suits ? reasonFor(because) : heatReason(article) },
-      score: 0.5 * heat(article) + 0.3 * (suits ? Math.min(1, match) : 0) + 0.2 * newness,
+      score: 0.5 * heat(article) + 0.3 * (suits ? Math.min(1, match) : 0) + 0.2 * freshness(article, now, 21),
     };
   });
   waiting.sort((a, b) => b.score - a.score);
@@ -138,8 +135,6 @@ export function pageOf(a: Article): string {
   if (a.source === 'pmc') return `https://pmc.ncbi.nlm.nih.gov/articles/${a.ref}/`;
   return `https://doi.org/${encodeURI(a.doi ?? a.ref)}`;
 }
-
-/* --------------------------------------------------------------- topics */
 
 export const MAX_TOPICS = 20;
 /** The same rule as the server's */

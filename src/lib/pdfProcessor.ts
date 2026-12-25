@@ -15,7 +15,7 @@ import { readPageItems } from './reading/pdfItems';
 import { isSamePicture, matchTables } from './reading/matchTables';
 import { pdfLayoutSteps } from './reading/pdfLayout';
 import type { PdfPageText } from './reading/pdfLines';
-import { bandsIn, buildScript, planCrops, type Crop } from './reading/script';
+import { bandsIn, buildScript, planCrops, type Crop, type PaperScript } from './reading/script';
 import { breathe, inSteps } from './reading/steps';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -35,6 +35,12 @@ export interface CompileParams {
   /** Pages whose pictures are wanted besides those that the paper itself shows */
   morePages?: number[];
   onProgress?: (p: CompileProgress) => void;
+}
+
+/** What a new paper has, whatever file it came from */
+export function startOfPaper(ownerId: string, { segments, chapters, unread, estimatedDurationMs }: PaperScript) {
+  const now = Date.now();
+  return { ownerId, segments, chapters, unread, estimatedDurationMs, symbolRegistry: [], progressSegmentIndex: 0, createdAt: now, updatedAt: now };
 }
 
 /**
@@ -119,10 +125,9 @@ async function compilePages(
     if (saved.has(page)) s.pageAssetKey = page;
   }
 
-  const now = Date.now();
   const paper: PaperDocument = {
+    ...startOfPaper(params.ownerId, script),
     id: paperId,
-    ownerId: params.ownerId,
     title,
     authors: doc.authors.length > 580 ? `${doc.authors.slice(0, 560).replace(/,[^,]*$/, '')} and others` : doc.authors,
     venue: arxivId ? `arXiv:${arxivId}` : `${pdf.numPages} pages`,
@@ -131,19 +136,11 @@ async function compilePages(
     sourceType: arxivId ? 'arxiv' : params.sourceType,
     sourceRef: (arxivId ?? params.sourceRef).slice(0, 280),
     pageCount: pdf.numPages,
-    chapters: script.chapters,
-    symbolRegistry: [],
     pronunciationGlossary: [
       { term: 'arXiv', spoken: 'archive' },
       { term: 'ReLU', spoken: 'rel-you' },
     ],
-    segments: script.segments,
-    unread: script.unread,
     readBy: { from, version: READING_VERSION[from] },
-    estimatedDurationMs: script.estimatedDurationMs,
-    progressSegmentIndex: 0,
-    createdAt: now,
-    updatedAt: now,
   };
   return { paper, assets };
 }
