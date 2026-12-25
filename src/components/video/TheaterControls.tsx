@@ -1,13 +1,13 @@
 import { ArrowDown, ArrowUp, Loader2, Pause, Play, RotateCcw, RotateCw, Undo2, X } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
 import { SKIP_MS } from '../../lib/playback/mediaSession';
-import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
+import type { ShownPlayer } from '../../lib/playback/PaperPlayer';
 import { usePlaybackPosition } from '../../lib/playback/usePaperPlayer';
 import type { BarExtra } from '../playbar/PlayBar';
 import { Timeline } from '../playbar/Timeline';
 
 interface TheaterControlsProps {
-  player: PaperPlayer;
+  player: ShownPlayer;
   paper: PaperDocument;
   /** Where the voice is when it is off the screen */
   away: 'above' | 'below' | null;

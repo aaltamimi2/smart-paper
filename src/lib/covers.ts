@@ -3,6 +3,7 @@ import { auth } from './firebase';
 import { keyInEdition } from './pictureKeys';
 import { getActivePreviewToken, previewAssetImageUrl } from './previewClient';
 import { SAMPLE_PAPER_ASSETS } from './samplePaper';
+import { freshPictures } from './usePaperPictures';
 import type { PaperAssetRecord, PaperDocument } from '../types/paper';
 
 /** The picture that stands for a paper: its first figure, or else its first page. */
@@ -40,6 +41,9 @@ export function useCover(paper: PaperDocument): [PaperCover | null, () => void] 
   const count = missing.paperId === paper.id ? missing.count : 0;
   const onMissing = useCallback(() => setMissing({ paperId: paper.id, count: count + 1 }), [count, paper.id]);
   if (paper.isSample) return [pickCover(paper, SAMPLE_PAPER_ASSETS), onMissing];
+  // Of a paper that was just added, the library may not have the picture yet
+  const fresh = pickCover(paper, freshPictures(paper.id));
+  if (fresh) return [fresh, onMissing];
   const key = coverKeys(paper)[count];
   return [key ? savedCover(paper, key) : null, onMissing];
 }

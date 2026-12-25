@@ -9,7 +9,7 @@ import { captionLines } from '../../lib/video/subtitles';
 import { formatListenTime } from '../../lib/paperView';
 import type { PageNote } from '../../lib/annotate/useAnnotations';
 import type { PaperPictures } from '../../lib/usePaperPictures';
-import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
+import type { ShownPlayer } from '../../lib/playback/PaperPlayer';
 import { useCurrentWord, useIsPlaying, usePlaybackPosition } from '../../lib/playback/usePaperPlayer';
 import type { NotesOnPage } from '../annotate/PaperNotes';
 import type { BarExtra } from '../playbar/PlayBar';
@@ -26,7 +26,7 @@ import './video.css';
 interface VideoViewProps {
   paper: PaperDocument;
   pictures: PaperPictures;
-  player: PaperPlayer;
+  player: ShownPlayer;
   look: ReaderLook;
   subtitles: boolean;
   /** The reader's notes, and what can be done with them. The downloaded film has none. */
@@ -219,7 +219,7 @@ function FigureBeside({ figure, pictures, onZoom }: { figure?: PlacedSegment; pi
 }
 
 /** What the voice says when it isn't printed on the page, such as an equation in words, and all it says in a `range` of words. */
-function Subtitles({ segment, index, player, range }: { segment: PaperSegment; index: number; player: PaperPlayer; range?: { from: number; to: number } }) {
+function Subtitles({ segment, index, player, range }: { segment: PaperSegment; index: number; player: ShownPlayer; range?: { from: number; to: number } }) {
   const { segmentIndex, wordIndex } = useCurrentWord(player);
   const words = useMemo(() => spokenWords(segment.spokenText), [segment.spokenText]);
   const cue = useCue(segment.equationTerms, segment, index, player);
@@ -249,7 +249,7 @@ function Subtitles({ segment, index, player, range }: { segment: PaperSegment; i
 }
 
 /** The section and the time left, shown while the controls are hidden. */
-export function Whereabouts({ paper, player }: { paper: PaperDocument; player: PaperPlayer }) {
+export function Whereabouts({ paper, player }: { paper: PaperDocument; player: ShownPlayer }) {
   const { segmentIndex } = usePlaybackPosition(player);
   const { currentMs, totalMs } = player.getTimeline();
   return (
