@@ -29,6 +29,14 @@ browserTests('While the voice reads', () => {
       const screen = await (await reader.device()).open(await reader.addPaper());
       await screen.tapSentence(2);
       await until(async () => (await screen.spot()).word > 1, 'the voice reads');
+      // The line under the paper gets its true length as the recordings of the next passages arrive
+      let length;
+      await until(async () => {
+        const before = length;
+        length = await screen.page.locator('[aria-valuemax][aria-valuetext]').first().getAttribute('aria-valuemax');
+        await screen.wait(700);
+        return length === before;
+      }, 'the length of the paper is known');
       const { words, frames, changes } = await count(screen, 4000);
       assert(words >= 6, `only ${words} words were marked`);
       assert(frames <= words, `${frames} frames were asked for in ${words} words`);
