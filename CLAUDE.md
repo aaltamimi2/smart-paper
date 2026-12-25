@@ -19,7 +19,7 @@ What the app does and how it is deployed is in `README.md`. This file is only wh
 
 ## Reading the code
 
-A command's output is cut off at 30,000 characters, about 500 lines here. Find the place with `grep -n` first and print only that part, and don't print several whole files in one command. The long files are `src/styles/site.css` (3,800 lines), `cloudflare/store.js`, `src/App.tsx`, `cloudflare/film.js`, `src/lib/reading/texToSpeech.ts`, `cloudflare/worker.js` and `src/lib/playback/PaperPlayer.ts` (1,200 and more each).
+A command's output is cut off at 30,000 characters, about 500 lines here. Find the place with `grep -n` first and print only that part, and don't print several whole files in one command. Search many files with `grep -l` or `| cut -c1-160 | head -50`: the names of all browser tests alone nearly fill a command's output, so choose the file by its name and list only its tests. The long files are `src/styles/site.css` (3,800 lines), `cloudflare/store.js`, `src/App.tsx`, `cloudflare/film.js`, `src/lib/reading/texToSpeech.ts`, `cloudflare/worker.js` and `src/lib/playback/PaperPlayer.ts` (1,200 and more each).
 
 - `src/App.tsx` holds the library, the queue and what is open. The screens are in `src/components`, the logic in `src/lib`: `playback` (the voice), `reading` (PDF, arXiv and formulas to text), `film` (the explainer video), `annotate`, `call`, `recommend`.
 - `cloudflare/worker.js` is the server and `cloudflare/store.js` its database. `server/` is shared by it and `server.js`.
