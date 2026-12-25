@@ -1,5 +1,6 @@
 import type { PaperDocument } from '../../types/paper';
-import { freshness, inLibrary, matchLibrary, reasonFor, share, titleKey, type Candidate } from '../recommend/rank.ts';
+import { atOnce, type Steps } from '../steps.ts';
+import { findInLibrary, freshness, matchLibrary, reasonFor, share, titleKey, type Candidate } from '../recommend/rank.ts';
 
 /** An article on the home page. With the source 'doi' it can only be opened at its publisher. */
 export interface Article extends Candidate {
@@ -43,15 +44,18 @@ function heat(a: Article): number {
 }
 
 /** Drops what the reader has, and the preprint or second copy of an article that is already listed. */
-function unseen(articles: Article[], papers: PaperDocument[]): Article[] {
-  const owned = inLibrary(papers);
+function* unseen(articles: Article[], papers: PaperDocument[]): Steps<Article[]> {
+  const owned = yield* findInLibrary(papers);
   const seen = new Set<string>();
-  return articles.filter((a) => {
+  const left: Article[] = [];
+  for (const a of articles) {
+    yield;
     const key = titleKey(a.title);
-    if (seen.has(a.ref) || seen.has(key) || owned(a)) return false;
+    if (seen.has(a.ref) || seen.has(key) || owned(a)) continue;
     seen.add(a.ref).add(key);
-    return true;
-  });
+    left.push(a);
+  }
+  return left;
 }
 
 /** A copy that opens here is kept over one that doesn't. */
@@ -67,9 +71,9 @@ function heatReason(a: Article): string | undefined {
  * The hottest new articles first, moved up when they are close to what is on the reader's shelves.
  * Journals and archives take turns, so that no single one fills the page.
  */
-export function rankForYou(articles: Article[], papers: PaperDocument[], now = Date.now()): FeedArticle[] {
-  const fresh = unseen(openFirst(articles), papers);
-  const { matches } = matchLibrary(fresh, papers, now);
+export function* rankForYou(articles: Article[], papers: PaperDocument[], now = Date.now()): Steps<FeedArticle[]> {
+  const fresh = yield* unseen(openFirst(articles), papers);
+  const { matches } = yield* matchLibrary(fresh, papers, now);
   const waiting = fresh.map((article, i) => {
     const { because, raw, match } = matches[i];
     const suits = raw >= CLOSE && because;
@@ -95,6 +99,7 @@ export function rankForYou(articles: Article[], papers: PaperDocument[], now = D
       if (worth > best) [pick, best] = [i, worth];
     });
     listed.push(waiting.splice(pick, 1)[0].article);
+    yield;
   }
   return listed;
 }
@@ -105,7 +110,7 @@ export function mergeTopics(found: { topic: string; articles: Article[] }[], pap
   for (const { topic, articles } of found) {
     for (const key of new Set(articles.map((a) => titleKey(a.title)))) topics.set(key, [...(topics.get(key) ?? []), topic]);
   }
-  return unseen(openFirst(found.flatMap((f) => f.articles)), papers)
+  return atOnce(unseen(openFirst(found.flatMap((f) => f.articles)), papers))
     .map((a) => ({ ...a, topics: topics.get(titleKey(a.title)) ?? [] }))
     .sort((a, b) => b.publishedOn.localeCompare(a.publishedOn));
 }

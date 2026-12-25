@@ -570,6 +570,7 @@ export class PaperPlayer {
     // A passage still on its way is saved with its paper, but must not have this player order the one after it:
     // that would be a passage of the paper that is open now.
     this.records = new Map();
+    this.clips = new Map();
     this.listeners.clear();
   }
 
@@ -810,7 +811,9 @@ export class PaperPlayer {
     const clip = hasSound && isMp3 ? parseMp3(base64ToBytes(record.audioBase64)) : null;
     const { segmentIndex, wordIndex, elapsedMs, durationMs } = this.snapshot;
     if (hasSound) {
-      this.records.set(record.segmentId, { ...record, wordTimings: fitTimings(seg.spokenText, record.wordTimings) });
+      // The clip is the same sound, and a third smaller
+      const audioBase64 = clip ? '' : record.audioBase64;
+      this.records.set(record.segmentId, { ...record, audioBase64, wordTimings: fitTimings(seg.spokenText, record.wordTimings) });
       this.clips.set(record.segmentId, clip);
     } else {
       this.saved.add(record.segmentId);
@@ -832,21 +835,27 @@ export class PaperPlayer {
     const pending = this.inFlight.get(index);
     if (pending) return pending;
     const { records, inFlight } = this;
-    const lost = wait(LOST_AUDIO_MS).then(() => {
-      throw new AudioUnavailableError('The studio voice does not answer.', true);
+    // One that comes after it was given up for lost is still added.
+    const audio = this.opts.loadAudio(index, isAwaited).then((rec) => {
+      // The voice may have been changed while this was being made.
+      if (records === this.records) this.addRecord(rec);
+      return null;
     });
-    const task = Promise.race([this.opts.loadAudio(index, isAwaited), lost])
-      .then((rec) => {
-        // The voice may have been changed while this was being made.
-        if (records === this.records) this.addRecord(rec);
-        return null;
-      })
+    let timer = 0;
+    const lost = new Promise<never>((_, giveUp) => {
+      timer = window.setTimeout(() => giveUp(new AudioUnavailableError('The studio voice does not answer.', true)), LOST_AUDIO_MS);
+    });
+    const task = Promise.race([audio, lost])
       .catch((err: unknown) =>
         err instanceof AudioUnavailableError
           ? err
           : new AudioUnavailableError('The audio could not be loaded.', true)
       )
-      .finally(() => inFlight.delete(index));
+      .finally(() => {
+        // The timer would hold on to this player and all its sound
+        window.clearTimeout(timer);
+        inFlight.delete(index);
+      });
     inFlight.set(index, task);
     return task;
   }

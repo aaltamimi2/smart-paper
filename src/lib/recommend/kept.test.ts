@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import type { PaperDocument } from '../../types/paper.ts';
-import { rankForYou, type Article } from '../feed/articles.ts';
-import { forgetCloseness, rankPapers } from './rank.ts';
+import { rankForYou as rankForYouInSteps, type Article } from '../feed/articles.ts';
+import { atOnce } from '../steps.ts';
+import { forgetCloseness, rankPapers as rankInSteps } from './rank.ts';
 
 const DAY = 86_400_000;
 const NOW = Date.parse('2026-06-10T15:00:00Z');
@@ -36,11 +37,11 @@ const articles = [
 const change = (id: string, extra: Partial<PaperDocument>) => library.map((p) => (p.id === id ? { ...p, ...extra } : p));
 const newText = textOf('Galaxy clusters bend the light of galaxy clusters behind them.');
 
-/** What happens between two visits, and whether the texts have to be read again for it */
+/** What happens between two visits, and whether the text of any paper has to be read for it */
 const changes: { what: string; papers?: PaperDocument[]; from?: Article[]; now?: number; rereads: boolean }[] = [
   { what: 'nothing', rereads: false },
   { what: 'a rating', papers: change('folding', { rating: 1 }), rereads: false },
-  { what: 'the one rating that counts for nothing', papers: change('folding', { rating: 2.5 }), rereads: true },
+  { what: 'the one rating that counts for nothing', papers: change('folding', { rating: 2.5 }), rereads: false },
   { what: 'finishing a paper', papers: change('membranes', { shelf: 'read', finishedOn: '2026-06-10' }), rereads: false },
   { what: 'dropping a paper', papers: change('folding', { shelf: 'dropped' }), rereads: false },
   { what: 'scrolling a paper that is on no shelf', papers: change('honey', { progressSegmentIndex: 3, updatedAt: NOW }), rereads: false },
@@ -49,10 +50,10 @@ const changes: { what: string; papers?: PaperDocument[]; from?: Article[]; now?:
   { what: 'another abstract', papers: change('honey', { abstract: 'Galaxy clusters far away.' }), rereads: true },
   { what: 'reading a paper again', papers: change('honey', { textRev: 2, segments: newText }), rereads: true },
   { what: 'adding a paper', papers: [paper('stars', 'Galaxy clusters far away', 'Galaxy clusters.'), ...library], rereads: true },
-  { what: 'deleting a paper', papers: [folding, membranes], rereads: true },
+  { what: 'deleting a paper', papers: [folding, membranes], rereads: false },
   { what: 'one paper in place of another', papers: [folding, membranes, paper('stars', 'Galaxy clusters far away', 'Galaxy clusters.')], rereads: true },
-  { what: 'newer articles', from: [article('7', 'Protein folding in a lipid membrane', '2026-06-10'), ...articles.slice(1)], rereads: true },
-  { what: 'an article with another abstract', from: articles.map((a, i) => (i ? a : { ...a, abstract: 'Honey crystals grow slowly.' })), rereads: true },
+  { what: 'newer articles', from: [article('7', 'Protein folding in a lipid membrane', '2026-06-10'), ...articles.slice(1)], rereads: false },
+  { what: 'an article with another abstract', from: articles.map((a, i) => (i ? a : { ...a, abstract: 'Honey crystals grow slowly.' })), rereads: false },
   { what: 'the same articles from storage', from: structuredClone(articles), rereads: false },
   { what: 'a new day', now: Date.parse('2026-06-11T00:00:01Z'), rereads: false },
   { what: 'the 30th day without reading', now: NOW + 27.5 * DAY, rereads: false },
@@ -61,6 +62,8 @@ const changes: { what: string; papers?: PaperDocument[]; from?: Article[]; now?:
 
 beforeEach(forgetCloseness);
 
+const rankForYou = (...from: Parameters<typeof rankForYouInSteps>) => atOnce(rankForYouInSteps(...from));
+const rankPapers = (...from: Parameters<typeof rankInSteps>) => atOnce(rankInSteps(...from));
 const ranks = { Home: rankForYou, 'the queue': rankPapers } as const;
 for (const [place, rank] of Object.entries(ranks)) {
   for (const { what, papers = library, from = articles, now = NOW, rereads } of changes) {

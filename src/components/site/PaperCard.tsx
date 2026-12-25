@@ -1,3 +1,4 @@
+import { memo, useRef } from 'react';
 import { Pause, Play } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
 import { countKinds, formatListenTime, plural, shortAuthors } from '../../lib/paperView';
@@ -7,6 +8,8 @@ import { Cover } from './Cover';
 import { usePaperPlayback, type PaperPlayback } from './nowPlaying';
 import { PaperTrack } from './PaperTrack';
 import { QueueToggle } from './queue';
+import { useNearScreen } from './useNearScreen';
+import { FIRST_ROWS, useRows } from './useRows';
 
 /** What is left to hear, or the whole length */
 export const listenTime = ({ state, leftMs, totalMs }: PaperPlayback) =>
@@ -45,19 +48,22 @@ export function TitleLink({ paper }: { paper: PaperDocument }) {
   );
 }
 
-function PaperCard({ paper, line }: { paper: PaperDocument; line?: string }) {
+/** The bars of the track and an equation on the cover are most of a card, so they wait until it is close. */
+const PaperCard = memo(function PaperCard({ paper, line, isFirst }: { paper: PaperDocument; line?: string; isFirst: boolean }) {
+  const card = useRef<HTMLElement | null>(null);
+  const isNear = useNearScreen(card, isFirst);
   const playback = usePaperPlayback(paper);
   const counts = countKinds(paper);
   return (
-    <article className="card paper-tile">
-      <Cover paper={paper} />
+    <article ref={card} className="card paper-tile">
+      <Cover paper={paper} isNear={isNear} />
       <div className="tile-text">
         <h3>
           <TitleLink paper={paper} />
         </h3>
         <p className="quiet one-line">{shortAuthors(paper.authors)}</p>
         {line && <p className="quiet one-line">{line}</p>}
-        <PaperTrack paper={paper} fraction={playback.fraction} bars={56} />
+        <PaperTrack paper={paper} fraction={playback.fraction} bars={isNear ? 56 : 0} />
         <div className="tile-foot">
           <button
             type="button"
@@ -81,7 +87,7 @@ function PaperCard({ paper, line }: { paper: PaperDocument; line?: string }) {
       </div>
     </article>
   );
-}
+});
 
 interface PaperGridProps {
   papers: PaperDocument[];
@@ -91,11 +97,13 @@ interface PaperGridProps {
 }
 
 export function PaperGrid({ papers, empty, lineOf }: PaperGridProps) {
+  const grid = useRef<HTMLDivElement | null>(null);
+  const count = useRows(grid, papers.length);
   if (papers.length === 0) return <p className="empty-line quiet">{empty}</p>;
   return (
-    <div className="paper-grid">
-      {papers.map((paper) => (
-        <PaperCard key={paper.id} paper={paper} line={lineOf?.(paper)} />
+    <div ref={grid} className="paper-grid">
+      {papers.slice(0, count).map((paper, i) => (
+        <PaperCard key={paper.id} paper={paper} line={lineOf?.(paper)} isFirst={i < FIRST_ROWS} />
       ))}
     </div>
   );

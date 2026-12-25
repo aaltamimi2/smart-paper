@@ -33,10 +33,10 @@
   transition: opacity 400ms ease, transform 400ms ease;
 }
 /* The bar is a part of the page, so it has its colour */
-.watch-workspace:has(.reader-layout > [data-theme='sepia']) .transport-bar {
+.watch-workspace:has(> .reader-layout > [data-theme='sepia']) .transport-bar {
   --pb-back: #f7efdf;
 }
-.watch-workspace:has(.rd-frame[data-theme='dark']) .transport-bar {
+.watch-workspace:has(> * > .rd-frame[data-theme='dark']) .transport-bar {
   --pb-back: #16171a;
 }
 /* The text fades out before it reaches the bar. What floats above the bar starts 14px up, clear of this. */
