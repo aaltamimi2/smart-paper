@@ -11,11 +11,11 @@ import { isBuildCurrent } from './sources.mjs';
  * there and which go first, so rough is fine: a file that isn't here counts as an average one.
  */
 const SECONDS = {
-  film: 45, pausing: 43, spot: 41, calls: 40, queue: 31, stuck: 31, elsewhere: 31, moving: 30, notes: 29, playbar: 21,
-  voices: 20, pages: 20, margin: 18, labs: 17, speed: 16, research: 12, readAgain: 11, adding: 10, silent: 10, projects: 10, sorting: 10,
-  phoneVideo: 9, chat: 7, agentNotes: 7, opening: 6, contents: 4, nosignal: 4, finished: 2,
+  pausing: 43, calls: 38, film: 35, spot: 34, notes: 33, moving: 31, stuck: 30, queue: 29, elsewhere: 29, playbar: 27,
+  voices: 21, margin: 16, labs: 16, pages: 15, projects: 13, speed: 12, silent: 12, readAgain: 11, phoneVideo: 10, sorting: 9,
+  adding: 8, chat: 7, agentNotes: 7, switching: 7, opening: 6, research: 6, nosignal: 5, equations: 4, contents: 3, finished: 3,
 };
-const AVERAGE = 20;
+const AVERAGE = 17;
 
 // The tests mostly wait for a voice, so many more run at once than there are cores. With 60 at once on GitHub's four
 // cores the pages opened so slowly that some tests failed; with 24 none did. The more of them belong to one file, the
