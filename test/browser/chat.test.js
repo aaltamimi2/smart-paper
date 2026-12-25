@@ -12,7 +12,7 @@ const IN_VIEW = '.rd-chat .mc, .transport-bar[data-chat]';
 const lastAsked = (reader) => reader.services.asked.at(-1);
 const askedOf = (reader) => String(lastAsked(reader).at(-1).content ?? '');
 
-const chatOf = async (reader, paper) => (await reader.api(`papers/${paper}/notebook`)).exchanges;
+const chatOf = async (reader, paper) => (await reader.notebook(paper)).exchanges;
 
 async function openChat(screen) {
   await screen.page.click('.pb-chat-button');
@@ -94,7 +94,7 @@ browserTests('The chat', () => {
       await page.getByRole('button', { name: 'Close chat' }).click();
       await page.locator('.rd-asked', { hasText: 'What does this mean?' }).getByText('falls steadily').waitFor();
 
-      // The Video view has no place for that, but an answer can be kept as a note there. On a phone its buttons fade.
+      // Watch has no place for that, but an answer can be kept as a note there. On a phone its buttons fade.
       if (!desktop) return;
       await screen.show('Watch');
       await page.click('.pb-chat-button');
@@ -102,7 +102,7 @@ browserTests('The chat', () => {
       await page.getByRole('button', { name: 'Keep as a note' }).click();
       await page.getByRole('button', { name: 'Kept as a note' }).waitFor();
       const [note] = await until(async () => {
-        const { notes } = await reader.api(`papers/${paper}/notebook`);
+        const { notes } = await reader.notebook(paper);
         return notes.length && notes;
       }, 'the note is saved');
       assert.deepEqual([note.note, note.by, note.quote, note.place.from[0]], [ANSWER, 'ai', words, 3]);

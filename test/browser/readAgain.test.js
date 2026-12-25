@@ -97,7 +97,7 @@ browserTests('Reading a paper again', () => {
     await screen.assertVisible('the spot is on the screen');
     const marked = await screen.page.locator('.rd-run [data-note]').allTextContents();
     assert.equal(marked.join(' ').replace(/\s+/g, ' ').trim(), noted, 'the note stands on its words');
-    const { notes } = await reader.api(`papers/${paper}/notebook`);
+    const { notes } = await reader.notebook(paper);
     const { segments, shelf, rating, tags } = (await reader.api(`papers?ids=${paper}`)).papers[0];
     const [segment, from] = notes[0].place.from;
     assert.equal(segments[segment].displayText.split(' ').slice(from, notes[0].place.to[1] + 1).join(' '), noted);

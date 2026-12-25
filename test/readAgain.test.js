@@ -1,49 +1,21 @@
 // A paper in the library that is read again: what the reader kept goes along, all of it or nothing
 
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { beforeEach, test } from 'node:test';
 import { createWorkerHandler } from '../cloudflare/worker.js';
 import { nextEdition } from '../src/lib/again/edition.ts';
+import { createBlobs, createDatabase } from './support/storage.js';
 
-const SCHEMA = fs.readFileSync(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8');
 const PICTURE = 'data:image/png;base64,iVBORw0KGgo=';
 
-let env, sqlite, kept, beforeBatch, tasks;
+let env, sqlite, beforeBatch, tasks;
 
 beforeEach(() => {
-  sqlite = new DatabaseSync(':memory:');
-  sqlite.exec(SCHEMA);
-  const statement = (sql, bound = []) => ({
-    bind: (...args) => statement(sql, args),
-    first: async () => sqlite.prepare(sql).get(...bound) ?? null,
-    all: async () => ({ results: sqlite.prepare(sql).all(...bound) }),
-    run: async () => ({ meta: { changes: sqlite.prepare(sql).run(...bound).changes } }),
-  });
-  kept = new Map();
   beforeBatch = async () => {};
   tasks = [];
-  env = {
-    DB: {
-      prepare: (sql) => statement(sql),
-      // All or nothing, as on Cloudflare
-      batch: async (list) => {
-        await beforeBatch();
-        sqlite.exec('BEGIN');
-        try {
-          const results = [];
-          for (const s of list) results.push(await s.run());
-          sqlite.exec('COMMIT');
-          return results;
-        } catch (err) {
-          sqlite.exec('ROLLBACK');
-          throw err;
-        }
-      },
-    },
-    BLOBS: { get: async (key) => kept.get(key) ?? null, put: async (key, value) => void kept.set(key, value), delete: async (key) => void kept.delete(key) },
-  };
+  const database = createDatabase((statements) => statements.length > 1 && beforeBatch());
+  sqlite = database.sqlite;
+  env = { DB: database.DB, BLOBS: createBlobs() };
 });
 
 const handler = createWorkerHandler({ verifyAuth: async (request) => ({ ok: true, user: { uid: request.headers.get('x-who') ?? 'me@x.y' } }) });
@@ -136,7 +108,7 @@ test('only what the new text still uses is kept of pictures and recordings', asy
   await Promise.all(tasks);
   assert.deepEqual(Object.keys((await api('papers/p/assets')).assets), ['figure_1_e2']);
   assert.deepEqual(Object.keys((await api('papers/p/audio?voiceId=v')).audio).sort(), ['film-1-0', 'seg_1']);
-  assert(![...kept.keys()].some((key) => key.endsWith(':figure_1') || key.includes('seg_0')));
+  assert(![...env.BLOBS.kept.keys()].some((key) => key.endsWith(':figure_1') || key.includes('seg_0')));
 });
 
 test('places from a device that still shows the old text are brought along', async () => {
@@ -235,7 +207,7 @@ test('a long paper is read again and deleted without leaving anything', async ()
   assert.deepEqual((await library()).position, { segmentIndex: 700, word: 4, at: 1000, edition: 2 });
   assert.equal((await text()).segments.length, 905);
   assert.equal((await text()).edition, 2);
-  assert.equal([...kept.keys()].filter((key) => key.startsWith('paper_body')).length, 1);
+  assert.equal([...env.BLOBS.kept.keys()].filter((key) => key.startsWith('paper_body')).length, 1);
   await api('papers/p', 'DELETE');
-  assert.deepEqual([...kept.keys()], []);
+  assert.deepEqual([...env.BLOBS.kept.keys()], []);
 });

@@ -87,10 +87,7 @@ browserTests('Coming back to a paper', () => {
     let isOffline = true;
     await device.context.route('**/progress', (route) => (isOffline ? route.abort() : route.continue()));
     let screen = await device.open(paper);
-    await screen.tapSentence(25);
-    await screen.wait(3000);
-    await screen.pause();
-    const spot = await screen.spot();
+    const spot = await screen.listenFrom(25, 3000);
     await screen.wait(SETTLE_MS);
     assert.equal(reader.savedSpot(paper).spot, null);
     await screen.close();
@@ -104,10 +101,7 @@ browserTests('Coming back to a paper', () => {
     const paper = await reader.addPaper();
     const device = await reader.device({ settings: { playbackRate: 2 } });
     let screen = await device.open(paper);
-    await screen.tapSentence(LAST - 1);
-    await screen.wait(2000);
-    await screen.pause();
-    const spot = await screen.spot();
+    const spot = await screen.listenFrom(LAST - 1, 2000);
     await screen.page.evaluate(() => (location.hash = '#/library'));
     await screen.close();
 
@@ -128,18 +122,12 @@ browserTests('Coming back to a paper', () => {
   browserTest('on two devices, with the newest spot on both', async (reader) => {
     const paper = await reader.addPaper();
     const computer = await (await reader.device({ desktop: true })).open(paper);
-    await computer.tapSentence(8);
-    await computer.wait(2500);
-    await computer.pause();
-    const first = await computer.spot();
+    const first = await computer.listenFrom(8, 2500);
     await reader.waitUntilSaved(paper, first);
 
     const phone = await (await reader.device()).open(paper);
     await phone.assertSpot(first, 'the phone starts where the computer stopped');
-    await phone.tapSentence(40);
-    await phone.wait(3000);
-    await phone.pause();
-    const second = await phone.spot();
+    const second = await phone.listenFrom(40, 3000);
     await reader.waitUntilSaved(paper, second);
 
     const comeBackTo = async (screen) => {
@@ -173,10 +161,7 @@ browserTests('Coming back to a paper', () => {
       const paper = await reader.addPaper();
       const device = await reader.device();
       const screen = await device.open(paper);
-      await screen.tapSentence(9);
-      await screen.wait(1500);
-      await screen.pause();
-      const spot = await screen.spot();
+      const spot = await screen.listenFrom(9);
       await reader.waitUntilSaved(paper, spot);
       await screen.close();
       await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));

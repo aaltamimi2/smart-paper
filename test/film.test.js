@@ -2,14 +2,13 @@
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, test } from 'node:test';
 import { cleanLook, cleanPlan, closerLook, lettersIn, namedIn, placeOf, readJson, stiffSpots, takeFilmStep } from '../cloudflare/film.js';
 import { createWorkerHandler } from '../cloudflare/worker.js';
 import { guideAsCode } from '../scripts/film-guide.mjs';
 import { filmAi, gelAnswers, gelPaper } from './support/gel.js';
+import { createBlobs, createDatabase } from './support/storage.js';
 
-const SCHEMA = fs.readFileSync(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8');
 const KEY = { 'x-openrouter-key': 'stand-in' };
 const PICTURE = 'data:image/png;base64,iVBORw0KGgo=';
 
@@ -17,19 +16,7 @@ const realFetch = globalThis.fetch;
 let env, ai, requests, hold;
 
 beforeEach(() => {
-  const sqlite = new DatabaseSync(':memory:');
-  sqlite.exec(SCHEMA);
-  const statement = (sql, bound = []) => ({
-    bind: (...args) => statement(sql, args),
-    first: async () => sqlite.prepare(sql).get(...bound) ?? null,
-    all: async () => ({ results: sqlite.prepare(sql).all(...bound) }),
-    run: async () => ({ meta: { changes: sqlite.prepare(sql).run(...bound).changes } }),
-  });
-  const kept = new Map();
-  env = {
-    DB: { prepare: (sql) => statement(sql), batch: async (list) => Promise.all(list.map((s) => s.run())) },
-    BLOBS: { get: async (key) => kept.get(key) ?? null, put: async (key, value) => void kept.set(key, value), delete: async (key) => void kept.delete(key) },
-  };
+  env = { DB: createDatabase().DB, BLOBS: createBlobs() };
   ai = filmAi();
   requests = [];
   hold = null;
@@ -57,7 +44,7 @@ const film = (method, body, headers) => api('papers/gel/film', method, body, hea
 const step = (body = {}) => film('POST', { provider: 'openrouter', ...body });
 
 async function addPaper(more) {
-  await api('papers', 'POST', { paper: gelPaper('gel', more) });
+  await api('papers', 'POST', { paper: gelPaper(more) });
   for (const key of ['figure_1', 'figure_2']) await api(`papers/gel/assets/${key}`, 'PUT', { kind: 'figure', width: 900, height: 500, dataUrl: PICTURE });
 }
 

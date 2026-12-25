@@ -42,7 +42,7 @@ browserTests('Sorting', () => {
       await page.getByRole('button', { name: 'Newest first' }).click();
       assert.deepEqual(await titles(page), ['Lipids', 'Proteins', 'Honey'], 'one without a date stays last');
 
-      // It is still sorted like this on the next visit, and in a search
+      // It is still sorted like this on the next visit
       await page.reload();
       await page.getByLabel('Sort by').waitFor();
       assert.deepEqual(await titles(page), ['Lipids', 'Proteins', 'Honey']);

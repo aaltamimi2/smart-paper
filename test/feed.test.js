@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import { after, afterEach, before, mock, test } from 'node:test';
-import express from 'express';
+import { createWorkerHandler } from '../cloudflare/worker.js';
 import { gatherSoon, getTwice, pauses, plainTex, searchArxiv } from '../server/archives.js';
 import { readPmcFiles } from '../server/openPaper.js';
-import { firstFigure, onTopic, readArticles, readChemrxiv, readTopic, registerFeedRoutes, topicTerms, venueName } from '../server/feed.js';
+import { firstFigure, onTopic, readArticles, readChemrxiv, readTopic, topicTerms, venueName } from '../server/feed.js';
+import { createBlobs, createDatabase } from './support/storage.js';
 
 const ABSTRACT = 'We run Martini simulations of lipid membranes. '.repeat(6);
 const article = (doi, title, extra = {}) => ({
@@ -49,29 +49,22 @@ function archives(url) {
   return new Response(BUCKET.filter((key) => key.startsWith(searchParams.get('prefix') ?? '')).map((key) => `<Key>${key}</Key>`).join(''));
 }
 
-let server;
-let base;
-before(async () => {
+before(() => {
   mock.method(pauses, 'wait', async () => {});
-  globalThis.fetch = async (url, options) => (String(url).startsWith(base) ? realFetch(url, options) : archives(String(url)));
-  const app = express();
-  app.use(express.json());
-  registerFeedRoutes(app);
-  server = http.createServer(app);
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  base = `http://127.0.0.1:${server.address().port}`;
+  globalThis.fetch = async (url) => archives(String(url));
 });
 after(() => {
   mock.restoreAll();
   globalThis.fetch = realFetch;
-  server.close();
 });
 afterEach(() => {
   down = new Set();
   asked = [];
 });
+const env = { DB: createDatabase().DB, BLOBS: createBlobs() };
+const handler = createWorkerHandler({ verifyAuth: async () => ({ ok: true, user: { uid: 'me@x.y' } }) });
 const post = (path, body = {}) =>
-  fetch(`${base}/api/feed/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  handler(new Request(`http://localhost/api/feed/${path}`, { method: 'POST', body: JSON.stringify(body) }), env, { waitUntil() {} });
 
 test('news, comments and corrections are left out', () => {
   assert.deepEqual(readArticles(EUROPE).map((a) => a.title), ['Closed Sr2Ru', 'Open to all']);

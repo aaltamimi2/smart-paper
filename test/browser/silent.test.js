@@ -59,7 +59,7 @@ browserTests('An iPhone on silent', () => {
   browserTest('Listen in the library starts the voice', async (reader) => {
     await reader.addPaper(shortPaper);
     const page = await (await reader.device({ onSilent: true })).visit('library');
-    await page.locator('.paper-tile, .paper-card').first().getByRole('button', { name: /^(Listen|Play)/ }).click();
+    await page.locator('.paper-tile').first().getByRole('button', { name: /^(Listen|Play)/ }).click();
     await until(() => page.evaluate(() => window.testSaid.length > 5), 'the voice is heard');
   });
 
