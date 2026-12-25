@@ -79,14 +79,16 @@ export function cleanTex(raw: string): string {
     .replace(/(\\[a-zA-Z]+)?(\\?)%[ \t]*\r?\n\s*/g, (all, cmd, esc) => (esc ? all : cmd ? `${cmd} ` : ''))
     .replace(/[\u200b\u2060-\u2064\u00ad]/g, '')
     .replace(/\s+/g, ' ');
-  s = command(s, /label|definecolor|lx@[a-zA-Z@]*label|phantomsection|hspace\*?\{0pt\}/, 1, () => '');
+  s = command(s, /label|definecolor|lx@[a-zA-Z@]*label|phantomsection|mathversion/, 1, () => '');
   s = command(s, /lx@glossaries@gls@link/, 3, ([, , body]) => body);
   s = command(s, /ref|eqref|cite|autoref|cref|footnotemark/, 1, () => '');
   s = command(s, /parbox/, 2, ([, body]) => `\\text{${body.replace(/\\(?:begin|end)\{[a-z]+\}/g, ' ')}}`);
   s = command(s, /textcolor|colorbox/, 2, ([, body]) => body);
   s = command(s, /color|pagecolor/, 1, () => '');
   s = command(s, /mathds|mathbbm|mathbbold|mdmathbb|mathbbmss/, 1, ([b]) => `\\mathbb{${b}}`);
-  s = command(s, /ensuremath|lefteqn|protect|mathversion|smash|adjustbox|scalebox|resizebox/, 1, ([b]) => `{${b}}`);
+  s = command(s, /ensuremath|lefteqn|protect|smash/, 1, ([b]) => `{${b}}`);
+  s = command(s, /adjustbox|scalebox/, 2, ([, b]) => `{${b}}`);
+  s = command(s, /resizebox/, 3, ([, , b]) => `{${b}}`);
   s = command(s, /textsc|textsl|emph|textmd|textulf/, 1, ([b]) => `\\text{${b}}`);
   s = command(s, /nicefrac|sfrac/, 2, ([a, b]) => `\\frac{${a}}{${b}}`);
   s = command(s, /operatornamewithlimits/, 1, ([b]) => `\\operatorname*{${b}}`);
@@ -124,14 +126,14 @@ function texOf(math: Node): string {
   const alt = attr(math, 'alttext');
   if (alt) {
     // An operator the authors declared (\diag, \colim) is unknown to KaTeX, but the page's own
-    // MathML spells its name
+    // MathML spells its name. It also spells labels: \int stays a sign beside E_{\mathrm{int}}
     const names = new Set<string>();
     if (/\\[a-zA-Z]{3,}/.test(alt)) {
       const look = (n: Node): void => {
         const t = tag(n);
         if (t === 'mi' || t === 'mo') {
           const name = (n.textContent || '').normalize('NFKC').trim();
-          if (/^[a-zA-Z]{3,}$/.test(name) && !KNOWN_OPERATOR.test(name)) names.add(name);
+          if (/^[a-zA-Z]{3,}$/.test(name) && !KNOWN_OPERATOR.test(name) && !new RegExp(`(?<![\\\\a-zA-Z])${name}(?![a-zA-Z])`).test(alt)) names.add(name);
         } else if (t !== 'annotation') kids(n).forEach(look);
       };
       look(math);

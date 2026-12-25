@@ -93,7 +93,7 @@ export function findCaptions(lines: Line[], page: PdfPageText, columns: Column[]
   const taken = new Set<Line>();
   const byTop = [...lines].sort((a, b) => b.y - a.y || a.x0 - b.x0);
   const isRunningText = (l: Line) => !l.styled && Math.abs(l.size - bodySize) < 0.4;
-  const unfinished = earlier[earlier.length - 1];
+  const unfinished = earlier.filter((f) => f.caption.length).at(-1);
   if (unfinished?.page === page.pageNumber - 1) continueOverPage(unfinished);
   markFurniture(byTop, taken);
 

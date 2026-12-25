@@ -6,7 +6,7 @@ import { captionOf, isTable, tableForModel } from '../server/tableText.js';
 import { labName } from '../src/lib/readers/roster.ts';
 import { isOwn, openThreads } from '../src/lib/readers/threads.ts';
 import { placeQuote } from '../src/lib/readers/placeQuote.ts';
-import { askModel, requireModel, textFor } from './ask.js';
+import { askModel, readJson, requireModel, textFor, unreadable } from './ask.js';
 import { listReaders } from './readers.js';
 import { StoreError } from './store.js';
 
@@ -18,6 +18,8 @@ const THREADS_SHOWN = 15;
 const PAPER_LENGTH = 140_000;
 /** A model takes about half a minute. After this long a turn is taken to be lost. */
 const LONGEST_TURN_MS = 150_000;
+
+const ONLY_JSON = 'Answer with JSON only, with every backslash of LaTeX doubled:';
 
 const VOICE = `Write as one colleague to another in a margin: short, complete sentences in plain words, straight to the point, no greeting and no praise for its own sake. The researcher may know little of your field, so say why a point matters rather than naming its jargon. Be adversarial about claims and fair to people. Never object for show: if something is sound or clever, say what is interesting about it for your field.
 Every note has to rest on what the paper says. Never make up numbers, papers, authors or results. The paper is by other people: what was done in it is what "the authors" did, also where the paper says "we". Your "we" is only you and those like you, and few sentences need it. What you know from your field and not from this paper is marked as such, like "usually" or "as far as we know". You are an AI in a role: never speak for real people and never claim work of your own. These rules count for more than the persona.
@@ -50,19 +52,11 @@ export function numbered({ title, authors, abstract, segments }, most = PAPER_LE
   return text;
 }
 
-/**
- * The list a model was asked for. Some wrap their JSON in a code block, and some write \tau in it with one backslash,
- * which JSON takes for a tab.
- */
+/** The list a model was asked for */
 export function readList(answer, name) {
-  const text = answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1).replace(/(?<!\\)\\(?=(?!u[\da-f]{4})[a-z]{2})/gi, '\\\\');
-  try {
-    const list = JSON.parse(text)?.[name];
-    if (Array.isArray(list)) return list.filter((item) => item && typeof item === 'object');
-  } catch {
-    // The same as a list that is missing
-  }
-  throw new StoreError(502, 'An AI reader answered in a way that could not be read. Try again.');
+  const list = readJson(answer)[name];
+  if (!Array.isArray(list)) throw unreadable();
+  return list.filter((item) => item && typeof item === 'object');
 }
 
 /** Without a text that ran on into the JSON around it */
@@ -75,7 +69,7 @@ You read the paper before the researcher does. Leave ${MOST_NOTES - 2} to ${MOST
     others.length ? 'One of them may put a question to another reader by its name, where that one would know better. ' : ''
   }Don't sum up, and don't ask for what the paper says elsewhere.
 
-Answer with JSON only: {"notes": [{"passage": <the number in square brackets before the passage>, "quote": "<4 to 25 words copied exactly from that one passage, which the note is about>", "note": "<your note>"}]}`;
+${ONLY_JSON} {"notes": [{"passage": <the number in square brackets before the passage>, "quote": "<4 to 25 words copied exactly from that one passage, which the note is about>", "note": "<your note>"}]}`;
   const answer = await askModel(model, instructions, [{ role: 'reader', text: `THE PAPER\n\n${numbered(paper)}` }], { asJson: true });
   const notes = readList(answer, 'notes').flatMap((item) => {
     const note = cleanText(item.note);
@@ -124,7 +118,7 @@ Below are notes in the margin of "${paper.title}" that you have not answered. An
 The researcher comes first. Answer what they ask or claim, and tell them when they are wrong. When they name one of you, only that one answers, unless it got something wrong.
 An answer has one point in at most 45 words, doesn't repeat what was said, and doesn't open with "We agree" or "We add".
 
-Answer with JSON only: {"answers": [{"thread": <its number>, "text": "<your answer>"}]}`;
+${ONLY_JSON} {"answers": [{"thread": <its number>, "text": "<your answer>"}]}`;
   const material = `ABSTRACT\n${paper.abstract || '(none)'}\n\n${rest && `FROM THE PAPER\n${rest}\n\n`}NOTES\n\n${text}`;
   const answer = await askModel(model, instructions, [{ role: 'reader', text: material }], { asJson: true });
   const taken = new Set();

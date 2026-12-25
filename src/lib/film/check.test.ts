@@ -213,3 +213,9 @@ test('a figure can always be shown with its caption', () => {
   assert.match(made!.beats[0].say, /Weight with salt/);
   assert.equal(captionScene(paper, 0, { id: 'x', chapter: 'More' }), null);
 });
+
+test('“we” is the authors speaking, and WE in capitals is short for something', () => {
+  const saying = (caption: string) => captionScene({ ...paper, segments: [figure(1, caption)] }, 0, { id: 'x', chapter: 'More' })!.beats[0].say;
+  assert.equal(saying('Weights of the trajectories in WE simulations.'), 'Weights of the trajectories in WE simulations.');
+  assert.equal(saying('What we did.'), 'This is Figure 1.');
+});

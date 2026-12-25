@@ -4,7 +4,7 @@
 
 import { captionOf, isTable, tableForModel, tablePassages } from '../server/tableText.js';
 import { labName } from '../src/lib/readers/roster.ts';
-import { asAsked, inWords, PICTURES, withPictures } from './pictures.js';
+import { asAsked, figureKeys, inWords, PICTURES, withPictures } from './pictures.js';
 import { agentNoteRules, saveAgentNote, sendingForModel, splitAnswer, withUnsavedNote } from './agentNotes.js';
 import { StoreError } from './store.js';
 
@@ -120,8 +120,36 @@ export async function askModel(model, instructions, turns, { asJson = false, mos
     ? (data?.candidates?.[0]?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text || '').join('')
     : data?.choices?.[0]?.message?.content || '';
   if (!answer.trim()) throw chance(`${maker} sent back an empty answer. Try asking again.`);
+  const end = isGemini ? data.candidates[0].finishReason : data.choices[0].finish_reason;
+  if (end === 'length' || end === 'MAX_TOKENS') throw chance(`The answer of ${maker} broke off before its end. Try asking again.`);
   return answer.trim();
 }
+
+/** LaTeX that begins like an escape of JSON, as "\theta" does with its "\t" */
+const TEX_ESCAPES = /^(?:n(?:u|eq?|abla|ot|onumber|i|mid|leq|geq)|t(?:heta|au|ext\w*|imes|ilde|o|op|frac|riangle\w*)|r(?:ho|ight\w*|angle|m|ceil|floor)|b(?:eta|ar|ig\w*|f|inom|oldsymbol|egin|ullet|mod)|f(?:rac|orall|lat))(?![a-zA-Z])/;
+
+/** The JSON of an answer. Models put it in code blocks and forget to double the backslashes of LaTeX. */
+export function readJson(answer) {
+  // JSON has no line breaks within strings, and outside of them they mean nothing
+  const text = answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1).replace(/[\u0000-\u001f]+/g, ' ');
+  const mended = text.replace(/\\(?:\\|"|\/|u[0-9a-fA-F]{4}|([^]))/g, (whole, sign, at) => {
+    if (sign === undefined) return whole;
+    const isEscape = 'nrtbf'.includes(sign) && !TEX_ESCAPES.test(text.slice(at + 1, at + 20));
+    return isEscape ? whole : `\\\\${sign}`;
+  });
+  // The second try is without commas before a closing bracket
+  for (const json of [mended, mended.replace(/,\s*(?=[}\]])/g, '')]) {
+    try {
+      return JSON.parse(json);
+    } catch {
+      // Told below, as an answer without any JSON is
+    }
+  }
+  throw unreadable();
+}
+
+/** The next try may go better, so the reader isn't told of the first ones */
+export const unreadable = () => Object.assign(new StoreError(502, 'The AI answered in a way that could not be read. Try again.'), { isChance: true });
 
 function cleanQuestion(value) {
   const question = String(value ?? '').trim();
@@ -130,7 +158,7 @@ function cleanQuestion(value) {
   return question;
 }
 
-const withoutCites = (text) => text.replace(/\s*\[S\d+(?:\s*,\s*S\d+)*\]/g, '');
+const withoutCites = (text) => text.replace(/\s*\[S\d+(?:\s*[,;]\s*S\d+)*\]/g, '');
 
 const earlierTurns = (exchanges) =>
   exchanges.slice(-TURNS_KEPT).flatMap((e) => [
@@ -231,10 +259,8 @@ ${PICTURES}${
 
 /** The open table, the one the open passage mentions, and those named in the question. */
 export function tablesMeant(segments, open, question) {
-  const labels = new Set([open?.referencedFigureLabel]);
-  for (const [, number] of String(question).matchAll(/\btab(?:le|\.)?\s*((?:[a-z]\.?)?\d+(?:\.\d+)*|[ivxl]+)\b/gi)) labels.add(`Table ${number}`);
-  const wanted = new Set([...labels].filter(Boolean).map((l) => l.toLowerCase()));
-  const found = segments.filter((s) => isTable(s) && (s.id === open?.id || wanted.has(String(s.figureLabel).toLowerCase())));
+  const wanted = new Set([open?.referencedFigureLabel, question].flatMap(figureKeys));
+  const found = segments.filter((s) => isTable(s) && (s.id === open?.id || figureKeys(s.figureLabel).some((key) => wanted.has(key))));
   // A paper that isn't in the library comes with the open passage only
   return found.length || !open || !isTable(open) ? found.slice(0, 4) : [open];
 }
@@ -554,7 +580,7 @@ ${text}`;
     { role: 'reader', text: question },
   ]);
   const citedIn = (text) => {
-    const cited = new Set((text.match(/\[S\d+(?:\s*,\s*S\d+)*\]/g) ?? []).join().match(/S\d+/g));
+    const cited = new Set((text.match(/\[S\d+(?:\s*[,;]\s*S\d+)*\]/g) ?? []).join().match(/S\d+/g));
     return sources.filter((s) => cited.has(s.key));
   };
   const id = crypto.randomUUID();

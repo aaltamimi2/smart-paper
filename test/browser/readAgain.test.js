@@ -2,6 +2,7 @@
 // is at the same word afterwards, and their notes are on the same words.
 
 import assert from 'node:assert/strict';
+import { READING_VERSION } from '../../src/lib/again/version.ts';
 import { browserTest, browserTests, makePdf, makeTextPdf, until } from './support/app.js';
 
 const TITLE = 'How honey settles in cold water';
@@ -231,7 +232,7 @@ browserTests('Reading a paper again', () => {
   });
 
   browserTest('only a paper with an older reading offers it', async (reader) => {
-    const { page } = await setUp(reader, { more: { readBy: { from: 'pdf', version: 1 } } });
+    const { page } = await setUp(reader, { more: { readBy: { from: 'pdf', version: READING_VERSION.pdf } } });
     await page.locator('h1').waitFor();
     await page.locator('.your-reading').waitFor();
     assert.equal(await offer(page).count(), 0);
