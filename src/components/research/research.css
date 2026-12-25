@@ -37,6 +37,10 @@
   /* Below 16 pixels an iPhone zooms in on the field */
   font: 400 max(16px, var(--size-text)) / 1.4 var(--font-sans);
   resize: none;
+  /* Grows with a long question. Browsers that can't do it scroll. */
+  field-sizing: content;
+  min-height: calc(2.8em + 24px);
+  max-height: calc(8.4em + 24px);
 }
 .rs-field .round-btn {
   position: absolute;
@@ -168,6 +172,11 @@
 .rs-answer {
   display: grid;
   gap: 12px;
+}
+/* Names of lipids and other chemicals are wider than a phone */
+.rs-answer,
+.rs-paper {
+  overflow-wrap: anywhere;
 }
 .rs-answer .answer {
   font-size: var(--size-lead);
