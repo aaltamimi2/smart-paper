@@ -1,5 +1,6 @@
 // Chemical structures by name, from ChEBI and PubChem. A language model's memory of a structure can't be trusted,
 // so it only gives the name, and what is drawn is what one of these databases has under exactly that name.
+import { ask } from './archives.js';
 
 const LOOKUP_MS = 6_000;
 /** ChEBI can take its time to draw a large molecule */
@@ -9,14 +10,6 @@ const REF = /^(CHEBI|CID):([1-9]\d{0,11})$/;
 
 const CHEBI = 'https://www.ebi.ac.uk/chebi/backend/api/public';
 const PUBCHEM = 'https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound';
-
-async function ask(url, ms) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(ms), headers: { 'User-Agent': 'SmartPaperReader/1.0' } });
-  if (response.ok) return response;
-  await response.body?.cancel();
-  if (response.status === 404) return null;
-  throw new Error(`${new URL(url).hostname} answered ${response.status}`);
-}
 
 /** Names are the same when only capitals, spaces or the kind of dash and quote differ */
 const plainName = (name) =>
@@ -53,7 +46,7 @@ async function searchPubChem(name) {
  * The drawing of an entry, as `{ type, bytes }`. Null when the database has the entry but no structure for it, as
  * for a class of compounds.
  */
-export async function fetchDrawing(ref) {
+async function fetchDrawing(ref) {
   const [, database, id] = REF.exec(ref) ?? [];
   if (!id) return null;
   const url = database === 'CHEBI' ? `${CHEBI}/compound/${id}/structure/?width=640&height=440` : `${PUBCHEM}/cid/${id}/PNG?image_size=640x440`;

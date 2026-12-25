@@ -1,6 +1,7 @@
 // Collects recent open-access papers that might suit the reader. The browser ranks them, because
 // only it knows the library. What leaves the server is a few search phrases, never the library.
-import { createAnswers, gather, plainText, popularPapers, searchArxiv, searchEuropePmc, shorten } from './archives.js';
+import { json } from '../cloudflare/http.js';
+import { createAnswers, europeRecord, gather, plainText, popularPapers, searchArxiv, searchEuropePmc } from './archives.js';
 import { locatePmcPdf } from './openPaper.js';
 
 const CACHE_MS = 12 * 3600_000;
@@ -27,12 +28,9 @@ export function readEuropePmc(data) {
     return {
       ref: r.pmcid,
       source: 'pmc',
-      title: plainText(r.title).replace(/\.$/, ''),
-      authors: plainText(r.authorString).replace(/\.$/, ''),
-      abstract: shorten(plainText(r.abstractText)),
+      ...europeRecord(r),
       publishedOn: r.firstPublicationDate ?? '',
       venue: plainText(r.journalInfo?.journal?.title ?? r.bookOrReportDetails?.publisher ?? 'PubMed Central'),
-      citations: Number(r.citedByCount) || 0,
     };
   });
 }
@@ -62,16 +60,15 @@ export function readGroups(body) {
   return valid ? groups : null;
 }
 
-/** POST /api/suggestions { groups: [['protein folding', 'diffusion']] } answers { papers, complete } */
-export function registerSuggestionRoute(app, ...guards) {
-  const answer = createAnswers(CACHE_MS, CACHE_ENTRIES);
-  app.post('/api/suggestions', ...guards, async (req, res) => {
-    const groups = readGroups(req.body);
-    if (!groups) return res.status(400).json({ error: 'Send up to four groups of search phrases.' });
+const answer = createAnswers(CACHE_MS, CACHE_ENTRIES);
+
+export const suggestionRoutes = {
+  /** { groups: [['protein folding', 'diffusion']] } answers { papers, complete } */
+  'POST /api/suggestions': async ({ body }) => {
+    const groups = readGroups(body);
+    if (!groups) return json({ error: 'Send up to four groups of search phrases.' }, 400);
     const found = await answer(JSON.stringify(groups), () => collect(groups));
-    if (!found.papers.length && !found.complete) {
-      return res.status(502).json({ error: 'Could not reach the paper archives.' });
-    }
-    return res.json(found);
-  });
-}
+    if (!found.papers.length && !found.complete) return json({ error: 'Could not reach the paper archives.' }, 502);
+    return json(found);
+  },
+};

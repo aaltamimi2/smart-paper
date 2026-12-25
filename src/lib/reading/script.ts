@@ -23,7 +23,6 @@ export interface Crop {
 
 /** Comfortable length of one narration clip, in characters */
 const CLIP = 420;
-/** firestore.rules refuses papers with more segments than this */
 const MAX_SEGMENTS = 1000;
 
 /** Which pictures the script needs: every figure and table, and equations without exact TeX. */

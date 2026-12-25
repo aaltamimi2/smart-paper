@@ -1,11 +1,12 @@
 // Finds papers of any age on a question, for checking a claim against other work.
-import { createTurns, DAY_MS, gather, getTwice, plainText, searchArxiv, searchEuropePmc, shorten } from './archives.js';
+import { DAY_MS, europeRecord, gather, getTwice, plainText, searchArxiv, searchEuropePmc, shorten } from './archives.js';
 
 const LONGEST_MS = 12_000;
 const AFTER_FIRST_MS = 4_000;
 const PER_ARCHIVE = 6;
 const ALL_DAYS = 100 * 365;
 const MAX_QUERY = 300;
+/** Crossref takes one request a second, and answers 429 to more */
 const CROSSREF_RETRY_MS = 1500;
 const FILLER = new Set('a an and are as at be by do does for from how in is it its of on or that the their this to versus vs was were what when which why with'.split(' '));
 /** Words that mean something to an archive's search */
@@ -24,18 +25,15 @@ const yearOf = (date) => Number(String(date ?? '').slice(0, 4)) || undefined;
 
 export function readEurope(data) {
   return (data?.resultList?.result ?? []).flatMap((r) => {
-    const title = plainText(r.title).replace(/\.$/, '');
+    const record = europeRecord(r);
     const pmcid = /^PMC\d+$/.test(r.pmcid ?? '') ? r.pmcid : undefined;
     const doi = r.doi ? String(r.doi).toLowerCase() : undefined;
-    if (!title || !(doi || pmcid)) return [];
+    if (!record.title || !(doi || pmcid)) return [];
     return {
       ref: doi ?? pmcid,
-      title,
-      authors: plainText(r.authorString).replace(/\.$/, ''),
+      ...record,
       year: yearOf(r.firstPublicationDate ?? r.pubYear),
       venue: plainText(r.journalInfo?.journal?.title ?? r.journalTitle ?? r.bookOrReportDetails?.publisher ?? 'Europe PMC'),
-      abstract: shorten(plainText(r.abstractText)),
-      citations: Number(r.citedByCount) || 0,
       doi,
       // Its place in the archive, for its citations
       ...(r.source && r.id ? { epmc: `${r.source}/${r.id}` } : {}),
@@ -67,9 +65,6 @@ export function readCrossref(data) {
   });
 }
 
-/** Crossref takes one request a second, and answers 429 to more */
-const inCrossrefTurn = createTurns(1100);
-
 async function searchCrossref(words) {
   const params = new URLSearchParams({
     'query.bibliographic': words.join(' '),
@@ -78,7 +73,7 @@ async function searchCrossref(words) {
     rows: String(PER_ARCHIVE),
     select: 'DOI,title,author,issued,abstract,container-title,publisher,is-referenced-by-count',
   });
-  const response = await inCrossrefTurn(() => getTwice(`https://api.crossref.org/works?${params}`, CROSSREF_RETRY_MS));
+  const response = await getTwice(`https://api.crossref.org/works?${params}`, CROSSREF_RETRY_MS);
   return readCrossref(await response.json());
 }
 

@@ -3,12 +3,10 @@ import { readPmcFiles } from './openPaper.js';
 
 export const DAY_MS = 86_400_000;
 const TIMEOUT_MS = 20_000;
-/** arXiv asks programs to leave three seconds between requests */
-const ARXIV_GAP_MS = 3000;
 const POPULAR_PAGES = 3;
-export const MAX_ABSTRACT = 1200;
+const MAX_ABSTRACT = 1200;
 
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 /** Tags inside a word or formula, which leave no space behind: Sr<sub>2</sub>Ru. Some archives escape them. */
 const INLINE_TAG = /(?:<|&lt;)\/?(?:sub|sup|i|b|em|strong|jats:(?:sub|sup|italic|bold))(?:>|&gt;)/gi;
 
@@ -16,7 +14,7 @@ export function plainText(markup) {
   return String(markup ?? '')
     .replace(INLINE_TAG, '')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/&(?:#(\d{1,6})|#x([0-9a-f]{1,5})|(amp|lt|gt|quot|apos));/gi, (_all, dec, hex, name) =>
+    .replace(/&(?:#(\d{1,6})|#x([0-9a-f]{1,5})|(amp|lt|gt|quot|apos|nbsp));/gi, (_all, dec, hex, name) =>
       name ? ENTITIES[name.toLowerCase()] : String.fromCodePoint(dec ? Number(dec) : parseInt(hex, 16))
     )
     .replace(/\s+/g, ' ')
@@ -45,38 +43,37 @@ export function plainTex(markup) {
 }
 
 /** Cut between words, with a sign that there was more. */
-export function shorten(text, length = MAX_ABSTRACT) {
-  return text.length <= length ? text : `${text.slice(0, length).replace(/\s+\S*$/, '')}…`;
+export function shorten(text) {
+  return text.length <= MAX_ABSTRACT ? text : `${text.slice(0, MAX_ABSTRACT).replace(/\s+\S*$/, '')}…`;
 }
+
+/** The fields that Europe PMC gives in the same way for every search */
+export const europeRecord = (r) => ({
+  title: plainText(r.title).replace(/\.$/, ''),
+  authors: plainText(r.authorString).replace(/\.$/, ''),
+  abstract: shorten(plainText(r.abstractText)),
+  citations: Number(r.citedByCount) || 0,
+});
 
 export const day = (ms) => new Date(ms).toISOString().slice(0, 10);
 
-export async function get(url) {
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-    headers: { 'User-Agent': 'SmartPaperReader/1.0' },
-  });
-  if (!response.ok) throw new Error(`${new URL(url).hostname} answered ${response.status}`);
+/** The answer of a service, or null when it says that it has no such thing */
+export async function ask(url, ms = TIMEOUT_MS) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(ms), headers: { 'User-Agent': 'SmartPaperReader/1.0' } });
+  if (response.ok) return response;
+  await response.body?.cancel();
+  if (response.status === 404) return null;
+  throw new Error(`${new URL(url).hostname} answered ${response.status}`);
+}
+
+async function get(url) {
+  const response = await ask(url);
+  if (!response) throw new Error(`${new URL(url).hostname} answered 404`);
   return response;
 }
 
-const IS_WORKERS =
-  typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
-
-/** The pauses between requests. Tests replace `wait`, so that they don't sit through them. */
+/** The pause before a second try. Tests replace `wait`, so that they don't sit through it. */
 export const pauses = { wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
-
-/** Runs tasks one at a time, with a pause after each, however many are waiting. */
-export function createTurns(gapMs) {
-  if (IS_WORKERS) return (task) => Promise.resolve().then(task);
-  let last = Promise.resolve();
-  return (task) => {
-    const result = last.then(task);
-    const pause = () => pauses.wait(gapMs);
-    last = result.then(pause, pause);
-    return result;
-  };
-}
 
 /** A second try helps when an archive is busy for a moment; longer trouble must not hold up the page. */
 export async function getTwice(url, pauseMs) {
@@ -88,42 +85,19 @@ export async function getTwice(url, pauseMs) {
   }
 }
 
-/**
- * Answers by key, kept for a while. Each is `{ papers, complete }`. One with a failed search in it is
- * kept for `keepIncompleteMs` only, so that the search is tried again.
- */
-export function createAnswers(keepMs, entries, keepIncompleteMs = 0) {
+/** Answers by key, each `{ papers, complete }`, kept for a while. One with a failed search in it isn't, so that it is tried again. */
+export function createAnswers(keepMs, entries) {
   const kept = new Map();
-  if (IS_WORKERS) {
-    return async (key, collect) => {
-      const entry = kept.get(key);
-      if (entry && Date.now() - entry.at < entry.keepMs) return entry.value;
-      kept.delete(key);
-      const found = await collect();
-      const ttl = found.complete ? keepMs : keepIncompleteMs;
-      if (ttl > 0) {
-        kept.set(key, { at: Date.now(), keepMs: ttl, value: found });
-        if (kept.size > entries) kept.delete(kept.keys().next().value);
-      }
-      return found;
-    };
-  }
   return async (key, collect) => {
-    let entry = kept.get(key);
-    if (!entry || Date.now() - entry.at >= entry.keepMs) {
-      kept.delete(key);
-      entry = { at: Date.now(), keepMs, found: collect() };
-      kept.set(key, entry);
+    const entry = kept.get(key);
+    if (entry && Date.now() - entry.at < keepMs) return entry.found;
+    kept.delete(key);
+    const found = await collect();
+    if (found.complete) {
+      kept.set(key, { at: Date.now(), found });
       if (kept.size > entries) kept.delete(kept.keys().next().value);
     }
-    try {
-      const found = await entry.found;
-      if (!found.complete) entry.keepMs = keepIncompleteMs;
-      return found;
-    } catch (err) {
-      entry.keepMs = 0;
-      throw err;
-    }
+    return found;
   };
 }
 
@@ -185,8 +159,6 @@ function mergeByRef(papers) {
   return [...merged.values()];
 }
 
-/* ---------------------------------------------------------------- arXiv */
-
 export function readArxivFeed(xml) {
   return [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].flatMap(([, entry]) => {
     const field = (name) => plainText(entry.match(new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}>`))?.[1]);
@@ -204,9 +176,7 @@ export function readArxivFeed(xml) {
   });
 }
 
-export const inArxivTurn = createTurns(ARXIV_GAP_MS);
-
-export function searchArxiv(query, { days, max, sortBy }, now) {
+export async function searchArxiv(query, { days, max, sortBy }, now) {
   const since = day(now - days * DAY_MS).replaceAll('-', '');
   const until = day(now + DAY_MS).replaceAll('-', '');
   const params = new URLSearchParams({
@@ -214,13 +184,9 @@ export function searchArxiv(query, { days, max, sortBy }, now) {
     sortBy,
     max_results: String(max),
   });
-  return inArxivTurn(async () => {
-    const response = await get(`https://export.arxiv.org/api/query?${params}`);
-    return readArxivFeed(await response.text());
-  });
+  const response = await get(`https://export.arxiv.org/api/query?${params}`);
+  return readArxivFeed(await response.text());
 }
-
-/* --------------------------------------------------------- Hugging Face */
 
 export function readDailyPapers(list) {
   return (Array.isArray(list) ? list : []).flatMap(({ paper }) => {
@@ -250,11 +216,8 @@ export async function popularPapers(days, now) {
   return pages.flatMap(readDailyPapers).filter((p) => p.publishedOn >= since);
 }
 
-/* ----------------------------------------------------------- Europe PMC */
-
 /** Its gateway answers 503 for seconds at a time */
 const EUROPE_RETRY_MS = 800;
-const inEuropeTurn = createTurns(0);
 
 /** `result` "lite" leaves out the abstracts, which the archive can take many seconds to send. */
 export async function searchEuropePmc(query, { days, max, sort, result = 'core' }, now) {
@@ -265,9 +228,7 @@ export async function searchEuropePmc(query, { days, max, sort, result = 'core' 
     pageSize: String(max),
     ...(sort && { sort }),
   });
-  const response = await inEuropeTurn(() =>
-    getTwice(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?${params}`, EUROPE_RETRY_MS)
-  );
+  const response = await getTwice(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?${params}`, EUROPE_RETRY_MS);
   return response.json();
 }
 

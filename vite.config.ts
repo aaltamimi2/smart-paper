@@ -34,15 +34,7 @@ function lightFirstLoad(): Plugin {
 
 export default defineConfig({
   plugins: [react(), lightFirstLoad(), noteSources()],
-  server: {
-    port: 5173,
-    proxy: {
-      '/api': 'http://localhost:8080',
-    },
-  },
   build: {
-    outDir: 'dist',
-    sourcemap: false,
     target: 'es2022',
   },
   optimizeDeps: {

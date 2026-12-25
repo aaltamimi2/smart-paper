@@ -11,7 +11,6 @@ import { readQuestion, withQuote } from '../../lib/question';
 import { topicKey, topicOf, type AskedTopic } from '../../lib/reader/asked';
 import { textHtml } from '../../lib/reader/render';
 import { countFound, turnsOf, type AskMode, type Literature } from '../../lib/research/literature';
-import { go } from '../../lib/route';
 import type { ChatDoor } from '../../lib/useChatDoor';
 import type { FigureAt } from '../../lib/usePaperPictures';
 import type { PaperNotebook } from '../../lib/useNotebook';

@@ -187,8 +187,6 @@ function sendFile(pathname, res) {
 
 /** For as long as the process lives, since the server may still have searches waiting when the tests are done */
 function standInForServices() {
-  // Cloudflare's worker makes no pauses between its requests to arXiv. Here all tests of a file would wait in one line.
-  pauses.wait = async () => {};
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (input, options) => {
     const url = String(input?.url ?? input);

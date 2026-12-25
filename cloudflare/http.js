@@ -1,7 +1,7 @@
 import { StoreError } from './store.js';
 
-export const json = (body, status = 200) =>
-  Response.json(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+export const json = (body, status = 200, headers = {}) =>
+  Response.json(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers } });
 
 export async function readJsonBody(request) {
   const text = await request.text();

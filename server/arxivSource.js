@@ -1,17 +1,13 @@
 // Fetches arXiv's own HTML version of a paper, which the browser can't do itself (CORS).
+import { json } from '../cloudflare/http.js';
+import { plainText } from './archives.js';
+import { orRefusal, SourceError } from './openPaper.js';
 
 const ARXIV_ID = /^(?:\d{4}\.\d{4,5}|[a-z]+(?:-[a-z]+)*(?:\.[A-Z]{2})?\/\d{7})(?:v\d{1,3})?$/;
 const TIMEOUT_MS = 20_000;
 const MAX_BYTES = 25 * 1024 * 1024;
 const MAX_REDIRECTS = 4;
 const CACHE_BYTES = 40 * 1024 * 1024;
-
-class SourceError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
 
 /** Least recently used pages leave first. A Map keeps the order in which keys were added. */
 const cache = new Map();
@@ -89,21 +85,13 @@ export async function fetchArxivHtml(id) {
   throw new SourceError(502, 'arXiv redirected too many times.');
 }
 
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-const decode = (s) =>
-  s.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|([a-z]+));/gi, (whole, hex, dec, name) => {
-    const code = hex ? parseInt(hex, 16) : dec ? Number(dec) : 0;
-    if (code) return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-    return ENTITIES[name?.toLowerCase()] ?? whole;
-  });
-
 /**
  * Title, authors and the day of the first version as arXiv lists them, from the page about the paper:
  * "Menet, Julien" becomes "Julien Menet"
  */
-export function readArxivListing(html) {
+function readArxivListing(html) {
   const metas = (name) =>
-    [...html.matchAll(new RegExp(`<meta\\s+name="${name}"\\s+content="([^"]*)"`, 'g'))].map((m) => decode(m[1]).replace(/\s+/g, ' ').trim());
+    [...html.matchAll(new RegExp(`<meta\\s+name="${name}"\\s+content="([^"]*)"`, 'g'))].map((m) => plainText(m[1]));
   const authors = metas('citation_author').map((name) => {
     const [last, first, ...suffix] = name.split(/\s*,\s*/);
     return first ? [first, last, ...suffix].join(' ') : last;
@@ -126,47 +114,30 @@ async function fetchArxivListing(id) {
   return listing;
 }
 
-/** GET /api/arxiv-html?id=1706.03762v7 returns the page's source as plain text, never as a page */
-export function registerArxivSourceRoute(app, ...guards) {
-  app.get('/api/arxiv-html', ...guards, async (req, res) => {
-    const id = typeof req.query.id === 'string' ? req.query.id.trim() : '';
-    if (!ARXIV_ID.test(id)) {
-      return res.status(400).json({ error: 'Invalid arXiv ID (example: 1706.03762v7).' });
-    }
-    try {
-      let body = recall(id);
-      if (!body) {
-        body = await fetchArxivHtml(id);
-        remember(id, body);
-      }
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-      res.setHeader('Cache-Control', 'private, max-age=86400');
-      return res.send(body);
-    } catch (err) {
-      if (err instanceof SourceError) return res.status(err.status).json({ error: err.message });
-      if (err?.name === 'TimeoutError') return res.status(504).json({ error: 'arXiv took too long to answer.' });
-      console.error('arXiv HTML fetch failed:', err);
-      return res.status(502).json({ error: 'Could not reach arXiv.' });
-    }
-  });
+const forPaper = (answer) => ({ params }) => {
+  const id = (params.get('id') ?? '').trim();
+  if (!ARXIV_ID.test(id)) return json({ error: 'Invalid arXiv ID (example: 1706.03762v7).' }, 400);
+  return orRefusal(() => answer(id), 'arXiv took too long to answer.', 'Could not reach arXiv.');
+};
+const KEPT_A_DAY = { 'Cache-Control': 'private, max-age=86400' };
 
-  /** GET /api/arxiv-listing?id=1706.03762v7 returns { title, authors, publishedOn } as arXiv lists them */
-  app.get('/api/arxiv-listing', ...guards, async (req, res) => {
-    const id = typeof req.query.id === 'string' ? req.query.id.trim() : '';
-    if (!ARXIV_ID.test(id)) {
-      return res.status(400).json({ error: 'Invalid arXiv ID (example: 1706.03762v7).' });
+export const arxivRoutes = {
+  /** ?id=1706.03762v7 answers with the page's source as plain text, never as a page */
+  'GET /api/arxiv-html': forPaper(async (id) => {
+    let body = recall(id);
+    if (!body) {
+      body = await fetchArxivHtml(id);
+      remember(id, body);
     }
-    try {
-      const listing = await fetchArxivListing(id);
-      res.setHeader('Cache-Control', 'private, max-age=86400');
-      return res.json(listing);
-    } catch (err) {
-      if (err instanceof SourceError) return res.status(err.status).json({ error: err.message });
-      if (err?.name === 'TimeoutError') return res.status(504).json({ error: 'arXiv took too long to answer.' });
-      console.error('arXiv listing fetch failed:', err);
-      return res.status(502).json({ error: 'Could not reach arXiv.' });
-    }
-  });
-}
+    return new Response(body, {
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+        ...KEPT_A_DAY,
+      },
+    });
+  }),
+  /** ?id=1706.03762v7 answers { title, authors, publishedOn } as arXiv lists them */
+  'GET /api/arxiv-listing': forPaper(async (id) => json(await fetchArxivListing(id), 200, KEPT_A_DAY)),
+};

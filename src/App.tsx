@@ -123,11 +123,11 @@ import { editionOf } from './lib/again/version';
 import { LABS } from './lib/readers/roster';
 import { useLabs } from './lib/readers/useLabs';
 import { useReaders } from './lib/readers/useReaders';
+import { readKept, writeKept } from './lib/kept';
 import type { Research } from './types/research';
 import type { Literature } from './lib/research/literature';
 import { useFoundPapers } from './lib/research/useFoundPapers';
 import { useResearch } from './lib/research/useResearch';
-import { readKept, writeKept } from './lib/kept';
 import { useNotebook } from './lib/useNotebook';
 
 const KEPT_HERE = 'Your library isn’t answering. The change is kept on this device and saved as soon as it does.';
