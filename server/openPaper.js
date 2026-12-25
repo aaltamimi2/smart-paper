@@ -17,7 +17,7 @@ const NOT_A_FIGURE = /_ESM\.|i?equ?\d|_si_|supp|thumb|logo/i;
 
 /**
  * PubMed Central keeps each version of an article in its own folder, and not every one has a PDF.
- * Answers the addresses of the PDF and the first figure, each null when there is none.
+ * Answers the addresses of the newest PDF and of the first figure beside it, each null when there is none.
  */
 export async function readPmcFiles(pmcid, signal = AbortSignal.timeout(TIMEOUT_MS)) {
   const response = await fetch(`${PMC_BUCKET}/?list-type=2&prefix=${pmcid}.`, { signal, redirect: 'error' });
@@ -25,10 +25,11 @@ export async function readPmcFiles(pmcid, signal = AbortSignal.timeout(TIMEOUT_M
   const listing = await response.text();
   const address = (key) => (key ? `${PMC_BUCKET}/${key}` : null);
   // The article itself is named after its folder; other PDFs are supplements
-  const pdf = listing.match(new RegExp(`<Key>(${pmcid}\\.(\\d+)/${pmcid}\\.\\2\\.pdf)</Key>`))?.[1];
+  const pdfs = [...listing.matchAll(new RegExp(`<Key>((${pmcid}\\.(\\d+)/)${pmcid}\\.\\3\\.pdf)</Key>`, 'g'))];
+  const [, pdf, folder = ''] = pdfs.sort((a, b) => b[3] - a[3])[0] ?? [];
   const [figure] = [...listing.matchAll(/<Key>([\w./-]+)<\/Key>/g)]
     .map((m) => m[1])
-    .filter((key) => PICTURE.test(key) && !NOT_A_FIGURE.test(key.split('/')[1] ?? ''))
+    .filter((key) => key.startsWith(folder) && PICTURE.test(key) && !NOT_A_FIGURE.test(key.split('/')[1] ?? ''))
     .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   return { pdf: address(pdf), figure: address(figure) };
 }

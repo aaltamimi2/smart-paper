@@ -715,7 +715,7 @@ export function createWorkerHandler(options = {}) {
           const body = await readJsonBody(request);
           const raw = String(body?.input || '').trim();
           const idMatch = raw.match(
-            /(?:arxiv\.org\/(?:abs|pdf|html)\/)?(\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+\/\d{7}(?:v\d+)?)/i
+            /(?:arxiv\.org\/(?:abs|pdf|html)\/)?(\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+(?:\.[a-z-]+)?\/\d{7}(?:v\d+)?)/i
           );
           if (!idMatch) {
             return json({ error: 'Invalid arXiv URL or ID (example: 1706.03762).' }, 400);
