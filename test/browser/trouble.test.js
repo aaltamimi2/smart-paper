@@ -237,6 +237,7 @@ browserTests('When something fails', () => {
     await shelf.click();
     await page.locator('.shelf-choice').getByRole('button', { name: 'Read', exact: true }).click();
     await until(async () => (await reader.api('papers')).papers[0].shelf === 'read', 'the change is saved');
+    await page.waitForFunction(() => !localStorage.smart_paper_unsent_changes_v1);
     // Watches every state of the button from here on
     await page.evaluate(() => {
       const button = document.querySelector('.shelf-btn');
