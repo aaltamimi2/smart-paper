@@ -56,7 +56,7 @@ Smart Paper runs on **Cloudflare Pages** (`smart-paper.pages.dev`) with a bundle
 - **Build & deploy:**
 
 ```bash
-npm install
+bun install --frozen-lockfile   # npm install -g bun@1.5.0 once
 npm test
 npm run typecheck
 npm run test:browser   # needs `npx playwright install chromium` once
@@ -82,7 +82,7 @@ npm run deploy:preview  # deploys token-gated agent mirror (smart-paper-preview.
 ## Local Development
 
 ```bash
-npm install
+bun install --frozen-lockfile
 cp .env.example .env   # set ALLOWED_EMAILS; API keys are optional
 npm run build
 npm start
@@ -92,7 +92,7 @@ Run `npm test` to verify access rules, Cloudflare Worker + D1 SQLite storage, ar
 
 ### Browser tests
 
-`npm run test:browser` builds the app and uses it the way a reader does, on a phone and on a computer, in Chromium through Playwright. `npm run test:browser -- spot pausing` runs only those files of `test/browser`. The reading spot has the most tests: pauses at random moments, reloads, a week away, no signal, two devices, the Watch view and the queue.
+`npm run test:browser` builds the app, unless `dist/` already has these files, and uses it the way a reader does, on a phone and on a computer, in Chromium through Playwright. `npm run test:browser -- spot pausing` runs only those files of `test/browser`. The reading spot has the most tests: pauses at random moments, reloads, a week away, no signal, two devices, the Watch view and the queue.
 
 A new feature gets its own file there, written with the helpers in `test/browser/support`. The tests run against the real Cloudflare worker with an in-memory database (`test/browser/support/server.js`). Papers are made up and every outside service is a stand-in, so no key is needed. A failed test prints a `SEED`; `SEED=<number> npm run test:browser` repeats the same random moments, and pictures of the open pages are in `test/browser/.failures`.
 
