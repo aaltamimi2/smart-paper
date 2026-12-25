@@ -1224,7 +1224,6 @@ export function App() {
     editionOf(activePaper ?? {}),
     Boolean(user) && papers.some((p) => p.id === activePaper?.id)
   );
-  const conversation = useMemo(() => ({ ...notebook, exchanges: notebook.conversation }), [notebook]);
   const saveSpokenNote = async ({ id = crypto.randomUUID(), spot, ...written }: NoteToSave, callId: string) => {
     if (!activePaper) return null;
     await notebook.save({ ...noteHere(activePaper, spot), ...written, id, via: 'call', callId });
@@ -1247,6 +1246,15 @@ export function App() {
     isReady: Boolean(settings.openrouterApiKey || serverKeys.openrouter),
     saveNote: saveSpokenNote,
   });
+  const { removeExchange } = call;
+  const conversation = useMemo(
+    () => ({
+      ...notebook,
+      exchanges: notebook.conversation,
+      removeExchange: async (e: Exchange) => (e.callId ? removeExchange(e) : notebook.removeExchange(e)),
+    }),
+    [notebook, removeExchange]
+  );
 
   const chatDoor = useChatDoor(route.screen === 'read' ? activePaper?.id : undefined);
   const annotations = useAnnotations({
