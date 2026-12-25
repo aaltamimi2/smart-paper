@@ -1,4 +1,4 @@
-import type { CompileProgress, MathMode, PaperAssetRecord, PaperDocument } from '../types/paper';
+import type { CompileProgress, PaperAssetRecord, PaperDocument } from '../types/paper';
 import { READING_VERSION } from './again/version';
 import { release, toPicture, type Picture } from './pdfProcessor';
 import type { ReadingBlock, TableCells } from './reading/blocks';
@@ -10,8 +10,6 @@ export interface CompileWordParams {
   bytes: ArrayBuffer;
   filename: string;
   ownerId: string;
-  mathMode: MathMode;
-  figureInterludes: boolean;
   skipBoilerplate: boolean;
   onProgress?: (p: CompileProgress) => void;
 }
@@ -83,9 +81,6 @@ export async function compileWordIntoPaper(params: CompileWordParams): Promise<{
     sourceRef: params.filename.slice(-280),
     // Word lays out its pages only when it opens a file, so there are none to count
     pageCount: 1,
-    status: 'ready',
-    mathMode: params.mathMode,
-    figureInterludes: params.figureInterludes,
     chapters: script.chapters,
     symbolRegistry: [],
     pronunciationGlossary: [],

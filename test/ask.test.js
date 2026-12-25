@@ -2,7 +2,8 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { callSources, chooseModel, layOutSources, notesForModel, passagesOf, searchWords } from '../cloudflare/ask.js';
+import { callSources, chooseModel, layOutSources, notesForModel, passagesOf } from '../cloudflare/ask.js';
+import { searchWords } from '../src/lib/searchWords.ts';
 
 const prose = (chapterTitle, displayText) => ({ type: 'prose', chapterTitle, displayText });
 

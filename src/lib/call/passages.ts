@@ -1,6 +1,7 @@
 // Finds passages by the words in them: in the open paper, in the library, and in articles from outside.
 import { captionOf, isTable, tableForModel, tablePassages } from '../../../server/tableText.js';
 import type { ExchangeSource, PaperDocument, PaperSegment } from '../../types/paper';
+import { scoreByWords, searchWords } from '../searchWords.ts';
 
 export interface Passage {
   text: string;
@@ -11,28 +12,10 @@ export interface Passage {
   at?: number;
 }
 
-const COMMON = new Set('a about all an and any are as at be been between but by can could do does for from had has have how if in into is it its may more most not of on one or our over than that the their them then there these they this to under use used using very was we were what when where which while who why will with would'.split(' '));
-
-export const wordsOf = (text: string): string[] =>
-  (text.toLowerCase().normalize('NFKD').match(/[\p{L}\p{N}]+/gu) ?? [])
-    .filter((w) => !COMMON.has(w) && (w.length > 1 || /\d/.test(w)))
-    .map((w) => (w.length > 3 ? w.replace(/(?<=[^su])s$/, '') : w));
-
 /** The passages that answer a question best by their words (BM25), best first */
 export function findPassages(passages: Passage[], query: string, most: number): Passage[] {
-  const asked = [...new Set(wordsOf(query))];
-  const lists = passages.map((p) => wordsOf(`${p.label} ${p.text}`));
-  const average = lists.reduce((sum, l) => sum + l.length, 0) / Math.max(1, lists.length) || 1;
-  const scores = new Array<number>(passages.length).fill(0);
-  for (const word of asked) {
-    const counts = lists.map((l) => l.reduce((n, w) => n + (w === word ? 1 : 0), 0));
-    const holding = counts.filter(Boolean).length;
-    const rarity = Math.log(1 + (passages.length - holding + 0.5) / (holding + 0.5));
-    counts.forEach((n, i) => {
-      if (n) scores[i] += (rarity * n * 2.2) / (n + 1.2 * (0.25 + (0.75 * lists[i].length) / average));
-    });
-  }
-  return scores
+  const asked = new Map(searchWords(query).map((w) => [w, 1]));
+  return scoreByWords(passages.map((p) => ({ text: `${p.label} ${p.text}` })), asked)
     .map((score, i) => ({ score, i }))
     .filter((s) => s.score > 0)
     .sort((a, b) => b.score - a.score)

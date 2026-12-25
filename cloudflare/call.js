@@ -2,8 +2,9 @@
 // The conversation itself runs in the browser. Keys come with the request or from the server's secrets.
 
 import { fetchArticleXml, searchLiterature } from '../server/literature.js';
-import { describeRefusal, ModelError, streamChat } from '../server/openrouter.js';
 import { speakWithFish } from './fishVoice.js';
+import { json, readJsonBody } from './http.js';
+import { accepted, postToOpenRouter, streamChat } from './openrouter.js';
 import { StoreError } from './store.js';
 
 const MAX_AUDIO_BYTES = 6 * 1024 * 1024;
@@ -14,12 +15,9 @@ const MAX_KEYTERMS = 60;
 const SPEECH_TIMEOUT_MS = 30_000;
 const VOICE_ID = /^[A-Za-z0-9]{10,40}$/;
 const ELEVENLABS = 'https://api.elevenlabs.io/v1';
-const OPENROUTER = 'https://openrouter.ai/api/v1';
 /** Used without an ElevenLabs key */
 const LISTENER = 'openai/whisper-large-v3-turbo';
 const SPEAKER = { model: 'hexgrad/kokoro-82m', voice: 'af_heart' };
-
-const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 
 function keysOf(headers, env) {
   const key = (header, ...secrets) => String(headers.get(header) || secrets.map((s) => env[s]).find(Boolean) || '').trim();
@@ -28,21 +26,6 @@ function keysOf(headers, env) {
     // A key of its own keeps narration, which spends far more, from using the one that is meant for talking
     elevenlabs: key('x-elevenlabs-key', 'ELEVENLABS_CALL_KEY', 'ELEVENLABS_API_KEY'),
   };
-}
-
-async function readBody(request) {
-  try {
-    return await request.json();
-  } catch {
-    throw new StoreError(400, 'Request body must be valid JSON.');
-  }
-}
-
-async function accepted(name, response) {
-  if (response.ok) return response;
-  await response.body?.cancel();
-  console.error(`${name} refused a request (${response.status})`);
-  throw new StoreError(502, describeRefusal(name, response.status));
 }
 
 /**
@@ -68,12 +51,6 @@ export function cleanKeyterms(value) {
   return [...new Set(terms)].slice(0, MAX_KEYTERMS);
 }
 
-function toBase64(bytes) {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
-}
-
 /** Takes a form with `audio` (WAV) and `keyterms`, one a line. Answers { text }. */
 async function listen(request, keys) {
   const form = await request.formData().catch(() => null);
@@ -95,19 +72,9 @@ async function listen(request, keys) {
     const response = await elevenLabs(keys, 'speech-to-text', { method: 'POST', signal, body: sent });
     if (response) return json({ text: String((await response.json()).text ?? '').trim() });
   }
-  const response = await accepted(
-    'OpenRouter',
-    await fetch(`${OPENROUTER}/audio/transcriptions`, {
-      method: 'POST',
-      signal,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${requireOpenRouter(keys)}` },
-      body: JSON.stringify({
-        model: LISTENER,
-        language: 'en',
-        input_audio: { data: toBase64(new Uint8Array(await audio.arrayBuffer())), format: 'wav' },
-      }),
-    })
-  );
+  const data = Buffer.from(await audio.arrayBuffer()).toString('base64');
+  const heard = { model: LISTENER, language: 'en', input_audio: { data, format: 'wav' } };
+  const response = await postToOpenRouter('audio/transcriptions', requireOpenRouter(keys), heard, signal);
   return json({ text: String((await response.json()).text ?? '').trim() });
 }
 
@@ -118,7 +85,7 @@ async function listen(request, keys) {
  * it was Fish that spoke.
  */
 async function speak(request, keys) {
-  const body = await readBody(request);
+  const body = await readJsonBody(request);
   const text = String(body?.text ?? '').trim().slice(0, MAX_SPOKEN);
   if (!text) throw new StoreError(400, 'There is nothing to say.');
   const signal = AbortSignal.timeout(SPEECH_TIMEOUT_MS);
@@ -129,7 +96,7 @@ async function speak(request, keys) {
     if (sound) return new Response(sound, { headers: { ...headers, 'X-Voice': 'fish' } });
   }
   if (keys.elevenlabs) {
-    const voice = VOICE_ID.test(body?.voiceId) ? body.voiceId : 'EXAVITQu4vr4xnSDxMaL';
+    const voice = VOICE_ID.test(body.voiceId) ? body.voiceId : 'EXAVITQu4vr4xnSDxMaL';
     const response = await elevenLabs(keys, `text-to-speech/${voice}/stream?output_format=mp3_44100_64`, {
       method: 'POST',
       signal,
@@ -137,24 +104,14 @@ async function speak(request, keys) {
       body: JSON.stringify({
         text,
         model_id: 'eleven_flash_v2_5',
-        ...(body?.previousText ? { previous_text: String(body.previousText).slice(-400) } : {}),
+        ...(body.previousText ? { previous_text: String(body.previousText).slice(-400) } : {}),
       }),
     });
     if (response) return new Response(response.body, { headers });
   }
-  const response = await accepted(
-    'OpenRouter',
-    await fetch(`${OPENROUTER}/audio/speech`, {
-      method: 'POST',
-      signal,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${requireOpenRouter(keys)}` },
-      body: JSON.stringify({ ...SPEAKER, input: text, response_format: 'mp3' }),
-    })
-  );
+  const response = await postToOpenRouter('audio/speech', requireOpenRouter(keys), { ...SPEAKER, input: text, response_format: 'mp3' }, signal);
   return new Response(response.body, { headers });
 }
-
-/* ---------------------------------------------------------- everything */
 
 function requireOpenRouter(keys) {
   if (!keys.openrouter) throw new StoreError(400, 'Add your OpenRouter key in Settings to start a call.');
@@ -168,26 +125,21 @@ export async function handleCall(request, url, env) {
   if (route === 'POST listen') return listen(request, keys);
   if (route === 'POST speak') return speak(request, keys);
   if (route === 'POST think') {
-    const { messages, tools, effort, maxTokens, conversation } = await readBody(request);
-    try {
-      const answer = await streamChat({
-        key: requireOpenRouter(keys),
-        messages,
-        tools,
-        effort,
-        maxTokens,
-        conversation,
-        // Hanging up or talking over an answer stops it, and what it costs
-        signal: request.signal,
-      });
-      return new Response(answer.body, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' } });
-    } catch (err) {
-      if (err instanceof ModelError) throw new StoreError(err.status, err.message);
-      throw err;
-    }
+    const { messages, tools, effort, maxTokens, conversation } = await readJsonBody(request);
+    const answer = await streamChat({
+      key: requireOpenRouter(keys),
+      messages,
+      tools,
+      effort,
+      maxTokens,
+      conversation,
+      // Hanging up or talking over an answer stops it, and what it costs
+      signal: request.signal,
+    });
+    return new Response(answer.body, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' } });
   }
   if (route === 'POST search') {
-    const found = await searchLiterature((await readBody(request))?.query);
+    const found = await searchLiterature((await readJsonBody(request))?.query);
     return json(found, found.papers.length || found.complete ? 200 : 502);
   }
   if (route === 'GET article') {

@@ -130,9 +130,6 @@ export const SAMPLE_PAPER: PaperDocument = {
   sourceType: 'arxiv',
   sourceRef: '1706.03762',
   pageCount: 15,
-  status: 'ready',
-  mathMode: 'professor',
-  figureInterludes: true,
   chapters: [
     { id: 'ch_1', title: 'Abstract', startSegmentIndex: 0, endSegmentIndex: 1 },
     { id: 'ch_2', title: '3.2.1 Scaled Dot-Product Attention', startSegmentIndex: 2, endSegmentIndex: 4 },
