@@ -17,7 +17,7 @@ const MAX_CHUNK_CHARS = 220;
  * Splits a passage into sentence-sized pieces, starting at `fromWord`. Browser voices are spoken one
  * piece at a time because some cut off long text after about 15 seconds.
  */
-export function chunkForSpeech(text: string, fromWord = 0): SpeechChunk[] {
+export function chunkForSpeech(text: string, fromWord: number): SpeechChunk[] {
   const words = splitWords(text);
   const chunks: SpeechChunk[] = [];
   let first = Math.min(Math.max(0, fromWord), words.length);

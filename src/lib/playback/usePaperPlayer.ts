@@ -8,7 +8,7 @@ interface UsePaperPlayerOptions {
   paper: PaperDocument | null;
   /** Where the reader left the paper */
   start: ReadingPosition;
-  /** Audio stored with the paper, by passage id. Without its sound, a record gives the length and word times. */
+  /** Audio stored with the paper, by passage id. Without its sound, a record gives the length. */
   audioMap: Record<string, PaperAudioRecord>;
   rate: number;
   /** Whether recorded audio is available, as opposed to only the device voice */
@@ -22,7 +22,7 @@ interface UsePaperPlayerOptions {
   /** What tells this voice from others for the same paper, such as that of its film */
   name?: string;
   /** False while another voice has the lock screen and the headphone buttons */
-  isCurrent?: boolean;
+  isCurrent: boolean;
   /** Something moves on the screen while the voice speaks, so the screen stays on */
   isWatched?: boolean;
   /** How far ahead of the voice audio is made */
@@ -40,7 +40,7 @@ export function usePaperPlayer(options: UsePaperPlayerOptions): PaperPlayer | nu
   const [made, setMade] = useState<{ name: string; player: PaperPlayer } | null>(null);
   const latest = useRef(options);
   latest.current = options;
-  const { paper, audioMap, rate, recorded, voiceKey, isCurrent = true, isWatched = false } = options;
+  const { paper, audioMap, rate, recorded, voiceKey, isCurrent, isWatched = false } = options;
   const name = paper ? (options.name ?? textName(paper)) : undefined;
   const appliedVoice = useRef('');
   // Until the effect below has run, the player still belongs to the previous paper.
@@ -93,7 +93,7 @@ export function usePaperPlayer(options: UsePaperPlayerOptions): PaperPlayer | nu
       },
     };
     lockScreen.current = screen;
-    if (opts.isCurrent !== false) screen.hold();
+    if (opts.isCurrent) screen.hold();
     setMade({ name: opts.name ?? textName(about), player: next });
     return () => {
       screen.letGo();
@@ -163,6 +163,8 @@ export function usePlaybackPosition(player: ShownPlayer): PlayerSnapshot {
   }, [player]);
   return useSyncExternalStore(player.subscribe, read);
 }
+
+export const useIsPlaying = (player: ShownPlayer): boolean => useSyncExternalStore(player.subscribe, () => player.getSnapshot().isPlaying);
 
 /** The passage and word being spoken. Updates only when one of them changes. */
 export function useCurrentWord(player: ShownPlayer): { segmentIndex: number; wordIndex: number } {

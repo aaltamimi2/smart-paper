@@ -14,7 +14,6 @@ export interface WorkContext {
   library: PaperDocument[];
   headers: () => Record<string, string>;
   conversation: string;
-  signal: AbortSignal;
   onStep: (step: string) => void;
 }
 
@@ -92,7 +91,7 @@ async function readJson<T>(response: Response): Promise<T> {
 const DONE_WITHOUT_REPORT = 'Stop now and call report with what you have.';
 
 export async function doWork(finding: Pick<CallFinding, 'kind' | 'request' | 'place'>, context: WorkContext): Promise<WorkResult> {
-  const { paper, library, headers, signal, onStep } = context;
+  const { paper, library, headers, onStep } = context;
   const book = new SourceBook();
   const articles = new Map<string, Passage[]>();
   const calculations: string[] = [];
@@ -110,7 +109,6 @@ export async function doWork(finding: Pick<CallFinding, 'kind' | 'request' | 'pl
       const found = await readJson<{ papers: FoundPaper[]; complete: boolean }>(
         await fetch('/api/call/search', {
           method: 'POST',
-          signal,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ query }),
         })
@@ -132,7 +130,7 @@ export async function doWork(finding: Pick<CallFinding, 'kind' | 'request' | 'pl
       let passages = articles.get(found.fullText);
       if (!passages) {
         const isPmc = found.fullText.startsWith('PMC');
-        const response = await fetch(`${isPmc ? '/api/call/article?ref=' : '/api/arxiv-html?id='}${encodeURIComponent(found.fullText)}`, { signal });
+        const response = await fetch(`${isPmc ? '/api/call/article?ref=' : '/api/arxiv-html?id='}${encodeURIComponent(found.fullText)}`);
         if (!response.ok) return 'The text of this paper could not be read. Use its abstract.';
         passages = readArticle(await response.text(), isPmc ? 'pmc' : 'arxiv');
         articles.set(found.fullText, passages);
@@ -171,7 +169,7 @@ export async function doWork(finding: Pick<CallFinding, 'kind' | 'request' | 'pl
           ...(calculations.length ? ['**Calculation**', ...calculations.slice(-3)] : []),
         ].join('\n\n'),
         sources: book.cited(body, checked),
-        ...(VERDICTS.some((v) => v === verdict) ? { verdict: verdict as WorkResult['verdict'] } : {}),
+        verdict: VERDICTS.find((v) => v === verdict),
       };
       return 'Done.';
     },
@@ -183,7 +181,6 @@ export async function doWork(finding: Pick<CallFinding, 'kind' | 'request' | 'pl
     try {
       content = use ? await use(argumentsOf(call)) : 'There is no such tool.';
     } catch (err) {
-      if (signal.aborted) throw err;
       content = `This did not work: ${err instanceof Error ? err.message : 'unknown error'}`;
     }
     return { role: 'tool', tool_call_id: call.id, content };
@@ -204,7 +201,6 @@ export async function doWork(finding: Pick<CallFinding, 'kind' | 'request' | 'pl
       maxTokens: 12_000,
       conversation: context.conversation,
       headers: headers(),
-      signal,
     });
     messages.push(answer);
     if (!answer.tool_calls) {

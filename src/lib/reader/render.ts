@@ -1,4 +1,4 @@
-import katex from 'katex';
+import katex, { type KatexOptions } from 'katex';
 import type { Mark } from './notes.ts';
 import { splitMath, type DisplayToken } from './wordMap.ts';
 
@@ -8,12 +8,12 @@ const escapeHtml = (raw: string) =>
 const cache = new Map<string, string | null>();
 
 /** KaTeX's HTML, or null when it can't read the TeX. */
-function katexHtml(tex: string, displayMode: boolean): string | null {
-  const key = `${displayMode}${tex}`;
+export function katexHtml(tex: string, displayMode: boolean, options?: KatexOptions): string | null {
+  const key = `${options?.output}${displayMode}${tex}`;
   let html = cache.get(key);
   if (html === undefined) {
     try {
-      html = katex.renderToString(tex, { displayMode, throwOnError: true, strict: false });
+      html = katex.renderToString(tex, { displayMode, throwOnError: true, strict: false, ...options });
     } catch {
       html = null;
     }

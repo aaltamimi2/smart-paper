@@ -67,7 +67,6 @@ export function Figure({ scene, shown, segment, picture, layout, isDocked, word,
       return { ring, label, box };
     });
     // The view is made of the numbers below
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown.points, view.scale, view.x, view.y, room.w, room.h, em, ink]);
 
   const isDim = lit.length > 0 && !isDocked;
@@ -86,7 +85,7 @@ export function Figure({ scene, shown, segment, picture, layout, isDocked, word,
         <div className="fs-clip-y">
           <div className="fs-drift">
             <div
-              className={`fs-sheet${isDim ? ' is-dim' : ''}${picture ? '' : ' is-empty'}`}
+              className={`fs-sheet${isDim ? ' is-dim' : ''}`}
               style={{ width: laidOut, height: (laidOut * sheet.h) / sheet.w, transform: `translate(${view.x.toFixed(2)}px, ${view.y.toFixed(2)}px) scale(${((view.scale * sheet.w) / laidOut).toFixed(5)})` }}
             >
               {picture ? (
@@ -133,7 +132,7 @@ function Panel({ box, src, isLit }: { box: Box; src: string; isLit: boolean }) {
 function Spot({ ring, text, box, em, isEarly }: { ring: Rect; text?: string; box?: Rect; em: number; isEarly: boolean }) {
   const isRound = Math.max(ring.w, ring.h) < Math.min(ring.w, ring.h) * 2.2;
   return (
-    <div className="fs-spot" style={isEarly ? ({ '--fs-wait': '650ms' } as React.CSSProperties) : undefined}>
+    <div style={isEarly ? ({ '--fs-wait': '650ms' } as React.CSSProperties) : undefined}>
         <div className="fs-ring" style={{ ...boxStyle(ring), borderRadius: isRound ? '50%' : Math.min(ring.w, ring.h) / 2 }}>
           <i />
         </div>

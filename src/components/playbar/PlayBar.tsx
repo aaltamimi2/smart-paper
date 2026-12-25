@@ -23,18 +23,18 @@ export interface PlayBarProps {
   onChangePlaybackRate: (rate: number) => void;
   onOpenSettings: () => void;
   chat: Pick<ChatPanelProps, 'notebook' | 'sent' | 'setSent' | 'literature' | 'figureAt' | 'onAsk' | 'onShow' | 'onOpenExchange' | 'onOpenSource' | 'onKeep' | 'door'>;
-  call?: BarExtra;
+  call: BarExtra;
   voiceNote?: BarExtra;
   /** The explainer film, while it is on the screen: its voice, its beats as a paper, and where they are in the real one */
   film?: { player: PaperPlayer; text: PaperDocument; guide: Reading };
   /** There is nothing on the screen to play, as before a video is made */
-  isIdle?: boolean;
+  isIdle: boolean;
   /** Where the page puts what it has to say, such as that a note was deleted. It goes before the player's own notices. */
-  saidRef?: Ref<HTMLDivElement>;
+  saidRef: Ref<HTMLDivElement>;
 }
 
 /** Something else to do while listening: a button beside the chat's, and a strip that stays in the bar while it goes on */
-interface BarExtra {
+export interface BarExtra {
   button: ReactNode;
   live?: ReactNode;
 }
@@ -42,7 +42,7 @@ interface BarExtra {
 const LOCK_TIP_KEY = 'smart_paper_lock_tip_dismissed';
 
 /** Playback and chat for the open paper, in one low bar along the bottom of the screen. The page ends above it. */
-export function PlayBar({ player: ownPlayer, paper, playbackRate, onChangePlaybackRate, onOpenSettings, chat, call, voiceNote, film, isIdle = false, saidRef }: PlayBarProps) {
+export function PlayBar({ player: ownPlayer, paper, playbackRate, onChangePlaybackRate, onOpenSettings, chat, call, voiceNote, film, isIdle, saidRef }: PlayBarProps) {
   const player = film?.player ?? ownPlayer;
   const text = film?.text ?? paper;
   /** Questions are about the paper, also while the film plays */
@@ -78,7 +78,7 @@ export function PlayBar({ player: ownPlayer, paper, playbackRate, onChangePlayba
 
   const section = text.segments[segmentIndex]?.chapterTitle || paper.title;
   const voice = source === 'browser' ? 'Device voice' : paper.isSample ? 'Sample voice' : 'Studio voice';
-  const live = call?.live ?? voiceNote?.live;
+  const live = call.live ?? voiceNote?.live;
 
   return (
     <div ref={areaRef} className="pb-area">
@@ -162,7 +162,7 @@ export function PlayBar({ player: ownPlayer, paper, playbackRate, onChangePlayba
               <MessageCircle />
               {hasNews && <i className="pb-news" />}
             </button>
-            {call?.button}
+            {call.button}
           </div>
         </div>
       </div>

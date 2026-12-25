@@ -7,9 +7,6 @@
   background: var(--fv-back);
   color: #f4f8f7;
 }
-.vd.fv {
-  --vd-back: var(--fv-back);
-}
 .reader-layout:has(> .fv) {
   background: #0b100f;
 }
@@ -273,7 +270,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fv-cover,
+  .fv-cover.is-end,
   .fv-progress i {
     animation: none;
     transition: none;

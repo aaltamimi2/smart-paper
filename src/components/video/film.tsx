@@ -46,14 +46,14 @@ class FilmClock implements ShownPlayer {
     private audio: Map<string, PaperAudioRecord>,
     first: number
   ) {
-    this.snapshot = { segmentIndex: first, segmentId: '', wordIndex: 0, elapsedMs: 0, durationMs: 0, isPlaying: true, isBuffering: false, source: 'recorded', notice: null, page: null,
+    this.snapshot = { segmentIndex: first, wordIndex: 0, elapsedMs: 0, durationMs: 0, isPlaying: true, isBuffering: false, source: 'recorded', notice: null, page: null,
     inView: null, leftAt: null };
   }
 
   show(segmentIndex: number, elapsedMs: number, durationMs: number): void {
     const { spokenText, id } = this.paper.segments[segmentIndex];
     const wordIndex = resolveActiveWordIndex(spokenText, elapsedMs, durationMs, this.audio.get(id)?.wordTimings);
-    this.snapshot = { ...this.snapshot, segmentIndex, segmentId: id, wordIndex, elapsedMs, durationMs };
+    this.snapshot = { ...this.snapshot, segmentIndex, wordIndex, elapsedMs, durationMs };
     this.listeners.forEach((fn) => fn());
   }
 

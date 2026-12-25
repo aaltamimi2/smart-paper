@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PaperDocument, PaperNote, UserSettings } from '../../types/paper';
+import { describeFailure } from '../noSignal';
 import { hasPages } from '../paperView';
 import { apiJson } from '../paperStore';
 import type { LabTurn, PaperNotebook } from '../useNotebook';
@@ -90,7 +91,7 @@ export function useLabs({ paper, notebook, readers, settings, onChange, keys, ha
           await refreshLabs();
         })
         .catch((err) => {
-          setFailure({ paperId, why: navigator.onLine && err instanceof Error ? err.message : 'There is no connection.' });
+          setFailure({ paperId, why: describeFailure(err, 'The AI did not answer.') });
           // It may have been removed on another device
           if ((err as { status?: number })?.status === 404) reloadReaders();
         })

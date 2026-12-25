@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { Exchange, PaperDocument, PaperNote } from '../../types/paper';
+import type { Exchange, PaperDocument } from '../../types/paper';
 import type { PaperCall } from '../../types/call';
 import { loadNotebook, type PaperNotebook } from '../../lib/useNotebook';
 import type { PaperPictures } from '../../lib/usePaperPictures';
@@ -87,7 +87,7 @@ export function useCallHost(options: CallHostOptions): CallValue {
       player: with_,
       film: 'describe' in with_ ? with_ : undefined,
       earlier: () => (latest.current.paper?.id === of.id ? latest.current.notebook.calls : []),
-      notes: () => (latest.current.paper?.id === of.id ? notesText(latest.current.notebook.notes as PaperNote[]) : ''),
+      notes: () => (latest.current.paper?.id === of.id ? notesText(latest.current.notebook.notes) : ''),
       // Once another paper is open, its notebook is the one at hand
       saveNote: async (note, callId) =>
         isSaved() && latest.current.paper?.id === of.id ? latest.current.saveNote(note, callId) : null,

@@ -48,7 +48,7 @@ export function Side({ film, scene, shown, segment, layout, hasDock }: SideProps
 export const panelsInFocus = (panels: FilmPanel[], shown: Shown) => (panels.length > 1 ? panels.filter((p) => shown.panels.includes(p.id)) : panels.map((p) => ({ ...p, id: '' })));
 
 /** Which panels are looked at, where there is no room to list them all. Names longer than `most` letters are left out. */
-export function PanelNames({ names, most = 70 }: { names: { id: string; name: string }[]; most?: number }) {
+export function PanelNames({ names, most }: { names: { id: string; name: string }[]; most: number }) {
   if (!names.length) return null;
   const hasRoom = names.length < 3 && names.reduce((sum, n) => sum + n.name.length + 5, 0) <= most;
   return (
