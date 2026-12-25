@@ -2,14 +2,40 @@
 
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { browserTest, browserTests, makePdf, makePdfWithoutFonts, until } from './support/app.js';
+import { browserTest, browserTests, makePdf, makePdfWithoutFonts, makeTextPdf, until } from './support/app.js';
 import { madeUpArxiv } from './support/archive.js';
+import { longPaper } from './support/paper.js';
 
 const WORD_FILE = path.join(import.meta.dirname, 'files/sample.docx');
 
 async function openAddSheet(page) {
   await page.getByRole('button', { name: /^add/i }).first().click();
   await page.waitForSelector('#paper-file-input', { state: 'attached' });
+}
+
+/** arXiv, and how often a PDF was downloaded from it */
+function countedArxiv(pdf) {
+  const arxiv = madeUpArxiv(pdf);
+  const asked = { pdf: 0 };
+  const outside = (url) => {
+    if (url.includes('/pdf/')) asked.pdf++;
+    return arxiv(url);
+  };
+  return { asked, outside };
+}
+
+/** Six pages: a cover without words, two of text, one whose drawing can't be seen, one with a drawing, and text */
+function makePaged() {
+  const text = (n) => `Paragraph ${n} is about honey that settles slowly in cold water, and it goes on for a little while so that it is one.`;
+  const drawing = (color) => `<svg width="300" height="150"><rect width="200" height="90" fill="${color}" /></svg>`;
+  const nextPage = '<i style="display: block; break-before: page"></i>';
+  return makeTextPdf(`${drawing('red')}${nextPage}How honey settles`, [
+    '# 1 Introduction', text(1), text(2),
+    nextPage + text(3), text(4),
+    nextPage + text(5), drawing('white'), 'Figure 1: A white box.', text(6),
+    nextPage + text(7), drawing('red'), 'Figure 2: A red box.', text(8),
+    nextPage + text(9), text(10),
+  ]);
 }
 
 /** The paper opens by itself, can be played, and is in the library after a reload */
@@ -86,6 +112,58 @@ browserTests('Adding a paper', () => {
     await page.fill('#arxiv-url-input', 'https://arxiv.org/abs/2501.10000');
     await page.getByRole('button', { name: 'Add from arXiv' }).click();
     await assertListens(reader, page, 'first paragraph of this paper');
+  });
+
+  browserTest('from arXiv, with pictures of only the pages that something shows', async (reader) => {
+    const { asked, outside } = countedArxiv(await makePaged());
+    reader.services.outside = outside;
+    const page = await (await reader.device()).visit();
+    await openAddSheet(page);
+    await page.fill('#arxiv-url-input', 'https://arxiv.org/abs/2501.10000');
+    await page.getByRole('button', { name: 'Add from arXiv' }).click();
+    const paper = await assertListens(reader, page, 'Paragraph 1 ');
+    // Behind the cover the text begins on page 2, and the drawing on page 4 is white on white
+    assert.deepEqual(paper.segments.filter((s) => s.type === 'figure').map((s) => [s.pageNumber, s.assetKey]), [[4, 'page_4'], [5, 'figure_2']]);
+    const kept = await until(async () => {
+      const keys = Object.keys((await reader.api(`papers/${paper.id}/assets`)).assets).sort();
+      return keys.length > 3 && keys;
+    }, 'its pictures are in the library');
+    assert.deepEqual(kept, ['figure_2', 'page_1', 'page_2', 'page_4']);
+    // An open page of an older version of the app asks for every page that is named
+    assert.deepEqual([...new Set(paper.segments.flatMap((s) => s.pageAssetKey ?? []))].sort(), ['page_2', 'page_4']);
+
+    const downloads = asked.pdf;
+    await page.goto(`${new URL(page.url()).origin}/#/paper/${paper.id}/read`);
+    await page.waitForFunction(() => [...document.querySelectorAll('.rd-page img')].filter((img) => img.naturalWidth > 0).length === 2);
+    await page.waitForTimeout(1000);
+    assert.equal(asked.pdf, downloads, 'opening it again downloads nothing');
+  });
+
+  browserTest('before only the shown pages were kept: its pictures are got again once, and only if one is shown', async (reader) => {
+    const { asked, outside } = countedArxiv(await makePaged());
+    reader.services.outside = outside;
+    // As older versions read it: every passage names its page, and the figure on page 5 was not found on it
+    const older = (id) => {
+      const pages = [2, 3, 5, 6];
+      const segments = longPaper(id).segments.slice(0, 4).map((s, i) => ({ ...s, pageNumber: pages[i], pageAssetKey: `page_${pages[i]}` }));
+      Object.assign(segments[2], { type: 'figure', figureLabel: 'Figure 2', figureCaption: 'Figure 2: A red box.', displayText: 'Figure 2: A red box.', assetKey: 'page_5' });
+      const { chapters, ...rest } = longPaper(id);
+      return { ...rest, segments, chapters: [{ ...chapters[0], startSegmentIndex: 0, endSegmentIndex: 3 }], sourceType: 'arxiv', sourceRef: '2501.10003v1', pageCount: 6 };
+    };
+    const paper = await reader.addPaper(older);
+    const keys = async () => Object.keys((await reader.api(`papers/${paper}/assets`)).assets).sort();
+    const device = await reader.device();
+    const { page } = await device.open(paper);
+    await until(async () => (await keys()).length > 3, 'the pictures are back');
+    // A new import finds the figure on page 5 and needs that page only for the older copy
+    assert.deepEqual(await keys(), ['page_1', 'page_2', 'page_4', 'page_5']);
+    assert.equal(asked.pdf, 1);
+    await page.close();
+
+    const { page: later } = await device.open(paper);
+    await later.waitForFunction(() => document.querySelector('.rd-page img')?.naturalWidth > 0);
+    await later.waitForTimeout(1000);
+    assert.equal(asked.pdf, 1, 'the pages that nothing shows are not missed');
   });
 
   browserTest('from several arXiv numbers in the search, one of which does not exist', async (reader) => {
