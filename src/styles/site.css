@@ -1133,17 +1133,10 @@
   margin-left: -58px;
 }
 
+/* Room for a paper, not a paper */
 .cover-stack .cover-blank {
-  border-color: transparent;
-  background: var(--accent-soft);
-}
-
-.cover-stack .cover-blank:nth-child(2) {
-  background: color-mix(in srgb, var(--accent) 22%, white);
-}
-
-.cover-stack .cover-blank:nth-child(3) {
-  background: color-mix(in srgb, var(--accent) 34%, white);
+  border-color: var(--border-subtle);
+  background: var(--bg-surface);
 }
 
 .stars {

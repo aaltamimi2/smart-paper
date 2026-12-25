@@ -1,5 +1,5 @@
 import type { PaperDocument } from '../types/paper';
-import { toDay } from './shelves.ts';
+import { formatDay, toDay } from './shelves.ts';
 
 /** Challenges that began before their January 1. They run from this day to the end of their year. */
 const EARLY_STARTS: Record<number, string> = { 2027: '2026-12-24' };
@@ -58,9 +58,14 @@ export function challengeStatus(year: number, target: number, read: number, toda
     daysLeft,
     ahead,
     yearFraction: day / days,
-    headline: headlineFor(toGo, ahead),
+    headline: read === 0 && ahead === 0 ? `Finish your first paper by ${formatDay(firstDue(start, days, target))}` : headlineFor(toGo, ahead),
     hint: toGo ? paceFor(toGo, daysLeft + 1) : '',
   };
+}
+
+/** The last day on which a first paper is still in time. Until then an untouched challenge is a start, not a success. */
+function firstDue(start: number, days: number, target: number): string {
+  return new Date((start + Math.ceil(days / target) - 2) * 86_400_000).toISOString().slice(0, 10);
 }
 
 function headlineFor(toGo: number, ahead: number): string {
