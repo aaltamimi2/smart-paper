@@ -1,4 +1,5 @@
-// Opening the app: who is here is asked once, and nobody sees a library before the answer or after the sign-in has run out.
+// Opening the app: who is here is asked until there is an answer, and nobody sees a library before it or after the
+// sign-in has run out. A server that can't be reached is no answer, and doesn't look like an empty library.
 
 import assert from 'node:assert/strict';
 import { browserTest, browserTests, makePdf, until } from './support/app.js';
@@ -12,6 +13,9 @@ const NOT_OWNER = 'This private Smart Paper instance is restricted to the owner 
 
 const refuse = (status, error) => (route) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error }) });
 const noSignal = (route) => route.abort();
+/** Cloudflare Access sends a reader without a sign-in to its login page, which is on another site */
+const toLogin = (route) => route.fulfill({ status: 302, headers: { location: 'https://login.example.com/' } });
+const never = () => new Promise(() => {});
 
 /**
  * A phone whose requests to the app's server are listed, each when it is sent and the check again when it is answered.
@@ -32,6 +36,9 @@ async function phone(reader, answer = () => undefined) {
 }
 
 const count = (asked, request) => asked.filter((r) => r === request).length;
+/** To tell later whether the page was loaded again */
+const markPage = (page) => page.evaluate(() => void (window.isMarked = true));
+const isSamePage = (page) => page.evaluate(() => window.isMarked === true);
 const paperTile = (page) => page.getByText(TITLE).first();
 const signInButton = (page) => page.getByRole('button', { name: 'Sign in', exact: true }).first();
 
@@ -46,10 +53,8 @@ browserTests('Opening the app', () => {
   });
 
   for (const [name, answer] of [
-    ['is refused', refuse(403, NOT_OWNER)],
     ['is signed out', refuse(401, EXPIRED)],
-    ['meets a server in trouble', refuse(503, 'Trouble')],
-    ['has no signal', noSignal],
+    ['is sent to the login page', toLogin],
   ]) {
     browserTest(`a reader who ${name} gets the signed-out page, and the library is not asked for`, async (reader) => {
       await reader.addPaper(shortPaper, { title: TITLE });
@@ -62,6 +67,113 @@ browserTests('Opening the app', () => {
       assert.equal(count(asked, CHECK), 1);
     });
   }
+
+  browserTest('a reader who is refused gets the words of the server, also after a tap on Sign in', async (reader) => {
+    await reader.addPaper(shortPaper, { title: TITLE });
+    const { device, asked } = await phone(reader, (route, request) => (request === 'GET /api/health' ? undefined : refuse(403, NOT_OWNER)(route)));
+    const page = await device.visit('library');
+    const words = page.getByRole('alert').getByText(NOT_OWNER);
+    await words.waitFor();
+    await page.getByRole('button', { name: 'Dismiss' }).click();
+    await markPage(page);
+    await signInButton(page).click();
+    await words.waitFor();
+    assert(await isSamePage(page), 'the page was loaded again');
+    assert.equal(count(asked, LIBRARY), 0);
+  });
+
+  for (const [name, answer] of [
+    ['a server in trouble', refuse(503, 'Trouble')],
+    ['no signal', noSignal],
+    ['a network that answers with a page of its own', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>Welcome to our hotel</p>' })],
+    ['a server that never answers', never],
+  ]) {
+    browserTest(`${name} doesn’t look like an empty library, and the papers come by themselves later`, async (reader) => {
+      await reader.addPaper(shortPaper, { title: TITLE });
+      let failing = true;
+      const { device, asked } = await phone(reader, (route, request) => (failing && request !== 'GET /api/health' ? answer(route) : undefined));
+      const page = await device.visit('library');
+      await page.getByText('Your library can’t be reached right now.').waitFor({ timeout: 25_000 });
+      assert.equal(await page.getByText('Your papers live here').count(), 0);
+      assert.equal(await signInButton(page).count(), 0);
+      assert.equal(count(asked, LIBRARY), 0);
+      await markPage(page);
+      failing = false;
+      await paperTile(page).waitFor();
+      assert(await isSamePage(page), 'the page was loaded again');
+      assert.equal(new URL(page.url()).hash, '#/library');
+      assert.equal(await page.getByRole('alert').count(), 0);
+    });
+  }
+
+  browserTest('without an answer it asks less and less often, and at once when there may be one', async (reader) => {
+    const times = [];
+    const { device } = await phone(reader, (route, request) => {
+      if (request !== CHECK) return undefined;
+      times.push(Date.now());
+      return refuse(503, 'Trouble')(route);
+    });
+    const page = await device.visit('library');
+    await until(() => times.length === 3, 'it asks three times');
+    const [first, second] = [times[1] - times[0], times[2] - times[1]];
+    assert(first > 2000 && second > first * 1.5, `the pauses are ${first} and ${second} ms`);
+    // The next one by itself would come after twelve seconds
+    for (const [target, type] of [['window', 'online'], ['document', 'visibilitychange']]) {
+      const before = times.length;
+      await page.evaluate(([on, event]) => globalThis[on].dispatchEvent(new Event(event)), [target, type]);
+      await until(() => times.length === before + 1, `it asks at once after ${type}`, 1500);
+    }
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await until(() => times.length === 6, 'it asks at once after a tap', 1500);
+  });
+
+  browserTest('a paper opens at its spot once the server answers', async (reader) => {
+    const paper = await reader.addPaper();
+    let failing = false;
+    const { device } = await phone(reader, (route, request) => (failing && request === CHECK ? refuse(503, 'Trouble')(route) : undefined));
+    const spot = await (await device.open(paper)).listenFrom(20);
+    await reader.waitUntilSaved(paper, spot);
+    failing = true;
+    const page = await device.visit(`paper/${paper}/read`);
+    await page.getByText('Your paper couldn’t be loaded').waitFor();
+    failing = false;
+    await page.waitForFunction(() => document.querySelector('.is-word')?.closest('[data-segment]')?.dataset.segment === '20');
+    assert.equal(new URL(page.url()).hash, `#/paper/${paper}/read`);
+    assert.deepEqual(reader.savedSpot(paper).spot.segmentIndex, 20);
+  });
+
+  browserTest('a change that only this device has outlives a server in trouble, and is saved after it', async (reader) => {
+    const paper = await reader.addPaper(shortPaper, { title: TITLE });
+    const page = await (await reader.device()).visit(`paper/${paper}`);
+    await page.locator('.shelf-btn').first().waitFor();
+    // The page's last request, when it closes, is one that only the server can refuse
+    reader.services.refuses = () => true;
+    await page.locator('.shelf-btn').first().click();
+    await page.locator('.shelf-choice').getByRole('button', { name: 'Read', exact: true }).click();
+    await page.getByText('kept on this device').waitFor();
+    await page.reload();
+    await page.getByText('Your paper couldn’t be loaded').waitFor();
+    reader.services.refuses = () => false;
+    assert.equal((await reader.api('papers')).papers[0].shelf, undefined);
+    await until(async () => (await reader.api('papers')).papers[0].shelf === 'read', 'the shelf is saved');
+  });
+
+  browserTest('a tap on Sign in while the server is in trouble says so, and doesn’t load the page again', async (reader) => {
+    let answer = refuse(401, EXPIRED);
+    const { device } = await phone(reader, (route, request) => (request === CHECK ? answer(route) : undefined));
+    const page = await device.visit('library');
+    await page.getByText('Your papers live here').waitFor();
+    await markPage(page);
+    answer = refuse(503, 'Trouble');
+    await signInButton(page).click();
+    await page.getByText('Your library can’t be reached right now.').waitFor();
+    answer = refuse(401, EXPIRED);
+    await page.getByText('Your papers live here').waitFor();
+    assert(await isSamePage(page), 'the page was loaded again');
+    // Now the page is loaded again, so that Cloudflare Access can ask for the sign-in
+    await signInButton(page).click();
+    await until(async () => !(await isSamePage(page).catch(() => true)), 'the page is loaded again');
+  });
 
   for (const [name, status, message] of [
     ['a sign-in that runs out', 401, EXPIRED],
@@ -150,6 +262,19 @@ browserTests('Opening the app', () => {
     await page.setInputFiles('#paper-file-input', { name: 'tiny.pdf', mimeType: 'application/pdf', buffer: await makePdf() });
     await page.getByRole('alert').getByText(EXPIRED).waitFor();
     assert.equal(count(asked, 'POST /api/papers'), 0);
+  });
+
+  browserTest('adding a paper while the server is in trouble says so and leaves the papers on the screen', async (reader) => {
+    await reader.addPaper(shortPaper, { title: TITLE });
+    let failing = false;
+    const { device } = await phone(reader, (route, request) => (failing && request === CHECK ? refuse(503, 'Trouble')(route) : undefined));
+    const page = await device.visit('library');
+    await paperTile(page).waitFor();
+    failing = true;
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.setInputFiles('#paper-file-input', { name: 'tiny.pdf', mimeType: 'application/pdf', buffer: await makePdf() });
+    await page.locator('.notice-error').getByText('Your library isn’t answering. Try again in a moment.').waitFor();
+    assert(await paperTile(page).isVisible());
   });
 
   for (const scope of ['library', 'paper']) {

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   auth,
-  onAuthStateChanged,
+  checkSession,
+  followSession,
   signIn,
-  signOutUser,
+  signOut,
   type User,
 } from './lib/firebase';
 import {
@@ -76,7 +77,7 @@ import { CallSheet } from './components/call/CallSheet';
 import { forgetHeldCalls } from './lib/call/callStore';
 import type { NoteToSave } from './lib/call/CallSession';
 import { answerNote, noteHere } from './lib/reader/notes';
-import { describeFailure, NO_SIGNAL } from './lib/noSignal';
+import { describeFailure, noAnswer, NO_SIGNAL } from './lib/noSignal';
 import { useChatDoor } from './lib/useChatDoor';
 import type { Sent } from './components/playbar/ChatPanel';
 import type { PaperView } from './components/reader/ReaderToolbar';
@@ -227,6 +228,8 @@ export function App() {
   const [libraryReady, setLibraryReady] = useState(false);
   /** The library couldn't be loaded, and hasn't been since */
   const [libraryFailed, setLibraryFailed] = useState(false);
+  /** The server hasn't said who is here, because it couldn't be reached */
+  const [sessionUnknown, setSessionUnknown] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   /** What a tap on another paper asked for: to carry on there, or to play it from a passage */
   const [playWhenReady, setPlayWhenReady] = useState<{ from?: number } | null>(null);
@@ -273,100 +276,71 @@ export function App() {
 
   useEffect(askForServerKeys, [askForServerKeys]);
 
-  const verifyOwnerAccess = useCallback(async (candidate: User): Promise<boolean> => {
-    try {
-      const token = await candidate.getIdToken();
-      const resp = await fetch('/api/auth/check', {
-        credentials: 'same-origin',
-        cache: 'no-store',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (resp.ok) return true;
-      // The server is in trouble, which says nothing about whose account this is
-      if (resp.status >= 500) return false;
-      const errBody = await resp.json().catch(() => ({}));
-      auth.currentUser = null;
-      setUser(null);
-      setPapers([]);
-      setAuthNotice(errBody.error || 'This private Smart Paper instance is restricted to the owner account.');
-      return false;
-    } catch {
-      return false;
-    }
-  }, []);
-
   const [authResolved, setAuthResolved] = useState(false);
   const onLibraryArrived = useRef<(saved: PaperDocument[]) => void>(() => {});
 
-  // Auth listener + owner-scoped library subscription (strictly gated on verified owner account)
+  // The library is open from when the server says who is here until they are signed out
   useEffect(() => {
-    let unsubPapers: (() => void) | null = null;
-    let unsubGoals: (() => void) | null = null;
-    let cancelled = false;
-    const unsubAuth = onAuthStateChanged(auth, (nextUser, justOpened) => {
-      unsubPapers?.();
-      unsubPapers = null;
-      unsubGoals?.();
-      unsubGoals = null;
-      if (!nextUser) {
+    let closeLibrary: (() => void) | null = null;
+    const openLibrary = ({ uid }: User) => {
+      let isOpen = true;
+      let hasArrived = false;
+      setLibraryReady(false);
+      setLibraryFailed(false);
+      const unsubGoals = subscribeReadingGoals(uid, setGoals);
+      const unsubPapers = subscribeUserPapers(
+        uid,
+        (list) => {
+          hasArrived = true;
+          setPapers(list);
+          setLibraryReady(true);
+          setLibraryFailed(false);
+        },
+        async () => {
+          // The sign-in can run out between the check and the library
+          if (!hasArrived) await checkSession();
+          // When it has run out later, AppBanner says so.
+          if (isOpen && (await checkApp()) !== 'signedOut') setLibraryFailed(true);
+        },
+        (saved) => {
+          askForServerKeys();
+          onLibraryArrived.current(saved);
+        }
+      );
+      return () => {
+        isOpen = false;
+        unsubGoals();
+        unsubPapers();
+      };
+    };
+    const unfollow = followSession((session) => {
+      setAuthResolved(true);
+      setSessionUnknown(session.state === 'unreachable');
+      if (session.state === 'unreachable') {
+        if (!auth.currentUser && !previewToken) setLibraryReady(false);
+      } else if (session.state === 'signedIn') {
+        setAuthNotice(null);
+        if (closeLibrary) return;
+        setUser(session.user);
+        closeLibrary = openLibrary(session.user);
+      } else {
+        const isNews = closeLibrary || (session.state === 'refused' && !previewToken);
+        if (isNews && session.message) setAuthNotice(session.message);
+        closeLibrary?.();
+        closeLibrary = null;
         setUser(null);
         setGoals(null);
-        setAuthResolved(true);
         if (!previewToken) {
           setPapers([]);
           setLibraryReady(true);
         }
-        return;
       }
-      void (async () => {
-        const ok = justOpened || (await verifyOwnerAccess(nextUser));
-        if (cancelled) return;
-        setAuthResolved(true);
-        if (!ok) {
-          setLibraryReady(true);
-          return;
-        }
-        setUser(nextUser);
-        setAuthNotice(null);
-        // On opening, the sign-in can run out between its only check and the library
-        let checkOnFailure = justOpened;
-        unsubGoals = subscribeReadingGoals(nextUser.uid, setGoals);
-        unsubPapers = subscribeUserPapers(
-          nextUser.uid,
-          (list) => {
-            checkOnFailure = false;
-            setPapers(list);
-            setLibraryReady(true);
-            setLibraryFailed(false);
-          },
-          async () => {
-            if (checkOnFailure) {
-              await verifyOwnerAccess(nextUser);
-              if (cancelled) return;
-              if (!auth.currentUser) {
-                unsubGoals?.();
-                unsubPapers?.();
-                setLibraryReady(true);
-                return;
-              }
-            }
-            // When the sign-in has run out, AppBanner says so.
-            if ((await checkApp()) !== 'signedOut') setLibraryFailed(true);
-          },
-          (saved) => {
-            askForServerKeys();
-            onLibraryArrived.current(saved);
-          }
-        );
-      })();
     });
     return () => {
-      cancelled = true;
-      unsubPapers?.();
-      unsubGoals?.();
-      unsubAuth();
+      unfollow();
+      closeLibrary?.();
     };
-  }, [askForServerKeys, previewToken, verifyOwnerAccess]);
+  }, [askForServerKeys, previewToken]);
 
   // Read-only preview mode loader when visiting `?preview=<token>` (e.g. single-paper share link) without a full session
   useEffect(() => {
@@ -403,24 +377,21 @@ export function App() {
     });
   }, []);
 
-  const ensureSignedInUser = useCallback(async (): Promise<User | null> => {
-    if (auth.currentUser) {
-      const ok = await verifyOwnerAccess(auth.currentUser);
-      return ok ? auth.currentUser : null;
-    }
-    const signedUser = await signIn();
-    if (!signedUser || !(await verifyOwnerAccess(signedUser))) return null;
-    setAuthNotice(null);
-    return signedUser;
-  }, [verifyOwnerAccess]);
-
   /** Before a paper is added. Without an answer about the sign-in it says so. */
   const signInToAdd = useCallback(async (): Promise<User | null> => {
     setErrorMessage(null);
-    const signedUser = await ensureSignedInUser();
-    if (!signedUser && auth.currentUser) setErrorMessage(NO_SIGNAL);
-    return signedUser;
-  }, [ensureSignedInUser]);
+    const session = await signIn();
+    // Without a sign-in, LibraryTrouble says it
+    if (session.state === 'unreachable' && auth.currentUser) setErrorMessage(noAnswer());
+    return session.state === 'signedIn' ? session.user : null;
+  }, []);
+
+  /** Before a request that needs a sign-in. Rejects with `otherwise` where there is none. */
+  const signedInUser = useCallback(async (otherwise: string): Promise<User> => {
+    const session = await signIn();
+    if (session.state === 'signedIn') return session.user;
+    throw new Error(session.state === 'unreachable' ? noAnswer() : otherwise);
+  }, []);
 
   const handleOpenPaper = useCallback(
     (paper: PaperDocument, start = latestPosition(paper)) => {
@@ -1192,8 +1163,7 @@ export function App() {
     papers: () => papersRef.current,
     importOpen: importPaper,
     compile: async (file, onProgress) => {
-      const signedUser = await ensureSignedInUser();
-      if (!signedUser) throw new Error('Sign in to add papers.');
+      const signedUser = await signedInUser('Sign in to add papers.');
       return compilePaper(signedUser, { pdfBytes: await file.arrayBuffer(), sourceType: 'pdf', sourceRef: file.name }, onProgress);
     },
     save: async (paper, assets, file) => {
@@ -1316,8 +1286,7 @@ export function App() {
   const handleAskQuestion = async (questionText: string, askedAt: number): Promise<{ exchange: Exchange; note?: PaperNote }> => {
     if (!activePaper) throw new Error('No paper is open.');
     if (!navigator.onLine) throw new Error(NO_SIGNAL);
-    const signedUser = await ensureSignedInUser();
-    if (!signedUser) throw new Error(auth.currentUser ? NO_SIGNAL : 'Sign in to ask questions about this paper.');
+    const signedUser = await signedInUser('Sign in to ask questions about this paper.');
     const idToken = await signedUser.getIdToken();
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -1561,7 +1530,7 @@ export function App() {
     forgetUnsent();
     forgetLeftInVideo();
     go({ screen: 'home' });
-    void Promise.all([forgetHeldPictures(), forgetKeptNotes(), forgetPaperTexts(), forgetCachedAudio()]).then(signOutUser);
+    void Promise.all([forgetHeldPictures(), forgetKeptNotes(), forgetPaperTexts(), forgetCachedAudio()]).then(signOut);
   }, [waiting.clear]);
 
   const importArxiv = (input: string, projectId: string | null = null) => {
@@ -1590,7 +1559,7 @@ export function App() {
   // Shelves and the challenge belong to a signed-in reader. Anyone else sees the plain pages.
   const canTrack = Boolean(user) || !libraryReady;
   // Without the library there is nothing to show, but it must not look as if the papers are gone.
-  const noLibrary = libraryFailed && !libraryReady && Boolean(user) && !(isReading && routePaper);
+  const noLibrary = !libraryReady && !routePaper && (user ? libraryFailed : sessionUnknown && !previewToken);
   const isShelf = ['shelf', 'tag', 'projects', 'project', 'research'].includes(route.screen);
 
   const exitPreview = useCallback(() => {
@@ -1623,7 +1592,7 @@ export function App() {
               user={user}
               onAdd={() => setAddOpen(true)}
               onOpenSettings={openSettings}
-              onSignIn={() => void ensureSignedInUser()}
+              onSignIn={() => void signIn()}
             />
           )}
           <AppBanner
@@ -1704,7 +1673,7 @@ export function App() {
             </ReadingWorkspace>
           )}
 
-          {noLibrary && <LibraryTrouble isPaper={isReading || route.screen === 'paper'} onRetry={() => reloadLibrary()} />}
+          {noLibrary && <LibraryTrouble isPaper={isReading || route.screen === 'paper'} onRetry={() => (user ? reloadLibrary() : void checkSession())} />}
           {!noLibrary && (route.screen === 'home' || (route.screen === 'challenge' && !canTrack)) && (
             <HomePage
               papers={papers}
@@ -1716,7 +1685,7 @@ export function App() {
               onImportArxiv={importArxiv}
               onAdd={() => setAddOpen(true)}
               onOpenSettings={openSettings}
-              onSignIn={() => void ensureSignedInUser()}
+              onSignIn={() => void signIn()}
             />
           )}
           {!noLibrary && (route.screen === 'library' || (isShelf && !canTrack)) && (
@@ -1728,7 +1697,7 @@ export function App() {
               onImportArxiv={importArxiv}
               onAdd={() => setAddOpen(true)}
               onOpenSettings={openSettings}
-              onSignIn={() => void ensureSignedInUser()}
+              onSignIn={() => void signIn()}
             />
           )}
           {!noLibrary && (route.screen === 'shelf' || route.screen === 'tag') && canTrack && (

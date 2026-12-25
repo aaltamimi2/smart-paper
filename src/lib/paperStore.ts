@@ -188,7 +188,7 @@ async function loadLibrary(ownerId: string): Promise<PaperDocument[]> {
 /** Loads the open library again. It also tries by itself after a failure, less and less often. */
 export let reloadLibrary: () => void = () => {};
 
-const FIRST_RETRY_MS = 3000;
+export const FIRST_RETRY_MS = 3000;
 export const MAX_RETRY_MS = 60_000;
 
 export function subscribeUserPapers(
