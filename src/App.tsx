@@ -51,7 +51,7 @@ import { fetchLaterParts, importTools, ProjectPage, ReadingScreen, ReadingWorksp
 import { forgetKeptNotes } from './lib/annotate/keptNotes';
 import { useAnnotations } from './lib/annotate/useAnnotations';
 import { forgetPaperTexts } from './lib/paperTexts';
-import { picturesThatFit } from './lib/pictureKeys';
+import { pagesNeeded, picturesThatFit } from './lib/pictureKeys';
 import { SAMPLE_PAPER } from './lib/samplePaper';
 import { forgetHeldPictures } from './lib/unsavedPictures';
 import { figuresOf, setFreshPictures, usePaperPictures } from './lib/usePaperPictures';
@@ -307,7 +307,7 @@ export function App() {
     let unsubPapers: (() => void) | null = null;
     let unsubGoals: (() => void) | null = null;
     let cancelled = false;
-    const unsubAuth = onAuthStateChanged(auth, (nextUser) => {
+    const unsubAuth = onAuthStateChanged(auth, (nextUser, justOpened) => {
       unsubPapers?.();
       unsubPapers = null;
       unsubGoals?.();
@@ -323,7 +323,7 @@ export function App() {
         return;
       }
       void (async () => {
-        const ok = await verifyOwnerAccess(nextUser);
+        const ok = justOpened || (await verifyOwnerAccess(nextUser));
         if (cancelled) return;
         setAuthResolved(true);
         if (!ok) {
@@ -332,19 +332,30 @@ export function App() {
         }
         setUser(nextUser);
         setAuthNotice(null);
+        // On opening, the sign-in can run out between its only check and the library
+        let checkOnFailure = justOpened;
         unsubGoals = subscribeReadingGoals(nextUser.uid, setGoals);
         unsubPapers = subscribeUserPapers(
           nextUser.uid,
           (list) => {
+            checkOnFailure = false;
             setPapers(list);
             setLibraryReady(true);
             setLibraryFailed(false);
           },
-          () => {
+          async () => {
+            if (checkOnFailure) {
+              await verifyOwnerAccess(nextUser);
+              if (cancelled) return;
+              if (!auth.currentUser) {
+                unsubGoals?.();
+                unsubPapers?.();
+                setLibraryReady(true);
+                return;
+              }
+            }
             // When the sign-in has run out, AppBanner says so.
-            void checkApp().then((state) => {
-              if (state !== 'signedOut') setLibraryFailed(true);
-            });
+            if ((await checkApp()) !== 'signedOut') setLibraryFailed(true);
           },
           (saved) => onLibraryArrived.current(saved)
         );
@@ -594,7 +605,8 @@ export function App() {
       source: DownloadedPaper,
       onProgress: (progress: CompileProgress) => void,
       /** How a paper that is read again was read before */
-      asBefore?: Pick<PaperDocument, 'mathMode' | 'figureInterludes'>
+      asBefore?: Pick<PaperDocument, 'mathMode' | 'figureInterludes'>,
+      morePages?: number[]
     ) =>
       (await importTools()).compilePdfIntoPaper({
         ...source,
@@ -603,6 +615,7 @@ export function App() {
         mathMode: asBefore?.mathMode ?? settings.mathMode,
         figureInterludes: asBefore?.figureInterludes ?? settings.figureInterludes,
         skipBoilerplate: settings.skipBoilerplate,
+        morePages,
         onProgress,
       }),
     [settings.figureInterludes, settings.mathMode, settings.skipBoilerplate]
@@ -973,7 +986,7 @@ export function App() {
     async (paper: PaperDocument): Promise<PaperAssetRecord[]> => {
       const signedUser = auth.currentUser;
       if (!signedUser || !isPublished(paper)) return [];
-      const again = await compilePaper(signedUser, await downloadPaper(signedUser, paper.sourceRef), () => {});
+      const again = await compilePaper(signedUser, await downloadPaper(signedUser, paper.sourceRef), () => {}, undefined, pagesNeeded(paper));
       return picturesThatFit(paper, again.paper, again.assets);
     },
     [compilePaper]

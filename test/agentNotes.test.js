@@ -38,7 +38,8 @@ beforeEach(() => {
     bind: (...args) => statement(sql, args),
     first: async () => sqlite.prepare(sql).get(...bound) ?? null,
     all: async () => ({ results: sqlite.prepare(sql).all(...bound) }),
-    run: async () => ({ meta: { changes: sqlite.prepare(sql).run(...bound).changes } }),
+    // Rows too, since a batch can read
+    run: async () => (/^SELECT/.test(sql) ? statement(sql, bound).all() : { meta: { changes: sqlite.prepare(sql).run(...bound).changes } }),
   });
   const kept = new Map();
   env = {
