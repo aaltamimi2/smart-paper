@@ -148,7 +148,7 @@ test('a question becomes an answer with papers that can be added, and one of the
 
   const { run, stages } = await runToEnd(send, 'r1');
   assert.deepEqual(stages, ['search', 'follow', 'weigh', 'read', 'write']);
-  assert.equal(run.result.answer, 'It depends on the lipid [S1]. Saturated membranes get stiffer [S2].');
+  assert.equal(run.result.answer, 'It depends on the lipid [S1]. Saturated membranes get stiffer [S2]. Of [S2] only the abstract was there.');
   const [first, second, ...rest] = run.result.papers;
   assert.equal(rest.length, 0);
   assert.deepEqual([first.key, first.title, first.open, first.role, first.isRead], ['S1', TITLES.b, 'PMC7', 'against', true]);
