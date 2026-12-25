@@ -51,7 +51,7 @@ import { fetchLaterParts, importTools, ProjectPage, ReadingScreen, ReadingWorksp
 import { forgetKeptNotes } from './lib/annotate/keptNotes';
 import { useAnnotations } from './lib/annotate/useAnnotations';
 import { forgetPaperTexts } from './lib/paperTexts';
-import { picturesThatFit } from './lib/pictureKeys';
+import { pagesNeeded, picturesThatFit } from './lib/pictureKeys';
 import { SAMPLE_PAPER } from './lib/samplePaper';
 import { forgetHeldPictures } from './lib/unsavedPictures';
 import { figuresOf, setFreshPictures, usePaperPictures } from './lib/usePaperPictures';
@@ -603,7 +603,8 @@ export function App() {
       source: DownloadedPaper,
       onProgress: (progress: CompileProgress) => void,
       /** How a paper that is read again was read before */
-      asBefore?: Pick<PaperDocument, 'mathMode' | 'figureInterludes'>
+      asBefore?: Pick<PaperDocument, 'mathMode' | 'figureInterludes'>,
+      morePages?: number[]
     ) =>
       (await importTools()).compilePdfIntoPaper({
         ...source,
@@ -612,6 +613,7 @@ export function App() {
         mathMode: asBefore?.mathMode ?? settings.mathMode,
         figureInterludes: asBefore?.figureInterludes ?? settings.figureInterludes,
         skipBoilerplate: settings.skipBoilerplate,
+        morePages,
         onProgress,
       }),
     [settings.figureInterludes, settings.mathMode, settings.skipBoilerplate]
@@ -982,7 +984,7 @@ export function App() {
     async (paper: PaperDocument): Promise<PaperAssetRecord[]> => {
       const signedUser = auth.currentUser;
       if (!signedUser || !isPublished(paper)) return [];
-      const again = await compilePaper(signedUser, await downloadPaper(signedUser, paper.sourceRef), () => {});
+      const again = await compilePaper(signedUser, await downloadPaper(signedUser, paper.sourceRef), () => {}, undefined, pagesNeeded(paper));
       return picturesThatFit(paper, again.paper, again.assets);
     },
     [compilePaper]
