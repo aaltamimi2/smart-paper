@@ -15,4 +15,5 @@ test('a lone dollar sign is not a formula', () => {
   assert.equal(hasMath('It costs $5 a day'), false);
   assert.equal(hasMath('An $O(n)$ method'), true);
   assert.equal(proseToHtml('It costs $5 a day'), 'It costs $5 a day');
+  assert.equal(proseToHtml('It costs ＄5 a day'), 'It costs $5 a day');
 });

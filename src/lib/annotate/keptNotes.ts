@@ -13,7 +13,8 @@ export interface KeptNote {
 
 const store = deviceStore('smart_paper_unsaved_notes_v1', 'notes');
 
-export const keepNote = (note: KeptNote) => store.run('readwrite', (s) => [s.put(note, note.id)]);
+/** Answers whether the device has it now */
+export const keepNote = async (note: KeptNote) => (await store.run('readwrite', (s) => [s.put(note, note.id)])) !== null;
 export const letGoOfNote = (id: string) => store.run('readwrite', (s) => [s.delete(id)]);
 export const forgetKeptNotes = () => store.run('readwrite', (s) => [s.clear()]);
 
