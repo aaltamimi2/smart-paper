@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bookmark, Check, FolderPlus, ChevronLeft, ExternalLink, Share2, Trash2, X } from 'lucide-react';
+import { Bookmark, Check, FolderPlus, ChevronLeft, Ellipsis, ExternalLink, Share2, Trash2, X } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
 import { auth } from '../../lib/firebase';
 import { pickCover } from '../../lib/covers';
@@ -13,6 +13,7 @@ import type { ReadAgain } from '../../lib/again/useReadAgain';
 import { usePaperPictures, type PaperPictures } from '../../lib/usePaperPictures';
 import { SectionList } from '../contents/SectionList';
 import { Prose } from '../Prose';
+import { useDismiss } from '../useDismiss';
 import { CoverImage, FitMath } from './Cover';
 import { usePaperPlayback } from './nowPlaying';
 import { FinishButton } from './FinishButton';
@@ -50,6 +51,12 @@ function pageOfPaper({ sourceType, sourceRef }: PaperDocument): string | null {
   if (sourceType === 'arxiv') return `https://arxiv.org/abs/${sourceRef}`;
   return /^PMC\d+$/i.test(sourceRef) ? `https://pmc.ncbi.nlm.nih.gov/articles/${sourceRef}/` : null;
 }
+
+/** Some sources list where a paper was reviewed among its authors */
+const authorsOnly = (authors: string) => authors.replace(/[\s,;]*(?:Reviewed on OpenReview|https?:\/\/).*$/is, '');
+
+/** From about here a title takes more than three lines, and is set smaller */
+const LONG_TITLE = 75;
 
 const back = () => goBack({ screen: 'home' });
 
@@ -93,6 +100,7 @@ function PaperOverview({
 }: Omit<PaperPageProps, 'paper' | 'ready'> & { paper: PaperDocument }) {
   const playback = usePaperPlayback(paper);
   const page = pageOfPaper(paper);
+  const isOwn = !paper.isSample && !isPreview;
   const published = publishedOf(paper);
   const own = usePaperPictures(pictures ? null : paper, { userId, previewToken: previewToken ?? null });
   const assets = (pictures ?? own).pictures;
@@ -146,18 +154,7 @@ function PaperOverview({
           <ChevronLeft size={24} />
         </button>
         <span className="float-bar-end">
-          {page && (
-            <a
-              className="round-btn"
-              href={page}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={`Open on ${paper.sourceType === 'arxiv' ? 'arXiv' : 'PubMed Central'}`}
-            >
-              <ExternalLink size={20} />
-            </a>
-          )}
-          {!paper.isSample && !isPreview && auth.currentUser && (
+          {isOwn && auth.currentUser && (
             <button
               type="button"
               id="share-paper-preview-btn"
@@ -169,11 +166,7 @@ function PaperOverview({
               {shareState === 'copied' ? <Check size={20} /> : <Share2 size={20} />}
             </button>
           )}
-          {!paper.isSample && !isPreview && (
-            <button type="button" className="round-btn" onClick={() => onDelete(paper)} aria-label="Delete paper">
-              <Trash2 size={20} />
-            </button>
-          )}
+          <PageMenu page={page} isArxiv={paper.sourceType === 'arxiv'} onDelete={isOwn ? () => onDelete(paper) : undefined} />
         </span>
         {shareState !== 'idle' && shareState !== 'working' && (
           <div className="preview-share-note" role="status">
@@ -208,8 +201,8 @@ function PaperOverview({
         <CoverImage paper={paper} cover={pickCover(paper, assets)} />
         <div className="paper-hero-text">
           <p className="quiet">{paper.isSample ? paper.venue : [sourceLine(paper), published && `published ${formatPublished(published)}`].filter(Boolean).join(', ')}</p>
-          <h1>{paper.title}</h1>
-          <p className="paper-authors">{paper.authors}</p>
+          <h1 className={paper.title.length > LONG_TITLE ? 'is-long' : undefined}>{paper.title}</h1>
+          <p className="paper-authors">{authorsOnly(paper.authors)}</p>
           <PaperTrack
             paper={paper}
             fraction={playback.fraction}
@@ -228,23 +221,29 @@ function PaperOverview({
           <div className="paper-actions">
             <button type="button" className="btn btn-primary btn-lg" onClick={listen}>
               <PlayIcon playing={playback.isPlaying} size={20} />
-              {playback.isPlaying
-                ? 'Pause'
-                : playback.state === 'started'
-                  ? `Resume, ${formatListenTime(playback.leftMs)} left`
-                  : `Listen, ${formatListenTime(playback.totalMs)}`}
+              {playback.isPlaying ? (
+                'Pause'
+              ) : (
+                <span className="listen-label">
+                  {playback.state === 'started' ? 'Resume' : 'Listen'}
+                  <span className="listen-comma">, </span>
+                  <span className="listen-time">
+                    {playback.state === 'started' ? `${formatListenTime(playback.leftMs)} left` : formatListenTime(playback.totalMs)}
+                  </span>
+                </span>
+              )}
             </button>
             <button type="button" className="btn btn-lg" onClick={read}>
               {playback.isPlaying ? 'Read along' : 'Read'}
             </button>
-            {!paper.isSample && !isPreview && (
+            {isOwn && (
               <button type="button" className="btn btn-lg" onClick={() => onWatch(paper)}>
                 Watch
               </button>
             )}
-            <QueueToggle paper={paper} />
+            {!isOwn && <QueueToggle paper={paper} />}
           </div>
-          {!paper.isSample && !isPreview && <YourReading paper={paper} />}
+          {isOwn && <YourReading paper={paper} />}
           {readAgain && <ReadAgainNote paper={paper} readAgain={readAgain} />}
         </div>
       </div>
@@ -289,7 +288,7 @@ function PaperOverview({
                     <span className="eq-said">{s.spokenText}</span>
                     <span className="strip-foot">
                       <PlayIcon playing={false} size={14} />
-                      {s.equationLabel || 'Equation'}
+                      Hear equation{s.equationLabel && ` ${/\(([^)]+)\)\s*$/.exec(s.equationLabel)?.[1] ?? ''}`}
                     </span>
                   </button>
                 ))}
@@ -313,6 +312,43 @@ function PaperOverview({
   );
 }
 
+/** What is needed now and then, behind one button. */
+function PageMenu({ page, isArxiv, onDelete }: { page: string | null; isArxiv: boolean; onDelete?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const menu = useDismiss<HTMLDivElement>(open, () => setOpen(false));
+  if (!page && !onDelete) return null;
+  return (
+    <div className="page-menu" ref={menu}>
+      <button type="button" className="round-btn" aria-expanded={open} aria-label="More" title="More" onClick={() => setOpen(!open)}>
+        <Ellipsis size={20} />
+      </button>
+      {open && (
+        <div className="page-menu-list">
+          {page && (
+            <a href={page} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(false)}>
+              <ExternalLink size={18} />
+              Open at {isArxiv ? 'arXiv' : 'PubMed Central'}
+            </a>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              className="is-danger"
+              onClick={() => {
+                setOpen(false);
+                onDelete();
+              }}
+            >
+              <Trash2 size={18} />
+              Delete paper
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** The paper's shelf, rating, dates, projects and tags. */
 function YourReading({ paper }: { paper: PaperDocument }) {
   const { onChange } = useReading();
@@ -328,11 +364,12 @@ function YourReading({ paper }: { paper: PaperDocument }) {
       </button>
       <FinishButton paper={paper} />
       {hasProjects && inside.length === 0 && (
-        <button type="button" className="btn" onClick={() => setEditing(true)} aria-haspopup="dialog">
+        <button type="button" className="btn shelf-btn" onClick={() => setEditing(true)} aria-haspopup="dialog">
           <FolderPlus size={18} />
           Add to project
         </button>
       )}
+      <QueueToggle paper={paper} />
       <StarInput value={paper.rating} onRate={(rating) => onChange(paper, { rating })} />
       {details.length > 0 && <p className="quiet">{details.join(' · ')}</p>}
       {editing && <ReadingSheet paper={paper} onClose={() => setEditing(false)} />}

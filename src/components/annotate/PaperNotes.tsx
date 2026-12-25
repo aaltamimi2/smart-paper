@@ -10,7 +10,7 @@ import { textHtml } from '../../lib/reader/render';
 import { AnswerText } from '../AnswerText';
 import { LevelBars } from './LevelBars';
 
-export interface NotesOnPage extends Pick<Annotations, 'jot' | 'finish' | 'remove' | 'retry' | 'write' | 'speak' | 'stopSpeaking' | 'recording'> {
+export interface NotesOnPage extends Pick<Annotations, 'jot' | 'finish' | 'remove' | 'retry' | 'write' | 'speak' | 'recording'> {
   /** Plays the paper from a note's place */
   onListen: (note: PageNote) => void;
   onOpenSource?: (source: ExchangeSource) => void;
@@ -123,7 +123,7 @@ function NoteBody({ note, page, onPress }: { note: PageNote; page: NotesOnPage; 
   return (
     <>
       <Words note={note} page={page} onPress={onPress} />
-      {state === 'listening' && page.recording && <Listening meter={page.recording.meter} onStop={page.stopSpeaking} />}
+      {state === 'listening' && page.recording && <Listening meter={page.recording.meter} />}
       {state === 'hearing' && <p className="rd-note-status" role="status">Writing down what you said…</p>}
       {state === 'unsaved' && (
         <div className="rd-note-status is-problem" role="alert">
@@ -250,7 +250,7 @@ function Writing({ note, page }: { note: PageNote; page: NotesOnPage }) {
         <button type="button" className="is-main" onClick={() => finish(note.id, text)}>
           <Check size={15} /> Done
         </button>
-        <button type="button" aria-label="Say it" title="Say it" onClick={() => page.speak({ ...note, note: text.trim() })}>
+        <button type="button" aria-label="Speak a note" title="Speak a note" onClick={() => page.speak({ ...note, note: text.trim() })}>
           <Mic size={15} />
         </button>
         {note.note && (
@@ -268,14 +268,12 @@ function Writing({ note, page }: { note: PageNote; page: NotesOnPage }) {
   );
 }
 
-function Listening({ meter, onStop }: { meter: Meter; onStop: () => void }) {
+/** Holds the place of a note that is being said. The play bar has the button that ends it. */
+function Listening({ meter }: { meter: Meter }) {
   return (
-    <div className="rd-note-status" role="status">
+    <div className="rd-note-status">
       <LevelBars meter={meter} />
-      Listening
-      <button type="button" className="rd-note-stop" onClick={onStop}>
-        <Check size={15} /> Done
-      </button>
+      Your note comes here
     </div>
   );
 }

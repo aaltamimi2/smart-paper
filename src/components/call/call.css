@@ -15,7 +15,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
-  font-size: 0.88rem;
+  font-size: var(--size-text);
   line-height: 1.35;
   color: var(--text-secondary);
 }
@@ -23,6 +23,12 @@
 /* A problem says at its end what to do about it */
 .call-strip[role='alert'] .call-words {
   display: block;
+}
+
+.call-words strong {
+  margin-right: 3px;
+  color: var(--text-primary);
+  font-weight: 600;
 }
 
 .call-words.is-voice {
@@ -126,7 +132,7 @@
   padding: 0 4px;
   border: 0;
   background: none;
-  font-size: 0.82rem;
+  font-size: var(--size-small);
   color: var(--text-secondary);
   text-align: left;
 }
@@ -149,7 +155,7 @@
 }
 
 .is-theater .call-words {
-  font-size: 0.84rem;
+  font-size: var(--size-small);
   line-height: 1.25;
 }
 
@@ -179,7 +185,7 @@
   padding: 10px 12px;
   transform: translateX(-50%);
   border: 1px solid var(--border-subtle);
-  border-radius: 24px;
+  border-radius: var(--radius-lg);
   background: var(--bg-surface);
   box-shadow: var(--shadow-float);
 }
@@ -250,7 +256,7 @@
 }
 
 .call-finding h3 {
-  font-size: 1.08rem;
+  font-size: var(--size-lead);
   line-height: 1.4;
 }
 
@@ -265,7 +271,7 @@
   padding: 3px 10px;
   border-radius: var(--radius-pill);
   background: var(--bg-surface-2);
-  font-size: 0.8rem;
+  font-size: var(--size-small);
   font-weight: 600;
 }
 
@@ -296,7 +302,7 @@
 .call-finding blockquote cite {
   display: block;
   margin-top: 4px;
-  font: normal 0.8rem var(--font-sans);
+  font: normal var(--size-small) var(--font-sans);
   color: var(--text-secondary);
 }
 
@@ -306,5 +312,5 @@
   overflow-x: auto;
   border-radius: var(--radius-sm);
   background: var(--bg-surface-2);
-  font: 0.78rem/1.5 var(--font-mono);
+  font: var(--size-small) /1.5 var(--font-mono);
 }

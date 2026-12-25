@@ -39,14 +39,14 @@ browserTests('Sorting', () => {
       await sortBy(page, 'Date published');
       assert.deepEqual(await titles(page), ['Proteins', 'Lipids', 'Honey']);
       await page.getByText('Published Mar 2, 2019').waitFor();
-      await page.getByRole('button', { name: 'Reverse' }).click();
+      await page.getByRole('button', { name: 'Newest first' }).click();
       assert.deepEqual(await titles(page), ['Lipids', 'Proteins', 'Honey'], 'one without a date stays last');
 
       // It is still sorted like this on the next visit, and in a search
       await page.reload();
       await page.getByLabel('Sort by').waitFor();
       assert.deepEqual(await titles(page), ['Lipids', 'Proteins', 'Honey']);
-      await page.getByRole('button', { name: 'Reverse' }).click();
+      await page.getByRole('button', { name: 'Oldest first' }).click();
 
       // Opening a paper counts, also without playing it
       await sortBy(page, 'Last opened');

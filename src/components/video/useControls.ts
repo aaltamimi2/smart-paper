@@ -5,7 +5,7 @@ const HIDE_AFTER_MS = 3200;
 /** Something is open, or a key press has put the focus on a control. The play bar has no say while it is hidden. */
 const IN_USE = [
   '[aria-expanded="true"]:not(.is-theater .transport-bar *)',
-  '.watch-workspace:not(.is-theater) :is(.transport-notice:not(:has(.btn)), .pb-live)',
+  '.watch-workspace:not(.is-theater) :is(.transport-notice:not(:has(.btn)), .pb-said:not(:empty), .pb-live)',
   '.companion-panel, .vd-notice, .timeline-track.dragging, .is-dragged',
   ':is(.rd-toolbar, .transport-bar, .vd-controls) :focus-visible',
 ].join();

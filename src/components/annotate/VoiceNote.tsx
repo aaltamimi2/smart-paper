@@ -42,7 +42,7 @@ export function VoiceNoteStrip({ annotations, recording }: VoiceNoteStripProps) 
     <div className="voice-note" role="status">
       <LevelBars meter={recording.meter} />
       <span className="voice-note-text">
-        <strong>Your note</strong> {formatTimeMs(Math.max(0, now - recording.since))}
+        <strong>Listening</strong> {formatTimeMs(Math.max(0, now - recording.since))}
       </span>
       <button type="button" className="pb-tool" onClick={annotations.cancelSpeaking} aria-label="Throw this voice note away">
         <X size={18} />

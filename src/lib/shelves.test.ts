@@ -65,6 +65,13 @@ test('the challenge compares papers read with an even pace', () => {
   assert.equal(challengeStatus(2026, 25, 26, late).headline, 'You reached your goal!');
 });
 
+test('an untouched challenge says when the first paper is due, and is behind the day after', () => {
+  const on = (day: number) => challengeStatus(2027, 100, 0, new Date(2026, 11, day)).headline;
+  assert.equal(on(24), 'Finish your first paper by Dec 26, 2026');
+  assert.equal(on(26), 'Finish your first paper by Dec 26, 2026');
+  assert.equal(on(27), '1 paper behind schedule');
+});
+
 test('December offers next year, unless this year already has a goal', () => {
   const december = new Date(2027, 11, 24);
   assert.equal(challengeYear({}, december), 2028);

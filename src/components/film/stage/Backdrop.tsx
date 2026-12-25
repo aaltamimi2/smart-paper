@@ -2,7 +2,7 @@ import { memo, useMemo } from 'react';
 import type { PaperDocument } from '../../../types/paper';
 import { formulaHtml } from './tex';
 
-/** Where the formulas float, in percent of the stage, with their size and slant */
+/** Where the formulas float, in percent of the room under the chapters, with their size */
 const PLACES = [
   [26, 10, 1.9],
   [72, 6, 1.6],
@@ -19,8 +19,8 @@ function formulasOf(paper: PaperDocument): string[] {
   return [...new Set(shown)].filter((tex) => tex.length <= 90 && /\S\s*(=|\\sum|\\int|\\frac|\\propto|\\approx)\s*\S/.test(tex) && !/=\s*$/.test(tex)).slice(0, 12);
 }
 
-/** The dark behind everything, with the paper's mathematics drifting in it, hardly visible. */
-export const Backdrop = memo(function Backdrop({ paper }: { paper: PaperDocument }) {
+/** The dark behind everything, with the paper's mathematics drifting in it, hardly visible. `top` is where the chapters end. */
+export const Backdrop = memo(function Backdrop({ paper, top }: { paper: PaperDocument; top: number }) {
   const formulas = useMemo(() => {
     const drawn = formulasOf(paper).map(formulaHtml).filter(Boolean);
     // A paper with few of them shows each twice, far apart
@@ -29,9 +29,11 @@ export const Backdrop = memo(function Backdrop({ paper }: { paper: PaperDocument
   return (
     <div className="fs-backdrop" aria-hidden="true">
       <div className="fs-glow" />
-      {formulas.map((html, i) => (
-        <div key={i} className="fs-float" style={{ left: `${PLACES[i][0]}%`, top: `${PLACES[i][1]}%`, fontSize: `${PLACES[i][2]}em`, animationDuration: `${46 + i * 9}s`, animationDirection: i % 2 ? 'alternate' : 'alternate-reverse' }} dangerouslySetInnerHTML={{ __html: html }} />
-      ))}
+      <div className="fs-floats" style={{ top: `calc(var(--film-head, 0px) + ${top}px)` }}>
+        {formulas.map((html, i) => (
+          <div key={i} className="fs-float" style={{ left: `${PLACES[i][0]}%`, top: `${PLACES[i][1]}%`, fontSize: `${PLACES[i][2]}em`, animationDuration: `${46 + i * 9}s`, animationDirection: i % 2 ? 'alternate' : 'alternate-reverse' }} dangerouslySetInnerHTML={{ __html: html }} />
+        ))}
+      </div>
     </div>
   );
 });

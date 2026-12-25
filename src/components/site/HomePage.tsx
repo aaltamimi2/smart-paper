@@ -160,7 +160,7 @@ function FirstSteps({ user, isAdding, onAdd, onImportArxiv }: HomePageProps) {
           disabled={isAdding}
           onClick={() => onImportArxiv(SAMPLE_PAPER.sourceRef)}
         >
-          Add the full sample paper
+          Try a sample paper
         </button>
       </div>
     </>

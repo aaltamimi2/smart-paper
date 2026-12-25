@@ -7,7 +7,7 @@
 .sections li {
   position: relative;
   display: flex;
-  border-radius: 14px;
+  border-radius: var(--radius-sm);
 }
 .section-open {
   display: flex;
@@ -21,7 +21,7 @@
   border-radius: inherit;
   background: none;
   color: var(--text-primary);
-  font-size: 1rem;
+  font-size: var(--size-lead);
   font-weight: 600;
   line-height: 1.35;
   letter-spacing: -0.01em;
@@ -40,8 +40,8 @@
 }
 .section-time {
   padding-left: 8px;
-  font-size: 0.82rem;
-  font-weight: 500;
+  font-size: var(--size-small);
+  font-weight: 400;
   letter-spacing: 0;
 }
 
@@ -52,12 +52,12 @@
   padding-block: 10px;
   padding-left: 30px;
   color: var(--text-secondary);
-  font-size: 0.94rem;
-  font-weight: 500;
+  font-size: var(--size-text);
+  font-weight: 600;
 }
 .sections [data-depth='2'] .section-open {
   padding-left: 46px;
-  font-size: 0.9rem;
+  font-size: var(--size-text);
 }
 /* Mostly a minute each, and their titles need the room */
 .sections [data-depth='2'] .section-time {
@@ -100,7 +100,7 @@
   height: 44px;
   padding: 0;
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--text-secondary);
 }

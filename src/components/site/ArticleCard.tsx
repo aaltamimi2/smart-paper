@@ -12,14 +12,6 @@ import { useQueue } from './queue';
 import { useReading } from './reading';
 import type { PaperDocument } from '../../types/paper';
 
-const VENUE_KINDS: [RegExp, string][] = [
-  [/^arXiv$/, 'arxiv'],
-  [/Rxiv$/, 'preprint'],
-  [/^(?:Nature|Science)\b/, 'flagship'],
-];
-
-const venueKind = (venue: string) => VENUE_KINDS.find(([name]) => name.test(venue))?.[1] ?? 'journal';
-
 function facts(a: FeedArticle): string {
   const list = [/^\d{4}-\d{2}-\d{2}$/.test(a.publishedOn) && formatDay(a.publishedOn)];
   if (a.votes) list.push(plural(a.votes, 'vote'));
@@ -66,7 +58,7 @@ export function ArticleCard({ article, onAdd }: { article: FeedArticle; onAdd: (
     <article ref={card} className={`card article ${figure && !broken ? 'has-figure' : ''}`}>
       <div className="article-text">
         <p className="article-facts">
-          <span className={`venue venue-${venueKind(article.venue)}`}>{article.venue}</span>
+          <span className="venue">{article.venue}</span>
           <span className="quiet">{facts(article)}</span>
         </p>
         <h3>

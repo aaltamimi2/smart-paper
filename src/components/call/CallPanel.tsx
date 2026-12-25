@@ -3,20 +3,22 @@ import type { CallSnapshot } from '../../lib/call/CallSession';
 import { useCall, useCallState } from './CallContext';
 import './call.css';
 
-const STATES: Record<CallSnapshot['state'], string> = {
-  connecting: 'Connecting…',
-  listening: 'Listening. Just start talking.',
-  hearing: 'Listening to you…',
-  thinking: 'Thinking…',
-  speaking: '',
-};
-
-function describe({ state, isMuted, handsFree, caption }: CallSnapshot): string {
-  if (isMuted && state === 'listening') return 'Your microphone is off.';
-  if (!handsFree && state === 'listening') return 'Tap Talk to say something.';
-  if (state === 'speaking') return caption?.text ?? '';
-  if (state === 'thinking' && caption?.by === 'user') return `“${caption.text}”`;
-  return STATES[state];
+/** What the call is doing, in a word, and what there is to say about it. A state that needs a whole sentence has no word. */
+function describe({ state, isMuted, handsFree, caption }: CallSnapshot): { word?: string; more?: string } {
+  if (isMuted && state === 'listening') return { more: 'Your microphone is off.' };
+  if (!handsFree && state === 'listening') return { more: 'Tap Talk to say something.' };
+  switch (state) {
+    case 'connecting':
+      return { more: 'Connecting…' };
+    case 'listening':
+      return { word: 'Listening', more: 'Just start talking.' };
+    case 'hearing':
+      return { word: 'Listening', more: 'to you…' };
+    case 'thinking':
+      return { word: 'Thinking', more: caption?.by === 'user' ? `“${caption.text}”` : undefined };
+    case 'speaking':
+      return { word: 'Speaking', more: caption?.text };
+  }
 }
 
 /** The strip that shows a call: who is talking, the words, and the buttons. It is as wide as what holds it. */
@@ -40,6 +42,7 @@ export function CallPanel() {
   const working = call.findings.filter((f) => f.status === 'working');
   const done = call.findings.filter((f) => f.status !== 'working');
   const newest = working[working.length - 1];
+  const { word, more } = describe(now);
   const byHand = !handsFree && !isMuted;
 
   return (
@@ -48,7 +51,11 @@ export function CallPanel() {
         <i />
       </span>
       <p className={`call-words${state === 'speaking' ? ' is-voice' : ''}`} aria-live="polite">
-        {notice ?? describe(now)}
+        {notice ?? (
+          <>
+            {word && <strong>{word}</strong>} {more}
+          </>
+        )}
       </p>
       <span className="call-buttons">
         {byHand && (

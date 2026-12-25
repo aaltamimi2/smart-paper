@@ -84,7 +84,7 @@
   gap: 5px;
   margin-bottom: 4px;
   color: var(--rd-soft);
-  font-size: 12px;
+  font-size: var(--size-small);
   font-weight: 600;
 }
 /* For the keyboard and for screen readers. With a pointer, the words themselves are the button. */
@@ -108,7 +108,7 @@
   background: none;
   border: 0;
   color: var(--rd-pen);
-  font: 600 13px / 1.4 var(--font-sans);
+  font: 600 var(--size-small) / 1.4 var(--font-sans);
 }
 .rd-note-more {
   padding: 6px 0;
@@ -131,7 +131,7 @@
 }
 .rd-note.is-by-ai textarea {
   /* Phones zoom in on smaller text */
-  font-size: 16px;
+  font-size: var(--size-lead);
 }
 .rd-note textarea::placeholder {
   color: color-mix(in srgb, var(--rd-pen) 55%, transparent);
@@ -145,8 +145,7 @@
   gap: 4px;
   margin-top: 8px;
 }
-.rd-note-tools button,
-.rd-note-stop {
+.rd-note-tools button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -158,10 +157,9 @@
   border-radius: 999px;
   background: color-mix(in srgb, var(--rd-pen) 11%, transparent);
   color: var(--rd-pen);
-  font: 600 13px / 1 var(--font-sans);
+  font: 600 var(--size-small) / 1 var(--font-sans);
 }
-.rd-note-tools .is-main,
-.rd-note-stop {
+.rd-note-tools .is-main {
   padding: 0 14px 0 11px;
   background: var(--rd-pen);
   color: var(--rd-paper);
@@ -170,8 +168,7 @@
   .rd-note-tools {
     gap: 8px;
   }
-  .rd-note-tools button,
-  .rd-note-stop {
+  .rd-note-tools button {
     min-width: 44px;
     min-height: 44px;
   }
@@ -183,7 +180,7 @@
   gap: 8px;
   margin: 4px 0 0;
   color: var(--rd-soft);
-  font: 500 13px / 1.4 var(--font-sans);
+  font: 400 var(--size-small) / 1.4 var(--font-sans);
 }
 .rd-note-status.is-problem {
   display: block;
@@ -308,7 +305,7 @@
 .voice-note-text {
   flex: 1;
   color: var(--text-secondary);
-  font-size: 0.9rem;
+  font-size: var(--size-text);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

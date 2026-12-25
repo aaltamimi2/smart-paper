@@ -19,7 +19,7 @@ export function Rail({ film, beat, word, sceneIndex, layout }: RailProps) {
   const { rail, shape } = layout;
   const now = chapters.filter((c) => c.beat <= beat).length - 1;
   // Names are only printed under all chapters where they fit
-  const hasNames = shape === 'wide' && chapters.reduce((sum, c) => sum + c.name.length + 4, 0) * 0.45 * layout.em < rail.w * 0.86;
+  const hasNames = shape === 'wide' && chapters.reduce((sum, c) => sum + c.name.length + 4, 0) * 0.55 * Math.max(13, 0.82 * layout.em) < rail.w * 0.86;
   return (
     <nav className="fs-rail" style={{ left: rail.x, top: rail.y, width: rail.w, height: rail.h }} aria-label="Where the film is">
       <ol className={hasNames ? 'has-names' : ''}>

@@ -97,7 +97,7 @@ function CurrentRow({ paper }: { paper: PaperDocument }) {
       </span>
       <button
         type="button"
-        className="round-btn round-accent"
+        className="round-btn round-play"
         onClick={() => playback.onListen(paper)}
         aria-label={playback.isPlaying ? 'Pause' : 'Play'}
       >

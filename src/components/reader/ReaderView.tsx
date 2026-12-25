@@ -192,7 +192,8 @@ export function ReaderView({ paper, pictures, player, look, annotations, page: n
         {canNote && <MarginPen scroller={scrollRef} paper={paper} onWrite={write} />}
       </div>
 
-      {away && !lookedUp && (
+      {/* An open chat stands under its paragraph where there is no margin, and has its field there */}
+      {away && !lookedUp && (fitsChat || !chat.isOpen) && (
         <button type="button" className="rd-return" onClick={returnToVoice}>
           {away === 'below' ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
           Back to the voice

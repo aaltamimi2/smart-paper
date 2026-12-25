@@ -19,7 +19,7 @@
   height: 44px;
   padding: 0;
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--radius-sm);
   background: none;
   color: inherit;
   font-variant-numeric: tabular-nums;
@@ -35,14 +35,14 @@
 }
 .speed-steps output {
   min-width: 72px;
-  font-size: 1.3rem;
+  font-size: var(--size-title);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
   text-align: center;
 }
 .speed-usual button {
-  font-size: 0.9rem;
+  font-size: var(--size-text);
   font-weight: 600;
 }
 @media (hover: hover) {
@@ -54,8 +54,8 @@
   }
 }
 .speed-usual button[aria-pressed='true'] {
-  background: var(--accent-soft);
-  color: var(--accent-bright);
+  background: var(--chosen);
+  color: var(--text-primary);
 }
 
 /* Above its button in the play bar */
@@ -71,7 +71,7 @@
   width: 264px;
   padding: 10px;
   border: 1px solid var(--border-strong);
-  border-radius: 20px;
+  border-radius: var(--radius-md);
   background: var(--pb-back);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
 }
@@ -93,12 +93,12 @@
   flex: 1;
   align-items: center;
   gap: 10px;
-  font-size: 0.92rem;
+  font-size: var(--size-text);
 }
 .rd-look-menu .speed-steps button {
   width: 48px;
 }
 .rd-look-menu .speed-steps output {
   min-width: 66px;
-  font-size: 1.05rem;
+  font-size: var(--size-lead);
 }

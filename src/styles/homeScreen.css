@@ -13,11 +13,11 @@
   padding: 6px 6px 6px 18px;
   transform: translateX(-50%);
   border: 1px solid var(--border-subtle);
-  border-radius: 26px;
+  border-radius: var(--radius-lg);
   background: var(--bg-surface);
   box-shadow: var(--shadow-float);
   color: var(--text-primary);
-  font-size: 0.95rem;
+  font-size: var(--size-text);
   line-height: 1.3;
 }
 

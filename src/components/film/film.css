@@ -59,7 +59,7 @@
 }
 .fv-cover h2 {
   margin: 0;
-  font-size: 1.5rem;
+  font-size: var(--size-title);
   font-weight: 600;
 }
 @media (max-height: 480px) {
@@ -148,7 +148,7 @@
 .fv-strip > span {
   flex: 1 1 120px;
   color: rgba(238, 245, 243, 0.78);
-  font-size: 0.875rem;
+  font-size: var(--size-small);
   line-height: 1.4;
 }
 .fv-making {
@@ -167,7 +167,7 @@
   margin: 0;
 }
 .fv-card h2 {
-  font-size: 1.25rem;
+  font-size: var(--size-title);
   font-weight: 600;
   letter-spacing: -0.01em;
   text-wrap: balance;
@@ -187,7 +187,7 @@
   border: 0;
   background: none;
   color: rgba(238, 245, 243, 0.72);
-  font-size: 0.9rem;
+  font-size: var(--size-text);
   text-decoration: underline;
   text-decoration-color: rgba(238, 245, 243, 0.3);
   text-underline-offset: 4px;
@@ -255,7 +255,7 @@
   border: 0;
   background: none;
   color: inherit;
-  font-size: 0.95rem;
+  font-size: var(--size-text);
   font-weight: 600;
 }
 .fv-back-bar button + button {

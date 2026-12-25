@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Loader2, MessageCircle, SkipBack, SkipForward, X } from 'lucide-react';
 import type { LeftPlace, PaperDocument } from '../../types/paper';
 import { SKIP_MS } from '../../lib/playback/mediaSession';
@@ -28,6 +28,8 @@ export interface PlayBarProps {
   film?: { player: PaperPlayer; text: PaperDocument; guide: Reading };
   /** There is nothing on the screen to play, as before a video is made */
   isIdle?: boolean;
+  /** Where the page puts what it has to say, such as that a note was deleted. It goes before the player's own notices. */
+  saidRef?: Ref<HTMLDivElement>;
 }
 
 /** Something else to do while listening: a button beside the chat's, and a strip that stays in the bar while it goes on */
@@ -39,7 +41,7 @@ interface BarExtra {
 const LOCK_TIP_KEY = 'smart_paper_lock_tip_dismissed';
 
 /** Playback and chat for the open paper, in one low bar along the bottom of the screen. The page ends above it. */
-export function PlayBar({ player: ownPlayer, paper, playbackRate, onChangePlaybackRate, onOpenSettings, chat, call, voiceNote, film, isIdle = false }: PlayBarProps) {
+export function PlayBar({ player: ownPlayer, paper, playbackRate, onChangePlaybackRate, onOpenSettings, chat, call, voiceNote, film, isIdle = false, saidRef }: PlayBarProps) {
   const player = film?.player ?? ownPlayer;
   const text = film?.text ?? paper;
   /** Questions are about the paper, also while the film plays */
@@ -91,6 +93,7 @@ export function PlayBar({ player: ownPlayer, paper, playbackRate, onChangePlayba
         />
 
         <div className="pb-deck">
+          <div ref={saidRef} className="pb-said" />
           <Notices {...{ player, notice, leftAt, source, isPlaying, onOpenSettings }} />
           {live && <div className="pb-live">{live}</div>}
 
@@ -200,7 +203,7 @@ function Notices({
     const [text, go] = leftAt.elsewhere
       ? ['You were somewhere else in this paper on another device.', 'Go there']
       : isStart
-        ? ['Reading from where you scrolled to.', 'Start from the beginning']
+        ? ['Started here.', 'Start from the beginning']
         : ['You jumped away.', 'Back to where I was'];
     return (
       <div className="pb-notices">
