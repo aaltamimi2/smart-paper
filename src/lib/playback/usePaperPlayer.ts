@@ -15,7 +15,7 @@ interface UsePaperPlayerOptions {
   recorded: boolean;
   /** Changing this discards audio made with the previous voice */
   voiceKey: string;
-  loadAudio: (index: number) => Promise<PaperAudioRecord>;
+  loadAudio: (index: number, isAwaited: boolean) => Promise<PaperAudioRecord>;
   onSegmentChange: (index: number) => void;
   /** Returns true when another paper starts right after this one */
   onFinish: () => boolean;
@@ -76,7 +76,7 @@ export function usePaperPlayer(options: UsePaperPlayerOptions): PaperPlayer | nu
       start: opts.start,
       rate: opts.rate,
       recorded: opts.recorded,
-      loadAudio: (i) => latest.current.loadAudio(i),
+      loadAudio: (i, isAwaited) => latest.current.loadAudio(i, isAwaited),
       onSegmentChange: (i) => latest.current.onSegmentChange(i),
       passageAt: (page) => (latest.current.paper ? passageAt(latest.current.paper, page) : null),
       onFinish: () => latest.current.onFinish(),
