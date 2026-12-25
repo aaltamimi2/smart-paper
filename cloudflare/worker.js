@@ -18,6 +18,7 @@ import { readWithFish } from './fishVoice.js';
 import { applyPronunciationGlossary } from './glossary.js';
 import { takeLabTurn } from './labs.js';
 import { afterRequest, describeFolders } from './notesSync.js';
+import { addReader, changeReader, listReaders, removeReader } from './readers.js';
 import { createCloudflareStore, StoreError, withoutText } from './store.js';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{24,96}$/;
@@ -1115,6 +1116,18 @@ export function createWorkerHandler(options = {}) {
           const body = await readJsonBody(request);
           const saved = await store.saveReadingGoal(user.uid, Number(segs[2]), body?.target);
           return json(saved);
+        }
+
+        // /api/readers: the AI readers and their personas
+        if (segs[1] === 'readers' && segs.length <= 3) {
+          const id = segs[2];
+          const ofOwner = { store, ownerId: user.uid, id };
+          if (!id && request.method === 'GET') return json({ readers: await listReaders(store, user.uid) });
+          if (!id && request.method === 'POST') {
+            return json(await addReader({ ...ofOwner, headers: request.headers, env, body: await readJsonBody(request) }), 201);
+          }
+          if (id && request.method === 'PUT') return json(await changeReader({ ...ofOwner, body: await readJsonBody(request) }));
+          if (id && request.method === 'DELETE') return json(await removeReader(ofOwner));
         }
 
         // /api/queue
