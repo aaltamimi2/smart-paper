@@ -134,8 +134,7 @@ function PaperOverview({
     if (!auth.currentUser || shareState === 'working') return;
     setShareState('working');
     try {
-      const idToken = await auth.currentUser.getIdToken();
-      const link = await createOrRotatePreviewLink(idToken, { scope: 'paper', paperId: paper.id });
+      const link = await createOrRotatePreviewLink({ scope: 'paper', paperId: paper.id });
       setShareUrl(link.readUrl);
       // Without permission to copy, the link is shown for the reader to copy
       const copy = async () => navigator.clipboard.writeText(link.readUrl);

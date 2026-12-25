@@ -90,8 +90,7 @@ export function SettingsModal({
     let active = true;
     void (async () => {
       try {
-        const idToken = await user.getIdToken();
-        const links = await listPreviewLinks(idToken);
+        const links = await listPreviewLinks();
         if (!active) return;
         setLibraryLink(links.find((l) => l.scope === 'library') ?? null);
       } catch {
@@ -104,20 +103,20 @@ export function SettingsModal({
   }, [canManagePreviewLinks, user]);
 
   /** Stores the link that `task` gives, or none */
-  const changeLink = async (task: (idToken: string) => Promise<PreviewLinkInfo | null>, otherwise: string) => {
+  const changeLink = async (task: () => Promise<PreviewLinkInfo | null>, otherwise: string) => {
     if (!user) return;
     setPreviewBusy(true);
     setPreviewError(null);
     try {
-      setLibraryLink(await task(await user.getIdToken()));
+      setLibraryLink(await task());
     } catch (err) {
       setPreviewError(err instanceof Error ? err.message : otherwise);
     } finally {
       setPreviewBusy(false);
     }
   };
-  const createLink = (rotate: boolean) => changeLink((idToken) => createOrRotatePreviewLink(idToken, { scope: 'library', rotate }), 'Could not update preview link.');
-  const revokeLink = ({ token }: PreviewLinkInfo) => changeLink((idToken) => revokePreviewLink(idToken, token).then(() => null), 'Could not revoke preview link.');
+  const createLink = (rotate: boolean) => changeLink(() => createOrRotatePreviewLink({ scope: 'library', rotate }), 'Could not update preview link.');
+  const revokeLink = ({ token }: PreviewLinkInfo) => changeLink(() => revokePreviewLink(token).then(() => null), 'Could not revoke preview link.');
 
   const copyText = async (value: string, field: 'live' | 'latest') => {
     try {

@@ -68,22 +68,20 @@ export async function fetchPreviewPaperAssets(token: string, paperId: string): P
   return (await apiJson<{ assets: Record<string, PaperAssetRecord> }>(url)).assets;
 }
 
-export async function listPreviewLinks(idToken: string): Promise<PreviewLinkInfo[]> {
-  return (await apiJson<{ links: PreviewLinkInfo[] }>('/api/preview-links', { headers: { Authorization: `Bearer ${idToken}` } })).links;
+export async function listPreviewLinks(): Promise<PreviewLinkInfo[]> {
+  return (await apiJson<{ links: PreviewLinkInfo[] }>('/api/preview-links')).links;
 }
 
 export async function createOrRotatePreviewLink(
-  idToken: string,
   options: { scope: 'library' | 'paper'; paperId?: string; rotate?: boolean }
 ): Promise<PreviewLinkInfo> {
   const { link } = await apiJson<{ link: PreviewLinkInfo }>('/api/preview-links', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${idToken}` },
     body: JSON.stringify(options),
   });
   return link;
 }
 
-export async function revokePreviewLink(idToken: string, token: string): Promise<void> {
-  await apiJson(`/api/preview-links/${encodeURIComponent(token)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${idToken}` } });
+export async function revokePreviewLink(token: string): Promise<void> {
+  await apiJson(`/api/preview-links/${encodeURIComponent(token)}`, { method: 'DELETE' });
 }
