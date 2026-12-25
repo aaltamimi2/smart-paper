@@ -127,7 +127,7 @@ export function lineText(l: Line): { display: string } {
 
 /** A letter with an accent above it that the PDF stores before the letter: "ˆ", "G" */
 function carriesAccent(it: PdfTextItem, accent: PdfTextItem | undefined): boolean {
-  if (!accent || !ACCENT_CHAR.test(accent.str.trim()) || it.str.trim().length !== 1 || !/\p{L}/u.test(it.str)) return false;
+  if (!accent || !ACCENT_CHAR.test(decodeBig(accent).trim()) || it.str.trim().length !== 1 || !/\p{L}/u.test(it.str)) return false;
   const middle = accent.x + accent.width / 2;
   return middle > it.x - 1.2 && middle < it.x + it.width + 1.2;
 }

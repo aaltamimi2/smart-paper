@@ -107,6 +107,9 @@ export function isMathItem(it: PdfTextItem): boolean {
   return MATH_FONT.test(it.font) || ACCENT_CHAR.test(it.str.trim()) || (it.str.trim().length <= 3 && MATH_CHAR.test(it.str));
 }
 
+/** TeX's wide hats and tildes, which are written before the letter that stands under them */
+const isWideAccent = (it: PdfTextItem) => BIG_FONT.test(it.font) && ACCENT_CHAR.test(decodeBig(it).trim());
+
 /* ------------------------------------------------------------------ lines */
 
 /**
@@ -154,8 +157,8 @@ export function buildLines(page: PdfPageText): Line[] {
       const tall = (BIG_FONT.test(it.font) || /^√/.test(it.str)) && it.y > base.y - ref && it.y < base.y + ref * 2.6 && gap > -ref * 1.5 && gap < ref * 1.6;
       if (tall) {
         cur.push(it);
-        base.end = Math.max(base.end, it.x + it.width);
-        mainEnd = it.x + it.width;
+        base.end = Math.max(base.end, isWideAccent(it) ? it.x : it.x + it.width);
+        mainEnd = isWideAccent(it) ? it.x : it.x + it.width;
         continue;
       }
       const small = it.size < base.size * 0.88;
@@ -188,8 +191,8 @@ export function buildLines(page: PdfPageText): Line[] {
     }
     if (cur.some((c) => c.str.trim())) runs.push(cur);
     cur = [it];
-    base = { y: it.y, size: it.size, end: it.x + it.width };
-    mainEnd = it.x + (it.str.trim() ? it.width : 0);
+    base = { y: it.y, size: it.size, end: isWideAccent(it) ? it.x : it.x + it.width };
+    mainEnd = it.x + (it.str.trim() && !isWideAccent(it) ? it.width : 0);
   }
   if (cur.some((c) => c.str.trim())) runs.push(cur);
   const lines = runs.map((r) => makeLine(r, page));

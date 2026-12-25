@@ -415,12 +415,26 @@ function startsParagraph(l: Line, prev: Line, columns: Column[], prevColumns: Co
 /** Symbols that a publisher drew as shapes, which the text of the page doesn't contain. */
 function drawnSymbols(l: Line): PdfGraphic[] {
   return l.sheet.graphics.filter((g) => !g.image && g.x0 > l.x0 - l.size && g.x1 < l.x1 + l.size && g.y0 > l.bottom - l.size * 0.5 && g.y1 < l.top + l.size * 0.5
-    && (g.y1 - g.y0 > 1.6 ? g.x1 - g.x0 > 1 : g.x1 - g.x0 < l.size * 0.9 && g.x1 - g.x0 > l.size * 0.35 && !hasInkAround(g, l)));
+    && (g.y1 - g.y0 > 1.6 ? g.x1 - g.x0 > 1 || (g.y1 - g.y0 > l.size * 0.6 && g.y1 - g.y0 < l.size * 4) : g.x1 - g.x0 < l.size * 0.9 && g.x1 - g.x0 > l.size * 0.35 && !hasInkAround(g, l)));
 }
 
 /** A fraction or root bar has something set close above or below it; a drawn minus sign does not. */
 function hasInkAround(g: PdfGraphic, l: Line): boolean {
   return l.items.some((it) => it.str.trim() && it.x < g.x1 && it.x + it.width > g.x0 && Math.abs(it.y - g.y0) < it.size * 1.6);
+}
+
+/** Whether a sign that stands in an equation, or touches it, went to another line */
+function leavesOut(l: Line, page: PdfPageText): boolean {
+  const parts = l.parts ?? [l];
+  const own = new Set(parts.flatMap((p) => p.items));
+  const sums = [...own].filter((it) => /[∑∏]/.test(it.str));
+  return page.items.some((it) => {
+    if (own.has(it) || !it.str.trim() || it.rotated) return false;
+    // A limit over a sum
+    if (it.size < l.size * 0.88 && it.str.trim().length < 8 && it.y > l.bottom && it.y < l.top + l.size && sums.some((s) => it.x + it.width / 2 > s.x && it.x + it.width / 2 < s.x + s.width)) return true;
+    const middle = it.y + it.size * 0.25;
+    return middle > l.bottom && middle < l.top && it.x < l.x1 + l.size * 0.4 && it.x + it.width > l.x0 - l.size * 0.4;
+  });
 }
 
 function equationBlock(l: Line, page: PdfPageText, isBackMatter: boolean): ReadingBlock {
@@ -435,7 +449,7 @@ function equationBlock(l: Line, page: PdfPageText, isBackMatter: boolean): Readi
     page: l.page,
     text: l.text,
     label: number ? `Equation ${number}` : 'Equation',
-    tex: (drawn.length ? null : displayTex(l)) ?? undefined,
+    tex: (drawn.length || leavesOut(l, page) ? null : displayTex(l)) ?? undefined,
     box: toBox(page, art.x0 - pad, art.y1 + pad, art.x1 + pad, art.y0 - pad),
     isBackMatter,
   };

@@ -47,6 +47,7 @@ const TEX: Record<string, string> = {
 };
 const DIRECT = /^[a-zA-Z0-9=<>+\-*/()[\],.;:!?|'"`]$/;
 const ACCENT: Record<string, string> = { '˜': 'tilde', '̃': 'tilde', '~': 'tilde', 'ˆ': 'hat', '̂': 'hat', '^': 'hat', '¯': 'bar', '̄': 'bar', 'ˉ': 'bar', '‾': 'bar', '⃗': 'vec', '˙': 'dot', '̇': 'dot', '¨': 'ddot', '̈': 'ddot', 'ˇ': 'check', '̌': 'check', '˘': 'breve' };
+const ITALIC_NAME = /-It$|\.I(?:\+\d+)?$/;
 const UPRIGHT_FONT = /(?:Regular|Roman|SR|Regu)$/;
 const FUNCTIONS = /^(?:log|ln|exp|sin|cos|tan|tanh|sinh|cosh|max|min|sup|inf|lim|det|dim|ker|arg|deg|gcd|Pr|cot|sec|csc|arcsin|arccos|arctan)$/;
 const LARGE = /^\\(?:sum|prod|coprod|i{1,3}nt|oint|bigcup|bigcap|bigoplus|bigotimes)$/;
@@ -71,7 +72,7 @@ export const ACCENT_CHAR = new RegExp(`^[${Object.keys(ACCENT).filter((c) => c !
 /** Decodes characters that TeX's symbol fonts store under ordinary letters. */
 export function decodeBig(g: { str: string; font: string }): string {
   if (!BIG_FONT.test(g.font)) return g.str;
-  return g.str.replace(/[\u0000-\u001f]/g, (c) => BIG_LOW[c.charCodeAt(0)]).replace(/["h]/g, '[').replace(/[#i]/g, ']').replace(/[PX]/g, '∑').replace(/[QY]/g, '∏').replace(/[RZ]/g, '∫').replace(/[SU]/g, '⋃').replace(/[TV]/g, '⋂').replace(/[LM]/g, '⨁').replace(/[NO]/g, '⨂');
+  return g.str.replace(/[\u0000-\u001f]/g, (c) => BIG_LOW[c.charCodeAt(0)]).replace(/["h]/g, '[').replace(/[#i]/g, ']').replace(/[PX]/g, '∑').replace(/[QY]/g, '∏').replace(/[RZ]/g, '∫').replace(/[SU]/g, '⋃').replace(/[TV]/g, '⋂').replace(/[bcd]/g, 'ˆ').replace(/[efg]/g, '˜').replace(/[LM]/g, '⨁').replace(/[NO]/g, '⨂');
 }
 
 function toAtoms(g: Glyph): Atom[] {
@@ -118,7 +119,7 @@ function toAtoms(g: Glyph): Atom[] {
       out.push(make(ACCENT[ch], i, 1, 'accent'));
       continue;
     }
-    if (/\p{L}/u.test(ch) && ch.length === 1 && code < 0x250 && !ITALIC_FONT.test(g.font) && !SYMBOL_FONT.test(g.font) && !/MSBM|BBOLD|DSROM|RSFS|EUFM|EUSM/i.test(g.font) && !/Ital/i.test(g.font)) {
+    if (/\p{L}/u.test(ch) && ch.length === 1 && code < 0x250 && !ITALIC_FONT.test(g.font) && !SYMBOL_FONT.test(g.font) && !/MSBM|BBOLD|DSROM|RSFS|EUFM|EUSM/i.test(g.font) && !/Ital/i.test(g.font) && !(ITALIC_NAME.test(g.font) && raw.trim().length < 3)) {
       // Upright letters: a whole word, such as "softmax"
       let j = i + 1;
       while (j < chars.length && /[\p{L}\-]/u.test(chars[j]) && !(chars[j] === '-' && !/\p{L}/u.test(chars[j + 1] ?? ''))) j++;
@@ -198,7 +199,8 @@ function joinLetters(tex: string): string {
 /** Reads a formula. `base` gives the text size and baseline when the formula sits in a sentence. */
 export function layoutTex(glyphs: Glyph[], bars: Bar[], base?: { size: number; y: number }): string | null {
   try {
-    const tex = joinLetters(joinAtPrimes(read(glyphs.flatMap(toAtoms), bars, base)));
+    const whole = joinLetters(joinAtPrimes(read(glyphs.flatMap(toAtoms), bars, base)));
+    const tex = base ? whole : withoutNumber(whole);
     // Rows in an index, or an index at a root, belong to a sum inside that was not read as one
     if (/(?<!\\(?:min|max|sup|inf|lim|sum|prod|bigcup|bigcap|bigoplus|int)|\\mathbb\{[EP]\})_\{\\begin|\\sqrt\{(?:[^{}]|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*\}_/.test(tex)) return null;
     // Two indices in a row are pieces of something that was not understood
@@ -210,13 +212,39 @@ export function layoutTex(glyphs: Glyph[], bars: Bar[], base?: { size: number; y
     // Two equations below each other: the upper limit of the second sum is among the limits of the first
     const limits = tex.match(/_\{\\begin\{aligned\}(.+?)\\end\{aligned\}\}\^(\{(?:[^{}]|\{[^{}]*\})*\})/);
     if (limits && limits[1].split('\\\\').some((row) => row.trim() === limits[2].slice(1, -1))) return null;
-    if (!tex || !balanced(tex) || (!base && !pairsUp(tex))) return null;
+    if (!tex || !balanced(tex) || (!base && !pairsUp(tex)) || isDoubtful(tex, base !== undefined)) return null;
     // A star set as a full-size sign is a superscript too
     return tex.replace(/([A-Za-z])\*_(\{[^{}]*\})(?!\^)/g, '$1_$2^{*}');
   } catch (e) {
     if (e instanceof Unreadable) return null;
     throw e;
   }
+}
+
+/** An equation's number that stands apart, behind it or in a row of its own */
+function withoutNumber(tex: string): string {
+  const short = tex.replace(/(?:(\\\\ )|\\quad |(?<=[,.]))(?:[([](?:\\text\{Equation ?\})?[A-Z]?\d{1,3}[a-z]?[)\]])(\\end\{aligned\})?$/, '$2');
+  return short !== tex && !short.includes('\\\\') ? short.replace(/^\\begin\{aligned\}(.*)\\end\{aligned\}$/, '$1') : short;
+}
+
+const FRACTION_INDEX = new RegExp(`\\\\frac${GROUP}${GROUP}_`);
+const RELATION = '=|<|>|\\\\(?:approx|equiv|sim|simeq|leq|geq|propto)(?![a-z])';
+const NO_BASE = new RegExp(`(?:${RELATION}|\\+|-|\\\\(?:cdot|times|pm)) ?(?:_|\\^\\{(?!\\\\(?:circ|dagger)))`);
+/** A row that holds no relation and doesn't go on with the one above: limits or indices set as a row of their own */
+const isLoose = (row: string) => row.length < 60 && !new RegExp(`${RELATION}|\\\\(?:to|in|text|frac)(?![a-z])|\\+|-|\\\\(?:times|cdot)`).test(row);
+
+/** Signs that a formula was put together wrongly. A picture of it is right in any case. */
+function isDoubtful(tex: string, inText: boolean): boolean {
+  if (inText) return false;
+  // An index can't belong to a fraction, nor to a sign; the letters of "lim" were read as an equation of their own
+  if (FRACTION_INDEX.test(tex) || /_\{\\to ?\}|\(\)|\[\]|\\lfloor\\rfloor|(?:\}|\\quad )!|\\mathrm\{m\}_\{[^{}]*\}\\mathrm\{i\}/.test(tex)) return true;
+  if (NO_BASE.test(tex)) return true;
+  // The rest of the formula went elsewhere
+  if (new RegExp(`(?:${RELATION}|\\+|-|\\\\(?:times|sum|prod|int|pm)|[([])\\s*(?:\\\\end\\{aligned\\})?$`).test(tex)) return true;
+  const rows = tex.match(/^\\begin\{aligned\}(.*)\\end\{aligned\}$/)?.[1].split('\\\\') ?? [];
+  if (rows.some((row) => isLoose(row.trim()))) return true;
+  // A sum whose limits stand as rows, or were lost
+  return rows.length > 1 && /\\(?:sum|prod)(?![_^a-z])/.test(tex);
 }
 
 function read(input: Atom[], bars: Bar[], base?: { size: number; y: number }): string {
@@ -312,12 +340,16 @@ function mainBaseline(atoms: Atom[], size: number): number {
   const from = main.length ? main : atoms;
   const count = new Map<number, number>();
   from.forEach((a) => count.set(Math.round(a.y * 2) / 2, (count.get(Math.round(a.y * 2) / 2) || 0) + (a.kind === 'box' ? 0.4 : /^(?:[=+]|-|\\(?:pm|approx|sim|leq|geq|equiv|to))$/.test(a.tex) ? 4 : 1)));
-  return [...count].sort((a, b) => b[1] - a[1])[0][0];
+  const [[usual]] = [...count].sort((a, b) => b[1] - a[1]);
+  // Indices as large as the letters can outnumber them, but none comes first
+  const first = from.filter((a) => a.kind !== 'box' && a.kind !== 'accent').sort((a, b) => a.x0 - b.x0)[0];
+  return first && /^(?:[A-Za-z]|\\[a-zA-Z]+)/.test(first.tex) && first.y - usual > size * 0.15 && first.y - usual < size * 0.45 ? Math.round(first.y * 2) / 2 : usual;
 }
 
 function readRows(atoms: Atom[], base?: { size: number; y: number }): string {
   const size = base?.size ?? mainSize(atoms);
-  const main = atoms.filter((a) => a.size > size * 0.9 && a.kind !== 'big' && a.kind !== 'large' && a.kind !== 'box');
+  const limits = base ? [] : atoms.filter((a) => a.kind === 'large').flatMap((op) => [...limitsOf(op, atoms, size, true), ...limitsOf(op, atoms, size, false)]);
+  const main = atoms.filter((a) => a.size > size * 0.9 && a.kind !== 'big' && a.kind !== 'large' && a.kind !== 'box' && !limits.includes(a));
   const lines: { y: number; atoms: Atom[] }[] = [];
   if (base) lines.push({ y: base.y, atoms: [] });
   else {
@@ -342,6 +374,21 @@ function readRows(atoms: Atom[], base?: { size: number; y: number }): string {
   }
   const rows = readRowsApart(atoms, size);
   return `\\begin{aligned}${rows.join('\\\\ ')}\\end{aligned}`;
+}
+
+/** The limits of a sum that are set as large as the letters: a short row in the middle, right over or under it */
+function limitsOf(op: Atom, atoms: Atom[], size: number, up: boolean): Atom[] {
+  const middle = (op.x0 + op.x1) / 2;
+  const next = atoms.filter((a) => a.kind !== 'large' && a.kind !== 'big' && (up ? a.y > op.top - size * 0.35 && a.bottom < op.top + size * 0.6 : a.top < op.bottom + size * 0.35 && a.top > op.bottom - size * 0.6));
+  const row = next.filter((a) => a.x0 < op.x1 && a.x1 > op.x0);
+  for (let grown = row.length > 0; grown; ) {
+    const more = next.filter((a) => !row.includes(a) && row.some((b) => a.x0 < b.x1 + size * 0.35 && a.x1 > b.x0 - size * 0.35));
+    row.push(...more);
+    grown = more.length > 0;
+  }
+  if (!row.length) return [];
+  const [x0, x1] = [Math.min(...row.map((a) => a.x0)), Math.max(...row.map((a) => a.x1))];
+  return Math.abs((x0 + x1) / 2 - middle) < size * 0.6 && x1 - x0 < size * 6 ? row : [];
 }
 
 function readRowsApart(atoms: Atom[], size: number): string[] {
@@ -457,7 +504,7 @@ function readRow(input: Atom[], y: number, size: number, inText = false): string
         // Words set side by side form one phrase
         let phrase = piece;
         let j = i + 1;
-        while (atoms[j]?.kind === 'word' && atoms[j].x0 - atoms[j - 1].x1 < size * 0.6 && !FUNCTIONS.test(atoms[j].tex)) phrase += (atoms[j].x0 - atoms[j - 1].x1 > size * 0.12 ? ' ' : '') + atoms[j++].tex;
+        while (atoms[j]?.kind === 'word' && !isScript(atoms[j]) && atoms[j].x0 - atoms[j - 1].x1 < size * 0.6 && !FUNCTIONS.test(atoms[j].tex)) phrase += (atoms[j].x0 - atoms[j - 1].x1 > size * 0.12 ? ' ' : '') + atoms[j++].tex;
         piece = `\\text{${phrase}${atoms[j] && atoms[j].x0 - atoms[j - 1].x1 > size * 0.18 && atoms[j].size > size * 0.85 ? ' ' : ''}}`;
         if (last && gap > size * 0.18 && last.kind !== 'word' && /[\w})]$/.test(tex)) piece = piece.replace('{', '{ ');
         i = j - 1;
