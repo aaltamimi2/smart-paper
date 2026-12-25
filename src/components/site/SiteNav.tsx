@@ -8,11 +8,13 @@ interface SiteNavProps {
   user: User | null;
   onAdd: () => void;
   onOpenSettings: () => void;
-  onSignIn: () => void;
+  /** Null while nobody can say whether there is a sign-in */
+  onSignIn: (() => void) | null;
 }
 
 export function AccountButton({ user, onOpenSettings, onSignIn }: Omit<SiteNavProps, 'route' | 'onAdd'>) {
   if (!user) {
+    if (!onSignIn) return null;
     return (
       <button type="button" className="btn" onClick={onSignIn}>
         Sign in

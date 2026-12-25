@@ -106,6 +106,17 @@ browserTests('Opening the app', () => {
     });
   }
 
+  browserTest('a computer has no button to sign in while the server can’t be reached', async (reader) => {
+    const device = await reader.device({ desktop: true });
+    let failing = true;
+    await device.context.route('**/api/auth/check', (route) => refuse(failing ? 503 : 401, 'No')(route));
+    const page = await device.visit('library');
+    await page.getByText('Your library can’t be reached right now.').waitFor();
+    assert.equal(await signInButton(page).count(), 0);
+    failing = false;
+    await signInButton(page).waitFor();
+  });
+
   browserTest('without an answer it asks less and less often, and at once when there may be one', async (reader) => {
     const times = [];
     const { device } = await phone(reader, (route, request) => {
