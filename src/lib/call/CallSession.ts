@@ -233,7 +233,7 @@ export class CallSession {
   private newRecord(): CallRecord {
     const { open } = this;
     const { paper, record } = open;
-    const made: CallRecord = new CallRecord(newCall(paper.id), {
+    const made: CallRecord = new CallRecord(newCall(paper), {
       ...record,
       paper,
       onChange: (call) => {

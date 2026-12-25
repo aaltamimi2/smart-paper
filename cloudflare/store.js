@@ -4,6 +4,8 @@
 
 import { sourceRefOf } from '../src/lib/paperName.ts';
 import { isLab } from '../src/lib/readers/roster.ts';
+import { mover, through } from '../src/lib/again/moves.ts';
+import { movedCall, movedFilm, movedPlace, movedSources, movedText, picturesOfFilm } from './again.js';
 
 const D1_BODY_THRESHOLD_BYTES = 450_000;
 const MAX_PAPER_BODY_BYTES = 20 * 1024 * 1024;
@@ -21,6 +23,9 @@ const MAX_NOTE_ORIGIN = 60_000;
 const MAX_CALL_BYTES = 1_500_000;
 /** A value in D1 can have 2 MB. A film has about 50 KB. */
 const MAX_FILM_BYTES = 1_500_000;
+const MAX_MOVES_BYTES = 5 * 1024 * 1024;
+/** A spot saved at the same moment makes a new text start over with it */
+const MOST_ATTEMPTS = 5;
 
 const VALID_SHELVES = new Set(['want', 'reading', 'read', 'dropped']);
 const VALID_RATINGS = new Set([0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]);
@@ -65,8 +70,14 @@ export function decodeImageDataUrl(dataUrl) {
   return { mimeType, bytes };
 }
 
-function paperBodyKvKey(ownerId, paperId) {
-  return `paper_body:${ownerId}:${paperId}`;
+/** Every reading of a paper has a key of its own, since KV can answer with what a key had before for a minute. */
+function paperBodyKvKey(ownerId, paperId, edition = 1) {
+  return `paper_body:${ownerId}:${paperId}${edition > 1 ? `:${edition}` : ''}`;
+}
+
+/** Where the words of one edition of a paper went in the next */
+function movesKvKey(ownerId, paperId, from) {
+  return `paper_moves:${ownerId}:${paperId}:${from}`;
 }
 
 function assetKvKey(ownerId, paperId, assetKey) {
@@ -125,12 +136,16 @@ function createBlobBackend(env) {
   };
 }
 
-/** The reader's place as sent by the app, or null when there is none. */
 /** Phones and computers set their clocks themselves, so honest ones are this close */
 const CLOCK_DRIFT_MS = 60_000;
 
+const isLaterEdition = (n) => Number.isInteger(n) && n > 1;
+/** The edition of the text that a device measured a place in. Those opened before there were editions send none. */
+const editionOf = (input) => (isLaterEdition(input?.edition) ? input.edition : 1);
+
+/** The reader's place as sent by the app, or null when there is none. */
 function cleanPosition(input) {
-  const { segmentIndex, word, at, page, leftAt } = input && typeof input === 'object' ? input : {};
+  const { segmentIndex, word, at, page, leftAt, edition } = input && typeof input === 'object' ? input : {};
   if (![segmentIndex, word, at].every((n) => Number.isInteger(n) && n >= 0)) return null;
   const position = {
     segmentIndex: Math.min(10_000, segmentIndex),
@@ -148,6 +163,7 @@ function cleanPosition(input) {
       ...(leftAt.elsewhere === true ? { elsewhere: true } : {}),
     };
   }
+  if (isLaterEdition(edition)) position.edition = edition;
   return position;
 }
 
@@ -222,13 +238,14 @@ function cleanNoteOrigin(input) {
 }
 
 function readNote(row) {
-  const place = cleanNotePlace(safeJsonParse(row.place_json, null));
+  const kept = safeJsonParse(row.place_json, null);
+  const place = cleanNotePlace(kept);
   return {
     id: row.id,
     paperId: row.paper_id,
     quote: row.quote,
     note: row.note,
-    ...(place ? { place } : {}),
+    ...(place ? { place } : typeof kept?.wasIn === 'string' ? { wasIn: kept.wasIn } : {}),
     ...safeJsonParse(row.meta_json, {}),
     createdAt: Number(row.created_at) || 0,
     updatedAt: Number(row.updated_at) || 0,
@@ -262,7 +279,7 @@ function readExchange(row) {
 const isTime = (n) => Number.isFinite(n) && n > 0;
 
 function readCall(row) {
-  const { summary = '', turns = [], findings = [], endedAt } = safeJsonParse(row.body_json, {});
+  const { summary = '', turns = [], findings = [], endedAt, edition } = safeJsonParse(row.body_json, {});
   return {
     id: row.id,
     paperId: row.paper_id,
@@ -272,18 +289,34 @@ function readCall(row) {
     summary,
     turns,
     findings,
+    ...(isLaterEdition(edition) ? { edition } : {}),
   };
 }
 
 // Everything about a paper except its text, which can be megabytes. `rev` says when the text was saved,
-// so that a device can tell whether the copy it keeps is current.
+// so that a device can tell whether the copy it keeps is current. A text in KV leaves these three in D1.
 const SUMMARY_COLUMNS = `id, owner_id, title, authors, venue, abstract, source_type, source_ref, page_count, status,
   math_mode, figure_interludes, estimated_duration_ms, progress_segment_index, position_json, shelf, rating,
-  started_on, finished_on, tags_json, opened_at, published_on, created_at, updated_at, json_extract(body_json, '$.rev') AS rev`;
+  started_on, finished_on, tags_json, opened_at, published_on, created_at, updated_at,
+  json_extract(body_json, '$.rev', '$.edition', '$.readBy') AS about_text`;
+
+/** Goes up by one whenever a paper is read again */
+const EDITION = "COALESCE(json_extract(body_json, '$.edition'), 1)";
+const IS_EDITION = `${EDITION} = ?`;
 
 const refOf = (row) => sourceRefOf({ title: row.title, sourceType: row.source_type, sourceRef: row.source_ref });
 
-function paperSummary(row) {
+function aboutText(row) {
+  const [rev, edition, readBy] = safeJsonParse(row.about_text, []);
+  return { rev, edition, readBy };
+}
+
+const READ_FROM = new Set(['html', 'pdf', 'word']);
+/** What a text was read from, and by which version of the app */
+const cleanReadBy = (input) =>
+  READ_FROM.has(input?.from) && Number.isInteger(input.version) && input.version > 0 ? { from: input.from, version: input.version } : null;
+
+function paperSummary(row, { rev, edition, readBy } = aboutText(row)) {
   const paper = {
     id: row.id,
     ownerId: row.owner_id,
@@ -301,7 +334,9 @@ function paperSummary(row) {
     progressSegmentIndex: Number(row.progress_segment_index) || 0,
     createdAt: Number(row.created_at) || 0,
     updatedAt: Number(row.updated_at) || 0,
-    textRev: Number(row.rev) || 0,
+    textRev: Number(rev) || 0,
+    ...(isLaterEdition(edition) ? { edition } : {}),
+    ...(cleanReadBy(readBy) ? { readBy: cleanReadBy(readBy) } : {}),
   };
   const position = cleanPosition(safeJsonParse(row.position_json, null));
   if (position) paper.position = position;
@@ -331,21 +366,39 @@ function cleanTable(table) {
   };
 }
 
+/** What a paper says, in the form in which it is kept */
+function textFrom(input, rev) {
+  const list = (value) => (Array.isArray(value) ? value : []);
+  const readBy = cleanReadBy(input.readBy);
+  return {
+    rev,
+    ...(readBy ? { readBy } : {}),
+    chapters: list(input.chapters),
+    symbolRegistry: list(input.symbolRegistry),
+    pronunciationGlossary: list(input.pronunciationGlossary),
+    segments: list(input.segments),
+    ...(Array.isArray(input.unread) ? { unread: input.unread } : {}),
+  };
+}
+
 export function withoutText(paper) {
   const { chapters, symbolRegistry, pronunciationGlossary, segments, unread, ...summary } = paper;
   return summary;
 }
 
+/** The text of a paper from its row, or from KV when it is a long one */
+async function readBody(row, blobs) {
+  const inRow = safeJsonParse(row.body_json, {});
+  if (!row.body_in_kv) return inRow;
+  return safeJsonParse(await blobs.getText(paperBodyKvKey(row.owner_id, row.id, inRow.edition)), {});
+}
+
 async function hydratePaperRow(row, blobs) {
-  let bodyRaw = row.body_json;
-  if (row.body_in_kv) {
-    bodyRaw = await blobs.getText(paperBodyKvKey(row.owner_id, row.id));
-  }
-  const body = safeJsonParse(bodyRaw, {});
+  const body = await readBody(row, blobs);
   const list = (value) => (Array.isArray(value) ? value : []);
   return {
-    // KV can answer with an older text for a minute, so `rev` comes from the text itself
-    ...paperSummary({ ...row, rev: body.rev }),
+    // KV can answer with an older text for a minute, so what is said about it comes from the text itself
+    ...paperSummary(row, body),
     chapters: list(body.chapters),
     symbolRegistry: list(body.symbolRegistry),
     pronunciationGlossary: list(body.pronunciationGlossary),
@@ -363,13 +416,52 @@ export function createCloudflareStore(env) {
 
   async function requirePaperOwner(ownerId, paperId) {
     const row = await db
-      .prepare('SELECT id, owner_id, body_in_kv FROM papers WHERE id = ?')
+      .prepare(`SELECT id, owner_id, body_in_kv, ${EDITION} AS edition FROM papers WHERE id = ?`)
       .bind(paperId)
       .first();
     if (!row || row.owner_id !== ownerId) {
       throw new StoreError(404, 'Paper not found in your library.');
     }
     return row;
+  }
+
+  async function placeOf(ownerId, paperId) {
+    const row = await withNewColumns(db, () =>
+      db
+        .prepare(`SELECT position_json, ${EDITION} AS edition FROM papers WHERE id = ? AND owner_id = ?`)
+        .bind(sanitizeId(paperId, 'paper ID'), ownerId)
+        .first()
+    );
+    if (!row) throw new StoreError(404, 'Paper not found in your library.');
+    return { position: cleanPosition(safeJsonParse(row.position_json, null)), edition: Number(row.edition) };
+  }
+
+  /** Puts a long text in KV and gives what goes in the paper's row. */
+  async function keepBody(ownerId, paperId, body, alwaysInKv = false) {
+    const text = JSON.stringify(body);
+    const size = new TextEncoder().encode(text).byteLength;
+    if (size > MAX_PAPER_BODY_BYTES) throw new StoreError(413, 'Compiled paper exceeds maximum supported size.');
+    if (!alwaysInKv && size <= D1_BODY_THRESHOLD_BYTES) return { bodyInKv: 0, bodyJson: text };
+    await blobs.putText(paperBodyKvKey(ownerId, paperId, body.edition), text);
+    const { rev, edition, readBy } = body;
+    return { bodyInKv: 1, bodyJson: JSON.stringify({ rev, edition, readBy }) };
+  }
+
+  /**
+   * Takes places from one edition of a paper to a later one: from devices that still show the old text, or had
+   * no signal when it was read again. Null when both are the same, or when that can't be told any more.
+   */
+  async function moverBetween(ownerId, paperId, from, to) {
+    if (from >= to) return null;
+    const steps = await Promise.all(Array.from({ length: to - from }, (_, i) => blobs.getText(movesKvKey(ownerId, paperId, from + i))));
+    const moves = steps.map((text) => safeJsonParse(text, null));
+    return moves.every(Boolean) ? through(moves.map(mover)) : null;
+  }
+
+  /** The same for a place that was measured in `edition`, up to the text that the paper has now */
+  async function moverToNow(ownerId, paperId, edition) {
+    const row = await requirePaperOwner(ownerId, paperId);
+    return moverBetween(ownerId, paperId, edition, Number(row.edition));
   }
 
   async function requireProject(ownerId, projectId) {
@@ -409,7 +501,7 @@ export function createCloudflareStore(env) {
           .bind(ownerId)
           .all()
       );
-      return (results || []).map(paperSummary);
+      return (results || []).map((row) => paperSummary(row));
     },
 
     async getPapersById(ownerId, paperIds) {
@@ -482,27 +574,8 @@ export function createCloudflareStore(env) {
         tagsJson = JSON.stringify(cleanTags);
       }
 
-      const bodyPayload = {
-        rev: now,
-        chapters: Array.isArray(input.chapters) ? input.chapters : [],
-        symbolRegistry: Array.isArray(input.symbolRegistry) ? input.symbolRegistry : [],
-        pronunciationGlossary: Array.isArray(input.pronunciationGlossary) ? input.pronunciationGlossary : [],
-        segments: Array.isArray(input.segments) ? input.segments : [],
-        ...(Array.isArray(input.unread) ? { unread: input.unread } : {}),
-      };
-      const bodyStr = JSON.stringify(bodyPayload);
-      const bodyByteLength = new TextEncoder().encode(bodyStr).byteLength;
-      if (bodyByteLength > MAX_PAPER_BODY_BYTES) {
-        throw new StoreError(413, 'Compiled paper exceeds maximum supported size.');
-      }
-
-      let bodyInKv = 0;
-      let d1BodyJson = bodyStr;
-      if (bodyByteLength > D1_BODY_THRESHOLD_BYTES) {
-        bodyInKv = 1;
-        d1BodyJson = JSON.stringify({ rev: now });
-        await blobs.putText(paperBodyKvKey(ownerId, id), bodyStr);
-      }
+      const body = textFrom(input, now);
+      const { bodyInKv, bodyJson } = await keepBody(ownerId, id, body);
 
       const insert = db
         .prepare(
@@ -555,7 +628,7 @@ export function createCloudflareStore(env) {
           tagsJson,
           publishedOn,
           bodyInKv,
-          d1BodyJson,
+          bodyJson,
           createdAt,
           updatedAt
         );
@@ -564,7 +637,7 @@ export function createCloudflareStore(env) {
       const row = await withNewColumns(db, () =>
         db.prepare(`SELECT ${SUMMARY_COLUMNS} FROM papers WHERE id = ?`).bind(id).first()
       );
-      const { rev: _rev, ...text } = bodyPayload;
+      const { rev: _rev, ...text } = body;
       return { ...paperSummary(row), ...text };
     },
 
@@ -576,26 +649,185 @@ export function createCloudflareStore(env) {
         .first();
       if (!row) throw new StoreError(404, 'Paper not found.');
       const tables = new Map((Array.isArray(input?.tables) ? input.tables : []).map((t) => [t?.id, cleanTable(t?.table)]));
-      const body = safeJsonParse(row.body_in_kv ? await blobs.getText(paperBodyKvKey(ownerId, paperId)) : row.body_json, null);
-      if (!Array.isArray(body?.segments)) throw new StoreError(409, 'The text of this paper is not ready.');
+      const body = await readBody(row, blobs);
+      if (!Array.isArray(body.segments)) throw new StoreError(409, 'The text of this paper is not ready.');
+      if (editionOf(body) !== editionOf(input)) throw new StoreError(409, 'This paper has been read again since.');
       const rev = Date.now();
-      const text = JSON.stringify({
-        ...body,
-        rev,
-        segments: body.segments.map((s) =>
-          tables.has(s.id) && (s.type === 'table' || s.type === 'figure') ? { ...s, table: tables.get(s.id) } : s
-        ),
-      });
-      const size = new TextEncoder().encode(text).byteLength;
-      if (size > MAX_PAPER_BODY_BYTES) throw new StoreError(413, 'These tables are too large to keep.');
-      const inKv = row.body_in_kv || size > D1_BODY_THRESHOLD_BYTES;
-      if (inKv) await blobs.putText(paperBodyKvKey(ownerId, paperId), text);
+      const segments = body.segments.map((s) =>
+        tables.has(s.id) && (s.type === 'table' || s.type === 'figure') ? { ...s, table: tables.get(s.id) } : s
+      );
+      const { bodyInKv, bodyJson } = await keepBody(ownerId, paperId, { ...body, rev, segments }, Boolean(row.body_in_kv));
       // Without a new time for the paper, since nobody read it just now
       await db
         .prepare('UPDATE papers SET body_in_kv = ?, body_json = ? WHERE id = ? AND owner_id = ?')
-        .bind(inKv ? 1 : 0, inKv ? JSON.stringify({ rev }) : text, paperId, ownerId)
+        .bind(bodyInKv, bodyJson, paperId, ownerId)
         .run();
       return { textRev: rev };
+    },
+
+    /** The number of a passage in the text that the paper has now, for one that was asked about in `edition` */
+    async passageNow(ownerId, paper, edition, index) {
+      const to = Number.isInteger(index) && (await moverBetween(ownerId, paper.id, editionOf({ edition }), editionOf(paper)));
+      return to ? to.passage(index) : index;
+    },
+
+    /**
+     * Gives a paper a new reading in place of its old one. `moves` says where the words went, and the reading
+     * spot, notes, questions, calls and the film go along. All of it changes in one step, or nothing does.
+     * What the reader keeps about the paper isn't touched: shelf, rating, dates, tags, projects and queue.
+     */
+    async readAgain(ownerId, paperId, input) {
+      const { from, text, moves } = input ?? {};
+      if (!isIndex(from, 1000) || !text?.segments?.length || moves?.from !== from) throw new StoreError(400, 'This reading could not be saved.');
+      const title = String(text.title || '').trim().slice(0, 400);
+      if (!title) throw new StoreError(400, 'Paper title is required.');
+      const movesText = JSON.stringify(moves);
+      if (movesText.length > MAX_MOVES_BYTES) throw new StoreError(413, 'Compiled paper exceeds maximum supported size.');
+      const to = mover(moves);
+
+      for (let attempt = 1; ; attempt++) {
+        const row = await withNewColumns(db, () =>
+          db
+            .prepare(`SELECT *, ${EDITION} AS edition FROM papers WHERE id = ? AND owner_id = ?`)
+            .bind(sanitizeId(paperId, 'paper ID'), ownerId)
+            .first()
+        );
+        if (!row) throw new StoreError(404, 'Paper not found in your library.');
+        if (Number(row.edition) !== from) throw new StoreError(409, 'This paper was read again on another device just now.');
+        const { film, work, isBusy } = await this.getFilm(ownerId, paperId);
+        if (isBusy) throw new StoreError(409, 'The film of this paper is being made right now. Read the paper again when it is ready.');
+
+        const rev = Date.now();
+        const body = { ...textFrom(text, rev), edition: from + 1 };
+        await blobs.putText(movesKvKey(ownerId, paperId, from), movesText);
+        const { bodyInKv, bodyJson } = await keepBody(ownerId, paperId, body);
+
+        const old = await readBody(row, blobs);
+        const nowFilm = film && movedFilm(film, to, old.segments ?? []);
+        const position = to.position(
+          cleanPosition(safeJsonParse(row.position_json, null)) ?? { segmentIndex: Number(row.progress_segment_index) || 0, word: 0, at: 0 }
+        );
+        const { changes, lost, ids } = await this.movedRecords(ownerId, paperId, to, from + 1);
+
+        const shown = [...new Set([...body.segments.flatMap((s) => [s.assetKey, s.pageAssetKey]), ...(nowFilm ? picturesOfFilm(nowFilm) : [])].filter(Boolean))];
+        const spoken = body.segments.map((s) => s.id);
+        const isUnused = {
+          paper_assets: ['asset_key NOT IN (SELECT value FROM json_each(?))', JSON.stringify(shown)],
+          // The film's own recordings go by its beats, not by passages
+          paper_audio: ["segment_id NOT LIKE 'film-%' AND segment_id NOT IN (SELECT value FROM json_each(?))", JSON.stringify(spoken)],
+        };
+        const unused = await Promise.all(
+          Object.entries(isUnused).map(([table, [where, list]]) =>
+            db.prepare(`SELECT kv_key FROM ${table} WHERE owner_id = ? AND paper_id = ? AND ${where}`).bind(ownerId, paperId, list).all()
+          )
+        );
+
+        // If the reader read on or another device was first, none of these finds its paper as it was
+        const same = `EXISTS (SELECT 1 FROM papers WHERE id = ? AND owner_id = ? AND ${IS_EDITION} AND position_json IS ?)`;
+        const ifSame = [paperId, ownerId, from, row.position_json];
+        const results = await db.batch([
+          ...changes.map(({ table, set, id }) =>
+            db
+              .prepare(`UPDATE ${table} SET ${Object.keys(set).map((c) => `${c} = ?`).join(', ')} WHERE id = ? AND owner_id = ? AND ${same}`)
+              .bind(...Object.values(set), id, ownerId, ...ifSame)
+          ),
+          // The steps of a film that was begun are about the old text
+          ...(nowFilm
+            ? [db.prepare(`UPDATE paper_films SET film_json = ?, work_json = NULL WHERE paper_id = ? AND owner_id = ? AND ${same}`).bind(JSON.stringify(nowFilm), paperId, ownerId, ...ifSame)]
+            : work
+              ? [db.prepare(`DELETE FROM paper_films WHERE paper_id = ? AND owner_id = ? AND ${same}`).bind(paperId, ownerId, ...ifSame)]
+              : []),
+          ...Object.entries(isUnused).map(([table, [where, list]]) =>
+            db.prepare(`DELETE FROM ${table} WHERE owner_id = ? AND paper_id = ? AND ${where} AND ${same}`).bind(ownerId, paperId, list, ...ifSame)
+          ),
+          touchProjectsOf(paperId),
+          db
+            .prepare(
+              `UPDATE papers SET title = ?, authors = ?, venue = ?, abstract = ?, page_count = ?, estimated_duration_ms = ?,
+                 published_on = COALESCE(NULLIF(published_on, ''), ?), progress_segment_index = ?, position_json = ?, body_in_kv = ?, body_json = ?
+               WHERE id = ? AND owner_id = ? AND ${IS_EDITION} AND position_json IS ?`
+            )
+            .bind(
+              title,
+              String(text.authors || '').slice(0, 600),
+              String(text.venue || '').slice(0, 200),
+              String(text.abstract || '').slice(0, 4000),
+              Math.min(2000, Math.max(1, Math.round(Number(text.pageCount) || 1))),
+              Math.min(36_000_000, Math.max(0, Math.round(Number(text.estimatedDurationMs) || 0))),
+              typeof text.publishedOn === 'string' && PUBLISHED_RE.test(text.publishedOn) ? text.publishedOn : null,
+              position.segmentIndex,
+              position.at ? JSON.stringify(position) : row.position_json,
+              bodyInKv,
+              bodyJson,
+              ...ifSame
+            ),
+        ]);
+        if (!results.at(-1).meta.changes) {
+          if (attempt < MOST_ATTEMPTS) continue;
+          throw new StoreError(409, 'The paper is in use on another device. Try again in a moment.');
+        }
+
+        // A note or question saved in these moments is still at its old place
+        const late = await this.movedRecords(ownerId, paperId, to, from + 1, ids);
+        if (late.changes.length) {
+          await db.batch(
+            late.changes.map(({ table, set, id }) =>
+              db.prepare(`UPDATE ${table} SET ${Object.keys(set).map((c) => `${c} = ?`).join(', ')} WHERE id = ? AND owner_id = ?`).bind(...Object.values(set), id, ownerId)
+            )
+          );
+        }
+        const summary = await db.prepare(`SELECT ${SUMMARY_COLUMNS} FROM papers WHERE id = ?`).bind(paperId).first();
+        const gone = [...unused.flatMap(({ results: rows }) => (rows || []).map((r) => r.kv_key)), ...(row.body_in_kv ? [paperBodyKvKey(ownerId, paperId, from)] : [])];
+        return {
+          answer: { paper: paperSummary(summary), lostNotes: lost + late.lost, lostFilm: Boolean(work) },
+          /** Takes away what only the old text used. Nothing waits for it. */
+          cleanUp: () => Promise.allSettled(gone.map((key) => blobs.remove(key))),
+        };
+      }
+    },
+
+    /** The notes, questions and calls that name places in a paper, as they are to be stored after it was read again. */
+    async movedRecords(ownerId, paperId, to, edition, known = new Set()) {
+      const all = async (table, columns) =>
+        ((await db.prepare(`SELECT * FROM ${table} WHERE owner_id = ? AND (paper_id = ? OR instr(${columns}, ?) > 0)`).bind(ownerId, paperId, paperId).all()).results || [])
+          .filter((row) => !known.has(row.id));
+      const [notes, exchanges, calls] = await Promise.all([all('paper_notes', 'meta_json'), all('exchanges', 'sources_json'), all('calls', 'body_json')]);
+      const changes = [];
+      const change = (table, row, next) => {
+        const set = Object.fromEntries(Object.entries(next).filter(([column, value]) => value !== row[column]));
+        if (Object.keys(set).length) changes.push({ table, id: row.id, set });
+      };
+      let lost = 0;
+      for (const row of notes) {
+        const isHere = row.paper_id === paperId;
+        const place = isHere && cleanNotePlace(safeJsonParse(row.place_json, null));
+        const next = place ? movedPlace(place, to) : null;
+        const meta = safeJsonParse(row.meta_json, null);
+        // The answers to a note stand with it
+        if (next?.wasIn !== undefined && !meta?.replyTo) lost += 1;
+        change('paper_notes', row, {
+          ...(next ? { place_json: JSON.stringify(next) } : {}),
+          ...(isHere ? { note: movedText(row.note, to) } : {}),
+          ...(meta?.sources ? { meta_json: JSON.stringify({ ...meta, sources: movedSources(meta.sources, paperId, to) }) } : {}),
+        });
+      }
+      for (const row of exchanges) {
+        const isHere = row.paper_id === paperId;
+        const sources = safeJsonParse(row.sources_json, null);
+        change('exchanges', row, {
+          ...(isHere && row.segment_index !== null ? { segment_index: to.passage(Number(row.segment_index)) } : {}),
+          ...(isHere ? { answer: movedText(row.answer, to) } : {}),
+          ...(Array.isArray(sources) ? { sources_json: JSON.stringify(movedSources(sources, paperId, to)) } : {}),
+        });
+      }
+      for (const row of calls) {
+        const call = safeJsonParse(row.body_json, null);
+        if (!Array.isArray(call?.turns) || !Array.isArray(call.findings)) continue;
+        const isHere = row.paper_id === paperId;
+        const next = movedCall(call, paperId, to, isHere);
+        change('calls', row, { body_json: JSON.stringify(isHere ? { ...next, edition } : next) });
+      }
+      return { changes, lost, ids: new Set([...notes, ...exchanges, ...calls].map((row) => row.id)) };
     },
 
     /**
@@ -605,32 +837,35 @@ export function createCloudflareStore(env) {
      */
     async updatePaperProgress(ownerId, paperId, input) {
       // Pages opened before the exact place was kept send only the segment
-      const position = cleanPosition(input?.position) ?? {
+      const sent = cleanPosition(input?.position) ?? {
         segmentIndex: Math.min(10_000, Math.max(0, Math.round(Number(input?.progressSegmentIndex) || 0))),
         word: 0,
         at: Date.now(),
       };
-      const before = await this.getPosition(ownerId, paperId);
-      await db
-        .prepare(
-          `UPDATE papers SET progress_segment_index = ?, position_json = ?, updated_at = MAX(updated_at, ?)
-           WHERE id = ? AND owner_id = ? AND COALESCE(json_extract(position_json, '$.at'), 0) <= ?`
-        )
-        .bind(position.segmentIndex, JSON.stringify(position), Date.now(), paperId, ownerId, position.at)
-        .run();
-      return { kept: (before?.at ?? 0) <= position.at, at: position.at, before };
+      for (let attempt = 1; ; attempt++) {
+        const { position: before, edition } = await placeOf(ownerId, paperId);
+        const isOld = editionOf(sent) < edition;
+        const to = isOld && (await moverBetween(ownerId, paperId, editionOf(sent), edition));
+        // A place in a text that can't be compared any more. Kept as it is, it would be somewhere else.
+        if (isOld && !to) return { kept: false, at: sent.at, before };
+        const position = to ? to.position(sent) : sent;
+        const { meta } = await db
+          .prepare(
+            `UPDATE papers SET progress_segment_index = ?, position_json = ?, updated_at = MAX(updated_at, ?)
+             WHERE id = ? AND owner_id = ? AND COALESCE(json_extract(position_json, '$.at'), 0) <= ? AND ${IS_EDITION}`
+          )
+          .bind(position.segmentIndex, JSON.stringify(position), Date.now(), paperId, ownerId, position.at, edition)
+          .run();
+        const kept = (before?.at ?? 0) <= position.at;
+        // It was read again at this very moment, so the place has to go along
+        if (kept && !meta.changes && attempt < MOST_ATTEMPTS) continue;
+        return { kept, at: position.at, before, ...(to ? { position } : {}) };
+      }
     },
 
     /** The reader's place in one paper, or null before the first one was kept */
     async getPosition(ownerId, paperId) {
-      const row = await withNewColumns(db, () =>
-        db
-          .prepare('SELECT position_json FROM papers WHERE id = ? AND owner_id = ?')
-          .bind(sanitizeId(paperId, 'paper ID'), ownerId)
-          .first()
-      );
-      if (!row) throw new StoreError(404, 'Paper not found in your library.');
-      return cleanPosition(safeJsonParse(row.position_json, null));
+      return (await placeOf(ownerId, paperId)).position;
     },
 
     async updatePaperReading(ownerId, paperId, patch) {
@@ -740,7 +975,8 @@ export function createCloudflareStore(env) {
         .all();
 
       const kvKeys = [
-        ...(paperRow.body_in_kv ? [paperBodyKvKey(ownerId, paperId)] : []),
+        ...(paperRow.body_in_kv ? [paperBodyKvKey(ownerId, paperId, Number(paperRow.edition))] : []),
+        ...Array.from({ length: Number(paperRow.edition) - 1 }, (_, i) => movesKvKey(ownerId, paperId, i + 1)),
         ...(assetRows || []).map((r) => r.kv_key),
         ...(audioRows || []).map((r) => r.kv_key),
         originalKvKey(ownerId, paperId),
@@ -1304,7 +1540,8 @@ export function createCloudflareStore(env) {
     /* ----------------------------------------------------------- Notes and questions */
 
     async getPaperNotebook(ownerId, paperId) {
-      await requirePaperOwner(ownerId, sanitizeId(paperId, 'paper ID'));
+      // Asked first, so that places in a new text never pass for places in the old one
+      const { edition } = await placeOf(ownerId, paperId);
       const [notes, exchanges, calls, labs] = await Promise.all([
         db
           .prepare('SELECT * FROM paper_notes WHERE owner_id = ? AND paper_id = ? ORDER BY created_at')
@@ -1317,7 +1554,7 @@ export function createCloudflareStore(env) {
           .all(),
         this.listLabs(ownerId, paperId),
       ]);
-      return { notes: (notes.results || []).map(readNote), exchanges, calls: (calls.results || []).map(readCall), labs };
+      return { ...(isLaterEdition(edition) ? { edition } : {}), notes: (notes.results || []).map(readNote), exchanges, calls: (calls.results || []).map(readCall), labs };
     },
 
     /** How far the AI labs are with a paper. */
@@ -1345,14 +1582,15 @@ export function createCloudflareStore(env) {
     },
 
     /** Ends a lab's turn, with what it wrote. Without a `state` it comes to nothing, and can be tried again. */
-    async endLabTurn(ownerId, paperId, lab, state = null, written = []) {
+    async endLabTurn(ownerId, paperId, lab, state = null, written = [], edition = 1) {
       const now = Date.now();
+      const to = written.length ? await moverToNow(ownerId, paperId, edition) : null;
       const rows = written.map(({ quote, note, place, replyTo }, i) => ({
         id: crypto.randomUUID(),
         paper_id: paperId,
         quote: quote.slice(0, MAX_QUOTE),
         note: note.slice(0, MAX_NOTE),
-        place_json: place ? JSON.stringify(place) : null,
+        place_json: place ? JSON.stringify(to ? movedPlace(place, to) : place) : null,
         meta_json: cleanNoteOrigin({ by: 'ai', lab, replyTo }),
         // One after another, so that they keep their order
         created_at: now + i,
@@ -1428,12 +1666,21 @@ export function createCloudflareStore(env) {
     /** Saves a call as it stands. The app sends it again whenever something was said or found. */
     async saveCall(ownerId, paperId, callId, input) {
       const id = sanitizeId(callId, 'call ID');
-      await requirePaperOwner(ownerId, sanitizeId(paperId, 'paper ID'));
-      const { startedAt, endedAt, updatedAt, summary, turns, findings } = input ?? {};
-      if (!Array.isArray(turns) || !Array.isArray(findings) || !isTime(startedAt)) {
+      const { edition } = await requirePaperOwner(ownerId, sanitizeId(paperId, 'paper ID'));
+      const { startedAt, endedAt, updatedAt, summary } = input ?? {};
+      if (!Array.isArray(input?.turns) || !Array.isArray(input.findings) || !isTime(startedAt)) {
         throw new StoreError(400, 'This call could not be read.');
       }
-      const body = JSON.stringify({ summary: String(summary ?? ''), turns, findings, ...(isTime(endedAt) ? { endedAt } : {}) });
+      const to = await moverBetween(ownerId, paperId, editionOf(input), Number(edition));
+      const { turns, findings } = to ? movedCall(input, paperId, to, true) : input;
+      const places = to ? Number(edition) : editionOf(input);
+      const body = JSON.stringify({
+        summary: String(summary ?? ''),
+        turns,
+        findings,
+        ...(isTime(endedAt) ? { endedAt } : {}),
+        ...(isLaterEdition(places) ? { edition: places } : {}),
+      });
       if (new TextEncoder().encode(body).byteLength > MAX_CALL_BYTES) {
         throw new StoreError(413, 'This call is too long to save.');
       }
@@ -1476,12 +1723,15 @@ export function createCloudflareStore(env) {
     /** Adds a note, or changes what an earlier one says. What it is about stays the same. */
     async saveNote(ownerId, paperId, noteId, input) {
       const id = sanitizeId(noteId, 'note ID');
-      await requirePaperOwner(ownerId, sanitizeId(paperId, 'paper ID'));
+      const to = await moverToNow(ownerId, sanitizeId(paperId, 'paper ID'), editionOf(input));
       const note = String(input?.note ?? '').trim();
       if (note.length > MAX_NOTE) throw new StoreError(400, 'This note is too long to save.');
       const quote = String(input?.quote ?? '').trim().slice(0, MAX_QUOTE);
       if (!note && !quote) throw new StoreError(400, 'This note is empty.');
-      const place = cleanNotePlace(input?.place);
+      const measured = cleanNotePlace(input?.place);
+      // A note that was deleted and is put back may have lost its place earlier
+      const lost = typeof input?.wasIn === 'string' ? { wasIn: input.wasIn.slice(0, 400) } : null;
+      const place = measured && to ? movedPlace(measured, to) : (measured ?? lost);
       const now = Date.now();
       await db
         .prepare(

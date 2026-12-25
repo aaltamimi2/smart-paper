@@ -3,6 +3,7 @@ import type { PaperDocument, PaperNote } from '../../types/paper';
 import { keytermsOf, transcribe } from '../call/hear';
 import { describeMicFailure, Microphone } from '../call/mic';
 import type { Reading } from '../playback/PaperPlayer';
+import { editionOf } from '../again/version';
 import { noteHere } from '../reader/notes';
 import type { NoteDraft, PaperNotebook } from '../useNotebook';
 import { keepNote, keptNotes, letGoOfNote, sendKeptNote, type KeptNote } from './keptNotes';
@@ -110,6 +111,7 @@ const MAX_RECORDING_MS = 10 * 60_000;
 /** The reader's notes on the open paper, with those being typed or spoken. */
 export function useAnnotations({ paper, library, notebook, player, voiceKeys }: Options): Annotations {
   const paperId = paper?.id ?? '';
+  const edition = editionOf(paper ?? {});
   const [open, setOpen] = useState<{ paperId: string; notes: OpenNote[] }>({ paperId, notes: [] });
   const [recording, setRecording] = useState<Recording | null>(null);
   const [notice, setNotice] = useState('');
@@ -133,7 +135,7 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
   const store = useCallback(
     async (note: OpenNote, ofPaper: string) => {
       underWay.current.add(note.id);
-      await keepNote({ id: note.id, paperId: ofPaper, draft: note.draft });
+      await keepNote({ id: note.id, paperId: ofPaper, draft: { edition: editionOf(latest.current.paper ?? {}), ...note.draft } });
       const saving = latest.current.notebook.save({ ...note.draft, id: note.id });
       // The notebook shows it from here on
       change(note.id, null, ofPaper);
@@ -191,7 +193,7 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
         if (of !== paperId) continue;
         const now = latest.current.open.find((n) => n.id === id);
         if (!active || (now && now.state !== 'unsaved')) continue;
-        const note: OpenNote = { id, draft, sound, state: 'unsaved', at: now?.at ?? Date.now() };
+        const note: OpenNote = { id, draft: { edition: 1, ...draft }, sound, state: 'unsaved', at: now?.at ?? Date.now() };
         void (sound ? hear(note, paperId) : store(note, paperId));
       }
     };
@@ -240,7 +242,7 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
   const write = useCallback(
     (draft: NoteDraft) => {
       const id = draft.id ?? crypto.randomUUID();
-      change(id, { id, draft: { ...draft, id }, state: 'writing', at: Date.now() }, paperId);
+      change(id, { id, draft: { ...draft, id, edition: editionOf(latest.current.paper ?? {}) }, state: 'writing', at: Date.now() }, paperId);
     },
     [change, paperId]
   );
@@ -311,7 +313,7 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
   const highlight = useCallback(
     (draft: NoteDraft) => {
       const id = crypto.randomUUID();
-      void store({ id, draft, state: 'unsaved', at: Date.now() }, paperId);
+      void store({ id, draft: { ...draft, edition: editionOf(latest.current.paper ?? {}) }, state: 'unsaved', at: Date.now() }, paperId);
     },
     [paperId, store]
   );
@@ -336,7 +338,7 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
       const wasPlaying = spot.isPlaying;
       const draft: NoteDraft = about ?? { ...noteHere(here, spot), note: '', via: 'voice' };
       const id = draft.id ?? crypto.randomUUID();
-      const note: OpenNote = { id, draft: { ...draft, id, via: draft.note ? draft.via : 'voice' }, state: 'listening', at: Date.now() };
+      const note: OpenNote = { id, draft: { ...draft, id, edition: editionOf(here), via: draft.note ? draft.via : 'voice' }, state: 'listening', at: Date.now() };
       const sound: Blob[] = [];
       const silence = new SilenceWatch();
       const listeners = new Set<() => void>();
@@ -425,12 +427,14 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
     const shown = saved.filter((n) => !openHere.some((o) => o.id === n.id)).map((n): PageNote => ({ ...n, state: 'saved' }));
     const own = openHere.map(({ id, draft, state, at, problem }): PageNote => {
       const earlier = saved.find((n) => n.id === id);
-      return { createdAt: at, updatedAt: at, ...earlier, ...draft, id, paperId, state, problem };
+      const note: PageNote = { createdAt: at, updatedAt: at, ...earlier, ...draft, id, paperId, state, problem };
+      // Written before the paper was read again. The library finds its place when it gets there.
+      return editionOf(draft) === edition ? note : { ...note, place: undefined };
     });
     return [...shown, ...own];
     // openHere is a new list only when `open` or the paper changed
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, paperId, saved]);
+  }, [edition, open, paperId, saved]);
 
   return useMemo(
     () => ({ enabled, notes, write, jot, finish, highlight, remove, retry, recording, speak, stopSpeaking, cancelSpeaking, waitingIn, notice, dismissNotice, news, dismissNews }),

@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { auth } from './firebase';
+import { keyInEdition } from './pictureKeys';
 import { getActivePreviewToken, previewAssetImageUrl } from './previewClient';
 import { SAMPLE_PAPER_ASSETS } from './samplePaper';
 import type { PaperAssetRecord, PaperDocument } from '../types/paper';
@@ -10,11 +11,11 @@ export interface PaperCover {
   url: string;
 }
 
-const FIRST_PAGE = 'page_1';
+const firstPage = ({ edition }: PaperDocument) => keyInEdition('page_1', edition);
 
 function coverKeys(paper: PaperDocument): string[] {
   const figure = paper.segments.find((s) => s.type === 'figure' && s.assetKey && !s.assetKey.startsWith('page_'));
-  return figure?.assetKey ? [figure.assetKey, FIRST_PAGE] : [FIRST_PAGE];
+  return figure?.assetKey ? [figure.assetKey, firstPage(paper)] : [firstPage(paper)];
 }
 
 export function pickCover(
@@ -30,7 +31,7 @@ function savedCover(paper: PaperDocument, assetKey: string): PaperCover | null {
   const url = auth.currentUser
     ? `/api/papers/${encodeURIComponent(paper.id)}/assets/${encodeURIComponent(assetKey)}`
     : token && previewAssetImageUrl(token, paper.id, assetKey);
-  return url ? { kind: assetKey === FIRST_PAGE ? 'page' : 'figure', url } : null;
+  return url ? { kind: assetKey === firstPage(paper) ? 'page' : 'figure', url } : null;
 }
 
 /** The cover to show, and what to call when its picture turns out to be missing. */

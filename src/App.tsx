@@ -110,6 +110,9 @@ import { forgetLeftInVideo, keepLeftInVideo, wasLeftInVideo } from './lib/leftIn
 import type { Article } from './lib/feed/articles';
 import { useKeptSpot } from './lib/useKeptSpot';
 import { forgetUnsent, undoOf } from './lib/unsent';
+import { useNewText } from './lib/again/useNewText';
+import { useReadAgain } from './lib/again/useReadAgain';
+import { editionOf } from './lib/again/version';
 import { useLabs } from './lib/readers/useLabs';
 import { useNotebook } from './lib/useNotebook';
 
@@ -169,13 +172,22 @@ async function downloadPaper(user: User, ref: string): Promise<DownloadedPaper> 
 
 /** The file of a paper in the library: from where it is published, or else as it was uploaded. */
 async function downloadAgain(user: User, paper: PaperDocument): Promise<DownloadedPaper> {
-  const { id, sourceType, sourceRef } = paper;
-  if (sourceType === 'arxiv' || /^PMC\d+$/i.test(sourceRef)) return downloadPaper(user, sourceRef);
+  const { sourceType, sourceRef } = paper;
+  if (isPublished(paper)) return downloadPaper(user, sourceRef);
+  const file = await uploadOf(user, paper);
+  if (isWordFile(file)) throw new NoFileError('Not a PDF.');
+  return { pdfBytes: await file.arrayBuffer(), sourceType, sourceRef };
+}
+
+/** Whether the paper can be had from where it was published */
+const isPublished = ({ sourceType, sourceRef }: PaperDocument) => sourceType === 'arxiv' || /^PMC\d+$/i.test(sourceRef);
+
+/** The PDF or Word file as it was uploaded */
+async function uploadOf(user: User, { id, sourceRef }: PaperDocument): Promise<File> {
   const resp = await fetch(`/api/papers/${encodeURIComponent(id)}/original`, { headers: { Authorization: `Bearer ${await user.getIdToken()}` } });
   if (resp.status === 404) throw new NoFileError('The uploaded file was not kept.');
   if (!resp.ok) throw new Error(`The paper could not be downloaded (${resp.status}).`);
-  if (!/pdf/.test(resp.headers.get('Content-Type') ?? '')) throw new NoFileError('Not a PDF.');
-  return { pdfBytes: await resp.arrayBuffer(), sourceType, sourceRef };
+  return new File([await resp.arrayBuffer()], sourceRef, { type: resp.headers.get('Content-Type') ?? '' });
 }
 
 function describeSaveFailure(err: unknown): string {
@@ -413,10 +425,9 @@ export function App() {
   }, [verifyOwnerAccess]);
 
   const handleOpenPaper = useCallback(
-    (paper: PaperDocument) => {
+    (paper: PaperDocument, start = latestPosition(paper)) => {
       setErrorMessage(null);
       setActivePaper(paper);
-      const start = latestPosition(paper);
       setActiveStart(start);
       setActiveIndex(Math.min(start.segmentIndex, Math.max(0, paper.segments.length - 1)));
     },
@@ -579,14 +590,16 @@ export function App() {
     async (
       signedUser: User,
       source: DownloadedPaper,
-      onProgress: (progress: CompileProgress) => void
+      onProgress: (progress: CompileProgress) => void,
+      /** How a paper that is read again was read before */
+      asBefore?: Pick<PaperDocument, 'mathMode' | 'figureInterludes'>
     ) =>
       (await importTools()).compilePdfIntoPaper({
         ...source,
         ownerId: signedUser.uid,
         idToken: await signedUser.getIdToken(),
-        mathMode: settings.mathMode,
-        figureInterludes: settings.figureInterludes,
+        mathMode: asBefore?.mathMode ?? settings.mathMode,
+        figureInterludes: asBefore?.figureInterludes ?? settings.figureInterludes,
         skipBoilerplate: settings.skipBoilerplate,
         onProgress,
       }),
@@ -957,8 +970,7 @@ export function App() {
   const restorePictures = useCallback(
     async (paper: PaperDocument): Promise<PaperAssetRecord[]> => {
       const signedUser = auth.currentUser;
-      const downloadable = paper.sourceType === 'arxiv' || /^PMC\d+$/i.test(paper.sourceRef);
-      if (!signedUser || !downloadable) return [];
+      if (!signedUser || !isPublished(paper)) return [];
       const again = await compilePaper(signedUser, await downloadPaper(signedUser, paper.sourceRef), () => {});
       return picturesThatFit(paper, again.paper, again.assets);
     },
@@ -992,7 +1004,7 @@ export function App() {
   const canRecord = !isPreview && Boolean(activeVoice?.canMake);
 
   // What the library already has of this paper in this voice. The rest is made when it is played.
-  const audioOf = `${activePaper?.id}|${activeVoice?.voiceId}`;
+  const audioOf = `${activePaper?.id}|${activePaper?.edition}|${activeVoice?.voiceId}`;
   useEffect(() => {
     setActiveAudioMap({});
     const [paperId, voiceId] = [activePaper?.id, activeVoice?.voiceId];
@@ -1036,8 +1048,37 @@ export function App() {
     onFinish: handleFinished,
     isCurrent: !film,
   });
-  const libraryArrived = useKeptSpot(player, activePaper, Boolean(user));
+  const { arrived: libraryArrived, write: writeSpot } = useKeptSpot(player, activePaper, Boolean(user));
   onLibraryArrived.current = libraryArrived;
+
+  // Papers from before the reading was made better can be read again, and keep their spot and notes.
+  const readHere = useRef<string | null>(null);
+  const readAgain = useReadAgain({
+    read: async (paper, chosen, onProgress) => {
+      const signedUser = auth.currentUser;
+      if (!signedUser) throw new Error('Sign in to read this paper again.');
+      const file = chosen ?? (isPublished(paper) ? undefined : await uploadOf(signedUser, paper));
+      const { mathMode, figureInterludes, sourceRef } = paper;
+      if (file && isWordFile(file)) {
+        return (await importTools()).compileWordIntoPaper({
+          bytes: await file.arrayBuffer(),
+          filename: file.name,
+          ownerId: signedUser.uid,
+          mathMode,
+          figureInterludes,
+          skipBoilerplate: settings.skipBoilerplate,
+          onProgress,
+        });
+      }
+      const source = file ? { pdfBytes: await file.arrayBuffer(), sourceType: 'pdf' as const, sourceRef } : await downloadPaper(signedUser, sourceRef);
+      return compilePaper(signedUser, source, onProgress, { mathMode, figureInterludes });
+    },
+    onSaving: () => void writeSpot(),
+    onSaved: (paper, file) => {
+      readHere.current = paper.id;
+      if (file) void saveOriginal(paper.id, file);
+    },
+  });
 
   // Pressing play moves a paper to the Reading shelf.
   const activeId = activePaper?.id;
@@ -1180,6 +1221,7 @@ export function App() {
   // Kept here, above the reading screen, because the play bar, the page and calls all use it
   const notebook = useNotebook(
     activePaper?.id ?? '',
+    editionOf(activePaper ?? {}),
     Boolean(user) && papers.some((p) => p.id === activePaper?.id)
   );
   const conversation = useMemo(() => ({ ...notebook, exchanges: notebook.conversation }), [notebook]);
@@ -1214,6 +1256,19 @@ export function App() {
     player: film ?? player,
     voiceKeys,
   });
+  useNewText({
+    paper: activePaper,
+    papers,
+    player,
+    readHere,
+    isBusy: () => Boolean(film || annotations.recording || call.active),
+    write: writeSpot,
+    open: (paper, start, play) => {
+      handleOpenPaper(paper, start);
+      if (play) setPlayWhenReady({});
+    },
+  });
+
   // One microphone at a time: a call ends the voice note that is being spoken, and that is saved
   const { stopSpeaking } = annotations;
   const callAfterNote = useMemo(
@@ -1275,6 +1330,7 @@ export function App() {
           question: questionText,
           paperId: activePaper.isSample ? undefined : activePaper.id,
           segmentIndex: askedAt,
+          edition: activePaper.edition,
           paperTitle: activePaper.title,
           currentSegment: activePaper.segments[askedAt],
           symbolRegistry: activePaper.symbolRegistry,
@@ -1576,6 +1632,7 @@ export function App() {
             isBusy={() =>
               isAdding ||
               adding.some((p) => !p.failed) ||
+              readAgain.isWorking ||
               Boolean(annotations.recording) ||
               call.active ||
               // The AI is still checking something from a call
@@ -1720,6 +1777,7 @@ export function App() {
               previewToken={previewToken}
               isPreview={isPreview}
               onDelete={handleDeletePaper}
+              readAgain={user ? readAgain : undefined}
               onWatch={(paper) => {
                 keepLeftInVideo(paper.id, true);
                 go({ screen: 'read', paperId: paper.id });

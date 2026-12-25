@@ -10,10 +10,12 @@ import type {
   ReadingPosition,
   TableText,
 } from '../types/paper';
+import type { NextEdition } from './again/edition';
+import { editionOf } from './again/version';
 import { forgetPaperTexts, keepPaperTexts, keptPaperTexts, textOf, type PaperSummary, type PaperText } from './paperTexts';
 import { figuresFirst } from './pictureKeys';
 import { MAX_QUEUE } from './queue';
-import { devicePosition, forgetOnDevice, markSent, readPosition, withLatestPosition } from './position';
+import { devicePosition, forgetOnDevice, keepOnDevice, markSent, readPosition, withLatestPosition } from './position';
 import { mergeQueues, keepUnsent, undoOf, unsentOf, withPatch } from './unsent';
 import { forgetHeldPictures, heldPictures, holdPictures, releasePicture } from './unsavedPictures';
 
@@ -200,8 +202,12 @@ async function loadLibrary(ownerId: string): Promise<PaperDocument[]> {
   for (const paper of downloaded) texts.set(paper.id, textOf(paper));
   void keepPaperTexts(downloaded, summaries.map((s) => s.id));
 
-  // One without a text was deleted on another device just now
+  // One without a text was deleted on another device just now. One that was read again just now comes whole with
+  // its text, since a reading spot from before would be somewhere else in it.
+  const whole = new Map(downloaded.map((p) => [p.id, p]));
   return summaries.flatMap((summary) => {
+    const now = whole.get(summary.id);
+    if (now && editionOf(now) !== editionOf(summary)) return [now];
     const text = texts.get(summary.id);
     return text ? [{ ...summary, ...text }] : [];
   });
@@ -300,7 +306,7 @@ export async function saveCompiledPaper(
 export async function saveTables(paper: PaperDocument, tables: { id: string; table: TableText | null }[]): Promise<void> {
   const { textRev } = await apiJson<{ textRev: number }>(`/api/papers/${encodeURIComponent(paper.id)}/tables`, {
     method: 'PATCH',
-    body: JSON.stringify({ tables }),
+    body: JSON.stringify({ tables, edition: paper.edition }),
   });
   const read = new Map(tables.map((t) => [t.id, t.table]));
   const withTables = (p: PaperDocument): PaperDocument => ({
@@ -310,6 +316,39 @@ export async function saveTables(paper: PaperDocument, tables: { id: string; tab
   });
   void keepPaperTexts([withTables(paper)]);
   if (cachedPapersOwner) emitPapers(cachedPapersOwner, cachedPapers.map((p) => (p.id === paper.id ? withTables(p) : p)));
+}
+
+export interface ReadAgainAnswer {
+  paper: PaperDocument;
+  /** Notes whose words weren't found again. They are kept without a place. */
+  lostNotes: number;
+  /** A film that was being made has to be started again */
+  lostFilm: boolean;
+}
+
+/**
+ * Puts a new reading of a paper in place of the old one. The pictures go first and under names of their own, and
+ * the rest changes in one step, so the paper stays as it was whenever this fails.
+ */
+export async function saveReadAgain({ paper, pictures, moves }: NextEdition): Promise<ReadAgainAnswer> {
+  const url = `/api/papers/${encodeURIComponent(paper.id)}/text`;
+  let answer: { paper: PaperSummary; lostNotes: number; lostFilm: boolean };
+  let text = paper;
+  await uploadPictures(pictures);
+  try {
+    answer = await apiJson(url, { method: 'PUT', body: JSON.stringify({ from: moves.from, text: withoutUndefined(paper), moves }) });
+  } catch (err) {
+    // The answer can get lost on its way, or another device can have been first. Then the library has a new text already.
+    const now = await apiJson<{ papers: PaperDocument[] }>(`/api/papers?ids=${encodeURIComponent(paper.id)}`).catch(() => null);
+    text = now?.papers[0] ?? paper;
+    if (!now || editionOf(text) <= moves.from) throw err;
+    answer = { paper: text, lostNotes: 0, lostFilm: false };
+  }
+  const saved: PaperDocument = { ...answer.paper, ...textOf(text), textRev: answer.paper.textRev };
+  void keepPaperTexts([saved]);
+  if (cachedPapersOwner) emitPapers(cachedPapersOwner, cachedPapers.map((p) => (p.id === saved.id ? saved : p)));
+  void sendUnsavedPositions([saved]);
+  return { ...answer, paper: saved };
 }
 
 /** What the server keeps in one piece */
@@ -460,6 +499,8 @@ interface KeptPosition {
   kept?: boolean;
   at?: number;
   before?: unknown;
+  /** The place in the new text, when the paper was read again since the one that was sent was measured */
+  position?: unknown;
 }
 /** `at` is the time of the place that was sent. */
 type OnSpotSaved = (at: number, answer: KeptPosition) => void;
@@ -511,17 +552,38 @@ export function updatePaperProgress(paperId: string, position: ReadingPosition):
     emitPapers(
       cachedPapersOwner,
       cachedPapers.map((p) =>
-        p.id === paperId
+        p.id === paperId && editionOf(p) === editionOf(position)
           ? { ...p, position, progressSegmentIndex: position.segmentIndex, updatedAt: Math.max(Date.now(), p.updatedAt) }
           : p
       )
     );
   }
   unsentSpots.set(paperId, position);
-  return sendSpot(paperId, position);
+  return sendSpot(paperId, position).then(() => {});
 }
 
-async function sendSpot(paperId: string, position: ReadingPosition): Promise<void> {
+/** Loads the library when it has a later text of the paper than this device */
+export function seeNewText(paperId: string, position: ReadingPosition): void {
+  const here = cachedPapers.find((p) => p.id === paperId);
+  if (here && editionOf(here) < editionOf(position)) reloadLibrary();
+}
+
+/** Where a place in the text from before the paper was read again is in the new one. Null when the library doesn't answer. */
+export async function placeInNewText(paperId: string, position: ReadingPosition): Promise<ReadingPosition | null> {
+  const answer = await sendSpot(paperId, position);
+  return readPosition(answer?.kept === false ? answer.before : answer?.position);
+}
+
+/** The library found a place from the old text in the new one */
+function takeMoved(paperId: string, sentAt: number, position: ReadingPosition): void {
+  if (devicePosition(paperId)?.at === sentAt) keepOnDevice(paperId, position);
+  seeNewText(paperId, position);
+  if (!cachedPapersOwner) return;
+  const isIt = (p: PaperDocument) => p.id === paperId && editionOf(p) === editionOf(position) && (readPosition(p.position)?.at ?? 0) < position.at;
+  emitPapers(cachedPapersOwner, cachedPapers.map((p) => (isIt(p) ? { ...p, position, progressSegmentIndex: position.segmentIndex } : p)));
+}
+
+async function sendSpot(paperId: string, position: ReadingPosition): Promise<KeptPosition | undefined> {
   const isLast = () => unsentSpots.get(paperId) === position;
   try {
     const answer = await apiJson<KeptPosition>(`/api/papers/${encodeURIComponent(paperId)}/progress`, {
@@ -532,13 +594,17 @@ async function sendSpot(paperId: string, position: ReadingPosition): Promise<voi
     });
     retryAfterMs = FIRST_RETRY_MS;
     if (isLast()) unsentSpots.delete(paperId);
-    if (answer.kept !== false) markSent(paperId, position.at, answer.at);
+    const moved = readPosition(answer.position);
+    if (moved && answer.kept !== false) takeMoved(paperId, position.at, moved);
+    else if (answer.kept !== false) markSent(paperId, position.at, answer.at);
     for (const fn of spotListeners.get(paperId) ?? []) fn(position.at, answer);
+    return answer;
   } catch (err) {
     const { status } = err as { status?: number };
-    if (!isLast()) return;
+    if (!isLast()) return undefined;
     if (status === 400 || status === 404) unsentSpots.delete(paperId);
     else sendAgainLater();
+    return undefined;
   }
 }
 

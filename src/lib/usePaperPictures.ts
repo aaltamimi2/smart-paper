@@ -42,16 +42,18 @@ export function setFreshPictures(paperId: string, pictures: PaperAssetRecord[]):
 }
 
 export function usePaperPictures(paper: PaperDocument | null, { userId, previewToken, restore }: Options): PaperPictures {
-  const [state, setState] = useState<{ paperId: string } & Omit<PaperPictures, 'retry'>>();
+  const [state, setState] = useState<{ paperId: string; edition?: number } & Omit<PaperPictures, 'retry'>>();
   const [attempt, setAttempt] = useState(0);
   const latest = useRef({ paper, restore });
   latest.current = { paper, restore };
   const paperId = paper?.id;
+  const edition = paper?.edition;
 
   useEffect(() => {
     const opened = latest.current.paper;
     if (!opened || opened.isSample) return;
-    if (fresh?.paperId === opened.id) {
+    // Those of a paper that was read again are in the library before its text is
+    if (fresh?.paperId === opened.id && !edition) {
       setState({ paperId: opened.id, pictures: fresh.pictures, status: 'ready' });
       return;
     }
@@ -61,7 +63,7 @@ export function usePaperPictures(paper: PaperDocument | null, { userId, previewT
     const show = (more: PictureMap, status?: PaperPictures['status']) => {
       found = { ...found, ...more };
       const complete = needed.every((k) => found[k]);
-      if (current) setState({ paperId: opened.id, pictures: found, status: complete ? 'ready' : (status ?? 'incomplete') });
+      if (current) setState({ paperId: opened.id, edition, pictures: found, status: complete ? 'ready' : (status ?? 'incomplete') });
     };
     show({}, 'loading');
 
@@ -94,10 +96,10 @@ export function usePaperPictures(paper: PaperDocument | null, { userId, previewT
     return () => {
       current = false;
     };
-  }, [attempt, paperId, previewToken, userId]);
+  }, [attempt, edition, paperId, previewToken, userId]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   if (paper?.isSample) return { pictures: SAMPLE_PAPER_ASSETS, status: 'ready', retry };
-  if (!state || state.paperId !== paperId) return { pictures: NONE, status: 'loading', retry };
+  if (!state || state.paperId !== paperId || state.edition !== edition) return { pictures: NONE, status: 'loading', retry };
   return { ...state, retry };
 }

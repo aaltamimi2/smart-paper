@@ -254,6 +254,16 @@ export async function makePdf(title = 'A tiny made-up paper', imprint = '') {
   return pdf;
 }
 
+/** A paper of many paragraphs as a PDF. Those that begin with "# " are headings. */
+export async function makeTextPdf(title, paragraphs) {
+  const page = await browser.newPage();
+  const body = paragraphs.map((p) => (p.startsWith('# ') ? `<h2>${p.slice(2)}</h2>` : `<p>${p}</p>`)).join('');
+  await page.setContent(`<style>body { font: 11pt/1.4 serif } p { margin: 0 0 14pt }</style><h1>${title}</h1>${body}`);
+  const pdf = await page.pdf({ margin: { top: '60px', bottom: '60px', left: '60px', right: '60px' } });
+  await page.close();
+  return pdf;
+}
+
 /** Asks `look` again and again until it answers something true, and answers that. */
 export async function until(look, what, timeout = 12_000) {
   const end = Date.now() + timeout;

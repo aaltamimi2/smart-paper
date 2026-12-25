@@ -1,5 +1,6 @@
 import type { Exchange } from '../../types/paper';
 import type { PaperCall } from '../../types/call';
+import { editionOf } from '../again/version';
 import { apiJson } from '../paperStore';
 
 // A call is kept on the device until the library has it, so that a lost signal or a closed page loses nothing.
@@ -80,11 +81,14 @@ export async function deleteCall(call: PaperCall): Promise<void> {
   await apiJson(pathOf(call), { method: 'DELETE' });
 }
 
-/** Calls from the library, with those this device has a later copy of */
-export function withHeldCalls(paperId: string, saved: PaperCall[]): PaperCall[] {
+/**
+ * Calls from the library, with those this device has a later copy of. One held here from before the paper was read
+ * again names places in the old text, so it is shown once it has been to the library.
+ */
+export function withHeldCalls(paperId: string, saved: PaperCall[], edition = 1): PaperCall[] {
   const calls = new Map(saved.map((c) => [c.id, c]));
   for (const call of Object.values(heldCalls())) {
-    if (call.paperId === paperId && call.updatedAt > (calls.get(call.id)?.updatedAt ?? 0)) calls.set(call.id, call);
+    if (call.paperId === paperId && editionOf(call) === edition && call.updatedAt > (calls.get(call.id)?.updatedAt ?? 0)) calls.set(call.id, call);
   }
   return [...calls.values()].sort((a, b) => a.startedAt - b.startedAt);
 }

@@ -1,6 +1,7 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { CompileProgress, MathMode, PaperAssetRecord, PaperDocument, PaperSegment, TableText } from '../types/paper';
+import { READING_VERSION } from './again/version';
 import { titleWithoutHeading } from './paperName';
 import { MAX_STORED_PAGES } from './pictureKeys';
 import { doisIn, findPublished } from './published';
@@ -53,7 +54,7 @@ export async function compilePdfIntoPaper(params: CompileParams): Promise<{ pape
 
   report('compiling', 'Building the script', 'Working out headings, paragraphs, equations and figures…', 42);
   const asked: { listing?: Promise<ArxivListing | null> } = {};
-  const { doc: read, arxivId } = await readPages(pages, params, (id) => {
+  const { doc: read, arxivId, from } = await readPages(pages, params, (id) => {
     report('compiling', 'Getting exact equations from arXiv', `arXiv:${id}`, 46);
     asked.listing = fetchListing(id, params.idToken);
   });
@@ -119,6 +120,7 @@ export async function compilePdfIntoPaper(params: CompileParams): Promise<{ pape
     ],
     segments: script.segments,
     unread: script.unread,
+    readBy: { from, version: READING_VERSION[from] },
     estimatedDurationMs: script.estimatedDurationMs,
     progressSegmentIndex: 0,
     createdAt: now,
@@ -176,9 +178,11 @@ export async function firstDois(pdfBytes: ArrayBuffer): Promise<string[]> {
 async function readPages(pages: PdfPageText[], source: Pick<CompileParams, 'sourceType' | 'sourceRef' | 'idToken'>, onArxiv?: (id: string) => void, rest = breathe) {
   const fromPdf = await inSteps(pdfLayoutSteps(pages), rest);
   const arxivId = findArxivId(pages) ?? (source.sourceType === 'arxiv' ? arxivIdFrom(source.sourceRef) : null);
-  if (!arxivId) return { doc: fromPdf, arxivId };
+  const pdf = { doc: fromPdf, arxivId, from: 'pdf' as const };
+  if (!arxivId) return pdf;
   onArxiv?.(arxivId);
-  return { doc: (await readFromArxiv(arxivId, fromPdf, pages, source.idToken, rest)) ?? fromPdf, arxivId };
+  const html = await readFromArxiv(arxivId, fromPdf, pages, source.idToken, rest);
+  return html ? { doc: html, arxivId, from: 'html' as const } : pdf;
 }
 
 /**

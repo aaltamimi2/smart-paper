@@ -52,12 +52,12 @@ export function FilmStage({ film, paper, pictures, beat, word, isPlaying, captio
   let stage = null;
   if (state && layout && kept) {
     const { scene, shown, docked } = state;
-    const picture = (segment: number) => pictures.pictures[paper.segments[segment]?.assetKey ?? ''];
+    const pictureOf = ({ picture, segment }: { picture?: string; segment: number }) => pictures.pictures[picture ?? paper.segments[segment]?.assetKey ?? ''];
     const draw = ({ key, scene, shown }: StageThing, isDocked: boolean): Actor[] => {
       const own = { shown, layout, isDocked };
       switch (scene.kind) {
         case 'figure':
-          return [{ key, node: <Figure {...own} layout={scene === docked?.scene ? kept : layout} scene={scene} segment={paper.segments[scene.segment]} picture={picture(scene.segment)} word={word} words={words} /> }];
+          return [{ key, node: <Figure {...own} layout={scene === docked?.scene ? kept : layout} scene={scene} segment={paper.segments[scene.segment]} picture={pictureOf(scene)} word={word} words={words} /> }];
         case 'board':
           return [{ key, node: <Board {...own} scene={scene} /> }];
         case 'equation':

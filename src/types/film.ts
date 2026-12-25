@@ -6,7 +6,7 @@ export type Box = [number, number, number, number];
 
 /** The place in the paper that something rests on */
 export interface FilmSource {
-  /** The number of the passage. A figure's or table's own number stands for its caption and picture. */
+  /** The number of the passage. A figure's or table's own number stands for its caption and picture. -1 when it is gone. */
   segment: number;
   /** Words copied exactly from that passage */
   quote: string;
@@ -68,7 +68,7 @@ export type FilmScene = SceneBase &
         heading: string;
         items: { title: string; text?: string }[];
       }
-    | { kind: 'figure'; /** The passage number of a figure or table */ segment: number; heading: string; panels: FilmPanel[] }
+    | { kind: 'figure'; /** The passage number of a figure or table */ segment: number; heading: string; panels: FilmPanel[]; /** The picture that the panels are measured on, once the paper was read again */ picture?: string }
     | {
         kind: 'equation';
         segment: number;

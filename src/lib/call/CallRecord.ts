@@ -37,9 +37,9 @@ async function inTurn<T>(task: () => Promise<T>): Promise<T> {
   }
 }
 
-export function newCall(paperId: string): PaperCall {
+export function newCall({ id: paperId, edition }: Pick<PaperDocument, 'id' | 'edition'>): PaperCall {
   const now = Date.now();
-  return { id: crypto.randomUUID(), paperId, startedAt: now, updatedAt: now, summary: '', turns: [], findings: [] };
+  return { id: crypto.randomUUID(), paperId, ...(edition ? { edition } : {}), startedAt: now, updatedAt: now, summary: '', turns: [], findings: [] };
 }
 
 /** One call's turns and background work, which goes on after hanging up. */

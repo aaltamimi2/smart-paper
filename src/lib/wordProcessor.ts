@@ -1,4 +1,5 @@
 import type { CompileProgress, MathMode, PaperAssetRecord, PaperDocument } from '../types/paper';
+import { READING_VERSION } from './again/version';
 import { release, toPicture, type Picture } from './pdfProcessor';
 import type { ReadingBlock, TableCells } from './reading/blocks';
 import { cellsOfWordTable, openWordParts, readDocx, type CellRun, type TableCell, type WordImage, type WordTable } from './reading/docx';
@@ -90,6 +91,7 @@ export async function compileWordIntoPaper(params: CompileWordParams): Promise<{
     pronunciationGlossary: [],
     segments: script.segments,
     unread: script.unread,
+    readBy: { from: 'word', version: READING_VERSION.word },
     estimatedDurationMs: script.estimatedDurationMs,
     progressSegmentIndex: 0,
     createdAt: now,

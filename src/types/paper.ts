@@ -122,6 +122,8 @@ export interface ReadingPosition {
   page?: PagePlace;
   /** Where the reader was before a jump, until they go back or stay */
   leftAt?: LeftPlace;
+  /** The edition of the text that these places are in. Missing in the first. */
+  edition?: number;
 }
 
 export type Shelf = 'want' | 'reading' | 'read' | 'dropped';
@@ -141,6 +143,12 @@ export interface PaperReading {
 
 /** Fields to change. Null removes one. */
 export type ReadingPatch = { [K in keyof PaperReading | 'publishedOn']?: PaperDocument[K] | null };
+
+export interface ReadBy {
+  /** arXiv's web page, a PDF or a Word file */
+  from: 'html' | 'pdf' | 'word';
+  version: number;
+}
 
 export interface PaperDocument extends PaperReading {
   id: string;
@@ -168,6 +176,10 @@ export interface PaperDocument extends PaperReading {
   unread?: UnreadText[];
   /** When the library saved this text, which tells whether a kept copy is current */
   textRev?: number;
+  /** Goes up by one whenever the paper is read again. Missing in the first. */
+  edition?: number;
+  /** What the text was read from and by which version of the app. Missing in papers added before this was kept. */
+  readBy?: ReadBy;
   estimatedDurationMs: number;
   progressSegmentIndex: number;
   /** The exact place, for papers read since it is kept. Its segment is progressSegmentIndex. */
@@ -191,6 +203,8 @@ export interface PaperNote {
   /** Empty for a plain highlight */
   note: string;
   place?: NotePlace;
+  /** The section it was in, when the paper was read again since and its words weren't found with certainty */
+  wasIn?: string;
   /** How it was made, when it wasn't typed: a voice note, or said in a call */
   via?: 'voice' | 'call';
   /** Set when the AI wrote it, and not the reader */

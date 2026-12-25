@@ -9,6 +9,7 @@ import { formatPublished, publishedOf } from '../../lib/published';
 import { countKinds, formatListenTime, hasPages, plural } from '../../lib/paperView';
 import { go, goBack } from '../../lib/route';
 import { datesLine, shelfLabel, shelfOf } from '../../lib/shelves';
+import type { ReadAgain } from '../../lib/again/useReadAgain';
 import { usePaperPictures, type PaperPictures } from '../../lib/usePaperPictures';
 import { SectionList } from '../contents/SectionList';
 import { Prose } from '../Prose';
@@ -16,6 +17,7 @@ import { CoverImage, FitMath } from './Cover';
 import { usePaperPlayback } from './nowPlaying';
 import { FinishButton } from './FinishButton';
 import { ErrorNote } from './PageHead';
+import { ReadAgainNote } from './ReadAgainNote';
 import { PlayIcon } from './PaperCard';
 import { useAllProjects } from './projects';
 import { QueueToggle } from './queue';
@@ -35,6 +37,8 @@ interface PaperPageProps {
   previewToken?: string | null;
   isPreview?: boolean;
   onDelete: (paper: PaperDocument) => void;
+  /** Only in the reader's own library */
+  readAgain?: ReadAgain;
   /** Opens the paper in Video, where its film is */
   onWatch: (paper: PaperDocument) => void;
   errorMessage: string | null;
@@ -82,6 +86,7 @@ function PaperOverview({
   previewToken,
   isPreview,
   onDelete,
+  readAgain,
   onWatch,
   errorMessage,
   onDismissError,
@@ -240,6 +245,7 @@ function PaperOverview({
             <QueueToggle paper={paper} />
           </div>
           {!paper.isSample && !isPreview && <YourReading paper={paper} />}
+          {readAgain && <ReadAgainNote paper={paper} readAgain={readAgain} />}
         </div>
       </div>
 
