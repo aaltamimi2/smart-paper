@@ -342,7 +342,6 @@ export interface UserSettings {
 }
 
 export interface CompileProgress {
-  stage: 'idle' | 'reading' | 'rendering' | 'compiling' | 'saving' | 'done' | 'error';
   label: string;
   detail: string;
   percent: number;

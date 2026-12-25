@@ -7,7 +7,7 @@ import { saveTables } from './paperStore';
 const TRIED_KEY = 'smart_paper_tables_tried_v1';
 const MOST_TRIES = 3;
 
-export interface OldPaperFile {
+export interface PaperFile {
   pdfBytes: ArrayBuffer;
   sourceType: 'pdf' | 'arxiv';
   sourceRef: string;
@@ -44,7 +44,7 @@ export function nextWithoutTables(papers: PaperDocument[]): PaperDocument | unde
 export async function readOldTables(
   paper: PaperDocument,
   idToken: string,
-  download: (paper: PaperDocument) => Promise<OldPaperFile>,
+  download: (paper: PaperDocument) => Promise<PaperFile>,
   rest: () => Promise<void>
 ): Promise<void> {
   // Counted first, so that a paper which crashes the page isn't tried forever

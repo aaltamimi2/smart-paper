@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { PaperDocument } from '../types/paper';
 import { importTools } from '../parts';
-import { NoFileError, type OldPaperFile } from './oldTables';
+import { NoFileError, type PaperFile } from './oldTables';
 import { updatePaperReading } from './paperStore';
 import { hasPages } from './paperView';
 import { doisOf, findPublished } from './published';
@@ -15,7 +15,7 @@ interface Options {
   papers: PaperDocument[];
   isPlaying: () => boolean;
   getIdToken: () => Promise<string>;
-  download: (paper: PaperDocument) => Promise<OldPaperFile>;
+  download: (paper: PaperDocument) => Promise<PaperFile>;
 }
 
 /** Resolves to undefined when this device can't tell and another one may. */

@@ -22,8 +22,8 @@ interface HomePageProps {
   papers: PaperDocument[];
   ready: boolean;
   user: User | null;
-  compileProgress: CompileProgress;
-  isAdding: boolean;
+  /** Null while nothing is being added */
+  compileProgress: CompileProgress | null;
   added: AddedPapers | null;
   onDismissAdded: () => void;
   onImportArxiv: (input: string) => void;
@@ -43,7 +43,7 @@ const EYEBROWS: Record<Shelf, string> = {
 };
 
 export function HomePage(props: HomePageProps) {
-  const { papers, ready, user, compileProgress, isAdding, added, onDismissAdded, onAdd } = props;
+  const { papers, ready, user, compileProgress, added, onDismissAdded, onAdd } = props;
   const [query, setQuery] = useState('');
   /** The words that new articles are being looked for with */
   const [asked, setAsked] = useState<string | null>(null);
@@ -56,8 +56,8 @@ export function HomePage(props: HomePageProps) {
     <main className="page">
       <PageHead title={user ? 'Home' : 'Listen'} query={query} onQuery={setQuery} onSearch={search} folds action={user && <ChallengeRing />} {...props} />
       <ErrorNote />
-      {isAdding && <AddingCard progress={compileProgress} />}
-      {added && !isAdding && (
+      {compileProgress && <AddingCard progress={compileProgress} />}
+      {added && !compileProgress && (
         <div className="notice" role="status">
           <span>{plural(added.count, 'paper')} added.</span>
           <button
@@ -141,13 +141,13 @@ function SharedPapers({ papers }: { papers: PaperDocument[] }) {
   );
 }
 
-function FirstSteps({ user, isAdding, onAdd, onImportArxiv }: HomePageProps) {
+function FirstSteps({ user, compileProgress, onAdd, onImportArxiv }: HomePageProps) {
   return (
     <>
       <p className="intro">Hear any paper read in full, with its equations and figures.</p>
       {!user && <FeaturedPaper paper={SAMPLE_PAPER} eyebrow="Try a short sample" />}
       <div className="first-steps">
-        <button type="button" className="btn btn-primary btn-lg" disabled={isAdding} onClick={onAdd}>
+        <button type="button" className="btn btn-primary btn-lg" disabled={compileProgress !== null} onClick={onAdd}>
           <Plus size={20} />
           Add your first paper
         </button>
@@ -155,7 +155,7 @@ function FirstSteps({ user, isAdding, onAdd, onImportArxiv }: HomePageProps) {
           type="button"
           id="import-full-sample-btn"
           className="btn btn-lg"
-          disabled={isAdding}
+          disabled={compileProgress !== null}
           onClick={() => onImportArxiv(SAMPLE_PAPER.sourceRef)}
         >
           Try a sample paper

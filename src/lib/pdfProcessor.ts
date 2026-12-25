@@ -43,11 +43,11 @@ export interface CompileParams {
  * words and equations from arXiv's own HTML, and everything else comes from the PDF's text and layout.
  */
 export async function compilePdfIntoPaper(params: CompileParams): Promise<{ paper: PaperDocument; assets: PaperAssetRecord[] }> {
-  const report = (stage: CompileProgress['stage'], label: string, detail: string, percent: number) => params.onProgress?.({ stage, label, detail, percent });
+  const report = (label: string, detail: string, percent: number) => params.onProgress?.({ label, detail, percent });
 
-  report('reading', 'Opening the PDF', 'Reading the text of every page…', 4);
+  report('Opening the PDF', 'Reading the text of every page…', 4);
   const { pdf, pages } = await openPdf(params.pdfBytes, (n, of) =>
-    report('reading', `Reading page ${n} of ${of}`, 'Putting the text in reading order…', 4 + Math.round((n / of) * 36))
+    report(`Reading page ${n} of ${of}`, 'Putting the text in reading order…', 4 + Math.round((n / of) * 36))
   );
   try {
     return await compilePages(pdf, pages, params, report);
@@ -60,17 +60,17 @@ async function compilePages(
   pdf: pdfjsLib.PDFDocumentProxy,
   pages: PdfPageText[],
   params: CompileParams,
-  report: (stage: CompileProgress['stage'], label: string, detail: string, percent: number) => void
+  report: (label: string, detail: string, percent: number) => void
 ): Promise<{ paper: PaperDocument; assets: PaperAssetRecord[] }> {
   const paperId = `paper_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   if (!pages.some((p) => p.items.some((it) => it.str.trim()))) {
     throw new Error('This PDF has no readable text. It looks like a scan, and scanned papers are not supported yet.');
   }
 
-  report('compiling', 'Building the script', 'Working out headings, paragraphs, equations and figures…', 42);
+  report('Building the script', 'Working out headings, paragraphs, equations and figures…', 42);
   const asked: { listing?: Promise<ArxivListing | null> } = {};
   const { doc: read, arxivId, from } = await readPages(pages, params, (id) => {
-    report('compiling', 'Getting exact equations from arXiv', `arXiv:${id}`, 46);
+    report('Getting exact equations from arXiv', `arXiv:${id}`, 46);
     asked.listing = fetchListing(id, params.idToken);
   });
   const listed = await asked.listing;
@@ -91,7 +91,7 @@ async function compilePages(
   const standIns = script.segments.filter((s) => s.assetKey?.startsWith('page_')).map((s) => s.pageNumber);
   const kept = new Set([...shownPages(script.segments), ...standIns, ...(params.morePages ?? [])]);
   for (let n = 1; n <= pdf.numPages; n++) {
-    report('rendering', `Preparing figures, page ${n} of ${pdf.numPages}`, 'Cutting out figures and tables…', 52 + Math.round((n / pdf.numPages) * 44));
+    report(`Preparing figures, page ${n} of ${pdf.numPages}`, 'Cutting out figures and tables…', 52 + Math.round((n / pdf.numPages) * 44));
     const own = crops.filter((c) => c.page === n);
     if (!own.length && !kept.has(n)) continue;
     const record = (assetKey: string, kind: PaperAssetRecord['kind'], image: Picture): PaperAssetRecord => ({ ownerId: params.ownerId, paperId, assetKey, kind, pageNumber: n, createdAt: Date.now(), ...image });
