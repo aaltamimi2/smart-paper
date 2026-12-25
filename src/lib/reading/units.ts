@@ -43,7 +43,7 @@ const [OPEN, CLOSE] = ['\uE004', '\uE005'];
 const ENDS = '(?![\\p{L}\\d_^⁰¹²³⁴-⁹⁻{])';
 const RAISED_BY = '(?:\\^?[-−⁻–](?:[1-3]|[¹²³])|\\^[234]|[²³])(?![\\p{L}\\d⁰¹²³⁴-⁹]|[.,/–-]\\d)';
 const ONE = `(?:${OPEN}\\d+:)?${SYMBOL}(?:${RAISED_BY}|${ENDS})${CLOSE}?`;
-const SPACE = `(?:\\s?(?:[·⋅∙]|\\$\\s*\\\\cdot\\s*\\$)\\s?|\\s|(?<=${CLOSE})(?=${OPEN}))`;
+const SPACE = `(?:\\s?(?:[·⋅∙]|\\$\\s*(?:\\\\(?:boldsymbol|mathbf)\\{)?\\\\cdot\\}?\\s*\\$)\\s?|\\s|(?<=${CLOSE})(?=${OPEN}))`;
 const OVER = `\\s?\\/\\s?(?:${ONE}|\\(${ONE}(?:${SPACE}${ONE})+\\)|\\p{Ll}{3,}(?![\\p{L}\\d_^]))`;
 /** "μm^2/s", "kJ mol^−1 nm^−2", "J/(mol K)", and "/nm^2" after a word */
 const COMPOUND = new RegExp(`(?:(?<![\\p{L}_\\\\^°{/])${ONE}|(?<=\\p{L}{3}|\\d|\\$)\\s?\\/\\s?${ONE})(?:${OVER}|${SPACE}${ONE})*|\\$[^$]+\\$`, 'gu');

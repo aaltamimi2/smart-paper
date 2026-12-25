@@ -155,10 +155,12 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
       const isInCorner = f.kind === 'figure' && f.caption.length === 1 && /^\S+\s*\S+$/.test(f.caption[0].text) && cap.y0 < all.y1 && cap.y1 > all.y1 - 30;
       const yTop = f.beside || isInCorner ? all.y1 : f.up ? Math.min(all.y1, ...textAbove.map((l) => l.bottom - 5)) : Math.min(all.y1, cap.y0 - (ruled ? 4 : 3));
       const yBottom = f.beside || isInCorner ? all.y0 : f.up ? Math.max(all.y0, cap.y1 + 2.5) : all.y0;
-      // Drawings often carry empty margins that reach a little into the next column
-      const spill = (over: number) => f.col !== 0 && over > 0 && over < 60;
-      const x0 = f.beside && cap.x0 < art.x0 ? Math.max(cap.x1 + 6, all.x0) : spill(c.x0 - all.x0) ? c.x0 : all.x0;
-      const x1 = f.beside && cap.x0 > art.x0 ? Math.min(cap.x0 - 6, all.x1) : spill(all.x1 - c.x1) ? c.x1 : all.x1;
+      // Drawings often carry empty margins that reach a little into the next column's text
+      const isTaken = (from: number, to: number) => [...lines.filter((l) => !f.lines.includes(l)).map((l) => extent([l])), ...drawings.filter((d) => !own.includes(d))]
+        .some((o) => o.x1 > from - side && o.x0 < to + side && o.y1 > yBottom && o.y0 < yTop);
+      const spill = (from: number, to: number) => f.col !== 0 && to > from && to - from < 60 && isTaken(from, to);
+      const x0 = f.beside && cap.x0 < art.x0 ? Math.max(cap.x1 + 6, all.x0) : spill(all.x0, c.x0) ? c.x0 : all.x0;
+      const x1 = f.beside && cap.x0 > art.x0 ? Math.min(cap.x0 - 6, all.x1) : spill(c.x1, all.x1) ? c.x1 : all.x1;
       f.box = toBox(page, x0 - side, yTop + (ruled ? 1.5 : 4), x1 + side, yBottom - (ruled ? 1.5 : f.up ? 1 : 4));
     } else {
       const above = neighbours(f, true);
@@ -315,7 +317,9 @@ function findDrawings(page: PdfPageText, lines: Line[], isBoundary: (l: Line) =>
   const clusters: Rect[] = [];
   const inTable = (g: Rect) => framed.some((t) => g.x0 > t.x0 - 3 && g.x1 < t.x1 + 3 && g.y0 > t.y0 - 3 && g.y1 < t.y1 + 3);
   // A tint behind the text, from edge to edge, is not a drawing
-  const tint = (g: PdfGraphic) => !g.image && g.x1 - g.x0 > page.width * 0.9 && lines.filter((l) => l.y > g.y0 && l.y < g.y1 && isBoundary(l)).length > 2;
+  const tints = page.graphics.filter((g) => !g.image && g.x1 - g.x0 > page.width * 0.9 && lines.filter((l) => l.y > g.y0 && l.y < g.y1 && isBoundary(l)).length > 2);
+  // Nor is its lower edge, which some journals draw on its own
+  const tint = (g: PdfGraphic) => !g.image && tints.some((t) => g.x0 > t.x0 - 1 && g.x1 < t.x1 + 1 && g.x1 - g.x0 > page.width * 0.9 && g.y0 > t.y0 - 1 && g.y1 < t.y1 + 1);
   // A white or coloured box behind one line of text
   const highlight = (g: PdfGraphic) => !g.image && g.y1 - g.y0 < 22 && lines.some((l) => l.words > 2 && l.y > g.y0 && l.y < g.y1 && g.y1 - g.y0 < l.size * 2 && l.x0 < g.x1 && l.x1 > g.x0 && g.x1 - g.x0 < l.x1 - l.x0 + 12 && (page.pageNumber === 1 || isBoundary(l)));
   const highlights = page.graphics.filter(highlight);

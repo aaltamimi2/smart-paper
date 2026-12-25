@@ -1093,7 +1093,7 @@ function readsAsBy(items: Node[], at: number, dims: boolean): boolean {
   return alone(before) && alone(after) && chain.every((n) => isInteger(n) || isLetter(n) || (n.t === 'script' && isLetter(n.base ?? undefined) && !n.sup) || (n.t === 'frac' && !isAdditive(n.a) && !isAdditive(n.b)));
 }
 
-const isPowerOfTen = (n: Node | undefined) => n?.t === 'script' && !!n.sup && n.base?.t === 'num' && n.base.v === '10';
+const isPowerOfTen = (n: Node | undefined) => n?.t === 'script' && !!n.sup && (n.base?.t === 'num' || n.base?.t === 'text') && n.base.v.trim() === '10';
 
 /** A bold letter, or one with an arrow or a hat, or a bracket that holds one. */
 function isVector(n: Node | undefined): boolean {
