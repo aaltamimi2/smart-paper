@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { noteSources } from './scripts/sources.mjs';
 
 /** Large parts that must stay out of the first download */
 const LATER = ['node_modules/katex/', 'node_modules/pdfjs-dist/', 'src/components/reader/ReaderView.tsx'];
@@ -32,7 +33,7 @@ function lightFirstLoad(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), lightFirstLoad()],
+  plugins: [react(), lightFirstLoad(), noteSources()],
   server: {
     port: 5173,
     proxy: {
