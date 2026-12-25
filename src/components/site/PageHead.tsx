@@ -1,6 +1,6 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import type { User } from '../../lib/firebase';
+import type { User } from '../../lib/session';
 import { ArrowRight, ChevronLeft, Search, X } from 'lucide-react';
 import { plural, readArxivIds, readChemrxivLink } from '../../lib/paperView';
 import { goBack, type Route } from '../../lib/route';

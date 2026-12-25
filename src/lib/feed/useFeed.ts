@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { auth } from '../firebase';
+import { auth } from '../session';
 import { dropKept, readKept, writeKept } from '../kept';
 import { MAX_TOPICS, type Article } from './articles';
 import { dropFigure, forgetFigures, keepFigure, keptFigure } from './figures';

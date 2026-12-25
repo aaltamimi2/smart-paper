@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bookmark, Check, FolderPlus, ChevronLeft, Ellipsis, ExternalLink, Share2, Trash2, X } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
-import { auth } from '../../lib/firebase';
+import { auth } from '../../lib/session';
 import { pickCover } from '../../lib/covers';
 import { createOrRotatePreviewLink } from '../../lib/previewClient';
 import { sourceLine } from '../../lib/paperName';

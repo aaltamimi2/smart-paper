@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { auth } from './firebase';
+import { auth } from './session';
 import { keyInEdition } from './pictureKeys';
 import { getActivePreviewToken, previewAssetImageUrl } from './previewClient';
 import { SAMPLE_PAPER_ASSETS } from './samplePaper';

@@ -6,7 +6,7 @@ import {
   signIn,
   signOut,
   type User,
-} from './lib/firebase';
+} from './lib/session';
 import {
   audioCacheKey,
   deletePaperCascade,

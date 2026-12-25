@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { User } from '../lib/firebase';
+import type { User } from '../lib/session';
 import { Check, Copy, Link2, RefreshCw, Trash2 } from 'lucide-react';
 import type { Readers } from '../lib/readers/useReaders';
 import { ReadersTab } from './labs/ReadersTab';
