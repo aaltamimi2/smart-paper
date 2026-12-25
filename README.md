@@ -95,4 +95,4 @@ Run `npm test` to verify access rules, Cloudflare Worker + D1 SQLite storage, ar
 
 A new feature gets its own file there, written with the helpers in `test/browser/support`. The tests run against the real Cloudflare worker with an in-memory database (`test/browser/support/server.js`). Papers are made up and every outside service is a stand-in, so no key is needed. A failed test prints a `SEED`; `SEED=<number> npm run test:browser` repeats the same random moments, and pictures of the open pages are in `test/browser/.failures`.
 
-GitHub runs these, the unit tests and the type check on every pull request and on `main` (`.github/workflows/tests.yml`). The repository is public, and so are those logs and pictures: keep real papers, keys and preview links out of the tests.
+GitHub runs these, the unit tests and the type check on every pull request (`.github/workflows/tests.yml`), and on `main` unless the same files just passed in a pull request (`.github/workflows/main.yml`). The repository is public, and so are those logs and pictures: keep real papers, keys and preview links out of the tests.
