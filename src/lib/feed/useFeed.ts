@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MAX_TOPICS } from './articles';
 import { auth } from '../firebase';
 import type { Article } from './articles';
 
@@ -6,7 +7,8 @@ const STORAGE_KEY = 'smart_paper_feed_v1';
 const FRESH_MS = 2 * 3600_000;
 /** Older articles than this are not worth showing while new ones load */
 const KEEP_MS = 3 * 86_400_000;
-const MAX_KEPT = 12;
+/** The hot ones and every topic */
+const MAX_KEPT = MAX_TOPICS + 1;
 /** How long the page says that the slower archives are still answering. What they bring later still shows. */
 const SEARCHING_MS = 5000;
 
