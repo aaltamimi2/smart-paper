@@ -490,7 +490,7 @@ export function createWorkerHandler(options = {}) {
           );
         }
 
-        const store = options.store || createCloudflareStore(env);
+        const store = options.store || createCloudflareStore(env, ctx);
         const authResult = isAgentPreviewHost
           ? await verifyAgentPreviewToken(request, env, store)
           : await verifyAuth(request, env);
