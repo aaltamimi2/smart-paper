@@ -34,6 +34,20 @@ export interface CompileParams {
   /** Pages whose pictures are wanted besides those that the paper itself shows */
   morePages?: number[];
   onProgress?: (p: CompileProgress) => void;
+  /**
+   * Called once the paper can be read, before its pictures are cut, with the PDF. It is the same paper that is given
+   * in the end: only the names of pictures, the places of a table's rows and the publication date still change.
+   * Answers whether the paper is open now. Then a page that can't be drawn costs its pictures and not the paper.
+   */
+  onText?: (text: TextOfPaper, pdf: Uint8Array<ArrayBuffer>) => Promise<boolean>;
+  /** Stops the cutting of pictures */
+  signal?: AbortSignal;
+}
+
+/** A paper that can be read, and what is to be cut from its PDF. A device can keep it. */
+export interface TextOfPaper {
+  paper: PaperDocument;
+  planned: [ReadingBlock, Crop][];
 }
 
 /** What a new paper has, whatever file it came from */
@@ -91,52 +105,13 @@ async function compilePages(
     ? Promise.resolve(listed?.publishedOn || undefined)
     : findPublished({ title, sourceType: 'pdf', sourceRef: params.sourceRef }, doisOn(pages)).catch(() => undefined);
 
-  const assets: PaperAssetRecord[] = [];
-  const planned = [...planCrops(doc)];
-  const crops = planned.map(([, crop]) => crop);
-  const cut = new Map<string, Cut>();
-  // Figures whose place on the page is unknown show their whole page
-  const standIns = script.segments.filter((s) => s.assetKey?.startsWith('page_')).map((s) => s.pageNumber);
-  const kept = new Set([...shownPages(script.segments), ...standIns, ...(params.morePages ?? [])]);
-  const cropsOn = (n: number) => crops.filter((c) => c.page === n);
-  const shown = Array.from({ length: pdf.numPages }, (_, i) => i + 1).filter((n) => cropsOn(n).length || kept.has(n));
-  const draw = (n: number) => {
-    report(`Preparing figures, page ${n} of ${pdf.numPages}`, 'Cutting out figures and tables…', 52 + Math.round((n / pdf.numPages) * 44));
-    return renderPage(pdf, n, cropsOn(n).length ? PICTURE_PAGE_WIDTH : 1000);
-  };
-  for await (const [n, drawn] of oneAhead(shown, draw)) {
-    const record = (assetKey: string, kind: PaperAssetRecord['kind'], image: Picture): PaperAssetRecord => ({ ownerId: params.ownerId, paperId, assetKey, kind, pageNumber: n, createdAt: Date.now(), ...image });
-    const { canvas } = drawn;
-    for (const crop of cropsOn(n)) {
-      await breathe();
-      const piece = cutOut(drawn, crop);
-      if (!piece) {
-        // A crop that came out empty falls back to its page
-        kept.add(n);
-        continue;
-      }
-      cut.set(crop.assetKey, piece);
-      assets.push(record(crop.assetKey, crop.kind, piece.picture));
-    }
-    if (kept.has(n)) assets.push(record(`page_${n}`, 'page', toPicture(canvas, 0, 0, canvas.width, canvas.height, 1000, 0.72)));
-    release(canvas);
-  }
-  placeRows(script.segments, planned, cut);
-  const saved = new Set(assets.map((a) => a.assetKey));
-  for (const s of script.segments) {
-    const page = `page_${s.pageNumber}`;
-    if (s.assetKey && !saved.has(s.assetKey)) s.assetKey = page;
-    // A page that is named but not kept would make the paper look incomplete
-    if (saved.has(page)) s.pageAssetKey = page;
-  }
-
   const paper: PaperDocument = {
     ...startOfPaper(params.ownerId, script),
     id: paperId,
     title,
     authors: doc.authors.length > 580 ? `${doc.authors.slice(0, 560).replace(/,[^,]*$/, '')} and others` : doc.authors,
     venue: arxivId ? `arXiv:${arxivId}` : `${pdf.numPages} pages`,
-    publishedOn: await publishedOn,
+    publishedOn: listed?.publishedOn || undefined,
     abstract: script.abstract.slice(0, 3800),
     sourceType: arxivId ? 'arxiv' : params.sourceType,
     sourceRef: (arxivId ?? params.sourceRef).slice(0, 280),
@@ -147,7 +122,83 @@ async function compilePages(
     ],
     readBy: { from, version: READING_VERSION[from] },
   };
+
+  const text: TextOfPaper = { paper, planned: [...planCrops(doc)] };
+  const isOpen = params.onText ? await params.onText(text, (await pdf.getData()) as Uint8Array<ArrayBuffer>) : false;
+  const assets = await cutPictures(pdf, text, { ...params, report, isOpen });
+  paper.publishedOn = await publishedOn;
   return { paper, assets };
+}
+
+/** Cuts the pictures of a paper whose text this device kept when the page was closed */
+export async function cutKeptPictures(text: TextOfPaper, bytes: Uint8Array<ArrayBuffer>, signal: AbortSignal): Promise<PaperAssetRecord[]> {
+  const { pdf } = await openPdf(bytes.buffer, undefined, 0);
+  try {
+    return await cutPictures(pdf, text, { signal, isOpen: true });
+  } finally {
+    await pdf.destroy();
+  }
+}
+
+/** Cuts a paper's pictures out of its pages, and tells its passages which they have */
+async function cutPictures(
+  pdf: pdfjsLib.PDFDocumentProxy,
+  { paper: { id: paperId, ownerId, segments }, planned }: TextOfPaper,
+  { morePages = [], report, signal, isOpen }: Pick<CompileParams, 'morePages' | 'signal'> & { report?: (label: string, detail: string, percent: number) => void; isOpen: boolean }
+): Promise<PaperAssetRecord[]> {
+  const assets: PaperAssetRecord[] = [];
+  const crops = planned.map(([, crop]) => crop);
+  const cut = new Map<string, Cut>();
+  // Figures whose place on the page is unknown show their whole page
+  const standIns = segments.filter((s) => s.assetKey?.startsWith('page_')).map((s) => s.pageNumber);
+  const kept = new Set([...shownPages(segments), ...standIns, ...morePages]);
+  /** Pages that could not be drawn. Their pictures keep their names, so the reader sees that they are missing and can try again. */
+  const failed = new Set<number>();
+  const cropsOn = (n: number) => crops.filter((c) => c.page === n);
+  const shown = Array.from({ length: pdf.numPages }, (_, i) => i + 1).filter((n) => cropsOn(n).length || kept.has(n));
+  const fail = (n: number, err: unknown) => {
+    if (!isOpen || signal?.aborted) throw err;
+    console.warn(`The pictures of page ${n} could not be cut`, err);
+    failed.add(n);
+    return null;
+  };
+  const draw = async (n: number) => {
+    signal?.throwIfAborted();
+    report?.(`Preparing figures, page ${n} of ${pdf.numPages}`, 'Cutting out figures and tables…', 52 + Math.round((n / pdf.numPages) * 44));
+    return renderPage(pdf, n, cropsOn(n).length ? PICTURE_PAGE_WIDTH : 1000).catch((err) => fail(n, err));
+  };
+  for await (const [n, drawn] of oneAhead(shown, draw)) {
+    if (!drawn) continue;
+    const record = (assetKey: string, kind: PaperAssetRecord['kind'], image: Picture): PaperAssetRecord => ({ ownerId, paperId, assetKey, kind, pageNumber: n, createdAt: Date.now(), ...image });
+    const { canvas } = drawn;
+    try {
+      for (const crop of cropsOn(n)) {
+        await breathe();
+        const piece = cutOut(drawn, crop);
+        if (!piece) {
+          // A crop that came out empty falls back to its page
+          kept.add(n);
+          continue;
+        }
+        cut.set(crop.assetKey, piece);
+        assets.push(record(crop.assetKey, crop.kind, piece.picture));
+      }
+      await breathe();
+      if (kept.has(n)) assets.push(record(`page_${n}`, 'page', toPicture(canvas, 0, 0, canvas.width, canvas.height, 1000, 0.72)));
+    } catch (err) {
+      fail(n, err);
+    }
+    release(canvas);
+  }
+  placeRows(segments, planned, cut);
+  const saved = new Set(assets.map((a) => a.assetKey));
+  for (const s of segments) {
+    const page = `page_${s.pageNumber}`;
+    if (s.assetKey && !saved.has(s.assetKey) && !failed.has(s.pageNumber)) s.assetKey = page;
+    // A page that is named but not kept would make the paper look incomplete
+    if (saved.has(page)) s.pageAssetKey = page;
+  }
+  return assets;
 }
 
 /** The title that the file itself carries */

@@ -36,6 +36,8 @@ interface ReaderViewProps {
   player: ShownPlayer;
   look: ReaderLook;
   annotations: Annotations;
+  /** The margin for notes is there from the start, as a new paper takes notes only once the library has it. Else every line would move then. */
+  keepsMargin: boolean;
   page: NotesOnPage;
   /** A passage to show without moving the voice. A new object shows it again. */
   visit: { at: string } | null;
@@ -57,7 +59,7 @@ const NOTE = 'note:';
 export const noteLink = (id: string) => NOTE + id;
 
 /** The whole paper as one page. The part being read is highlighted where it stands. */
-export function ReaderView({ paper, pictures, player, look, annotations, page: notesPage, visit, lookedUp = null, chat, conversation, onAsk, onLabNote }: ReaderViewProps) {
+export function ReaderView({ paper, pictures, player, look, annotations, keepsMargin, page: notesPage, visit, lookedUp = null, chat, conversation, onAsk, onLabNote }: ReaderViewProps) {
   const { segmentIndex } = useCurrentWord(player);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
@@ -165,7 +167,7 @@ export function ReaderView({ paper, pictures, player, look, annotations, page: n
 
   return (
     <div className="rd-frame" data-theme={look.theme} style={{ '--rd-size': `${look.size}px` } as React.CSSProperties}>
-      <div className={`rd-scroll${canNote ? ' can-note' : ''}`} ref={scrollRef} tabIndex={0} aria-label={`Full text of ${paper.title}`}>
+      <div className={`rd-scroll${canNote || keepsMargin ? ' can-note' : ''}`} ref={scrollRef} tabIndex={0} aria-label={`Full text of ${paper.title}`}>
         <div className="rd-chat-rail">
           <div ref={setMarginPlace} className="rd-chat" />
         </div>

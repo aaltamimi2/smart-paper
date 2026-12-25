@@ -5,6 +5,7 @@ import path from 'node:path';
 import { browserTest, browserTests, makePdf, makePdfWithoutFonts, makeTextPdf, until } from './support/app.js';
 import { madeUpArxiv } from './support/archive.js';
 import { longPaper } from './support/paper.js';
+import { Screen } from './support/screen.js';
 
 const WORD_FILE = path.join(import.meta.dirname, 'files/sample.docx');
 
@@ -36,6 +37,60 @@ function makePaged() {
     nextPage + text(7), drawing('red'), 'Figure 2: A red box.', text(8),
     nextPage + text(9), text(10),
   ]);
+}
+
+/** PDF.js draws a page only when the screen does, so a paper's pictures wait while `holdDrawing` is set, until `goOnDrawing` */
+async function holdsDrawing(device) {
+  await device.context.addInitScript(() => {
+    const draw = window.requestAnimationFrame.bind(window);
+    const waiting = [];
+    window.holdDrawing = false;
+    window.requestAnimationFrame = (callback) => (window.holdDrawing ? waiting.push(callback) : draw(callback));
+    window.goOnDrawing = () => {
+      window.holdDrawing = false;
+      waiting.splice(0).forEach((callback) => draw(callback));
+    };
+  });
+  return device;
+}
+
+const pdfFile = (buffer, name = 'tiny.pdf') => ({ name, mimeType: 'application/pdf', buffer });
+const opened = (page) => page.waitForFunction(() => location.hash.startsWith('#/paper/'), null, { timeout: 30_000, polling: 100 });
+const idOn = (page) => page.url().match(/paper\/([^/]+)/)[1];
+
+/** Adds a PDF whose pictures are not cut before `goOnDrawing`, and answers the id of the paper that opens meanwhile */
+async function addWithoutPictures(page, file) {
+  await openAddSheet(page);
+  await page.evaluate(() => (window.holdDrawing = true));
+  await page.setInputFiles('#paper-file-input', file);
+  await opened(page);
+  return idOn(page);
+}
+
+const library = async (reader) => (await reader.api('papers')).papers;
+
+/** The library has the paper with every picture that it names, and answers it with its text */
+async function whole(reader, id) {
+  await until(async () => (await library(reader)).some((p) => p.id === id), 'the paper is in the library', 20_000);
+  const [paper] = (await reader.api(`papers?ids=${id}`)).papers;
+  const wanted = [...new Set(paper.segments.flatMap((s) => [s.assetKey, s.pageAssetKey]).filter(Boolean))];
+  await until(async () => {
+    const { assets } = await reader.api(`papers/${id}/assets`);
+    return wanted.every((key) => assets[key]);
+  }, 'the library has every picture');
+  assert(wanted.length > 1, 'it has no pictures');
+  return paper;
+}
+
+/** Reads a little of the paper that is open, stops, and answers the spot */
+async function readOn(page, device) {
+  await page.getByRole('button', { name: /^listen/i }).first().click();
+  const screen = new Screen(page, device);
+  await screen.ready();
+  await until(async () => (await screen.spot()).passage >= 1, 'it reads on');
+  await screen.pause();
+  await screen.wait(300);
+  return screen.spot();
 }
 
 /** The paper opens by itself, can be played, and is in the library after a reload */
@@ -70,6 +125,215 @@ browserTests('Adding a paper', () => {
       assert.ok(!(await page.locator('body').innerText()).includes('tiny.pdf'), 'the name of the dropped file is shown nowhere');
     });
   }
+
+  browserTest('from a PDF that can be read before its pictures are cut, and is saved once with all of them', async (reader) => {
+    reader.services.studio = true;
+    const device = await holdsDrawing(await reader.device({ settings: { playbackRate: 4 } }));
+    const page = await device.visit();
+    let saves = 0;
+    page.on('request', (request) => (saves += request.method() === 'POST' && new URL(request.url()).pathname === '/api/papers'));
+    const id = await addWithoutPictures(page, pdfFile(await makePdf()));
+    assert(await page.locator('.your-reading').evaluate((el) => el.inert), 'a shelf can be chosen that nothing would keep');
+    const spot = await readOn(page, device);
+    await page.getByText('Loading the picture…').waitFor();
+    await page.getByRole('button', { name: 'Call the AI' }).click();
+    await page.getByText('still being added').first().waitFor();
+    assert.deepEqual(await library(reader), [], 'it was saved without its pictures');
+
+    await page.evaluate(() => window.goOnDrawing());
+    await page.locator('.rd-figure img').waitFor();
+    await whole(reader, id);
+    await reader.waitUntilSaved(id, spot);
+    assert.equal(saves, 1);
+    const [{ shelf, startedOn }] = await library(reader);
+    assert(shelf === 'reading' && startedOn, `it is on the shelf ${shelf}, started ${startedOn}`);
+    const voice = '536d3a5e000945adb7038665781a4aca';
+    await until(async () => Object.keys((await reader.api(`papers/${id}/audio?voiceId=${voice}`)).audio).length > 1, 'the library has what was recorded meanwhile');
+  });
+
+  for (const desktop of [false, true]) {
+    browserTest(`whose pictures arrive above the line that is read, which stays where it is, on a ${desktop ? 'computer' : 'phone'}`, async (reader) => {
+      const page = await (await holdsDrawing(await reader.device({ desktop, slower: 20 }))).visit();
+      const figure = (n) => `<svg width="500" height="420"><rect width="480" height="400" fill="red" /></svg></p><p>Figure ${n}: A red box, number ${n}.`;
+      const text = (n) => `This is paragraph ${n} of this paper. ${'It goes on for a while about red boxes and what is in them. '.repeat(6)}`;
+      const buffer = await makeTextPdf('A made-up paper with red boxes', ['# 1 Introduction', ...[1, 2, 3, 4].flatMap((n) => [text(n), figure(n)]), '# 2 Results', ...Array.from({ length: 12 }, (_, i) => text(i + 5))]);
+      await addWithoutPictures(page, pdfFile(buffer, 'boxes.pdf'));
+      await page.evaluate(() => (location.hash += '/read'));
+      await page.getByText('This is paragraph 9').click({ position: { x: 80, y: 10 } });
+      await page.waitForSelector('.is-now');
+      await page.waitForTimeout(800);
+      // Safari doesn't hold the page in its place by itself, as Chromium does
+      await page.addStyleTag({ content: '* { overflow-anchor: none !important }' });
+      await page.evaluate(() => {
+        const line = document.querySelector('.is-now').closest('[data-block]');
+        const look = () => window.tops.push(Math.round(line.getBoundingClientRect().top));
+        window.tops = [];
+        look();
+        // Told after the page's own observer and before the screen is drawn, so this is what the reader sees
+        new ResizeObserver(look).observe(document.querySelector('.rd-page'));
+        window.goOnDrawing();
+      });
+      await page.waitForFunction(() => document.querySelectorAll('.rd-figure img').length === 4);
+      // The place for notes comes once the library has the paper
+      await until(async () => (await library(reader)).length === 1, 'the paper is in the library');
+      await page.waitForTimeout(1000);
+      const tops = await page.evaluate(() => [...window.tops, Math.round(document.querySelector('.is-now').closest('[data-block]').getBoundingClientRect().top)]);
+      assert(tops.length > 3, 'the pictures changed nothing');
+      assert(Math.max(...tops) - Math.min(...tops) < 4, `the line moved: ${tops.join(', ')}`);
+    });
+  }
+
+  browserTest('that was closed before it was saved comes back at its spot, and is saved whole into its project', async (reader) => {
+    await reader.api('projects', { method: 'POST', body: { id: `${reader.id}-p1`, name: 'Boxes' } });
+    const device = await holdsDrawing(await reader.device());
+    const page = await device.visit(`library/project/${reader.id}-p1`);
+    await page.getByRole('heading', { name: 'Boxes' }).waitFor();
+    const id = await addWithoutPictures(page, pdfFile(await makePdf()));
+    const spot = await readOn(page, device);
+    await page.close();
+    assert.deepEqual(await library(reader), []);
+
+    const screen = await device.open(id);
+    await screen.assertSpot(spot, 'the spot after the page was closed');
+    await screen.page.locator('.rd-figure img').waitFor();
+    const paper = await whole(reader, id);
+    await reader.waitUntilSaved(id, spot);
+    assert.equal(paper.title, 'A tiny made-up paper');
+    await until(async () => (await reader.api('projects')).projects[0].paperIds.includes(id), 'it is in its project');
+    await screen.assertSpot(spot, 'the spot once it is saved');
+
+    // Nothing is left to do at the start after that
+    await screen.page.close();
+    const later = await device.visit('library');
+    await later.getByText(paper.title).first().waitFor();
+    await later.waitForTimeout(1500);
+    assert.equal((await library(reader)).length, 1);
+    const left = await later.evaluate(() => new Promise((resolve) => {
+      const opening = indexedDB.open('smart_paper_unfinished_papers_v1');
+      opening.onsuccess = () => (opening.result.transaction('papers').objectStore('papers').count().onsuccess = (e) => resolve(e.target.result));
+    }));
+    assert.equal(left, 0, 'the PDF is still kept on the device');
+  });
+
+  browserTest('that the library does not take says so, stays open, and is saved later, also by the next start', async (reader) => {
+    let isDown = true;
+    reader.services.refuses = (req, pathname) => isDown && req.method === 'POST' && pathname === '/api/papers';
+    const device = await reader.device();
+    const page = await device.visit();
+    const ids = [];
+    for (const title of ['The first paper', 'The second paper']) {
+      if (ids.length) await page.evaluate(() => (location.hash = '#/'));
+      await openAddSheet(page);
+      await page.setInputFiles('#paper-file-input', pdfFile(await makePdf(title)));
+      await opened(page);
+      ids.push(idOn(page));
+      await page.locator('.notice-error').getByText('could not be saved to your library yet').waitFor();
+    }
+    // One that is not open can be gone back to
+    await page.evaluate((id) => (location.hash = `#/paper/${id}`), ids[0]);
+    await page.getByRole('heading', { name: 'The first paper' }).waitFor();
+    await page.close();
+    const later = await device.visit('library');
+    await later.waitForTimeout(1500);
+    assert.deepEqual(await library(reader), []);
+    isDown = false;
+    await later.evaluate(() => window.dispatchEvent(new Event('online')));
+    for (const id of ids) await whole(reader, id);
+    assert.equal((await library(reader)).length, 2);
+    await later.getByText('The first paper').first().waitFor();
+  });
+
+  browserTest('whose saving got through without an answer is not saved over what was changed since', async (reader) => {
+    const device = await reader.device();
+    await device.context.route('**/api/papers', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      await route.fetch();
+      await route.abort();
+    });
+    const page = await device.visit();
+    await openAddSheet(page);
+    await page.setInputFiles('#paper-file-input', pdfFile(await makePdf()));
+    await opened(page);
+    const id = idOn(page);
+    await until(async () => (await library(reader)).length === 1, 'the paper is in the library');
+    await page.close();
+    await reader.api(`papers/${id}/reading`, { method: 'PATCH', body: { patch: { shelf: 'read', rating: 5 } } });
+    await device.visit();
+    await whole(reader, id);
+    const [{ shelf, rating }] = await library(reader);
+    assert.deepEqual([shelf, rating], ['read', 5]);
+  });
+
+  browserTest('that is deleted before it was saved does not come back', async (reader) => {
+    const device = await holdsDrawing(await reader.device());
+    const page = await device.visit();
+    page.on('dialog', (dialog) => dialog.accept());
+    await addWithoutPictures(page, pdfFile(await makePdf()));
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('button', { name: 'Delete paper' }).click();
+    await page.evaluate(() => window.goOnDrawing());
+    await page.waitForFunction(() => location.hash === '#/library');
+    assert.equal(await page.locator('.notice-error').count(), 0);
+    await page.waitForTimeout(1500);
+    await page.reload();
+    await page.waitForTimeout(1500);
+    assert.deepEqual(await library(reader), []);
+  });
+
+  browserTest('while the pictures of another are still being cut, and both are saved whole', async (reader) => {
+    const device = await holdsDrawing(await reader.device());
+    const page = await device.visit();
+    const first = await addWithoutPictures(page, pdfFile(await makePdf('The first paper')));
+    await page.evaluate(() => (location.hash = '#/'));
+    const second = await addWithoutPictures(page, pdfFile(await makePdf('The second paper')));
+    assert.notEqual(first, second);
+    await page.evaluate((id) => (location.hash = `#/paper/${id}/read`), first);
+    await page.getByText('Loading the picture…').waitFor();
+    await page.evaluate(() => window.goOnDrawing());
+    await page.locator('.rd-figure img').waitFor();
+    assert.equal((await whole(reader, first)).title, 'The first paper');
+    assert.equal((await whole(reader, second)).title, 'The second paper');
+  });
+
+  browserTest('on a device that keeps nothing, where it opens only when it can be saved', async (reader) => {
+    const page = await (await holdsDrawing(await reader.device())).visit();
+    await openAddSheet(page);
+    await page.evaluate(() => {
+      IDBFactory.prototype.open = () => { throw new Error('Nothing is kept here'); };
+      window.holdDrawing = true;
+    });
+    await page.setInputFiles('#paper-file-input', pdfFile(await makePdf()));
+    await page.getByText('Preparing figures').first().waitFor();
+    await page.waitForTimeout(500);
+    assert(!page.url().includes('#/paper/'), 'it is open and could get lost');
+    await page.evaluate(() => window.goOnDrawing());
+    await opened(page);
+    await whole(reader, idOn(page));
+  });
+
+  browserTest('whose pictures can not be cut, or have crashed the page before, is saved all the same', async (reader) => {
+    const device = await holdsDrawing(await reader.device());
+    const page = await device.visit();
+    const id = await addWithoutPictures(page, pdfFile(await makePdf()));
+    // What a canvas gives when it has no memory
+    await page.evaluate(() => (HTMLCanvasElement.prototype.toDataURL = () => 'data:,'));
+    await page.evaluate(() => window.goOnDrawing());
+    await until(async () => (await library(reader)).length === 1, 'the paper is in the library');
+    await page.getByRole('button', { name: /^listen/i }).first().click();
+    await page.getByText('This picture could not be loaded').waitFor();
+
+    await page.evaluate(() => (location.hash = '#/'));
+    const crashed = await addWithoutPictures(page, pdfFile(await makePdf('A paper that crashes')));
+    assert.notEqual(crashed, id);
+    await page.close();
+    await device.context.addInitScript((id) => {
+      if (location.protocol !== 'about:') localStorage[`smart_paper_unfinished_crashes_${id}`] ??= '2';
+    }, crashed);
+    const later = await device.visit(`paper/${crashed}`);
+    await later.getByText('added without them').waitFor();
+    const { segments } = (await reader.api(`papers?ids=${crashed}`)).papers[0];
+    assert(segments.length > 3 && !segments.some((s) => s.assetKey || s.pageAssetKey), 'it names pictures that it does not have');
+  });
 
   browserTest('from a PDF without its fonts, whose table still shows its numbers', async (reader) => {
     const page = await (await reader.device({ desktop: true })).visit();

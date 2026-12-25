@@ -1316,6 +1316,10 @@
   gap: 8px 10px;
 }
 
+.your-reading[inert] {
+  opacity: 0.5;
+}
+
 .your-reading > p {
   flex-basis: 100%;
 }
