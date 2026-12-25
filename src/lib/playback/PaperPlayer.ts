@@ -558,6 +558,9 @@ export class PaperPlayer {
       this.audio.load();
     }
     if (this.part) URL.revokeObjectURL(this.part.url);
+    // A passage still on its way is saved with its paper, but must not have this player order the one after it:
+    // that would be a passage of the paper that is open now.
+    this.records = new Map();
     this.listeners.clear();
   }
 
