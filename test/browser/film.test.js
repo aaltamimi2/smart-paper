@@ -483,8 +483,10 @@ browserTests('An explainer film', () => {
     await screen.page.evaluate((id) => (location.hash = `#/paper/${id}/read`), paper);
     await screen.ready();
     if (await screen.page.locator('.rd-run').count()) await screen.toFilm();
-    await screen.press('Play the video');
+    // On a busy machine the film got further than its first word, and then has no button in the middle
+    await screen.press('Play');
     await screen.wait(SETTLE_MS);
+    assert(await screen.isPlaying(), 'the film did not go on');
     const texts = reader.services.recorded.map(([, text]) => text);
     assert(made > 0);
     assert.equal(new Set(texts).size, texts.length, 'something was recorded twice');
