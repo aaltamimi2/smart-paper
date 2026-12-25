@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import type { PaperAudioRecord, PaperDocument, ReadingPosition } from '../../types/paper';
 import { passageAt } from '../reader/document';
 import { bindMediaSession } from './mediaSession';
-import { PaperPlayer, type PlayerSnapshot, type Reading } from './PaperPlayer';
+import { PaperPlayer, type PlayerSnapshot, type Reading, type ShownPlayer } from './PaperPlayer';
 
 interface UsePaperPlayerOptions {
   paper: PaperDocument | null;
@@ -154,7 +154,7 @@ function isAlmost(was: PlayerSnapshot, now: PlayerSnapshot): boolean {
  * drawing the play bar again for each frame costs more than all else that happens while a paper is read. For the
  * word being spoken there is useCurrentWord.
  */
-export function usePlaybackPosition(player: PaperPlayer): PlayerSnapshot {
+export function usePlaybackPosition(player: ShownPlayer): PlayerSnapshot {
   const last = useRef<PlayerSnapshot | null>(null);
   const read = useCallback(() => {
     const now = player.getSnapshot();
@@ -165,7 +165,7 @@ export function usePlaybackPosition(player: PaperPlayer): PlayerSnapshot {
 }
 
 /** The passage and word being spoken. Updates only when one of them changes. */
-export function useCurrentWord(player: PaperPlayer): { segmentIndex: number; wordIndex: number } {
+export function useCurrentWord(player: ShownPlayer): { segmentIndex: number; wordIndex: number } {
   const last = useRef({ segmentIndex: -1, wordIndex: -1 });
   const read = useCallback(() => {
     const { segmentIndex, wordIndex } = player.getSnapshot();

@@ -10,7 +10,7 @@ import { threadsAsked, type AskedThread } from '../../lib/reader/asked';
 import type { ChatDoor } from '../../lib/useChatDoor';
 import type { NoteDraft } from '../../lib/useNotebook';
 import type { PaperPictures } from '../../lib/usePaperPictures';
-import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
+import type { ShownPlayer } from '../../lib/playback/PaperPlayer';
 import { useCurrentWord } from '../../lib/playback/usePaperPlayer';
 import { AskedCards } from '../annotate/AskedCards';
 import { MarginPen } from '../annotate/MarginPen';
@@ -33,7 +33,7 @@ import './margin.css';
 interface ReaderViewProps {
   paper: PaperDocument;
   pictures: PaperPictures;
-  player: PaperPlayer;
+  player: ShownPlayer;
   look: ReaderLook;
   annotations: Annotations;
   page: NotesOnPage;
@@ -316,7 +316,7 @@ interface BlockProps {
   image?: PaperAssetRecord;
   /** Stands where the picture belongs while there is none */
   missing?: ReactNode;
-  player: PaperPlayer;
+  player: ShownPlayer;
   /** Plays the words from `word` up to `end`, and on from there */
   onPlayFrom: (index: number, word: number, end: number) => void;
   onZoom: (image: { src: string; alt: string }) => void;
@@ -435,7 +435,7 @@ interface RunProps {
   text: string;
   placed: PlacedSegment;
   isActive: boolean;
-  player: PaperPlayer;
+  player: ShownPlayer;
   onPlayFrom: BlockProps['onPlayFrom'];
   onMove: BlockProps['onMove'];
   marks?: Mark[];
@@ -505,7 +505,7 @@ function Highlight(props: {
   segment: PaperSegment;
   index: number;
   text: string;
-  player: PaperPlayer;
+  player: ShownPlayer;
   onMove: BlockProps['onMove'];
 }) {
   const { container, html, segment, index, text, player, onMove } = props;
@@ -571,7 +571,7 @@ function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom
   );
 }
 
-function EquationTex({ segment, index, isActive, player }: { segment: PaperSegment; index: number; isActive: boolean; player: PaperPlayer }) {
+function EquationTex({ segment, index, isActive, player }: { segment: PaperSegment; index: number; isActive: boolean; player: ShownPlayer }) {
   const cue = useCue(segment.equationTerms, segment, index, player);
   const html = equationHtml(segment.latex ?? '', isActive ? segment.equationTerms?.[cue]?.latex : undefined);
   const ref = useRef<HTMLDivElement | null>(null);
@@ -605,7 +605,7 @@ const MIN_EQUATION_SCALE = 0.7;
 const MIN_PICTURE_SCALE = 0.42;
 
 /** Slides an equation that is still too wide, so the part being said is on screen. */
-function PanWithVoice({ target, segment, index, player }: { target: React.RefObject<HTMLDivElement | null>; segment: PaperSegment; index: number; player: PaperPlayer }) {
+function PanWithVoice({ target, segment, index, player }: { target: React.RefObject<HTMLDivElement | null>; segment: PaperSegment; index: number; player: ShownPlayer }) {
   const { segmentIndex, wordIndex } = useCurrentWord(player);
   const count = useMemo(() => spokenWords(segment.spokenText).length, [segment.spokenText]);
   const progress = segmentIndex === index ? Math.max(0, wordIndex) / Math.max(1, count - 1) : 0;
@@ -616,14 +616,14 @@ function PanWithVoice({ target, segment, index, player }: { target: React.RefObj
   return null;
 }
 
-function Callout({ segment, index, player }: { segment: PaperSegment; index: number; player: PaperPlayer }) {
+function Callout({ segment, index, player }: { segment: PaperSegment; index: number; player: ShownPlayer }) {
   const callout = segment.callouts?.[useCue(segment.callouts, segment, index, player)];
   if (!callout) return null;
   const [left, top, width, height] = callout.box.map((v) => `${v * 100}%`);
   return <span className="rd-callout" style={{ left, top, width, height }} />;
 }
 
-export function useCue(cues: { spokenCue?: string }[] | undefined, segment: PaperSegment, index: number, player: PaperPlayer): number {
+export function useCue(cues: { spokenCue?: string }[] | undefined, segment: PaperSegment, index: number, player: ShownPlayer): number {
   const { segmentIndex, wordIndex } = useCurrentWord(player);
   const spoken = useMemo(() => spokenWords(segment.spokenText), [segment.spokenText]);
   return segmentIndex === index ? activeCue(spoken, cues, wordIndex) : -1;
