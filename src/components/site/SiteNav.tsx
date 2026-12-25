@@ -1,4 +1,4 @@
-import type { User } from '../../lib/firebase';
+import type { User } from '../../lib/session';
 import { AudioLines, House, Library, Plus, Settings2 } from 'lucide-react';
 import { go, type Route } from '../../lib/route';
 import { QueueButton } from './queue';
@@ -8,11 +8,13 @@ interface SiteNavProps {
   user: User | null;
   onAdd: () => void;
   onOpenSettings: () => void;
-  onSignIn: () => void;
+  /** Null while nobody can say whether there is a sign-in */
+  onSignIn: (() => void) | null;
 }
 
 export function AccountButton({ user, onOpenSettings, onSignIn }: Omit<SiteNavProps, 'route' | 'onAdd'>) {
   if (!user) {
+    if (!onSignIn) return null;
     return (
       <button type="button" className="btn" onClick={onSignIn}>
         Sign in

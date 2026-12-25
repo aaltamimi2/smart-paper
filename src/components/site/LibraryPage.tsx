@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { User } from '../../lib/firebase';
+import type { User } from '../../lib/session';
 import { Library } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
 import { searchPapers } from '../../lib/paperView';
@@ -75,7 +75,7 @@ export function LibraryPage(props: LibraryPageProps) {
               : 'Sign in to see them on your phone and your computer.'}
           </p>
           <button type="button" className="btn btn-primary btn-lg" onClick={user ? onAdd : onSignIn}>
-            {user ? 'Add a paper' : 'Sign in with Google'}
+            {user ? 'Add a paper' : 'Sign in'}
           </button>
         </div>
       )}
