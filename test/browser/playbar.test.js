@@ -59,7 +59,30 @@ async function assertLineInTheClear(screen, when, ms = 5000) {
   assert(hidden <= looks * 0.15, `${when}: hidden in ${hidden} of ${looks} looks, as in ${JSON.stringify(example)}`);
 }
 
+/** How far the line through the paper is filled, from 0 to 1 */
+const filled = (screen) => screen.page.evaluate(() => parseFloat(document.querySelector('.timeline-fill').style.width) / 100);
+
 browserTests('The play bar', () => {
+  browserTest('fills its line while a passage is read, up to the word where the voice pauses', async (reader) => {
+    const screen = await (await reader.device({ desktop: true })).open(await reader.addPaper());
+    await screen.tapSentence(2);
+    await screen.wait(500);
+    const widths = new Set();
+    for (let i = 0; i < 12; i++) {
+      widths.add(await filled(screen));
+      await screen.wait(250);
+    }
+    assert(widths.size >= 6, `it had only ${widths.size} lengths in 3 seconds`);
+    await screen.pause();
+    const { passage, word } = await screen.spot();
+    assert.equal(passage, 2, 'the voice left the passage');
+    const { segments, estimatedDurationMs } = longPaper('');
+    const before = segments.slice(0, passage).reduce((sum, s) => sum + s.estimatedDurationMs, 0);
+    const wordMs = segments[passage].estimatedDurationMs / segments[passage].spokenText.split(' ').length;
+    const ms = (await filled(screen)) * estimatedDurationMs - before;
+    assert(ms >= (word - 0.1) * wordMs && ms <= (word + 1.1) * wordMs, `it is at word ${ms / wordMs}, and the voice paused at ${word}`);
+  });
+
   for (const [name, options] of Object.entries(SCREENS)) {
     browserTest(`is a low row at the bottom of ${name}, with every button in it`, async (reader) => {
       const screen = await (await reader.device(options)).open(await reader.addPaper());

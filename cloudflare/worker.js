@@ -14,10 +14,12 @@ import { askAboutPaper, askAcrossProject } from './ask.js';
 import { parseCsvSet, verifyAccessRequest } from './auth.js';
 import { handleCall } from './call.js';
 import { getFilm, takeFilmStep } from './film.js';
+import { getResearch, startResearch, takeResearchStep } from './research.js';
 import { readWithFish } from './fishVoice.js';
 import { applyPronunciationGlossary } from './glossary.js';
 import { takeLabTurn } from './labs.js';
 import { afterRequest, describeFolders } from './notesSync.js';
+import { addReader, changeReader, listReaders, removeReader } from './readers.js';
 import { createCloudflareStore, StoreError, withoutText } from './store.js';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{24,96}$/;
@@ -407,6 +409,21 @@ async function readJsonBody(request) {
     return JSON.parse(text);
   } catch {
     throw new StoreError(400, 'Request body must be valid JSON.');
+  }
+}
+
+/**
+ * Puts a recording in the library before the page gets it, when the page says which passage it is, so that a phone
+ * doesn't have to send the sound back. Only with `saved` is it kept. Without, the page sends it, as it always did.
+ */
+async function keepRecording(store, ownerId, { paperId, segmentId, voiceId, modelId }, recording) {
+  if (!paperId || !segmentId) return recording;
+  try {
+    const saved = await store.saveAudioChunk(ownerId, { ...recording, paperId, segmentId, voiceId, modelId });
+    return { ...recording, saved };
+  } catch (err) {
+    console.warn('A recording was not saved', err?.message);
+    return recording;
   }
 }
 
@@ -836,19 +853,21 @@ export function createWorkerHandler(options = {}) {
           const audioBase64 = data.audio_base64 || '';
           if (!audioBase64) return json({ error: 'ElevenLabs returned empty audio.' }, 502);
           const { wordTimings, durationMs } = alignmentToWordTimings(data.normalized_alignment || data.alignment);
-          return json({
+          const recording = {
             audioBase64,
             mimeType: 'audio/mpeg',
             durationMs: durationMs || Math.max(2000, Math.round((cleanText.split(/\s+/).length / 2.6) * 1000)),
             wordTimings,
-          });
+          };
+          return json(await keepRecording(store, user.uid, body, recording));
         }
 
         // Fish Audio through OpenRouter
         if (pathname === '/api/tts/fish' && request.method === 'POST') {
           const key = String(request.headers.get('x-openrouter-key') || env.OPENROUTER_API_KEY || '').trim();
-          const { status, body } = await readWithFish(key, await readJsonBody(request));
-          return json(body, status);
+          const passage = await readJsonBody(request);
+          const { status, body } = await readWithFish(key, passage);
+          return json(status === 200 ? await keepRecording(store, user.uid, passage, body) : body, status);
         }
 
         // Raise Hand Q&A
@@ -1060,6 +1079,27 @@ export function createWorkerHandler(options = {}) {
           return json(await store.deleteExchange(user.uid, segs[2]));
         }
 
+        // /api/research...
+        if (segs[1] === 'research') {
+          const ownerId = user.uid;
+          if (segs.length === 2 && request.method === 'GET') return json({ research: await store.listResearch(ownerId) });
+          if (segs.length === 2 && request.method === 'POST') {
+            return json({ research: await startResearch({ store, ownerId, body: await readJsonBody(request) }) }, 201);
+          }
+          if (segs.length === 3 && request.method === 'GET') return json({ research: await getResearch({ store, ownerId, id: segs[2] }) });
+          if (segs.length === 3 && request.method === 'POST') {
+            const step = takeResearchStep({ store, ownerId, id: segs[2], headers: request.headers, env, body: await readJsonBody(request) });
+            // Lets it finish when the page closes in the meantime, as far as Cloudflare allows
+            ctx?.waitUntil?.(step.catch(() => {}));
+            return json({ research: await step });
+          }
+          if (segs.length === 3 && request.method === 'DELETE') return json(await store.deleteResearch(ownerId, segs[2]));
+          if (segs.length === 5 && segs[3] === 'papers' && request.method === 'PATCH') {
+            const body = await readJsonBody(request);
+            return json(await store.linkFound(ownerId, segs[2], segs[4], body?.paperId));
+          }
+        }
+
         // /api/projects...
         if (segs[1] === 'projects') {
           const { method } = request;
@@ -1103,6 +1143,18 @@ export function createWorkerHandler(options = {}) {
           const body = await readJsonBody(request);
           const saved = await store.saveReadingGoal(user.uid, Number(segs[2]), body?.target);
           return json(saved);
+        }
+
+        // /api/readers: the AI readers and their personas
+        if (segs[1] === 'readers' && segs.length <= 3) {
+          const id = segs[2];
+          const ofOwner = { store, ownerId: user.uid, id };
+          if (!id && request.method === 'GET') return json({ readers: await listReaders(store, user.uid) });
+          if (!id && request.method === 'POST') {
+            return json(await addReader({ ...ofOwner, headers: request.headers, env, body: await readJsonBody(request) }), 201);
+          }
+          if (id && request.method === 'PUT') return json(await changeReader({ ...ofOwner, body: await readJsonBody(request) }));
+          if (id && request.method === 'DELETE') return json(await removeReader(ofOwner));
         }
 
         // /api/queue
@@ -1274,8 +1326,11 @@ export function createWorkerHandler(options = {}) {
   }
 
   return async function handle(request, env, ctx) {
-    const response = await handleRequest(request, env, ctx);
     const { pathname } = new URL(request.url);
+    const answer = handleRequest(request, env, ctx);
+    // Lets a recording be made and kept when the page closes in the meantime, as far as Cloudflare allows
+    if (pathname.startsWith('/api/tts/')) ctx?.waitUntil?.(answer);
+    const response = await answer;
     // Only a signed-in reader's requests get an answer that is ok here, apart from the health check
     if (ctx?.waitUntil && response.ok && pathname.startsWith('/api/') && pathname !== '/api/health') {
       const store = options.store || createCloudflareStore(env);

@@ -11,7 +11,8 @@ export interface User {
   getIdToken: () => Promise<string>;
 }
 
-type AuthListener = (user: User | null) => void;
+/** `justOpened`: this is the server's answer from a moment ago to the check that opening the app makes */
+type AuthListener = (user: User | null, justOpened: boolean) => void;
 
 const listeners = new Set<AuthListener>();
 let resolved = false;
@@ -23,10 +24,11 @@ export const auth: { currentUser: User | null } = {
 
 function notify(nextUser: User | null): void {
   auth.currentUser = nextUser;
+  const justOpened = !resolved;
   resolved = true;
   for (const listener of listeners) {
     try {
-      listener(nextUser);
+      listener(nextUser, justOpened);
     } catch (err) {
       console.error('Auth listener failed:', err);
     }
@@ -78,7 +80,7 @@ export function onAuthStateChanged(_authRef: typeof auth, callback: AuthListener
   listeners.add(callback);
   if (resolved) {
     queueMicrotask(() => {
-      if (listeners.has(callback)) callback(auth.currentUser);
+      if (listeners.has(callback)) callback(auth.currentUser, false);
     });
   } else {
     void ensureSessionChecked();

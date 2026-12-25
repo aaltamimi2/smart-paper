@@ -74,7 +74,7 @@ export function LabNoteStrip({ notes, id, onShow, onListen, onClose }: LabNoteSt
           const answers = notes.filter((n) => n.replyTo === note.id).length;
           return (
             <article key={note.id} data-lab={note.lab}>
-              <strong className="note-lab">{note.lab && labName(note.lab)}</strong>
+              <strong className="note-lab">{labName(note)}</strong>
               <AnswerText answer={note.note} />
               <button type="button" className="lab-strip-show" onClick={() => onShow(note.id)}>
                 {answers ? `Show with ${plural(answers, 'answer')}` : 'Show on the page'}
