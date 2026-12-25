@@ -1,12 +1,14 @@
 // Reads passages of a paper, and says what the AI says in a call, with Fish Audio through OpenRouter.
 
+import { base64ToBytes, parseMp3 } from '../src/lib/playback/mp3.ts';
 import { applyPronunciationGlossary } from './glossary.js';
 
 const URL_SPEECH = 'https://openrouter.ai/api/v1/audio/speech';
 /** The free version. `fish-audio/s3-pro` without `:free` is paid, so nothing here may fall back to it. */
 const MODEL = 'fish-audio/s3-pro:free';
 const VOICE_ID = /^[0-9a-f]{32}$/;
-const MAX_TEXT = 2600;
+/** Longer passages, such as some captions, are asked for in parts that end with a sentence where they can */
+const PART = /.{1,2600}$|.{1,2599}[.!?](?=\s)|.{1,2600}(?=\s)|.{1,2600}/gs;
 const TIMEOUT_MS = 60_000;
 /** In a call, another voice is better than a longer silence. Fish usually starts within half a second. */
 const CALL_TIMEOUT_MS = 2500;
@@ -21,11 +23,19 @@ export const withoutDirections = (text) => text.replace(/\[/g, '(').replace(/\]/
 export async function readWithFish(key, { text, voiceId, glossary } = {}) {
   const refuse = (status, error, temporary = false) => ({ status, body: { error, temporary } });
   if (!key) return refuse(400, 'The Fish voice needs your OpenRouter key in Settings.');
-  const input = withoutDirections(applyPronunciationGlossary(String(text ?? '').trim(), glossary)).slice(0, MAX_TEXT);
+  const input = withoutDirections(applyPronunciationGlossary(String(text ?? '').trim(), glossary));
   if (!input) return refuse(400, 'This passage has no words to read.');
   // Without a voice, every passage would be read by someone else
   if (!VOICE_ID.test(voiceId)) return refuse(400, 'Choose a narrator in Settings.');
 
+  const parts = await Promise.all(input.match(PART).map((part) => readPart(key, part.trim(), voiceId)));
+  const failure = parts.find((p) => p.error);
+  if (failure) return refuse(failure.status, failure.error, failure.temporary);
+  return parts.length > 1 ? joined(parts, refuse) : { status: 200, body: parts[0] };
+}
+
+async function readPart(key, input, voiceId) {
+  const refuse = (status, error, temporary = false) => ({ status, error, temporary });
   let response;
   let answer;
   try {
@@ -46,13 +56,26 @@ export async function readWithFish(key, { text, voiceId, glossary } = {}) {
     endMs: Math.round(end * 1000),
   }));
   return {
+    audioBase64: answer.audio,
+    mimeType: 'audio/mpeg',
+    durationMs: wordTimings.at(-1)?.endMs || Math.round((input.split(/\s+/).length / 2.6) * 1000),
+    wordTimings,
+  };
+}
+
+/** One recording of several parts, each word at its place in the whole */
+function joined(parts, refuse) {
+  const clips = parts.map((p) => parseMp3(base64ToBytes(p.audioBase64)));
+  if (clips.some((c) => c?.format !== clips[0]?.format) || !clips[0]) return refuse(502, 'The studio voice sent sounds that don’t fit together.');
+  let at = 0;
+  const wordTimings = parts.flatMap((p, i) => {
+    const from = Math.round(at);
+    at += clips[i].durationMs;
+    return p.wordTimings.map(({ word, startMs, endMs }) => ({ word, startMs: from + startMs, endMs: from + endMs }));
+  });
+  return {
     status: 200,
-    body: {
-      audioBase64: answer.audio,
-      mimeType: 'audio/mpeg',
-      durationMs: wordTimings.at(-1)?.endMs || Math.round((input.split(/\s+/).length / 2.6) * 1000),
-      wordTimings,
-    },
+    body: { audioBase64: Buffer.concat(clips.map((c) => c.frames)).toString('base64'), mimeType: 'audio/mpeg', durationMs: Math.round(at), wordTimings },
   };
 }
 

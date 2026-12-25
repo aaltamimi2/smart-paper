@@ -23,6 +23,8 @@ import { createCloudflareStore, StoreError, withoutText } from './store.js';
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{24,96}$/;
 /** The PDF only passes through here. This is what a phone can still open. */
 const MAX_ARXIV_PDF_BYTES = 100 * 1024 * 1024;
+/** The most that Eleven v3 takes at once. The device voice reads what is longer. */
+const MAX_ELEVENLABS_TEXT = 5000;
 
 function json(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
@@ -799,8 +801,9 @@ export function createWorkerHandler(options = {}) {
             nextText = '',
             glossary = [],
           } = body || {};
-          const cleanText = applyPronunciationGlossary(String(text).trim(), glossary).slice(0, 2600);
+          const cleanText = applyPronunciationGlossary(String(text).trim(), glossary);
           if (!cleanText) return json({ error: 'Empty text for speech synthesis.' }, 400);
+          if (cleanText.length > MAX_ELEVENLABS_TEXT) return json({ error: 'This passage is too long for the studio voice.' }, 413);
 
           const payload = {
             text: cleanText,
