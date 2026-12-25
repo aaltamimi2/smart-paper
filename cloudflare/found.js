@@ -33,8 +33,21 @@ export function cut(paragraph) {
 /** Many papers have their abstract among their paragraphs, and the model gets that anyway */
 const isAbstract = (text, paper) => isQuoted(text.slice(0, 120), paper.abstract ?? '');
 
-/** The text of found papers in passages: of those in the library, by their `paperId`, and of those with an open copy. */
-export async function readFound({ store, ownerId, papers, most, within }) {
+/** The paragraphs of an open paper, as kept or from its archive */
+async function readOpen(store, ref, isNew) {
+  const kept = isNew ? null : await store.getFoundText(ref);
+  if (kept) return kept;
+  const reading = readWork(ref);
+  store.keepFoundText(ref, reading);
+  return reading;
+}
+
+/**
+ * The text of found papers in passages: of those in the library, by their `paperId`, and of those with an open copy.
+ * A search that has just found them (`isNew`) doesn't look for kept texts, because KV remembers for a minute that
+ * something was not there, and the first questions would miss what the search keeps.
+ */
+export async function readFound({ store, ownerId, papers, most, within, isNew = false }) {
   const owned = await store.getPapersById(ownerId, papers.flatMap((p) => p.paperId ?? []));
   const library = new Map(owned.filter(hasPages).map((p) => [p.id, p]));
   const canRead = papers.filter((p) => library.has(p.paperId) || p.open).slice(0, most);
@@ -42,7 +55,7 @@ export async function readFound({ store, ownerId, papers, most, within }) {
     canRead.map((p) => {
       const own = library.get(p.paperId);
       if (own) return own.segments.filter((s) => s.type === 'prose' && !s.isBoilerplate).map((s) => s.displayText);
-      return inTime(readWork(p.open), within).catch(() => []);
+      return inTime(readOpen(store, p.open, isNew), within).catch(() => []);
     })
   );
   return new Map(canRead.map((p, i) => [p, texts[i].flatMap(cut).filter((text) => !isAbstract(text, p))]));
