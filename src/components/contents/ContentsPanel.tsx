@@ -120,7 +120,8 @@ interface CardProps extends Item {
 function FigureCard({ segment, index, where, picture, onJump }: CardProps) {
   const label = segment.figureLabel || (segment.type === 'table' ? 'Table' : 'Figure');
   // The caption starts with the label, which stands above it already
-  const caption = (segment.figureCaption ?? '').replace(label, '').replace(/^[\s.:|]+/, '');
+  const printed = segment.figureCaption ?? '';
+  const caption = printed.slice(printed.startsWith(label) ? label.length : 0).replace(/^[\s.:|]+/, '');
   return (
     <Card {...{ index, where, onJump }} name={label}>
       <span className="cp-picture">

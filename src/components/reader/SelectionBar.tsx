@@ -14,6 +14,8 @@ function offsetIn(run: HTMLElement, node: Node, offset: number): number {
   return before.toString().length;
 }
 
+const elementAt = (node: Node) => (node instanceof Element ? node : node.parentElement);
+
 /** What is selected on the page, as whole words. Null when it is nothing that a note can be about. */
 export function readSelection(page: HTMLElement, paper: PaperDocument): NoteDraft | null {
   const selection = window.getSelection();
@@ -21,8 +23,7 @@ export function readSelection(page: HTMLElement, paper: PaperDocument): NoteDraf
   const range = selection.getRangeAt(0);
   if (!page.contains(range.commonAncestorContainer)) return null;
   // Words of an answer are there to be read and copied
-  const within = range.commonAncestorContainer;
-  if ((within instanceof Element ? within : within.parentElement)?.closest('.rd-chat, .rd-asked')) return null;
+  if (elementAt(range.commonAncestorContainer)?.closest('.rd-chat, .rd-asked')) return null;
 
   const touched = [...page.querySelectorAll<HTMLElement>('.rd-run')].flatMap((run): { first: NoteSpot; last: NoteSpot }[] => {
     if (!range.intersectsNode(run)) return [];
@@ -39,10 +40,16 @@ export function readSelection(page: HTMLElement, paper: PaperDocument): NoteDraf
     return { quote: quoteBetween(paper.segments, from, to), note: '', place: { from, to } };
   }
 
+  const start = elementAt(range.startContainer);
+  const equation = start?.closest<HTMLElement>('.rd-equation')?.dataset.segment;
+  if (equation) {
+    const spot: NoteSpot = [Number(equation), 0];
+    return { quote: quoteBetween(paper.segments, spot, spot), note: '', place: { from: spot, to: spot } };
+  }
+
   // References and other parts that aren't read aloud
   const quote = selection.toString().replace(/\s+/g, ' ').trim().slice(0, MAX_QUOTE);
-  const start = range.startContainer;
-  const block = (start instanceof Element ? start : start.parentElement)?.closest<HTMLElement>('[data-block]')?.dataset.block;
+  const block = start?.closest<HTMLElement>('[data-block]')?.dataset.block;
   return quote ? { quote, note: '', ...(block ? { place: { block } } : {}) } : null;
 }
 
@@ -164,10 +171,13 @@ export function SelectionBar({ page, paper, annotations, chosen, onAsk, onLeave 
         Speak a note
       </button>
       {selected ? (
-        <button type="button" onClick={use(annotations.highlight)}>
-          <Highlighter size={17} />
-          Highlight
-        </button>
+        // Without a place, such as the authors, a highlight would never show
+        draft.place && (
+          <button type="button" onClick={use(annotations.highlight)}>
+            <Highlighter size={17} />
+            Highlight
+          </button>
+        )
       ) : (
         <button type="button" onClick={use(() => chosen && annotations.remove(chosen.id))}>
           <Trash2 size={17} />
