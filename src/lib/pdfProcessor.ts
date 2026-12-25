@@ -379,19 +379,26 @@ function inkIn({ canvas, above, height: pageHeight }: Drawn, crop: Crop): Ink | 
 
   // Trim the white around the drawing
   const { data } = ctx.getImageData(x, y, w, h);
+  const isWhite = (row: number, col: number) => {
+    const i = (row * w + col) * 4;
+    return data[i] > 245 && data[i + 1] > 245 && data[i + 2] > 245;
+  };
   let left = w;
   let right = -1;
   let top = h;
   let bottom = -1;
-  for (let row = 0; row < h; row++)
-    for (let col = 0; col < w; col++) {
-      const i = (row * w + col) * 4;
-      if (data[i] > 245 && data[i + 1] > 245 && data[i + 2] > 245) continue;
-      if (col < left) left = col;
-      if (col > right) right = col;
-      if (row < top) top = row;
-      if (row > bottom) bottom = row;
-    }
+  // Only the white is looked at: each row from both ends, up to the ink that is known already
+  for (let row = 0; row < h; row++) {
+    let from = 0;
+    while (from < w && isWhite(row, from)) from++;
+    if (from === w) continue;
+    let to = w - 1;
+    while (to > right && isWhite(row, to)) to--;
+    left = Math.min(left, from);
+    right = Math.max(right, to);
+    top = Math.min(top, row);
+    bottom = row;
+  }
   if (right - left < 8 || bottom - top < 4) return null;
   const pad = 12;
   const cx = Math.max(0, left - pad);
