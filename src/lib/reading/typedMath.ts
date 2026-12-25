@@ -108,7 +108,7 @@ const SIGNS: [RegExp, string][] = [
   [/≪/g, ' much less than '], [/≫/g, ' much greater than '], [/≲/g, ' at most about '], [/≳/g, ' at least about '],
   [/≠/g, ' is not equal to '], [/≡/g, ' is equivalent to '], [/∝/g, ' is proportional to '], [/∞/g, ' infinity '], [/∈/g, ' in '],
   [/[∑Σ](?=\s?[(\p{L}])/gu, ' the sum of '], [/∏/g, ' the product of '], [/∫/g, ' the integral of '], [/∂/g, ' partial '], [/∇/g, ' the gradient of '], [/√\s?/g, ' the square root of '],
-  [/\s?(?:->|⇒|⟶)\s?/g, ' to '], [/\s?←\s?/g, ' becomes '], [/\s?[↔⇌]\s?/g, ' to and from '],
+  [/\s?(?:->|⇒|⟶)\s?/g, ' to '], [/\s?←\s?/g, ' becomes '], [/\s?↔\s?/g, ' to and from '], [/\s?⇌\s?/g, ' in equilibrium with '],
 ];
 
 export function typedMathToSpeech(text: string): string {
@@ -128,7 +128,7 @@ export function typedMathToSpeech(text: string): string {
     .replace(new RegExp(`${DOWN}+`, 'g'), (sub) => decode(sub, LOWERED))
     // Superscripts, and a range of them: q²–q³
     .replace(new RegExp(`(?<=${UP})\\s?[–-]\\s?(?=[\\p{L}\\d])`, 'gu'), ' to ')
-    .replace(/(?<=\p{N}|\)|\||(?<![\p{L}\p{N}])\p{L})\^(?:\(([^()]+)\)|\{([^{}]+)\}|([-−]?[\p{L}\p{N}]+))/gu, (_m, ...args: (string | number | undefined)[]) => {
+    .replace(/(?<=\p{N}|\)|[|∣]|(?<![\p{L}\p{N}])\p{L})\^(?:\(([^()]+)\)|\{([^{}]+)\}|([-−]?[\p{L}\p{N}]+))/gu, (_m, ...args: (string | number | undefined)[]) => {
       const [a, b, c, at] = args;
       return exponent(String(a ?? b ?? c), text ? String(args[4]).slice(0, at as number).slice(-1) : '');
     })
@@ -158,9 +158,13 @@ export function typedMathToSpeech(text: string): string {
     // Relations and signs
     .replace(/(?<=[\p{L}\p{N})])\s?≈\s?/gu, ' is about ')
     .replace(/(?<![=<>!:])\s?=\s?(?![=>])/g, ' equals ')
-    .replace(/(?<![<=-])\s<\s?(?=[\p{L}\p{N}.(−])/gu, ' less than ')
-    .replace(/(?<![-=])(^|[\s(])>\s?(?=[\p{L}\p{N}.(−])/gu, '$1greater than ')
-    .replace(/(^|[\s(|,])−(?=[\p{L}\p{N}.(])/gu, '$1negative ')
+    .replace(/(^|[\s(\p{N}])<=\s?(?=[\p{N}.])/gu, '$1 at most ')
+    .replace(/(^|[\s(\p{N}])>=\s?(?=[\p{N}.])/gu, '$1 at least ')
+    // "<model>" in a command holds a name
+    .replace(/<([\p{L}_]{2,})>/gu, '$1')
+    .replace(/(?<![<=-])(?:\s<|(^|\()<|(?<=\p{L}|\d)<(?=\s?[\d.−]|\p{L}))\s?(?=[\p{L}\p{N}.(−+±\uE000])/gu, (_m, open: string | undefined) => `${open ?? ' '}less than `)
+    .replace(/(?<![-=])(^|[\s(])>\s?(?=[\p{L}\p{N}.(−+±\uE000])/gu, '$1greater than ')
+    .replace(/(^|[\s(|,])−(?=[\p{L}\p{N}.(\uE000])/gu, '$1negative ')
     .replace(/(equals |\()-(?=[\d.])/g, '$1negative ')
     .replace(/(?<=[\p{L})])\s?−\s?(?=[\p{L}\p{N}(])|\s−\s/gu, ' minus ')
     .replace(/(?<=[\p{L}\p{N})…])\s\+\s(?=[\p{L}\p{N}(…])/gu, ' plus ')
@@ -169,7 +173,7 @@ export function typedMathToSpeech(text: string): string {
     .replace(/(?<=\d)\s?[–-]\s?(?=＄)/g, ' to ')
     .replace(/(\d)M\+/g, '$1 million plus')
     .replace(/(\d)(k?)\+(?![\d\p{L}])/gu, '$1$2 plus')
-    .replace(/(^|[\s(])\+(?=\d)/g, '$1plus ')
+    .replace(/(^|[\s(,])\+(?=\d)/g, '$1plus ')
     // Two people's names, as in Bose–Einstein
     .replace(/(?<=\p{L})–(?=\p{Lu})/gu, '-')
     .replace(/(\d)k(?![\p{L}\p{N}])/gu, '$1 thousand')

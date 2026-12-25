@@ -324,7 +324,10 @@ function findDrawings(page: PdfPageText, lines: Line[], isBoundary: (l: Line) =>
   const inMargin = (g: PdfGraphic) => !g.image && (g.y0 > page.height * 0.925 || g.y1 < page.height * 0.07);
   // The line across the page that parts two figures, each with its caption beside it
   const isDivider = (g: PdfGraphic) => flat(g) && g.x1 - g.x0 > page.width * 0.8;
-  const shapes = page.graphics.filter((g) => !inTable(g) && !tint(g) && !isDivider(g) && !highlighted(g) && !inMargin(g)).filter((g) => g.image || Math.max(g.x1 - g.x0, g.y1 - g.y0) > 4).filter((g) => !(flat(g) && g.x1 - g.x0 < page.width * 0.35 && page.graphics.length < 12 && !framed.length));
+  // The white box that a manuscript's caption stands in joins the figures above and below it
+  const captions = [...new Set(lines.filter((l) => l.role === 'caption' && l.float).map((l) => l.float as Float))].map((f) => ({ ...extent(f.caption), size: f.caption[0].size }));
+  const isCaptionBox = (g: PdfGraphic) => captions.some((c) => g.x0 < c.x0 + 3 && g.x1 > c.x1 - 3 && g.y0 < c.y0 + c.size && g.y1 > c.y1 - c.size && g.y1 - g.y0 < c.y1 - c.y0 + c.size * 2.2);
+  const shapes = page.graphics.filter((g) => !inTable(g) && !isCaptionBox(g) && !tint(g) && !isDivider(g) && !highlighted(g) && !inMargin(g)).filter((g) => g.image || Math.max(g.x1 - g.x0, g.y1 - g.y0) > 4).filter((g) => !(flat(g) && g.x1 - g.x0 < page.width * 0.35 && page.graphics.length < 12 && !framed.length));
   for (const g of shapes.sort((a, b) => (b.x1 - b.x0) * (b.y1 - b.y0) - (a.x1 - a.x0) * (a.y1 - a.y0))) {
     const c = clusters.find((q) => g.x0 < q.x1 + 10 && g.x1 > q.x0 - 10 && g.y0 < q.y1 + 10 && g.y1 > q.y0 - 10 && !barrier(q, g));
     if (c) Object.assign(c, union(c, g));
@@ -409,9 +412,11 @@ function axisNames(page: PdfPageText, art: Rect, others: Line[], drawings: Rect[
 
 /** The drawing next to a narrow caption, with all of its panels */
 function panelsBeside(f: Float, cap: Rect, isIndented: boolean, drawings: Rect[], lines: Line[], isBoundary: (l: Line) => boolean): Rect[] {
-  if (!isIndented && cap.y1 - cap.y0 <= (cap.x1 - cap.x0) * 0.4) return [];
+  // Half a page wide and five lines long, with text above it and not a drawing
+  const isBlock = f.caption.length > 4 && cap.y1 - cap.y0 > (cap.x1 - cap.x0) * 0.28 && !drawings.some((d) => d.x0 < cap.x1 - 5 && d.x1 > cap.x0 + 5 && d.y0 - cap.y1 < 60 && cap.y0 - d.y1 < 60);
+  if (!isIndented && !isBlock && cap.y1 - cap.y0 <= (cap.x1 - cap.x0) * 0.4) return [];
   const isClear = (a: Rect) => !lines.some((l) => !f.caption.includes(l) && isBoundary(l) && l.y > Math.min(cap.y0, a.y0) && l.y < Math.max(cap.y1, a.y1) && l.x0 < Math.max(cap.x0, a.x1) && l.x1 > Math.min(cap.x1, a.x0));
-  for (const side of [drawings.filter((d) => d.x1 < cap.x0 + 2), drawings.filter((d) => d.x0 > cap.x1 - 2)]) {
+  for (const side of [drawings.filter((d) => d.x1 < cap.x0 + 4), drawings.filter((d) => d.x0 > cap.x1 - 4)]) {
     const own = side.filter((d) => Math.min(cap.y1, d.y1) - Math.max(cap.y0, d.y0) > Math.min(cap.y1 - cap.y0, d.y1 - d.y0) * 0.8);
     if (!own.length) continue;
     for (const d of side) {

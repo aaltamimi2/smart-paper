@@ -207,7 +207,7 @@ export function findCaptions(lines: Line[], page: PdfPageText, columns: Column[]
       const turns = mayChange && (isFirst || !l.bold);
       const largest = Math.max(...l.items.map((it) => it.size));
       if (Math.abs(l.size - size) > size * 0.08 && Math.abs(largest - size) > size * 0.02 && !(turns && l.size > size * 0.7 && l.size < size * 1.45)) break;
-      if (page.graphics.some((g) => g.y1 - g.y0 < 3 && !isStripe(g) && g.x1 - g.x0 > 70 && g.y0 < last.y && g.y0 > l.y + l.size * 0.4 && g.x0 < l.x1 && g.x1 > l.x0)) break;
+      if (page.graphics.some((g) => g.y1 - g.y0 < 3 && g.x1 - g.x0 > 70 && g.y0 < last.y && g.y0 > l.y + l.size * 0.4 && g.x0 < l.x1 && g.x1 > l.x0 && !isStripe(g))) break;
       // "TABLE I." can stand in the middle, over a caption as wide as the page
       const isCentred = isFirst && l.x1 > start.x1 && Math.abs(start.x0 + start.x1 - columns[start.col].x0 - columns[start.col].x1) < size * 6;
       if (last === start && l.x0 < x0 - size * 1.6 && !isCentred) break;
