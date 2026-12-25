@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ZoomIn } from 'lucide-react';
+import { ZoomIn } from 'lucide-react';
 import type { PaperDocument, PaperSegment } from '../../types/paper';
-import { captionText, type PlacedSegment } from '../../lib/reader/document';
+import { captionText, figureName, type PlacedSegment } from '../../lib/reader/document';
 import { textHtml } from '../../lib/reader/render';
 import { mapSpokenToDisplay, spokenWords, tokenizeDisplay } from '../../lib/reader/wordMap';
 import { figuresBeside, figureScenes } from '../../lib/video/figures';
@@ -13,6 +13,7 @@ import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { useCurrentWord, usePlaybackPosition } from '../../lib/playback/usePaperPlayer';
 import type { NotesOnPage } from '../annotate/PaperNotes';
 import { PaperArticle, useCue } from '../reader/ReaderView';
+import { ReturnButton } from '../reader/ReturnButton';
 import { Zoom } from '../reader/Zoom';
 import type { ReaderLook } from '../reader/ReaderToolbar';
 import { useFollowScroll } from '../reader/useFollowScroll';
@@ -51,7 +52,7 @@ export function VideoView({ paper, pictures, player, look, subtitles, notes, pag
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [camera] = useState(createGlide);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
-  const { away, returnToVoice, voiceJumped, resume, follow } = useFollowScroll(scrollRef, player, { camera });
+  const { away, returnToVoice, playFrom, follow } = useFollowScroll(scrollRef, player, segmentIndex, { camera });
   const { markerRef, mark } = useMarker(scrollRef);
   useControls(rootRef, player);
 
@@ -62,22 +63,6 @@ export function VideoView({ paper, pictures, player, look, subtitles, notes, pag
     },
     [follow, mark]
   );
-  const playFrom = useCallback(
-    (index: number, word: number, end: number) => {
-      // Must stay inside the tap: phones only let sound start from one
-      player.playFrom(index, word, end);
-      resume();
-    },
-    [player, resume]
-  );
-
-  // A jump made on the playback bar or in the contents brings the page along
-  const lastIndex = useRef(segmentIndex);
-  useLayoutEffect(() => {
-    const jumped = segmentIndex !== lastIndex.current && segmentIndex !== lastIndex.current + 1;
-    lastIndex.current = segmentIndex;
-    if (jumped) voiceJumped();
-  }, [segmentIndex, voiceJumped]);
 
   // The figure beside the text, unless it can be seen in the text itself
   const beside = useMemo(() => figuresBeside(paper), [paper]);
@@ -131,12 +116,7 @@ export function VideoView({ paper, pictures, player, look, subtitles, notes, pag
       <Whereabouts paper={paper} player={player} />
 
       {isTheater && <TheaterControls {...{ player, paper, away, extras }} onReturn={returnToVoice} />}
-      {away && !isTheater && (
-        <button type="button" className="rd-return" onClick={returnToVoice}>
-          {away === 'below' ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
-          Back to the voice
-        </button>
-      )}
+      {away && !isTheater && <ReturnButton away={away} onClick={returnToVoice} />}
       {zoomed && <Zoom {...zoomed} onClose={() => setZoomed(null)} />}
     </div>
   );
@@ -214,7 +194,7 @@ function FigureBeside({ figure, pictures, onZoom }: { figure?: PlacedSegment; pi
   const segment = last.current?.segment;
   const image = segment?.assetKey ? pictures.pictures[segment.assetKey] : undefined;
   if (!segment || !image) return null;
-  const label = segment.figureLabel || (segment.type === 'table' ? 'Table' : 'Figure');
+  const label = figureName(segment);
   return (
     <aside className="vd-beside" inert={!figure} aria-label={label}>
       <figure key={segment.id}>

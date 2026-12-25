@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
-import { ArrowDown, ArrowUp, Loader2, Pause, Play, RotateCcw, RotateCw, Undo2, X } from 'lucide-react';
+import { Loader2, Pause, Play, RotateCcw, RotateCw, Undo2, X } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
 import { SKIP_MS } from '../../lib/playback/mediaSession';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { usePlaybackPosition } from '../../lib/playback/usePaperPlayer';
 import { Timeline } from '../playbar/Timeline';
+import { ReturnButton } from '../reader/ReturnButton';
 
 /** Something else to do while watching, such as a call: a button, and a strip that stays while it goes on */
 export interface TheaterExtra {
@@ -58,12 +59,7 @@ export function TheaterControls({ player, paper, away, onReturn, extras = [] }: 
         {extras.map((extra, i) => extra && <span key={i}>{extra.button}</span>)}
       </div>
       {live && <div className="vd-live">{live}</div>}
-      {away && (
-        <button type="button" className="vd-back is-away" onClick={onReturn}>
-          {away === 'below' ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
-          Back to the voice
-        </button>
-      )}
+      {away && <ReturnButton className="vd-back is-away" away={away} onClick={onReturn} />}
     </>
   );
 }

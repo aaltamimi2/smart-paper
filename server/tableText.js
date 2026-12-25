@@ -12,7 +12,7 @@ const NOT_READ_YET =
 
 const oneLine = (text) => String(text ?? '').replace(/＄/g, '$').replace(/\s+/g, ' ').trim();
 
-const labelOf = (segment) => segment.figureLabel || (segment.type === 'table' ? 'Table' : 'Figure');
+export const labelOf = (segment) => segment.figureLabel || (segment.type === 'table' ? 'Table' : 'Figure');
 
 /** Whether a segment is a table, or a figure whose cells were read like one's */
 export const isTable = (segment) => segment.type === 'table' || Boolean(segment.table);

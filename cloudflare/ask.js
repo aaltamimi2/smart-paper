@@ -2,7 +2,7 @@
 // A project can be longer than a model reads in one go, so the passages that fit the question best are
 // picked here. The reader's own notes and what they asked while reading go along with them.
 
-import { captionOf, isTable, tableForModel, tablePassages } from '../server/tableText.js';
+import { captionOf, isTable, labelOf, tableForModel, tablePassages } from '../server/tableText.js';
 import { labName } from '../src/lib/readers/roster.ts';
 import { asAsked, inWords, PICTURES, withPictures } from './pictures.js';
 import { agentNoteRules, saveAgentNote, sendingForModel, splitAnswer, withUnsavedNote } from './agentNotes.js';
@@ -321,7 +321,7 @@ export function passagesOf(paper) {
     // The abstract goes along by itself. Where headings were missed, much more than that stands under its name.
     if (/^abstract$/i.test(section.trim()) && isInAbstract(segment.latex || segment.displayText || '')) return;
     if (segment.type === 'figure' || isTable(segment)) {
-      const label = segment.figureLabel || (segment.type === 'table' ? 'Table' : 'Figure');
+      const label = labelOf(segment);
       const caption = captionOf(segment);
       if (!isTable(segment)) passages.push({ at: index, label, text: caption });
       else for (const text of tablePassages(segment, TABLE_LENGTH)) passages.push({ at: index, label, text, quote: caption });

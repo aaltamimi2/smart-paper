@@ -342,7 +342,7 @@ browserTests('The pages', () => {
     const device = await reader.device();
     let arrive;
     const slow = new Promise((resolve) => (arrive = resolve));
-    await device.context.route(/assets\/parts-/, async (route) => {
+    await device.context.route(/assets\/ReadingScreen-/, async (route) => {
       await slow;
       await route.continue();
     });

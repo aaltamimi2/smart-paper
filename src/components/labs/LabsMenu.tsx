@@ -69,7 +69,7 @@ export function LabsMenu({ labs, isOpen, onOpen, hasButton, notes, onOpenSetting
       )}
       {isOpen && (
         <div className="labs-menu" role="group" aria-label="AI readers">
-          <label className="labs-switch vd-switch">
+          <label className="vd-switch">
             <span>
               <strong>AI readers</strong> <span className="labs-beta">Beta</span>
             </span>

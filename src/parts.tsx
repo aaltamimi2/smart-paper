@@ -9,7 +9,7 @@ import { parseRoute } from './lib/route';
  * Only `import type` may reach into them from the rest of the app; vite.config.ts checks that.
  */
 
-const reading = later(() => import('./components/reader/parts'));
+const reading = later(() => import('./components/reader/ReadingScreen'));
 const project = later(() => import('./components/site/ProjectPage'));
 const answer = later(() => import('./components/AnswerText'));
 const tex = later(() => import('./lib/tex'));
