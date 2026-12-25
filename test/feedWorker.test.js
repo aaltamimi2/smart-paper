@@ -1,7 +1,7 @@
 // The home page's articles on Cloudflare, where each request can reach another process: answers are
 // kept in KV, shown at once when they are old, and replaced by the request that waits for new ones.
 import assert from 'node:assert/strict';
-import { after, before, beforeEach, test } from 'node:test';
+import { after, before, beforeEach, mock, test } from 'node:test';
 
 const DAY_MS = 86_400_000;
 const today = new Date().toISOString().slice(0, 10);
@@ -50,9 +50,13 @@ before(async () => {
   Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Cloudflare-Workers' }, configurable: true });
   globalThis.fetch = async (url) => archives(String(url));
   const { createWorkerHandler } = await import('../cloudflare/worker.js');
+  // Imported only now, because it looks at `navigator` as it loads
+  const { pauses } = await import('../server/archives.js');
+  mock.method(pauses, 'wait', async () => {});
   handle = createWorkerHandler({ store: {}, verifyAuth: async () => ({ ok: true, user: { uid: 'a', email: 'a' } }) });
 });
 after(() => {
+  mock.restoreAll();
   globalThis.fetch = realFetch;
   Object.defineProperty(globalThis, 'navigator', realNavigator);
 });
