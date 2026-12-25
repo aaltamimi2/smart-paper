@@ -1,4 +1,4 @@
-import type { PaperDocument } from '../../types/paper';
+import type { ExchangeSource, PaperDocument } from '../../types/paper';
 import type { FoundPaper, FoundRole, Research, ResearchStage } from '../../types/research';
 import { publisherOf } from '../feed/articles.ts';
 import { doisOf } from '../published.ts';
@@ -38,6 +38,13 @@ export function linkOf({ doi, arxiv, pmcid, epmc, open, venue = '' }: FoundPaper
 export function ownedAs(papers: PaperDocument[], run: Pick<Research, 'added'>, found: FoundPaper): PaperDocument | undefined {
   return papers.find((p) => p.id === run.added[found.key]) ?? findInLibrary(papers, found);
 }
+
+/** The found papers as sources of the summary. Those of the library open there. */
+export const foundSources = (papers: PaperDocument[], run: Pick<Research, 'added' | 'result'>): ExchangeSource[] =>
+  (run.result?.papers ?? []).map((found) => {
+    const own = ownedAs(papers, run, found);
+    return { key: found.key, title: found.title, label: '', ...(own ? { kind: 'passage' as const, paperId: own.id } : { kind: 'outside' as const, url: linkOf(found).url }) };
+  });
 
 /** Which of the found papers a file turned out to be */
 export function matchFound(paper: PaperDocument, found: FoundPaper[]): FoundPaper | undefined {
