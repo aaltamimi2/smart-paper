@@ -90,75 +90,16 @@ export function onAuthStateChanged(_authRef: typeof auth, callback: AuthListener
   };
 }
 
-export enum OperationType {
-  CREATE = 'create',
-  UPDATE = 'update',
-  DELETE = 'delete',
-  LIST = 'list',
-  GET = 'get',
-  WRITE = 'write',
-}
-
-export function handleFirestoreError(
-  error: unknown,
-  operationType: OperationType,
-  path: string | null
-): never {
-  const message = error instanceof Error ? error.message : String(error);
-  console.error('Storage Error:', JSON.stringify({ error: message, operationType, path }));
-  throw new Error(message);
-}
-
-export function getStandaloneBrowserUrl(): string {
-  const url = new URL(window.location.href);
-  if (url.hostname === '127.0.0.1') {
-    url.hostname = 'localhost';
-  }
-  return url.toString();
-}
-
-export function ensureLocalhostOrigin(): boolean {
-  const standaloneUrl = new URL(window.location.href);
-  if (standaloneUrl.hostname === '127.0.0.1') {
-    standaloneUrl.hostname = 'localhost';
-    window.location.replace(standaloneUrl.toString());
-    return false;
-  }
-  return true;
-}
-
-export function isEmbeddedWebview(): boolean {
-  try {
-    return window.self !== window.top;
-  } catch {
-    return true;
-  }
-}
-
-export interface SignInResult {
-  user: User | null;
-  needsStandaloneBrowser?: boolean;
-  errorMessage?: string;
-}
-
-export async function signInWithGoogle(): Promise<SignInResult> {
+/** Asks once more who is here. Without a sign-in it loads the page again, and Cloudflare Access asks for one. */
+export async function signIn(): Promise<User | null> {
   initPromise = null;
-  const existing = await ensureSessionChecked();
-  if (existing) return { user: existing };
-  if (typeof window !== 'undefined') {
-    // Reloading triggers Cloudflare Access Email OTP sign-in if the session expired.
-    window.location.reload();
-  }
-  return {
-    user: null,
-    errorMessage: 'Please sign in through Cloudflare Access to save papers to your library.',
-  };
+  const user = await ensureSessionChecked();
+  if (!user) window.location.reload();
+  return user;
 }
 
 export async function signOutUser(): Promise<void> {
   initPromise = null;
   notify(null);
-  if (typeof window !== 'undefined') {
-    window.location.assign('/cdn-cgi/access/logout');
-  }
+  window.location.assign('/cdn-cgi/access/logout');
 }

@@ -1,22 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { FileUp, X } from 'lucide-react';
-import { getStandaloneBrowserUrl } from '../../lib/firebase';
 import { isPaperFile } from '../../lib/wordFile';
 
-interface AuthNoticeProps {
-  notice: { message: string; showStandaloneLink?: boolean };
-  onDismiss: () => void;
-}
-
-export function AuthNotice({ notice, onDismiss }: AuthNoticeProps) {
+export function AuthNotice({ message, onDismiss }: { message: string; onDismiss: () => void }) {
   return (
     <div className="notice" role="alert">
-      <span>{notice.message}</span>
-      {notice.showStandaloneLink && (
-        <a href={getStandaloneBrowserUrl()} target="_blank" rel="noopener noreferrer" className="btn btn-sm">
-          Open in browser
-        </a>
-      )}
+      <span>{message}</span>
       <button type="button" className="round-btn" onClick={onDismiss} aria-label="Dismiss">
         <X size={18} />
       </button>

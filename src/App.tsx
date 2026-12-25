@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   auth,
-  ensureLocalhostOrigin,
-  isEmbeddedWebview,
   onAuthStateChanged,
-  signInWithGoogle,
+  signIn,
   signOutUser,
   type User,
 } from './lib/firebase';
@@ -259,10 +257,7 @@ export function App() {
     (message: string) => setErrorMessage((now) => (!now || now === message ? message : `${now} ${message}`)),
     []
   );
-  const [authNotice, setAuthNotice] = useState<{
-    message: string;
-    showStandaloneLink?: boolean;
-  } | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
 
   /** Whether the server has said which keys it has. Until then it is asked again whenever the library arrives. */
   const keysKnown = useRef(Promise.resolve(false));
@@ -276,11 +271,7 @@ export function App() {
     keysKnown.current = keysKnown.current.then((known) => known || ask().catch(() => false));
   }, []);
 
-  // Normalize 127.0.0.1 -> localhost on initial load for Google Sign-In origin compatibility
-  useEffect(() => {
-    ensureLocalhostOrigin();
-    askForServerKeys();
-  }, [askForServerKeys]);
+  useEffect(askForServerKeys, [askForServerKeys]);
 
   const verifyOwnerAccess = useCallback(async (candidate: User): Promise<boolean> => {
     try {
@@ -297,11 +288,7 @@ export function App() {
       auth.currentUser = null;
       setUser(null);
       setPapers([]);
-      setAuthNotice({
-        message:
-          errBody.error ||
-          'This private Smart Paper instance is restricted to the owner account.',
-      });
+      setAuthNotice(errBody.error || 'This private Smart Paper instance is restricted to the owner account.');
       return false;
     } catch {
       return false;
@@ -421,26 +408,10 @@ export function App() {
       const ok = await verifyOwnerAccess(auth.currentUser);
       return ok ? auth.currentUser : null;
     }
-    if (isEmbeddedWebview()) {
-      setAuthNotice({
-        message: 'Sign-in popups cannot open inside an embedded preview. Open Smart Paper in a standalone browser tab to sign in and save papers.',
-        showStandaloneLink: true,
-      });
-    }
-    const res = await signInWithGoogle();
-    if (res.user) {
-      const ok = await verifyOwnerAccess(res.user);
-      if (!ok) return null;
-      setAuthNotice(null);
-      return res.user;
-    }
-    if (res.errorMessage) {
-      setAuthNotice({
-        message: res.errorMessage,
-        showStandaloneLink: res.needsStandaloneBrowser,
-      });
-    }
-    return null;
+    const signedUser = await signIn();
+    if (!signedUser || !(await verifyOwnerAccess(signedUser))) return null;
+    setAuthNotice(null);
+    return signedUser;
   }, [verifyOwnerAccess]);
 
   /** Before a paper is added. Without an answer about the sign-in it says so. */
@@ -1670,7 +1641,7 @@ export function App() {
               Boolean(user && activePaper && !activePaper.isSample && !papers.some((p) => p.id === activePaper.id))
             }
           />
-          {authNotice && <AuthNotice notice={authNotice} onDismiss={() => setAuthNotice(null)} />}
+          {authNotice && <AuthNotice message={authNotice} onDismiss={() => setAuthNotice(null)} />}
 
           {isReading && activePaper && activePaper.id === route.paperId && player && (
             <ReadingWorkspace title={activePaper.title}>

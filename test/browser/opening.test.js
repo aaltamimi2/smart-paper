@@ -33,7 +33,7 @@ async function phone(reader, answer = () => undefined) {
 
 const count = (asked, request) => asked.filter((r) => r === request).length;
 const paperTile = (page) => page.getByText(TITLE).first();
-const signInButton = (page) => page.getByRole('button', { name: 'Sign in', exact: true });
+const signInButton = (page) => page.getByRole('button', { name: 'Sign in', exact: true }).first();
 
 browserTests('Opening the app', () => {
   browserTest('asks once who is here, and for the library only after the answer', async (reader) => {
