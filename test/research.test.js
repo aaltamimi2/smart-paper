@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, mock, test } from 'node:test';
+import { cut } from '../cloudflare/research.js';
 import { createWorkerHandler } from '../cloudflare/worker.js';
 import { pauses } from '../server/archives.js';
 import { cleanSearches, mergeWorks, paragraphsOf, readArxivReferences } from '../server/scholar.js';
@@ -129,6 +130,13 @@ async function runToEnd(send, id) {
   }
   assert.fail('It never finished.');
 }
+
+test('long paragraphs are cut between sentences, and numbers stay whole', () => {
+  const sentence = 'Martini underbinds for every target, by 2.7 to 8.7 kcal/mol (Fig. 3), and the error falls to 1.2 kcal/mol.';
+  const pieces = cut(Array(20).fill(sentence).join(' '));
+  assert.ok(pieces.length > 1);
+  assert.equal(pieces.join(' '), Array(20).fill(sentence).join(' '));
+});
 
 test('a question becomes an answer with papers that can be added, and one of the library is recognised', async () => {
   const { send } = createLibrary();

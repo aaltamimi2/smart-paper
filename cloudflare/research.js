@@ -154,18 +154,21 @@ Leave out papers below 6. Answer with JSON only: {"papers": [{"n": <number>, "fi
 }
 
 /** Long paragraphs are cut at the end of a sentence */
-function cut(paragraph) {
+export function cut(paragraph) {
   const pieces = [];
   let open = '';
-  for (const sentence of paragraph.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)|[.!?]+/g) ?? []) {
+  for (const sentence of paragraph.split(/(?<=[.!?])\s+/)) {
     if (open && open.length + sentence.length > PASSAGE_LENGTH) {
-      pieces.push(open.trim());
+      pieces.push(open);
       open = '';
     }
-    open += sentence;
+    open = `${open} ${sentence}`.trim();
   }
-  return open.trim() ? [...pieces, open.trim().slice(0, 2 * PASSAGE_LENGTH)] : pieces;
+  return open ? [...pieces, open.slice(0, 2 * PASSAGE_LENGTH)] : pieces;
 }
+
+/** Many papers have their abstract among their paragraphs, and the model gets that anyway */
+const isAbstract = (text, paper) => isQuoted(text.slice(0, 120), paper.abstract ?? '');
 
 async function read({ work, store, ownerId }) {
   if (!work.kept.length) return;
@@ -183,7 +186,7 @@ async function read({ work, store, ownerId }) {
   const passages = new Map(
     canRead.map((p, i) => [
       p,
-      findPassages(texts[i].flatMap(cut).map((text) => ({ text, label: '' })), `${work.question} ${work.lookingFor} ${p.why}`, PASSAGES_EACH).map(({ text }) => text),
+      findPassages(texts[i].flatMap(cut).filter((text) => !isAbstract(text, p)).map((text) => ({ text, label: '' })), `${work.question} ${work.lookingFor} ${p.why}`, PASSAGES_EACH).map(({ text }) => text),
     ])
   );
   work.kept = copies.map((p) => ({ ...p, passages: passages.get(p) ?? [] }));
