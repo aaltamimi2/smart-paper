@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { createWorkerHandler } from '../../../cloudflare/worker.js';
+import { pauses } from '../../../server/archives.js';
 import { isBuildCurrent } from '../../../scripts/sources.mjs';
 import { createBlobs, createDatabase } from '../../support/storage.js';
 

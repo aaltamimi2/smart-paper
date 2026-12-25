@@ -1592,12 +1592,17 @@ export function createCloudflareStore(env) {
     async listResearch(ownerId) {
       const { results } = await db
         .prepare(
-          `SELECT id, question, paper_id, project_id, created_at, result_json IS NOT NULL AS is_done
+          `SELECT id, question, paper_id, project_id, created_at, result_json IS NOT NULL AS is_done,
+                  json_extract(work_json, '$.place') AS place_json
            FROM research WHERE owner_id = ? ORDER BY created_at DESC LIMIT ${MOST_RESEARCH}`
         )
         .bind(ownerId)
         .all();
-      return (results || []).map((row) => ({ ...readResearch(row), isDone: Boolean(row.is_done) })).map(({ work: _work, ...run }) => run);
+      return (results || []).map((row) => {
+        const { work: _work, ...run } = readResearch(row);
+        const { segmentIndex, label, quote } = safeJsonParse(row.place_json, null) ?? {};
+        return { ...run, isDone: Boolean(row.is_done), ...(segmentIndex !== undefined && { place: { segmentIndex, label, quote } }) };
+      });
     },
 
     async getResearch(ownerId, researchId) {
@@ -1629,12 +1634,13 @@ export function createCloudflareStore(env) {
       return row ? { ...readResearch(row), turn: Number(row.busy_until) } : null;
     },
 
-    /** Keeps what a step came to, unless the turn went to someone else in the meantime. */
+    /** Keeps what a step came to, unless the turn went to someone else in the meantime. Tells whether it did. */
     async saveResearch(ownerId, id, turn, work, result = null) {
-      await db
+      const { meta } = await db
         .prepare('UPDATE research SET work_json = ?, result_json = ? WHERE id = ? AND owner_id = ? AND busy_until = ?')
         .bind(work && JSON.stringify(work), result && JSON.stringify(result), id, ownerId, turn)
         .run();
+      return meta.changes > 0;
     },
 
     async endResearchTurn(ownerId, id, turn) {
@@ -1651,7 +1657,9 @@ export function createCloudflareStore(env) {
       return { saved: true };
     },
 
+    /** Its question in the conversation about a paper or project goes too */
     async deleteResearch(ownerId, researchId) {
+      await this.deleteExchange(ownerId, researchId);
       await db.prepare('DELETE FROM research WHERE id = ? AND owner_id = ?').bind(sanitizeId(researchId, 'search ID'), ownerId).run();
       return { deleted: true };
     },
@@ -1771,7 +1779,7 @@ export function createCloudflareStore(env) {
         place_label: input.placeLabel ? String(input.placeLabel).slice(0, 200) : null,
         quote: String(input.quote ?? '').trim().slice(0, MAX_QUOTE),
         sources_json: input.sources ? JSON.stringify(input.sources) : null,
-        created_at: Date.now(),
+        created_at: input.createdAt ?? Date.now(),
       };
       const columns = Object.keys(exchange);
       await db.batch([
@@ -1791,6 +1799,8 @@ export function createCloudflareStore(env) {
       if (!row) return { deleted: true };
       await db.batch([
         db.prepare('DELETE FROM exchanges WHERE id = ?').bind(exchangeId),
+        // A search of the literature has the same id
+        db.prepare('DELETE FROM research WHERE id = ? AND owner_id = ?').bind(exchangeId, ownerId),
         row.project_id ? touchProject(row.project_id) : touchProjectsOf(row.paper_id),
       ]);
       return { deleted: true };

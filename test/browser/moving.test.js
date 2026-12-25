@@ -58,7 +58,8 @@ browserTests('Moving around', () => {
       for (const size of [LANDSCAPE, PORTRAIT]) {
         await screen.page.setViewportSize(size);
         await screen.wait(500);
-        assertSamePlace(top, await screen.pageTop(), 'after turning the phone');
+        // A busy machine may not have drawn the turned page by now
+        await until(async () => isSamePlace(top, await screen.pageTop()), 'the page is at the same place after turning the phone', 3000);
       }
       const computer = await (await reader.device({ desktop: true })).open(paper);
       const there = await computer.pageTop();
