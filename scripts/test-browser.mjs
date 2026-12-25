@@ -11,9 +11,10 @@ import { isBuildCurrent } from './sources.mjs';
  * there and which go first, so rough is fine: a file that isn't here counts as an average one.
  */
 const SECONDS = {
-  pausing: 43, calls: 38, film: 35, spot: 34, notes: 33, moving: 31, stuck: 30, queue: 29, elsewhere: 29, playbar: 27,
-  voices: 21, margin: 16, labs: 16, pages: 15, projects: 13, speed: 12, silent: 12, readAgain: 11, phoneVideo: 10, sorting: 9,
-  adding: 8, chat: 7, agentNotes: 7, switching: 7, opening: 6, research: 6, nosignal: 5, equations: 4, contents: 3, finished: 3,
+  pausing: 43, calls: 38, spot: 38, film: 35, notes: 33, moving: 31, stuck: 30, queue: 29, elsewhere: 29, playbar: 27,
+  voices: 21, margin: 16, arriving: 16, labs: 16, pages: 15, projects: 15, readAgain: 13, speed: 12, silent: 12, trouble: 11,
+  phoneVideo: 10, sorting: 9, adding: 8, callCopies: 8, chat: 7, agentNotes: 7, switching: 7, theater: 7, opening: 6,
+  research: 6, nosignal: 5, equations: 3, contents: 3, finished: 3,
 };
 const AVERAGE = 17;
 
