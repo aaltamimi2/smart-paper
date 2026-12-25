@@ -40,6 +40,8 @@ function createTestD1() {
         return { results };
       },
       async run() {
+        // Rows too, since a batch can read
+        if (/^SELECT/.test(sql)) return this.all();
         const info = sqlite.prepare(sql).run(...bound);
         return { success: true, meta: { changes: info.changes } };
       },
