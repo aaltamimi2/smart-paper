@@ -3,6 +3,7 @@
  * "~7 MB/s". Word documents hold most of their mathematics this way, and so do many PDFs. Voices
  * skip or garble these signs, so they are put into words, the way `texToSpeech` says real equations.
  */
+import { GREEK_NAMES } from './greek.ts';
 
 const RAISED: Record<string, string> = Object.fromEntries([...'⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁽⁾ⁿⁱᵀᵃᵇᶜᵈᵉᵏᵐᵖᵗˣ'].map((c, i) => [c, [...'0123456789+-()niTabcdekmptx'][i]]));
 const LOWERED: Record<string, string> = Object.fromEntries([...'₀₁₂₃₄₅₆₇₈₉₊₋₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ'].map((c, i) => [c, [...'0123456789+-()aehijklmnoprstuvx'][i]]));
@@ -12,32 +13,7 @@ const LETTER = 'A-Za-z\\p{Script=Greek}';
 /** A letter that stands alone, as a variable does */
 const VARIABLE = `(?<![\\p{L}\\p{N}_])(?:[ΔδΛλμ]?[${LETTER}])`;
 
-/** Unit symbols and their names, [one, many]. Only read as units after a number. */
-const PREFIXES: Record<string, string> = { f: 'femto', p: 'pico', n: 'nano', µ: 'micro', μ: 'micro', m: 'milli', c: 'centi', k: 'kilo', M: 'mega', G: 'giga', T: 'tera' };
-const UNITS: Record<string, [string, string]> = {
-  K: ['kelvin', 'kelvin'], W: ['watt', 'watts'], J: ['joule', 'joules'], V: ['volt', 'volts'], eV: ['electronvolt', 'electronvolts'], keV: ['kilo electronvolt', 'kilo electronvolts'],
-  Å: ['angstrom', 'angstroms'], m: ['meter', 'meters'], g: ['gram', 'grams'], L: ['liter', 'liters'], Pa: ['pascal', 'pascal'], Hz: ['hertz', 'hertz'], kcal: ['kilocalorie', 'kilocalories'], mol: ['mole', 'moles'], min: ['minute', 'minutes'], rpm: ['r p m', 'r p m'],
-  s: ['second', 'seconds'], h: ['hour', 'hours'], bar: ['bar', 'bar'], GB: ['gigabyte', 'gigabytes'], TB: ['terabyte', 'terabytes'], MB: ['megabyte', 'megabytes'], KB: ['kilobyte', 'kilobytes'], kB: ['kilobyte', 'kilobytes'],
-};
-const add = (symbols: string, name: string, prefixes: string) => {
-  for (const p of prefixes) UNITS[p + symbols] = [`${PREFIXES[p]}${name}`, `${PREFIXES[p]}${name}s`];
-};
-add('s', 'second', 'fpnµμm');
-add('m', 'meter', 'pnµμmck');
-add('g', 'gram', 'nµμmk');
-add('L', 'liter', 'nµμm');
-add('M', 'molar', 'pnµμm');
-add('J', 'joule', 'fpnµμmkM');
-add('W', 'watt', 'nµμmkMG');
-add('V', 'volt', 'µμmk');
-add('Pa', 'pascal', 'kMG');
-add('Hz', 'hertz', 'kMGT');
-add('mol', 'mole', 'pnµμmk');
-for (const [symbol, names] of Object.entries(UNITS)) if (/hertz|molar|pascal/.test(names[0])) UNITS[symbol] = [names[0], names[0]];
-
-const UNIT = `(?:${Object.keys(UNITS).sort((a, b) => b.length - a.length).join('|')})`;
 const POWER: Record<string, string> = { '2': ' squared', '3': ' cubed' };
-const NUMBER = '\\d(?:[\\d.,]*\\d)?';
 
 const decode = (s: string, map: Record<string, string>) => [...s].map((c) => map[c] ?? c).join('');
 
@@ -73,37 +49,6 @@ function sayOrders(text: string): string {
   return `${text.slice(0, m.index)}${ORDERS[m[1]]} of ${sayOrders(text.slice(inside, end))}${sayOrders(text.slice(end + 1))}`;
 }
 
-/** "kJ mol⁻¹" and "MB/frame" after a number */
-function sayUnits(text: string): string {
-  const power = `(?:\\^?[-−]?\\d|${UP}+)`;
-  // Letters that also stand for thousands (100K) or decades (1990s) need a space before them
-  const quantity = new RegExp(`(?<![\\p{L}\\p{N}_])(${NUMBER}${UP}*)(?:\\s?(?![sK](?!\\p{L}))|\\s)(${UNIT})(${power})?((?:\\s?/\\s?(?:${UNIT}|\\p{Ll}{3,})|[ ·⋅]${UNIT}(?:\\^?[-−]\\d|⁻${UP}+))(?:${power})?)*(?![\\p{L}\\p{N}_])`, 'gu');
-  const raised = (p: string) => exponent(decode(p.replace('^', ''), RAISED));
-  const density = new RegExp(`(?<=\\p{Ll}{3})/(${UNIT})(${power})?(?![\\p{L}\\p{N}_])`, 'gu');
-  return text.replace(density, (_m, unit: string, p = '') => ` per ${UNITS[unit][0]}${p && raised(p)}`).replace(quantity, (all: string, n: string, unit: string, ...args: (string | number | undefined)[]) => {
-    const [at, whole] = args.slice(-2) as [number, string];
-    const rest = all.slice(n.length).trimStart().slice(unit.length);
-    // "5 mm PVC" is said "5 millimeter PVC"
-    const inverse = rest.match(new RegExp(`^(?:\\^?[-−]|⁻)(\\d|${UP}+)$`))?.[1];
-    if (inverse) return `${n} per ${UNITS[unit][0]}${decode(inverse, RAISED) === '1' ? '' : raised(inverse)}`;
-    const describes = !rest && /^\s\p{Lu}{2,}/u.test(whole.slice(at + all.length));
-    let out = `${n} ${UNITS[unit][n === '1' || describes ? 0 : 1]}`;
-    for (const [, slash, name, p = ''] of rest.matchAll(new RegExp(`(\\s?/\\s?|[ ·⋅])?(${UNIT}(?!\\p{Ll})|\\p{Ll}{3,})?(${power})?`, 'gu'))) {
-      if (!name && !p) continue;
-      const minus = /^(?:\^?[-−]|⁻)/.test(p);
-      const size = p.replace(/^\^?[-−]|^⁻/, '');
-      if (name) out += `${slash?.includes('/') || minus ? ' per' : ''} ${UNITS[name]?.[0] ?? name}`;
-      if (size && !(minus && decode(size, RAISED) === '1' && name)) out += raised(minus && name ? size : p);
-    }
-    return out;
-  });
-}
-
-export const GREEK: Record<string, string> = Object.fromEntries(
-  'α alpha,β beta,γ gamma,δ delta,ε epsilon,ϵ epsilon,ζ zeta,η eta,θ theta,ι iota,κ kappa,λ lambda,μ mu,µ mu,ν nu,ξ xi,π pi,ρ rho,σ sigma,ς sigma,τ tau,υ upsilon,φ phi,ϕ phi,χ chi,ψ psi,ω omega,Γ gamma,Δ delta,∆ delta,Θ theta,Λ lambda,Ξ xi,Π pi,Σ sigma,Φ phi,Ψ psi,Ω omega'
-    .split(',').map((s) => s.split(' ') as [string, string]),
-);
-
 const SIGNS: [RegExp, string][] = [
   [/≪/g, ' much less than '], [/≫/g, ' much greater than '], [/≲/g, ' at most about '], [/≳/g, ' at least about '],
   [/≠/g, ' is not equal to '], [/≡/g, ' is equivalent to '], [/∝/g, ' is proportional to '], [/∞/g, ' infinity '], [/∈/g, ' in '],
@@ -115,7 +60,7 @@ export function typedMathToSpeech(text: string): string {
   // Ordinary sentences have none of these
   if (!/[^\p{Script=Latin}\s.,;:!?'"“”‘’()[\]-]|(?<!\p{L})\p{L}\(/u.test(text)) return text;
   const variable = (after: string) => new RegExp(`(${VARIABLE})${after}`, 'gu');
-  let out = sayOrders(sayUnits(text))
+  let out = sayOrders(text)
     .replace(/∇\s?[·⋅]\s?/g, ' the divergence of ')
     .replace(/∇\s?×\s?/g, ' the curl of ')
     // Subscripts: x_i, R_kl, x₁, and H₂O, which is not one
@@ -181,5 +126,5 @@ export function typedMathToSpeech(text: string): string {
     .replace(/\s[·⋅]\s/g, ', ');
   for (const [sign, words] of SIGNS) out = out.replace(sign, words);
   // Greek letters that are not part of a Greek word
-  return out.replace(/(?<!\p{Script=Greek})(?:(?<=\p{L})-)?([\p{Script=Greek}µ∆])(?!\p{Script=Greek}{2})(?:-(?=\p{L}))?/gu, (_m, c: string) => ` ${GREEK[c] ?? c} `);
+  return out.replace(/(?<!\p{Script=Greek})(?:(?<=\p{L})-)?([\p{Script=Greek}µ∆])(?!\p{Script=Greek}{2})(?:-(?=\p{L}))?/gu, (_m, c: string) => ` ${GREEK_NAMES[c] ?? c} `);
 }

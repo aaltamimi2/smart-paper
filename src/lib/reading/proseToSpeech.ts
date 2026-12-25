@@ -1,10 +1,11 @@
 import { sayAtoms } from './elements.ts';
+import { GREEK_NAMES } from './greek.ts';
 import { sayMarks } from './marks.ts';
 import { sayRanges } from './ranges.ts';
 import { sayLeftSigns, saySigns } from './signs.ts';
 import { joinSplitFormulas } from './splitMath.ts';
 import { texToSpeech } from './texToSpeech.ts';
-import { GREEK, typedMathToSpeech } from './typedMath.ts';
+import { typedMathToSpeech } from './typedMath.ts';
 import { markUnits, sayUnits } from './units.ts';
 
 const LABELS: [RegExp, string][] = [
@@ -135,7 +136,7 @@ export function proseToSpeech(text: string): string {
     .replace(/＄\s?([\d.,]*\d)(\s?(?:million|billion|trillion))?/g, '$1$2 dollars')
     .replace(/\s&\s/g, ' and ')
     .replace(/[•◦▪●■]\s*/g, '')
-    .replace(/\p{Script=Greek}/gu, (c) => ` ${GREEK[c] ?? c} `)
+    .replace(/\p{Script=Greek}/gu, (c) => ` ${GREEK_NAMES[c] ?? c} `)
     .replace(/\s*[—–]\s*/g, ', ')
     .replace(/_/g, ' ')
     .replace(/[*∗†‡^|\\{}]/g, ' ');

@@ -7,6 +7,7 @@
 
 import { plainSigns } from './plainSigns.ts';
 import { ELEMENTS, sayIsotope } from './elements.ts';
+import { GREEK_NAMES } from './greek.ts';
 import { isRising } from './ranges.ts';
 import { sayTexUnits } from './units.ts';
 
@@ -28,11 +29,8 @@ type Node =
   | { t: 'break' };
 
 const GREEK: Record<string, string> = {
-  α: 'alpha', β: 'beta', γ: 'gamma', δ: 'delta', ε: 'epsilon', ϵ: 'epsilon', ζ: 'zeta', η: 'eta',
-  θ: 'theta', ϑ: 'theta', ι: 'iota', κ: 'kappa', λ: 'lambda', μ: 'mu', µ: 'mu', ν: 'nu', ξ: 'xi',
-  π: 'pi', ρ: 'rho', ϱ: 'rho', σ: 'sigma', ς: 'sigma', τ: 'tau', υ: 'upsilon', φ: 'phi', ϕ: 'phi', χ: 'chi',
-  ψ: 'psi', ω: 'omega', Γ: 'Gamma', Δ: 'Delta', Θ: 'Theta', Λ: 'Lambda', Ξ: 'Xi', Π: 'Pi',
-  Σ: 'Sigma', Υ: 'Upsilon', Φ: 'Phi', Ψ: 'Psi', Ω: 'Omega', ϖ: 'varpi', '∇': 'grad', '∂': 'partial',
+  ...Object.fromEntries(Object.entries(GREEK_NAMES).map(([c, name]) => [c, /\p{Lu}/u.test(c) ? name[0].toUpperCase() + name.slice(1) : name])),
+  '∇': 'grad', '∂': 'partial',
 };
 const GREEK_CMDS = new Set([
   'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'varepsilon', 'zeta', 'eta', 'theta', 'vartheta',
