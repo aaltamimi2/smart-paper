@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { PaperDocument } from '../../types/paper';
-import { auth } from '../firebase';
+import { postAsReader } from '../feed/useFeed';
 import { rankPapers, searchGroups, type Candidate, type Recommendation } from './rank';
 
 const STORAGE_KEY = 'smart_paper_suggestions_v1';
@@ -32,17 +32,10 @@ export function forgetSuggestions(): void {
 }
 
 async function fetchCandidates(key: string): Promise<Found> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Sign in to see suggestions.');
-  const resp = await fetch('/api/suggestions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` },
-    body: `{"groups":${key}}`,
-  });
-  if (!resp.ok) throw new Error(`Suggestions could not be loaded (${resp.status}).`);
+  const resp = await postAsReader('/api/suggestions', { groups: JSON.parse(key) });
   const { papers, complete } = (await resp.json()) as { papers: Candidate[]; complete: boolean };
   const found = { key, at: Date.now(), papers };
-  if (complete && auth.currentUser?.uid === user.uid) {
+  if (complete) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(found));
     } catch {

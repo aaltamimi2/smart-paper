@@ -46,7 +46,7 @@ export const shownText = (segment: PaperSegment): string =>
       ? `$${segment.latex}$`
       : segment.displayText;
 
-const tokenText = (token: DisplayToken) => token.parts.map((p) => (p.math ? `$${p.text}$` : p.text)).join('');
+export const tokenText = (token: DisplayToken) => token.parts.map((p) => (p.math ? `$${p.text}$` : p.text)).join('');
 
 export const MAX_QUOTE = 4000;
 

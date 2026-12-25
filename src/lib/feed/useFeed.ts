@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MAX_TOPICS } from './articles';
 import { auth } from '../firebase';
-import type { Article } from './articles';
+import { MAX_TOPICS, type Article } from './articles';
 import { dropFigure, forgetFigures, keepFigure, keptFigure } from './figures';
 
 const STORAGE_KEY = 'smart_paper_feed_v1';
@@ -67,10 +66,11 @@ export function forgetFeed(): void {
   }
 }
 
-async function request(path: string, body: object): Promise<Response> {
+/** Asks for articles in the name of the reader */
+export async function postAsReader(path: string, body: object): Promise<Response> {
   const user = auth.currentUser;
   if (!user) throw new Error('Sign in to see new articles.');
-  const resp = await fetch(`/api/feed/${path}`, {
+  const resp = await fetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` },
     body: JSON.stringify(body),
@@ -92,8 +92,8 @@ interface Found {
  */
 async function ask(key: Key, wait: boolean): Promise<{ answer: Answer; due: boolean }> {
   const resp = await (key === 'hot'
-    ? request('hot', { wait })
-    : request('topic', { topic: key.slice('topic '.length), wait }));
+    ? postAsReader('/api/feed/hot', { wait })
+    : postAsReader('/api/feed/topic', { topic: key.slice('topic '.length), wait }));
   const found = (await resp.json()) as Found;
   const due = resp.headers.get('X-Feed-Due') === '1';
   // When an archive was down, what it gave last time still counts
@@ -233,7 +233,7 @@ export function findFigure(ref: string): Promise<string | null> {
   if (earlier) fromEarlier.add(ref);
   const asked = earlier
     ? Promise.resolve(earlier)
-    : request('figure', { ref })
+    : postAsReader('/api/feed/figure', { ref })
         .then((resp) => resp.json() as Promise<{ figure: string | null }>)
         .then(({ figure }) => {
           // None can also mean that arXiv didn't answer, so that isn't kept. After a sign-out, nothing is.

@@ -1,5 +1,6 @@
 import type { PaperDocument } from '../../types/paper';
 import { splitWords } from '../playback/speechChunks.ts';
+import { matchWords } from '../reader/wordMap.ts';
 
 /** Turns recorded speech into text. `headers` carry the reader's keys. */
 export async function transcribe(wav: Blob, keyterms: string[], headers: Record<string, string>): Promise<string> {
@@ -42,12 +43,5 @@ export function isEcho(heard: string, said: string): boolean {
   const a = bare(heard);
   const b = bare(said);
   if (a.length < 3 || b.length < 3) return a.length > 0 && a.length < 3 && b.length > 0 && b.slice(-6).join(' ').includes(a.join(' ')) && a.join('').length > 5;
-  // Longest run of words in common, in order
-  let row = new Array<number>(b.length + 1).fill(0);
-  for (const word of a) {
-    const next = [0];
-    for (let j = 1; j <= b.length; j++) next[j] = word === b[j - 1] ? row[j - 1] + 1 : Math.max(row[j], next[j - 1]);
-    row = next;
-  }
-  return row[b.length] / a.length >= ECHO_SHARE;
+  return matchWords(a, b).length / a.length >= ECHO_SHARE;
 }

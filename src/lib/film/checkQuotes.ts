@@ -1,8 +1,8 @@
 import type { PaperSegment } from '../../types/paper';
 import type { FilmSource } from '../../types/film.ts';
 import { tableLines } from '../../../server/tableText.js';
-import { shownText } from '../reader/notes.ts';
-import { tokenizeDisplay } from '../reader/wordMap.ts';
+import { shownText, tokenText } from '../reader/notes.ts';
+import { tokenizeDisplay, wordsHolding } from '../reader/wordMap.ts';
 
 // Finds the words that a model says it copied. Models change spaces, hyphens, quotation marks and TeX, so those
 // don't count, and what is kept in the end is always the paper's own wording.
@@ -29,7 +29,6 @@ interface Words {
   /** As they stand on the page */
   shown: string[];
   bare: string[];
-  joined: string;
 }
 
 const linesOf = (segment: PaperSegment): string[] => (segment.table ? tableLines(segment.table) : []);
@@ -37,9 +36,8 @@ const linesOf = (segment: PaperSegment): string[] => (segment.table ? tableLines
 const known = new WeakMap<PaperSegment, Words[]>();
 
 function wordsIn(text: string): Words {
-  const shown = tokenizeDisplay(text).map((t) => t.parts.map((p) => (p.math ? `$${p.text}$` : p.text)).join(''));
-  const own = shown.map(bare);
-  return { shown, bare: own, joined: own.join('') };
+  const shown = tokenizeDisplay(text).map(tokenText);
+  return { shown, bare: shown.map(bare) };
 }
 
 /** A passage's own words. Of a table its caption, its rows as they are printed and as a model reads them, and what stands under it. */
@@ -57,14 +55,9 @@ const FEWEST_LETTERS = 6;
 /** To be taken from another passage than the one that is named, a quote has to be unmistakable */
 const FEWEST_ELSEWHERE = 16;
 
-function sameWords({ shown, bare: own, joined }: Words, wanted: string): string | null {
-  const at = wanted ? joined.indexOf(wanted) : -1;
-  if (at < 0) return null;
-  let end = 0;
-  const ends = own.map((w) => (end += w.length));
-  const from = ends.findIndex((e) => e > at);
-  const to = ends.findIndex((e) => e >= at + wanted.length);
-  return shown.slice(from, to + 1).join(' ');
+function sameWords({ shown, bare: own }: Words, wanted: string): string | null {
+  const held = wordsHolding(own, wanted);
+  return held && shown.slice(held[0], held[1] + 1).join(' ');
 }
 
 /** How much of a quote may be other words than the paper's, such as "is" for "was" */
