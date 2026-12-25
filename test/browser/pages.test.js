@@ -97,7 +97,7 @@ browserTests('The pages', () => {
       return { ...made, segments: made.segments.map((s, i) => (i === 1 ? { ...s, ...equation('long') } : i === 2 ? { ...s, ...equation('short') } : s)) };
     });
     const device = await reader.device();
-    const start = await device.visit();
+    const start = await device.visit('library');
     for (const [key, [width, height]] of Object.entries(sizes)) {
       const dataUrl = await start.evaluate((size) => Object.assign(document.createElement('canvas'), size).toDataURL('image/png'), { width, height });
       await reader.api(`papers/${paper}/assets/${key}`, { method: 'PUT', body: { dataUrl, width, height } });
