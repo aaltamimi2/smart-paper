@@ -14,6 +14,7 @@ browserTests('The reading voice', () => {
     reader.services.studio = true;
     const paper = await reader.addPaper(shortPaper);
     const screen = await (await reader.device()).open(paper);
+    const sent = soundsSentBy(screen.page);
     await screen.play();
     await isRecordingOn(screen);
     await until(() => reader.services.recorded.length === 3, 'the passages ahead are made');
@@ -30,6 +31,24 @@ browserTests('The reading voice', () => {
     await other.play();
     await isRecordingOn(other);
     assert.equal(reader.services.recorded.length, 3, 'a passage was made again');
+    assert.deepEqual(sent, [], 'the sound was sent back to the server that had made it');
+  });
+
+  browserTest('the page sends what the server could not save', async (reader) => {
+    reader.services.studio = true;
+    const paper = await reader.addPaper(shortPaper);
+    const screen = await (await reader.device()).open(paper);
+    const sent = soundsSentBy(screen.page);
+    // A server from before it saved recordings itself
+    await screen.page.route('**/api/tts/fish', (route) => {
+      const { paperId: _, segmentId: _also, ...known } = route.request().postDataJSON();
+      return route.continue({ postData: JSON.stringify(known) });
+    });
+    await screen.play();
+    await isRecordingOn(screen);
+    await until(async () => Object.keys((await savedWith(reader, paper)).audio).length === 3, 'all passages are saved');
+    assert.equal(sent.length, 3);
+    assert.equal(reader.services.recorded.length, 3);
   });
 
   browserTest('a change of narrator keeps the spot', async (reader) => {
@@ -96,6 +115,15 @@ browserTests('The reading voice', () => {
 });
 
 const savedWith = (reader, paper) => reader.api(`papers/${paper}/audio?voiceId=536d3a5e000945adb7038665781a4aca`);
+
+/** The passages whose sound a page sends to the library */
+function soundsSentBy(page) {
+  const sent = [];
+  page.on('request', (r) => {
+    if (r.method() === 'PUT' && r.url().endsWith('/audio')) sent.push(r.postDataJSON().segmentId);
+  });
+  return sent;
+}
 
 async function openSettings(page) {
   await page.evaluate(() => (location.hash = '#/'));

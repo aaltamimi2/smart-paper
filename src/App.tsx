@@ -13,6 +13,7 @@ import {
   deletePaperCascade,
   getCachedAudioLocal,
   loadSavedAudio,
+  noteSavedAudio,
   PicturesUnsavedError,
   saveCompiledPaper,
   saveOriginal,
@@ -900,6 +901,8 @@ export function App() {
             text: seg.spokenText,
             voiceId: voice.voiceId,
             modelId: voice.modelId,
+            // With these the server saves it as well, which it can't for a paper that isn't in the library yet
+            ...(findHeld(paper.id) ? {} : { paperId: paper.id, segmentId: seg.id }),
             previousText: paper.segments[segmentIndex - 1]?.spokenText || '',
             nextText: paper.segments[segmentIndex + 1]?.spokenText || '',
             glossary: paper.pronunciationGlossary || [],
@@ -930,6 +933,7 @@ export function App() {
       void setCachedAudioLocal(key, record);
       const held = findHeld(paper.id);
       if (held) held.audio.push(record);
+      else if (data.saved?.id) void noteSavedAudio(record, data.saved.id);
       else void savePaperAudioChunk(record).catch(() => {});
       return record;
     },
