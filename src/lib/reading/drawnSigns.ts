@@ -205,6 +205,8 @@ export function addDrawnSigns<T extends Item>(items: T[], graphics: PdfGraphic[]
     // A minus lies flat; the same four corners upright are a bar
     if (sign === '−' && (w < h * 4 || w > h * 16)) continue;
     if (sign === '≤' && !pointsLeft(p)) sign = '≥';
+    // Upside down, a delta is the sign of a gradient
+    if (sign === 'Δ' && p.points.filter(([, y]) => y > y1 - h * 0.1).length > p.points.filter(([, y]) => y < y0 + h * 0.1).length) sign = '∇';
     const size = sign === '−' ? w / 0.55 : h / known.height;
     // A minus right on top of a letter is its bar
     const barred = sign === '−' && [...text, ...signs].find((it) => isLetter(it) && Math.abs(it.x + it.width / 2 - (x0 + x1) / 2) < it.size * 0.17 && y0 > it.y + it.size * 0.47 && y0 < it.y + it.size * 0.86 && w < it.width + 3.2);

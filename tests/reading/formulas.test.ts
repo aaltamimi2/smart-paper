@@ -58,6 +58,22 @@ test('in the font of author manuscripts "ka" is a product and "nm" a unit', () =
   assert.match(layoutTex([stix('d', 0), stix('=', 8), stix('20', 18), stix('nm', 32)], []) ?? '', /\\text\{ ?nm\}/);
 });
 
+test('large indices and full-size limits of a sum stay with their letters', () => {
+  // The index is as large as the letters, and there are more of them than letters
+  const steps = [glyph('B', 0), glyph('k', 6, 97.5), glyph('+', 11, 97.5, 10, 'CMR10', 6), glyph('1', 17, 97.5, 10, 'CMR10'), glyph('s', 23), glyph('k', 28, 97.5), glyph('+', 33, 97.5, 10, 'CMR10', 6), glyph('1', 39, 97.5, 10, 'CMR10'), glyph('=', 47, 100, 10, 'CMR10', 7), glyph('g', 57)];
+  assert.equal(layoutTex(steps, []), 'B_{k+1}s_{k+1}=g');
+const sum = [glyph('F', 0), glyph('=', 9, 100, 10, 'CMR10', 7), glyph('∑', 20, 110.7, 14.5, 'DrawnMathExtension', 23), glyph('m', 28, 113.2), glyph('k', 20, 88.7), glyph('=', 26, 88.7, 10, 'CMR10', 7), glyph('1', 34, 88.7, 10, 'CMR10'), glyph('c', 45)];
+  assert.equal(layoutTex(sum, []), 'F=\\sum_{k=1}^{m}c');
+});
+
+test('a formula that was put together wrongly stays a picture', () => {
+  const roman = (str: string, x: number, y = 100, size = 10) => glyph(str, x, y, size, 'CMR10');
+  assert.equal(layoutTex([glyph('a', 21, 107), glyph('b', 21, 93), glyph('n', 30, 97, 7), roman('=', 38), glyph('x', 48)], [bar(20, 28, 102.5)]), null, 'an index on a fraction');
+  assert.equal(layoutTex([glyph('g', 0), roman('=', 8), glyph('E', 18), roman('=', 28)], []), null, 'nothing after the equals sign');
+  assert.equal(layoutTex([glyph('q', 0), roman('()', 6), roman('=', 20), glyph('x', 30)], []), null, 'brackets that lost what they hold');
+  assert.equal(layoutTex([glyph('y', 0), roman('=', 8), glyph('x', 18), roman('(9)', 60)], []), 'y=x', 'the number of the equation is no part of it');
+});
+
 /* What a page holds besides its text */
 
 interface Run { str: string; x: number; y: number; size?: number; font?: string; width?: number; form?: number }
@@ -108,6 +124,14 @@ test('signs that a journal draws are read among the letters', async () => {
   assert.deepEqual(strings(await read(words, [lessOrEqual])), ['where a', '≤', 'b holds']);
   // The same outline turned round
   assert.deepEqual(strings(await read(words, [{ ...lessOrEqual, points: [[98, 98.9], [105, 102.5], [98, 106], [98.1, 105]] }])), ['where a', '≥', 'b holds']);
+});
+
+test('a drawn triangle on its point is the sign of a gradient', async () => {
+  const letters = [{ str: 'K', x: 50, y: 100, width: 7 }, { str: '=', x: 60, y: 100, width: 7 }, { str: 'f', x: 78, y: 100, width: 4 }];
+  // One outer line of five points and an inner one of four, as wide as a letter
+  const triangle = (tip: number, flat: number): Sign => ({ outline: 'mllllzmlllz', box: [70, 100, 76, 106.7], points: [[70, flat], [73, tip], [73, tip], [76, flat], [76, flat], [71, flat], [73, tip], [75, flat], [71, flat]] });
+  assert.deepEqual(strings(await read(letters, [triangle(100, 106.7)])), ['K', '=', '∇', 'f']);
+  assert.deepEqual(strings(await read(letters, [triangle(106.7, 100)])), ['K', '=', 'Δ', 'f']);
 });
 
 test('a drawn stroke is a minus on the line and a bar over a letter', async () => {
@@ -166,6 +190,30 @@ test('"≠" is read where its stroke has the number of a tab', async () => {
   assert.deepEqual(strings(await read(runs, [], runs.filter((r) => r.str !== '\t'), { 'MTSY_path_\t': stroke })), ['m', '≠', 'k']);
 });
 
+test('"m s⁻¹" is not made milliseconds', async () => {
+  const runs = [{ str: 'm s', x: 60, y: 100, width: 15 }, { str: '−1', x: 75, y: 104, size: 7, width: 8 }];
+  assert.deepEqual(strings(await read(runs, [], [{ ...runs[0], str: 'm s' }, runs[1]])), ['m s', '−1']);
+  // What PDF.js spells with spaces although the page has none
+  assert.deepEqual(strings(await read([{ ...runs[0], str: 'ms' }, runs[1]], [], runs)), ['m s', '−1']);
+});
+
+test('brackets that are written in one go take in what stands between them', async () => {
+  const runs = [{ str: 'x', x: 50, y: 100, width: 5 }, { str: '()', x: 56, y: 100, width: 11 }, { str: 't', x: 60, y: 100, width: 3 }];
+  assert.deepEqual(strings(await read(runs)).sort(), ['(', ')', 't', 'x']);
+  const [open, close] = (await read(runs)).filter((it) => /[()]/.test(it.str));
+  assert.ok(open.x < 60 && close.x >= 63);
+});
+
+test('large bars and brackets with the number of a line\'s end stand on the line of their formula', async () => {
+  const big = { font: 'AdvP4C4E46', size: 8, width: 3 };
+  // Two pieces of a bar, hung from above, and a bracket
+  const signs = [{ str: '\f', x: 97, y: 107, ...big }, { str: '\f', x: 97, y: 102, ...big }, { str: '\v', x: 106, y: 106.5, ...big }];
+  const text = [{ str: 'states', x: 60, y: 100, width: 30 }, { str: 'φ', x: 100, y: 100, width: 5 }, { str: 'where', x: 114, y: 100, width: 25 }];
+  const items = await read([...text, ...signs], [], text);
+  assert.deepEqual(items.map((it) => it.str.trim()).sort(), ['states', 'where', '|', 'φ', '⟩'].sort());
+  assert.ok(items.every((it) => it.y === 100), 'none stands above the line, where it would tear the sentence apart');
+});
+
 test('fonts that store a sign as another character', async () => {
   // The prime of "C′" with an index is a raised full stop
   assert.deepEqual(strings(await read([{ str: 'C', x: 50, y: 100, font: 'MTMI' }, { str: '.', x: 57, y: 104, size: 7, font: 'MTSYN' }, { str: 'P', x: 57, y: 97, size: 7, font: 'MTMI' }])), ['C', '′', 'P']);
@@ -190,4 +238,23 @@ test('the white box around a caption doesn\'t join two figures into one', () => 
   const figures = doc.blocks.filter((b) => b.kind === 'figure');
   assert.deepEqual(figures.map((f) => f.label), ['Figure 4', 'Figure 5']);
   for (const f of figures) assert.ok(f.box && f.box[3] * 792 < 185, `${f.label} shows itself only`);
+});
+
+test('a wide hat stays with its letter within a sentence', () => {
+  // TeX writes the hat first, and it reaches past the letter
+  const line = [item('while', 60, 700), item('b', 86, 702.5, 10, 'CMEX10'), item('B', 84, 700, 10, 'CMMI10'), item('ranges from low to high in every run', 94, 700)];
+  line[1].width = 5.5;
+  line[2].width = 7.6;
+  const { blocks } = readPdfLayout([sheet([...line, ...column(Array.from({ length: 12 }, () => long.slice(0, 50)), 60, 688)])]);
+  assert.match(blocks[0].text, /^while \$\\hat\{B\}\$ ranges from low/);
+});
+
+test('an equation keeps its number when that stands in square brackets', () => {
+  const math = (str: string, x: number, y = 480) => item(str, x, y, 10, 'CMMI10');
+  const equation = [math('v', 130), item('=', 140, 480, 10, 'CMR10'), math('a', 152), math('t', 158), item('+', 168, 480, 10, 'CMR10'), math('w', 180), item('[3]', 285, 480)];
+  const text = (y: number, n: number) => column(Array.from({ length: n }, () => long.slice(0, 54)), 60, y);
+  const { blocks } = readPdfLayout([sheet([...text(720, 18), ...equation, ...text(450, 18)])]);
+  const [block] = blocks.filter((b) => b.kind === 'equation');
+  assert.equal(block.label, 'Equation (3)');
+  assert.equal(block.tex, 'v=at+w');
 });

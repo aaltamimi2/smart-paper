@@ -415,7 +415,7 @@ function startsParagraph(l: Line, prev: Line, columns: Column[], prevColumns: Co
 /** Symbols that a publisher drew as shapes, which the text of the page doesn't contain. */
 function drawnSymbols(l: Line): PdfGraphic[] {
   return l.sheet.graphics.filter((g) => !g.image && g.x0 > l.x0 - l.size && g.x1 < l.x1 + l.size && g.y0 > l.bottom - l.size * 0.5 && g.y1 < l.top + l.size * 0.5
-    && (g.y1 - g.y0 > 1.6 ? g.x1 - g.x0 > 1 : g.x1 - g.x0 < l.size * 0.9 && g.x1 - g.x0 > l.size * 0.35 && !hasInkAround(g, l)));
+    && (g.y1 - g.y0 > 1.6 ? g.x1 - g.x0 > 1 || (g.y1 - g.y0 > l.size * 0.6 && g.y1 - g.y0 < l.size * 4) : g.x1 - g.x0 < l.size * 0.9 && g.x1 - g.x0 > l.size * 0.35 && !hasInkAround(g, l)));
 }
 
 /** A fraction or root bar has something set close above or below it; a drawn minus sign does not. */
@@ -423,19 +423,44 @@ function hasInkAround(g: PdfGraphic, l: Line): boolean {
   return l.items.some((it) => it.str.trim() && it.x < g.x1 && it.x + it.width > g.x0 && Math.abs(it.y - g.y0) < it.size * 1.6);
 }
 
+/** Whether a sign that stands in an equation, or touches it, went to another line */
+function leavesOut(l: Line, page: PdfPageText): boolean {
+  const parts = l.parts ?? [l];
+  const own = new Set(parts.flatMap((p) => p.items));
+  const sums = [...own].filter((it) => /[∑∏]/.test(it.str));
+  return page.items.some((it) => {
+    if (own.has(it) || !it.str.trim() || it.rotated) return false;
+    // A limit over a sum
+    if (it.size < l.size * 0.88 && it.str.trim().length < 8 && it.y > l.bottom && it.y < l.top + l.size && sums.some((s) => it.x + it.width / 2 > s.x && it.x + it.width / 2 < s.x + s.width)) return true;
+    const middle = it.y + it.size * 0.25;
+    return middle > l.bottom && middle < l.top && it.x < l.x1 + l.size * 0.4 && it.x + it.width > l.x0 - l.size * 0.4;
+  });
+}
+
+/** PNAS sets the numbers of its equations in square brackets, at the right edge: "[1]", here as "(1)" */
+function squareNumber(l: Line): string | undefined {
+  const items = (l.parts ?? [l]).flatMap((p) => p.items).filter((it) => it.str.trim()).sort((a, b) => b.x - a.x);
+  for (let n = 1; n <= 3 && n < items.length; n++) {
+    const tail = items.slice(0, n);
+    const number = [...tail].reverse().map((it) => it.str.trim()).join('').match(/^\[([1-9]\d{0,2}[a-z]?)\]$/)?.[1];
+    if (number && tail[n - 1].x - Math.max(...items.slice(n).map((it) => it.x + it.width)) > l.size) return `(${number})`;
+  }
+  return undefined;
+}
+
 function equationBlock(l: Line, page: PdfPageText, isBackMatter: boolean): ReadingBlock {
   const drawn = drawnSymbols(l);
   // The number is shown next to the picture, so it stays out of it
   const formula = l.parts?.filter((q) => !(q.x1 > l.x1 - 1 && q.text.replace(/\s/g, '') === q.text.match(EQ_NUMBER)?.[0].replace(/\s/g, ''))) ?? [];
   const art = drawn.reduce((a: Rect, g) => union(a, g), extent(formula.length ? formula : [l]));
-  const number = l.text.match(EQ_NUMBER)?.[0].replace(/\s/g, '');
+  const number = l.text.match(EQ_NUMBER)?.[0].replace(/\s/g, '') ?? squareNumber(l);
   const pad = l.size * 0.45;
   return {
     kind: 'equation',
     page: l.page,
     text: l.text,
     label: number ? `Equation ${number}` : 'Equation',
-    tex: (drawn.length ? null : displayTex(l)) ?? undefined,
+    tex: (drawn.length || leavesOut(l, page) ? null : displayTex(l)) ?? undefined,
     box: toBox(page, art.x0 - pad, art.y1 + pad, art.x1 + pad, art.y0 - pad),
     isBackMatter,
   };

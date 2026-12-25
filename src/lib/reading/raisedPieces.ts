@@ -7,13 +7,16 @@ const plain = (s: string) => s.normalize('NFKC').replace(/\s+/g, '');
 
 const key = (x: number, y: number) => `${Math.round(x * 5)} ${Math.round(y * 5)}`;
 
+/** "m s⁻¹" is meters per second and not milliseconds, however the page spaces it */
+const UNITS = /^[smgKMVAJNWL] (?:s|m|g|K|M|V|A|J|N|W|L)$/;
+
 /** A line stretched to the width of its column arrives as "s c a l e s", though the page writes "scales" */
 export function closeSpaced(items: any[], runs: TextRun[]): any[] {
   const words = new Map(runs.map((r) => [key(r.transform[4], r.transform[5]), r.str.trim()]));
   return items.map((it) => {
     if (!/^(?:\S|ff?[il])(?: (?:\S|ff?[il]))+$/.test(it.str ?? '')) return it;
     const word = words.get(key(it.transform[4], it.transform[5]));
-    return word && /\p{L}{2}|\d[.\-−]?\d/u.test(word) && !/\s/.test(word) && word === it.str.replace(/ /g, '') ? { ...it, str: word } : it;
+    return word && /\p{L}{2}|\d[.\-−]?\d/u.test(word) && !UNITS.test(it.str) && !/\s/.test(word) && word === it.str.replace(/ /g, '') ? { ...it, str: word } : it;
   });
 }
 

@@ -100,6 +100,23 @@ const BIG_ALIAS = /^AdvP4C4E46/;
 /** The bar over a root, drawn as a row of ligatures */
 export const ROOT_BAR = '\ue100';
 
+/** TeX hangs its large brackets below the point they are written at and builds a bar from pieces: moves them onto the line they belong to. */
+function settleBigSigns<T extends PdfPageText['items'][number]>(signs: T[], items: T[]): T[] {
+  const settle = (sign: T, y: number): T => {
+    const near = items.filter((it) => it.str.trim() && Math.abs(it.y - y) < sign.size * 0.15 && it.x < sign.x + sign.width + sign.size && it.x + it.width > sign.x - sign.size);
+    const line = near.sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0];
+    return line ? { ...sign, y: line.y, font: line.font } : sign;
+  };
+  return signs.flatMap((sign) => {
+    if (sign.font !== 'CMEX10') return [sign];
+    if (sign.str !== '|') return [settle(sign, sign.y - sign.size * 0.8)];
+    const pieces = signs.filter((o) => o.str === '|' && o.font === 'CMEX10' && Math.abs(o.x - sign.x) < 0.3 && Math.abs(o.y - sign.y) < sign.size * 0.7);
+    if (pieces.length !== 2) return [sign];
+    const low = Math.min(...pieces.map((o) => o.y));
+    return sign.y === low ? [settle(sign, low - sign.size * 0.26)] : [];
+  });
+}
+
 type Bounds = [number, number, number, number];
 type Matrix = [number, number, number, number, number, number];
 
@@ -148,15 +165,16 @@ export async function readPageItems(page: PdfPageLike, OPS: Record<string, numbe
   // Some fonts number a sign like a tab or a line's end, so PDF.js takes it for a space
   const lost = blanks.flatMap((r) => {
     const font = fontName(r.fontName);
-    const str = MATHTYPE_FONT.test(font) && signs(r.fontName, r.str);
+    const isBig = BIG_ALIAS.test(font);
+    const str = isBig ? ({ '\n': '⟨', '\v': '⟩', '\f': '|' } as Record<string, string>)[r.str] : MATHTYPE_FONT.test(font) && signs(r.fontName, r.str);
     if (!str) return [];
-    const sign = { str, x: r.transform[4] - ox, y: r.transform[5] - oy, width: r.width, size: Math.hypot(r.transform[2], r.transform[3]), font, rotated: Math.abs(r.transform[1]) > Math.abs(r.transform[0]) };
+    const sign = { str, x: r.transform[4] - ox, y: r.transform[5] - oy, width: r.width, size: Math.hypot(r.transform[2], r.transform[3]), font: isBig ? 'CMEX10' : font, rotated: Math.abs(r.transform[1]) > Math.abs(r.transform[0]) };
     const around = items.find((it) => it.font === font && it.str.trim() && Math.abs(it.y - sign.y) < 0.5 && it.x < sign.x - 0.5 && it.x + it.width > sign.x + sign.width + 0.5);
     if (!around) return [sign];
     if (around.str.split(' ').length === 2) around.str = around.str.replace(' ', str);
     return [];
   });
-  if (lost.length) items = placeSigns(items, lost);
+  if (lost.length) items = placeSigns(items, settleBigSigns(lost, items));
   // Author manuscripts state spaces ten times as wide as they are, which looks like the gap between two columns
   items.forEach((it, i) => {
     const after = items[i + 1];
@@ -188,8 +206,17 @@ export async function readPageItems(page: PdfPageLike, OPS: Record<string, numbe
   });
   // PNAS sets the prime of "C′" as a raised full stop
   items.forEach((it, i) => {
-    const before = items[i - 1];
-    if (it.str === '.' && /^MTSYN/.test(it.font) && before?.str.trim() && it.size < before.size * 0.88 && it.y - before.y > before.size * 0.18) it.str = '′';
+    if (it.str !== '.' || !/^MTSYN/.test(it.font)) return;
+    const letter = items.slice(Math.max(0, i - 4), i).reverse().find((o) => o.str.trim());
+    if (letter && it.size < letter.size * 0.88 && it.y - letter.y > letter.size * 0.18 && it.y - letter.y < letter.size) it.str = '′';
+  });
+  // Two brackets written in one go, with what they hold set between them afterwards: "()" and "t" for "(t)"
+  items = items.flatMap((it, i) => {
+    const [, open, close] = it.str.match(/^\s*([([|⟨])\s*([)\]|⟩])\s*$/) ?? [];
+    const width = it.size * 0.34;
+    if (!open || it.width < width * 2.2) return [it];
+    const held = items.slice(Math.max(0, i - 8), i + 9).some((o) => o !== it && o.str.trim() && Math.abs(o.y - it.y) < 0.6 && o.x > it.x + width * 0.5 && o.x + o.width < it.x + it.width - width * 0.3);
+    return held ? [{ ...it, str: open, width }, { ...it, str: close, x: it.x + it.width - width, width }] : [it];
   });
   // The ring of "4 °C" stands on its number's line in most fonts, so it does in all
   items.forEach((it, i) => {
