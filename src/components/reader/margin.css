@@ -181,8 +181,6 @@
 @container rd-scroll (min-width: 44em) {
   .can-note .rd-asked[data-open] {
     display: block;
-  }
-  .can-note .rd-asked[data-open] {
     visibility: hidden;
   }
 }

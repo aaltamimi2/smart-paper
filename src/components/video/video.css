@@ -869,12 +869,6 @@
     right: 14px;
   }
 }
-@media (max-width: 389px) {
-  /* While reading, the contents matter more than full screen, which the video still offers */
-  .rd-frame ~ .rd-toolbar .vd-fullscreen[aria-label='Full screen'] {
-    display: none;
-  }
-}
 /* The contents lie over the lower half here, so the text being read moves above them */
 @media (max-width: 1080px) {
   .has-panel .vd-scroll,
