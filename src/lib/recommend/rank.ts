@@ -217,6 +217,47 @@ export function reasonFor(paper: PaperDocument): string {
   return `Because you want to read ${title}`;
 }
 
+interface Closeness {
+  papers: PaperDocument[];
+  candidates: Candidate[];
+  /** For each paper, how alike it and each candidate are */
+  rows: number[][];
+}
+
+/** One for the articles on Home, and one for the suggestions in the queue */
+const MAX_KEPT = 2;
+let kept: Closeness[] = [];
+
+/** What is kept comes from the library, so it must not outlive the sign-in. */
+export function forgetCloseness(): void {
+  kept = [];
+}
+
+const sameSummary = (a: PaperDocument | Candidate, b: PaperDocument | Candidate) => a.title === b.title && a.abstract === b.abstract;
+
+/**
+ * How alike each paper and each candidate are. This reads the full text of every paper, which can stop a phone
+ * for a second, so it is only done again for other texts. Shelves, ratings and dates have no part in it.
+ */
+function closeness(papers: PaperDocument[], candidates: Candidate[]): number[][] {
+  for (const k of kept) {
+    if (k.candidates.length !== candidates.length || k.papers.length !== papers.length) continue;
+    if (!candidates.every((c, i) => sameSummary(c, k.candidates[i]))) continue;
+    // The paper read last comes first in the library, so the order can be another one
+    const places = papers.map((p) => k.papers.findIndex((q) => q.segments === p.segments && sameSummary(p, q)));
+    if (places.includes(-1) || new Set(places).size < places.length) continue;
+    kept = [k, ...kept.filter((other) => other !== k)];
+    return places.map((i) => k.rows[i]);
+  }
+  const vectors = weigh([
+    ...papers.map((p) => termCounts(p.title, summaryOf(p), bodyOf(p))),
+    ...candidates.map((c) => termCounts(c.title, c.abstract)),
+  ]);
+  const rows = papers.map((_p, j) => candidates.map((_c, i) => similarity(vectors[papers.length + i], vectors[j])));
+  kept = [{ papers, candidates, rows }, ...kept].slice(0, MAX_KEPT);
+  return rows;
+}
+
 export interface Match {
   /** The library paper it is closest to in the reader's interest */
   because: PaperDocument | null;
@@ -229,14 +270,10 @@ export interface Match {
 /** Compares papers with everything on the shelves. */
 export function matchLibrary(candidates: Candidate[], papers: PaperDocument[], now = Date.now()): { matches: Match[]; liked: number } {
   const history = papers.map((paper) => ({ paper, interest: interestIn(paper, now) })).filter((h) => h.interest !== 0);
-  const vectors = weigh([
-    ...history.map((h) => termCounts(h.paper.title, summaryOf(h.paper), bodyOf(h.paper))),
-    ...candidates.map((c) => termCounts(c.title, c.abstract)),
-  ]);
 
   // Closeness counts against the best match each shelf paper has, so a paper with one near-twin among
   // the results doesn't hide what the others found. The floor keeps a poor best match from looking good.
-  const close = history.map((_h, j) => candidates.map((_c, i) => similarity(vectors[history.length + i], vectors[j])));
+  const close = closeness(history.map((h) => h.paper), candidates);
   const best = close.map((row) => Math.max(...row, GOOD_MATCH));
 
   const matches = candidates.map((_c, i) => {

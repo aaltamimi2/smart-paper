@@ -1,16 +1,14 @@
 // Deep research on the server: what the archives answer, what is made of it, and that a paper is never found twice.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { afterEach, mock, test } from 'node:test';
-import { cut } from '../cloudflare/research.js';
+import { bracketed, cut } from '../cloudflare/found.js';
 import { createWorkerHandler } from '../cloudflare/worker.js';
 import { pauses } from '../server/archives.js';
 import { cleanSearches, mergeWorks, paragraphsOf, readArxivReferences } from '../server/scholar.js';
 import { findInLibrary, isSameWork } from '../src/lib/research/sameWork.ts';
 import { askAi, askArchives, stepOf, TITLES } from './support/literature.js';
+import { createBlobs, createDatabase } from './support/storage.js';
 
-const SCHEMA = fs.readFileSync(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8');
 const realFetch = globalThis.fetch;
 pauses.wait = async () => {};
 afterEach(() => {
@@ -78,18 +76,8 @@ test('references and paragraphs are read from the pages of arXiv and PubMed Cent
 /* ------------------------------------------------------ The whole way */
 
 function createLibrary() {
-  const sqlite = new DatabaseSync(':memory:');
-  sqlite.exec(SCHEMA);
-  const statement = (sql, bound = []) => ({
-    bind: (...args) => statement(sql, args),
-    first: async () => sqlite.prepare(sql).get(...bound) ?? null,
-    all: async () => ({ results: sqlite.prepare(sql).all(...bound) }),
-    run: async () => ({ meta: { changes: sqlite.prepare(sql).run(...bound).changes } }),
-  });
-  const env = {
-    DB: { prepare: (sql) => statement(sql), batch: async (list) => Promise.all(list.map((s) => s.run())) },
-    BLOBS: { get: async () => null, put: async () => {}, delete: async () => {} },
-  };
+  const { sqlite, DB } = createDatabase();
+  const env = { DB, BLOBS: createBlobs() };
   const handler = createWorkerHandler({
     verifyAuth: async (request) => ({ ok: true, user: { uid: request.headers.get('x-who'), email: request.headers.get('x-who') } }),
   });
@@ -114,7 +102,7 @@ function standIn({ answers, down } = {}) {
       return askArchives(url, { down });
     }
     const { messages } = JSON.parse(init.body);
-    asked.push({ step: stepOf(messages), text: messages[1].content });
+    asked.push({ step: stepOf(messages), rules: messages[0].content, text: messages[1].content });
     return new Response(JSON.stringify({ choices: [{ message: { content: askAi(messages, answers) } }] }));
   };
   return asked;
@@ -207,6 +195,18 @@ test('a step that fails is tried again, and what came before it is kept', async 
   assert.equal(asked.filter((a) => a.step === 'plan').length, 1);
 });
 
+test('a content filter that refuses is named, and not asked again', async () => {
+  const { send } = createLibrary();
+  mock.method(console, 'error', () => {});
+  let calls = 0;
+  globalThis.fetch = async () => (calls++, Response.json({ choices: [{ finish_reason: 'content_filter', message: { content: null } }] }));
+  await send('POST', '/api/research', { id: 'r1', question: 'Q' });
+  const { status, data } = await send('POST', '/api/research/r1', {});
+  assert.equal(status, 502);
+  assert.match(data.error, /content filter of OpenRouter refused this/);
+  assert.equal(calls, 1);
+});
+
 test("the reader's own Word file is not told to anyone", async () => {
   const { send } = createLibrary();
   const asked = standIn();
@@ -215,4 +215,81 @@ test("the reader's own Word file is not told to anyone", async () => {
   await send('POST', '/api/research', { id: 'r1', question: 'Does cholesterol stiffen membranes?', paperId: 'doc' });
   await runToEnd(send, 'r1');
   assert.ok(!JSON.stringify(asked).match(/Secret plans|Hidden idea/));
+});
+
+const PASSAGES = ['It begins here.', 'Cholesterol orders the chains.'].map((text, id) => ({ id, type: 'prose', chapterTitle: 'Results', displayText: text, spokenText: text, words: [] }));
+const OPEN_PAPER = { id: 'open', title: 'Sterols in membranes', authors: 'Z. Author', abstract: 'On sterols.', segments: PASSAGES, chapters: [], sourceType: 'pdf', sourceRef: 'main.pdf' };
+
+test('a search has its place in the chat about a paper, and more can be asked about what it found', async () => {
+  const { send } = createLibrary();
+  const asked = standIn();
+  await send('POST', '/api/papers', { paper: OPEN_PAPER });
+  const { data } = await send('POST', '/api/research', { id: 'r1', question: 'Is this so?', paperId: 'open', segmentIndex: 1, quote: 'orders the chains' });
+  assert.deepEqual(data.research.place, { segmentIndex: 1, label: 'Results', quote: 'orders the chains' });
+  assert.deepEqual((await send('GET', '/api/research')).data.research[0].place, data.research.place);
+  assert.equal((await send('GET', '/api/papers/open/notebook')).data.exchanges.length, 0);
+  const { run } = await runToEnd(send, 'r1');
+  assert.match(asked.find((a) => a.step === 'plan').text, /They marked these words, which "this" means:\norders the chains/);
+
+  const [exchange] = (await send('GET', '/api/papers/open/notebook')).data.exchanges;
+  assert.deepEqual(run.exchange, exchange);
+  assert.deepEqual([exchange.id, exchange.question, exchange.segmentIndex, exchange.placeLabel, exchange.createdAt], ['r1', '“orders the chains”\n\nIs this so?', 1, 'Results', run.createdAt]);
+  assert.deepEqual(exchange.sources.map((s) => [s.key, s.kind, s.title, s.url]), [
+    ['S1', 'outside', TITLES.b, 'https://doi.org/10.1021/b'],
+    ['S2', 'outside', TITLES.a, 'https://pmc.ncbi.nlm.nih.gov/articles/PMC5/'],
+  ]);
+  assert.ok(!JSON.stringify(run.result).includes('"abstract"'));
+
+  // One of them came into the library since then
+  await send('POST', '/api/papers', { paper: { ...OPEN_PAPER, id: 'mine', title: TITLES.a, authors: 'Author X', segments: PASSAGES.map((p) => ({ ...p, displayText: 'The bending modulus of DPPC doubled in our runs.' })) } });
+  const more = await send('POST', '/api/ask', { question: 'Which of these computed a bending modulus?', paperId: 'open', segmentIndex: 1, foundIn: 'r1' });
+  assert.equal(more.status, 200, more.data.error);
+  const { rules } = asked.findLast((a) => a.step === 'more');
+  assert.match(rules, /\[S1\] Cholesterol does not stiffen[\s\S]+In DOPC the bending modulus did not change/);
+  assert.match(rules, /\[S2\][^\n]+in their library\)[\s\S]+modulus of DPPC doubled/);
+  assert.deepEqual(more.data.exchange.sources.map((s) => s.title), [TITLES.b]);
+  assert.equal(more.data.answer, 'Only the one on DOPC did, [S1], by its Fig. S1.');
+  assert.equal((await send('POST', '/api/ask', { question: 'Q', paperId: 'open', foundIn: 'nobodys' })).status, 404);
+
+  // Deleting the question deletes the search
+  await send('DELETE', '/api/exchanges/r1');
+  assert.equal((await send('GET', '/api/research/r1')).status, 404);
+});
+
+test('an answer names found papers by their numbers in brackets alone', () => {
+  const sources = ['S1', 'S2', 'S5'].map((key) => ({ key }));
+  for (const [written, shown] of [
+    ['The vesicle study [S5, coarse-grained vesicle study], and S2 too.', 'The vesicle study [S5], and [S2] too.'],
+    ['NMR [S1, 2H NMR order study; S2: a review]', 'NMR [S1, S2]'],
+    ['None of them [S1–S2, S4-S6]', 'None of them [S1, S2, S5]'],
+    ['As in [S1, S5], Fig. S2, [Table S2] and [see S1]', 'As in [S1, S5], Fig. S2, [Table S2] and [see S1]'],
+    ['[a link](https://x.org) and [S9, unknown]', '[a link](https://x.org) and [S9, unknown]'],
+  ])
+    assert.equal(bracketed(written, sources), shown);
+});
+
+test('a search for a project knows its papers, and is part of its conversation until it is deleted', async () => {
+  const { send } = createLibrary();
+  const asked = standIn();
+  await send('POST', '/api/projects', { id: 'pr1', name: 'Lipids' });
+  await send('POST', '/api/research', { id: 'r1', question: 'Q', projectId: 'pr1' });
+  await runToEnd(send, 'r1');
+  const inProject = async () => (await send('GET', '/api/projects/pr1/notebook')).data.exchanges;
+  assert.deepEqual((await inProject()).map((e) => e.id), ['r1']);
+  // It works without a paper in the project
+  assert.equal((await send('POST', '/api/projects/pr1/ask', { question: 'Which computed a bending modulus?' })).status, 400);
+  const more = await send('POST', '/api/projects/pr1/ask', { question: 'Which computed a bending modulus?', foundIn: 'r1' });
+  assert.deepEqual(more.data.exchange.sources.map((s) => s.title), [TITLES.b]);
+
+  await send('POST', '/api/papers', { paper: OPEN_PAPER });
+  await send('POST', '/api/papers', { paper: { ...OPEN_PAPER, id: 'doc', title: 'Secret plans', sourceRef: 'grant.docx' } });
+  for (const id of ['open', 'doc']) await send('PUT', `/api/projects/pr1/papers/${id}`);
+  await send('POST', '/api/research', { id: 'r2', question: 'Q2', projectId: 'pr1' });
+  await runToEnd(send, 'r2');
+  const plan = asked.findLast((a) => a.step === 'plan').text;
+  assert.match(plan, /project "Lipids"[\s\S]+- Sterols in membranes/);
+  assert.ok(!JSON.stringify(asked).includes('Secret plans'));
+
+  await send('DELETE', '/api/research/r1');
+  assert.ok(!(await inProject()).some((e) => e.id === 'r1'));
 });

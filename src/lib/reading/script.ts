@@ -86,7 +86,11 @@ function placeFigures(blocks: ReadingBlock[]): ReadingBlock[] {
     if (at < 0) {
       // Not mentioned nearby: the end of a paragraph on its own page
       at = text.findIndex((b) => b.page >= f.page && b.kind === 'prose' && /[.!?]["”)\]]*$/.test(b.text));
-      if (at < 0) at = before.get(f) ?? text.length - 1;
+      if (at < 0) {
+        at = before.get(f) ?? text.length - 1;
+        // A supplementary figure stays in the supplement, also when an early page names it
+        if (/^Supplementary |^\w+ S\d/.test(f.label ?? '')) at = Math.max(at, text.reduce((last, b, i) => (b.page < f.page || (b.page === f.page && b.kind === 'heading') ? i : last), -1));
+      }
     }
     at = Math.max(at, floor[f.kind + word] ?? -1);
     // A paragraph interrupted by an equation is finished first
