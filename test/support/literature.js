@@ -20,7 +20,7 @@ const record = (id, more) => ({
 });
 const PAGE = '<p>Bending moduli were computed from thermal undulations. In DOPC the bending modulus did not change with cholesterol, within the error of the runs.</p>';
 
-/** What the archives answer. Only paper b is open. `down` names hosts that fail. */
+/** What the archives answer. Only paper b is open, and a is free for people to read. `down` names hosts that fail. */
 export function askArchives(url, { down = [] } = {}) {
   const { hostname, pathname, searchParams } = new URL(url);
   const say = (data) => new Response(typeof data === 'string' ? data : JSON.stringify(data));
@@ -30,7 +30,7 @@ export function askArchives(url, { down = [] } = {}) {
   if (hostname === 'www.ebi.ac.uk') {
     const query = searchParams.get('query');
     if (/EXT_ID:99/.test(query)) return say({ resultList: { result: [record('c')] } });
-    if (/TITLE_ABS/.test(query)) return say({ resultList: { result: [record('a'), record('b', { pmcid: 'PMC7', isOpenAccess: 'Y' }), record('d')] } });
+    if (/TITLE_ABS/.test(query)) return say({ resultList: { result: [record('a', { pmcid: 'PMC5', isOpenAccess: 'N' }), record('b', { pmcid: 'PMC7', isOpenAccess: 'Y' }), record('d')] } });
     return say({ resultList: { result: [] } });
   }
   if (hostname === 'pmc-oa-opendata.s3.amazonaws.com') return say('<Key>PMC7.1/PMC7.1.pdf</Key>');
@@ -45,7 +45,7 @@ const ANSWERS = {
     const n = (title) => Number(text.match(new RegExp(`\\[(\\d+)\\] ${title}`))?.[1]);
     return {
       papers: [
-        { n: n(TITLES.a), fit: 9, role: 'supports', why: 'Stiffer with cholesterol.' },
+        { n: n(TITLES.a), fit: 9, role: 'supports', why: 'Stiffer with cholesterol in 1,2-dioleoyl-sn-glycero-3-phosphocholine:1,2-dipalmitoylphosphatidylcholine:cholesterol.' },
         { n: n(TITLES.b), fit: 8, role: 'against', why: 'No change in DOPC.' },
         { n: n(TITLES.c), fit: 2, role: 'review', why: 'Too broad.' },
       ],
@@ -53,7 +53,7 @@ const ANSWERS = {
   },
   write: {
     quotes: [{ paper: 'S1', quote: 'words that are nowhere in this paper' }, { paper: 'S2', quote: 'In DOPC the bending modulus did not change with cholesterol' }],
-    answer: 'It depends on the lipid [S2]. Saturated membranes get stiffer [S1, S9].',
+    answer: 'It depends on the lipid [S2]. Saturated membranes get stiffer [S1, S9]. Of S1 only the abstract was there.',
   },
 };
 

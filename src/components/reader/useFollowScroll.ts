@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
+import type { ShownPlayer } from '../../lib/playback/PaperPlayer';
 import type { PagePlace } from '../../types/paper';
 import { BAR_RESIZED } from '../playbar/useBarHeight';
 
@@ -91,7 +91,7 @@ function showPlace(box: HTMLElement, { block, offset }: PagePlace): boolean {
  */
 export function useFollowScroll(
   scroller: RefObject<HTMLDivElement | null>,
-  player: PaperPlayer,
+  player: ShownPlayer,
   /** The passage being read */
   segmentIndex: number,
   { camera = pageTurner, isVisit = false }: { camera?: Camera; /** The page only looks something up, so where it is put is not kept */ isVisit?: boolean } = {}

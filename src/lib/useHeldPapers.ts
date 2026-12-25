@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { PaperAssetRecord, PaperAudioRecord, PaperDocument } from '../types/paper';
-import { isRefusal, MAX_RETRY_MS, PicturesUnsavedError, saveCompiledPaper, savePaperAudioChunk, updatePaperReading } from './paperStore';
+import { isRefusal, MAX_RETRY_MS, saveCompiledPaper, savePaperAudioChunk, updatePaperReading } from './paperStore';
 
 /** A downloaded paper that isn't in the library, such as a recommendation that waits for its turn. */
 export interface HeldPaper {
@@ -12,7 +12,13 @@ export interface HeldPaper {
   audio: PaperAudioRecord[];
   /** Set once it was played, and saved with it */
   reading?: Pick<PaperDocument, 'shelf' | 'startedOn' | 'finishedOn'>;
-  saving?: Promise<PaperDocument>;
+  saving?: Promise<SavedPaper>;
+}
+
+interface SavedPaper {
+  paper: PaperDocument;
+  /** Settles once its pictures have been sent. It never fails: those that are missing are sent or downloaded again later. */
+  pictures: Promise<void>;
 }
 
 /** Papers that wait without being played. More than this only pile up when recommendations keep changing. */
@@ -57,22 +63,26 @@ export function useHeldPapers(onRefused: () => void) {
     [show]
   );
 
-  /** Puts a paper in the library, with what was recorded of it. */
+  /** Puts a paper in the library, with what was recorded of it. Its pictures can still be on their way then. */
   const save = useCallback(
-    (entry: HeldPaper): Promise<PaperDocument> => {
-      const send = async () => {
-        const { reading } = entry;
-        const addedAt = Date.now();
-        const paper = { ...entry.paper, ...reading, createdAt: addedAt, updatedAt: addedAt };
-        await saveCompiledPaper(paper, entry.assets).catch((err) => {
-          if (!(err instanceof PicturesUnsavedError)) throw err;
+    (entry: HeldPaper): Promise<SavedPaper> => {
+      const send = () =>
+        new Promise<SavedPaper>((resolve, reject) => {
+          const { reading } = entry;
+          const addedAt = Date.now();
+          const paper = { ...entry.paper, ...reading, createdAt: addedAt, updatedAt: addedAt };
+          const pictures: Promise<void> = saveCompiledPaper(paper, entry.assets, () => {
+            show(latest.current.filter((h) => h !== entry));
+            for (const record of entry.audio) void savePaperAudioChunk(record).catch(() => {});
+            // It ended while it was being saved
+            if (entry.reading && entry.reading !== reading) void updatePaperReading(paper.id, entry.reading).catch(() => {});
+            resolve({ paper, pictures });
+          }).catch((err) => {
+            // Once the paper is in the library, only its pictures failed, and this does nothing
+            reject(err);
+            console.warn('A paper or some of its pictures are not saved yet', err);
+          });
         });
-        show(latest.current.filter((h) => h !== entry));
-        for (const record of entry.audio) void savePaperAudioChunk(record).catch(() => {});
-        // It ended while it was being saved
-        if (entry.reading && entry.reading !== reading) void updatePaperReading(paper.id, entry.reading).catch(() => {});
-        return paper;
-      };
       entry.saving ??= send().finally(() => (entry.saving = undefined));
       return entry.saving;
     },

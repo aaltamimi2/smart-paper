@@ -165,6 +165,27 @@ function getSilenceUrl(): string {
 }
 
 /**
+ * What the paper's text and the Watch view need from a player. A saved video shows that view with a stand-in
+ * (`FilmClock`), so anything they use must be listed here, and then the stand-in has to have it too.
+ */
+export type ShownPlayer = Pick<
+  PaperPlayer,
+  | 'dismissNotice'
+  | 'durationOf'
+  | 'getSnapshot'
+  | 'getTimeline'
+  | 'goBack'
+  | 'lookAt'
+  | 'playFrom'
+  | 'rate'
+  | 'seekToTimeline'
+  | 'sees'
+  | 'skipBy'
+  | 'subscribe'
+  | 'toggle'
+>;
+
+/**
  * Plays a paper from start to finish through a single <audio> element.
  *
  * iPhones close a web page's audio session when an audio file ends naturally, and a locked phone will
