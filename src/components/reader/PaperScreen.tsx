@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Captions, Clapperboard, Gauge, ListMusic, Maximize2, Minimize2, Play, RefreshCw, Text, X } from 'lucide-react';
 import type { ExchangeSource, PaperAudioRecord, PaperDocument, PaperNote } from '../../types/paper';
@@ -25,6 +25,7 @@ import { FilmView } from '../film/FilmView';
 import { ContentsIcon } from '../playbar/icons';
 import { ResearchMenu, researchNews, ResearchRow, ResearchStrip } from '../research/ResearchMenu';
 import { FinishButton } from '../site/FinishButton';
+import { ErrorContext } from '../site/PageHead';
 import { useQueue } from '../site/queue';
 import type { TheaterExtra } from '../video/TheaterControls';
 import { useDownloads } from '../video/useDownloads';
@@ -197,10 +198,11 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [captions, isFilm, isVideo, setCaptions, toggleFull]);
 
-  const said = notice ? (
+  const { message: problem, tell } = useContext(ErrorContext);
+  const said = notice || problem ? (
     <div className="rd-notice" role="alert">
-      <span className="rd-news-words">{notice}</span>
-      <button type="button" onClick={dismissNotice} aria-label="Dismiss">
+      <span className="rd-news-words">{notice || problem}</span>
+      <button type="button" onClick={notice ? dismissNotice : () => tell(null)} aria-label="Dismiss">
         <X size={16} />
       </button>
     </div>
@@ -359,7 +361,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
           onClose={() => showPanel(false)}
         />
       )}
-      {tappedNote && !news && !notice && (
+      {tappedNote && !said && (
         <LabNoteStrip
           key={tappedNote}
           notes={notes}
