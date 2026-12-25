@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { PaperDocument } from '../../types/paper';
 import { postAsReader } from '../feed/useFeed';
 import { dropKept, readKept, writeKept } from '../kept';
+import type { Steps } from '../steps';
+import { useInSteps } from '../useInSteps';
 import { rankPapers, searchGroups, type Candidate, type Recommendation } from './rank';
 
 const STORAGE_KEY = 'smart_paper_suggestions_v1';
@@ -39,16 +41,32 @@ export interface Recommendations {
   retry: () => void;
 }
 
+const NOTHING: Ranked = { found: null, picks: [] };
+
+interface Ranked {
+  /** What these were chosen from */
+  found: Found | null;
+  picks: Recommendation[];
+}
+
+/** Sorted, so that reading the same papers in turn, which only changes which was read last, asks for no new search */
+function* keyOf(papers: PaperDocument[]): Steps<string> {
+  return JSON.stringify((yield* searchGroups(papers)).sort());
+}
+
+function* rank(found: Found | null, papers: PaperDocument[]): Steps<Ranked> {
+  return found ? { found, picks: yield* rankPapers(found.papers, papers) } : NOTHING;
+}
+
 /** Recent open-access papers chosen from the shelves. Nothing is fetched until `enabled`. */
 export function useRecommendations(papers: PaperDocument[], enabled: boolean): Recommendations {
-  // Sorted, so that reading the same papers in turn, which only changes which was read last, asks for no new search
-  const key = useMemo(() => JSON.stringify(searchGroups(papers).sort()), [papers]);
-  const [found, setFound] = useState<Found | null>(() => readStored(key));
+  const key = useInSteps(() => keyOf(papers), [papers]) ?? null;
+  const [found, setFound] = useState<Found | null>(() => (key ? readStored(key) : null));
   const [failedKey, setFailedKey] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || key === null) return;
     const stored = readStored(key);
     if (stored) {
       setFound(stored);
@@ -66,8 +84,8 @@ export function useRecommendations(papers: PaperDocument[], enabled: boolean): R
   }, [attempt, enabled, key]);
 
   // Ranked again whenever a shelf or rating changes, even while a new search runs
-  const picks = useMemo(() => (found ? rankPapers(found.papers, papers) : []), [found, papers]);
+  const { found: rankedFrom, picks } = useInSteps(() => rank(found, papers), [found, papers]) ?? NOTHING;
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
-  const settled = found?.key === key || picks.length > 0;
-  return { status: settled ? 'ready' : failedKey === key ? 'error' : 'loading', picks, retry };
+  const settled = (found?.key === key && rankedFrom === found) || picks.length > 0;
+  return { status: settled ? 'ready' : failedKey !== null && failedKey === key ? 'error' : 'loading', picks, retry };
 }

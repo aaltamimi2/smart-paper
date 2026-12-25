@@ -241,7 +241,7 @@ browserTests('The pages', () => {
     await add('Vesicles in a box');
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await page.getByText('Vesicles in a box').first().waitFor();
-    assert.equal((await readOnReturn()).texts, 3, 'each of the three papers once');
+    assert.equal((await readOnReturn()).texts, 1, 'only the new paper');
     assert.equal(await articles.count(), 3);
   });
 
