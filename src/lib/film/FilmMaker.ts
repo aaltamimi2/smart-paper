@@ -1,6 +1,7 @@
 import type { Film, FilmProgress, FilmState } from '../../types/film.ts';
 import { isNoSignal } from '../noSignal';
 import { apiJson } from '../paperStore';
+import { drawFor } from './drawings';
 
 /**
  * - `loading`: the library hasn't said yet whether there is a film
@@ -57,6 +58,8 @@ export class FilmMaker {
   private isBusy = false;
   /** Goes with every request until one gets an answer */
   private first: FirstRequest = {};
+  /** What the server wanted to see, for the next request. That it is there at all says that this app can draw. */
+  private drawn: Record<string, string> = {};
   /** Ends the wait for a connection */
   private hurry = () => {};
   /** The latest from Settings */
@@ -77,7 +80,7 @@ export class FilmMaker {
 
   private ask(method: 'GET' | 'POST'): Promise<FilmState> {
     const { provider, headers } = this.keys;
-    const body = JSON.stringify({ provider, ...this.first });
+    const body = JSON.stringify({ provider, ...this.first, drawn: this.drawn });
     return apiJson<FilmState>(`/api/papers/${encodeURIComponent(this.paperId)}/film`, method === 'POST' ? { method, headers, body } : undefined);
   }
 
@@ -139,14 +142,16 @@ export class FilmMaker {
     let sameAnswers = 0;
     for (;;) {
       try {
-        const { film, progress } = await this.ask('POST');
+        const { film, progress, draw } = await this.ask('POST');
         this.first = {};
+        this.drawn = {};
         waitMs = FIRST_WAIT_MS;
         if (film) return this.finish(film);
         sameAnswers = progress && progress.done === this.status.progress?.done ? sameAnswers + 1 : 0;
         if (sameAnswers >= MOST_WITHOUT_PROGRESS) throw new Error('It takes much longer than it should. What is done so far is kept.');
         this.update({ progress: progress ?? this.status.progress, isWaiting: false });
-        await wait(PAUSE_MS);
+        if (draw?.length) this.drawn = await drawFor(this.paperId, draw);
+        else await wait(PAUSE_MS);
       } catch (err) {
         // A phone that is locked breaks requests off, too
         if (!isNoSignal(err)) return this.update({ stage: 'failed', problem: describe(err), isWaiting: false });

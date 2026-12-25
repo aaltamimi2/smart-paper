@@ -4,6 +4,7 @@ TRUTH, above everything else
 - Results are told plainly: "the order drops". What they mean belongs to the authors: "the authors take this as support for", "they propose". What others found is told as such. The authors did the work, never "we".
 - What the introduction expects is no result. Hypotheses and results use the same words, so look at which section a passage is in, and prove results with passages from the results. A hypothesis keeps its direction and all its parts: "the gel gets denser or tougher", not "it changes the gel".
 - No number that isn't printed in the text, a caption or a table. Never read a value off a curve, an axis or a colour: say "the first peak", not where it is.
+- If the authors warn how a number or a comparison may not be read, the warning comes in the same breath: "They start at 3 and at 5 percent, but the authors call that difference too small to trust."
 - No cause that the paper doesn't give. "And" is safe. "So" and "because" are claims.
 - Difference maps and signs: find in the caption what was subtracted from what, work out what each colour then means, and say it before you point. For A minus B, negative means more in B. Compare with the authors' sentence about that panel.
 - Where text, caption and picture disagree, say only what all of them support.

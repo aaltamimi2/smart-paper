@@ -120,6 +120,26 @@ export const gelAnswers = () => ({
       },
     ],
   },
+  needed: {
+    conclusions: [
+      { text: 'Salt seems to act by binding the strands.', sources: [from(18, 'Our results suggest that salt acts by binding the strands')] },
+      { text: 'Water explains a small part at most.', sources: [from(12, 'Water transport can therefore account for at most a small part of the effect')] },
+    ],
+    limits: [{ on: 'the surface', text: 'The gels were small, so the surface may look too important.', sources: [from(19, 'All gels were small, which may exaggerate the role of the surface.')] }],
+    words: [{ word: 'strands', is: 'the long molecules that make up the gel' }],
+  },
+  cover: {
+    conclusions: [{ number: 1, words: 'The authors suggest that salt binds the strands', missing: '', after: '', say: '' }, { number: 2, words: 'at most a small part of the effect', missing: '', after: '', say: '' }],
+    limits: [{ number: 1, tells: '8.1', words: 'All their gels were small', say: '' }],
+    words: [],
+  },
+  weighed: {
+    weight: { text: 'They build on the strands, and leave the water a small part.', sources: [from(18, 'Our results suggest that salt acts by binding the strands')] },
+    ideas: [
+      { number: 1, said: [from(12, 'Water transport can therefore account for at most a small part of the effect')], is: 'no', say: 'The water explains a small part at most.' },
+      { number: 2, said: [from(18, 'Our results suggest that salt acts by binding the strands, although binding was not measured directly.')], is: 'partly', say: 'They suggest the strands, but nobody measured the binding.' },
+    ],
+  },
   notes: {
     opening: { what: 'A gel is a net of strands that holds water.', why: '', riddle: 'With salt it keeps its shape, and without salt it sags.' },
     names: [{ paper: 'gels prepared in saline', say: 'salted gels', is: 'gels made in salt water' }],
@@ -144,6 +164,7 @@ export const gelAnswers = () => ({
     },
     14: { panels: [{ id: '1', ...box(0, 0, 1000, 1000), name: 'Difference in bonds', axes: '', colours: 'red: more bonds with salt' }], marks: [{ panel: '1', ...box(400, 400, 600, 600), label: 'more with salt', shows: 'Red along a strand.' }], doubts: '' },
   },
+  measured: { things: [{ number: 1, where: 'at the left', seen: true, ...box(100, 100, 400, 500) }, { number: 2, where: 'at the right', seen: true, ...box(700, 400, 900, 600) }] },
   chapters: [
     [
       {
@@ -250,8 +271,14 @@ export function filmStepOf([system, user]) {
   const pictures = typeof user.content === 'string' ? 0 : user.content.filter((c) => c.type === 'image_url').length;
   const is = (words) => system.content.includes(words);
   if (is('You plan such a film')) return { step: 'plan', text, pictures };
+  if (is('list what a film about it must not leave out')) return { step: 'gather', text, pictures };
+  if (is('You read the finished narration')) return { step: 'cover', text, pictures };
+  if (is('what its authors make of their own results')) return { step: 'weigh', text, pictures };
   if (is('You look at one figure')) return { step: 'look', at: Number(text.match(/CAPTION\n\[(\d+)\]/)[1]), text, pictures };
-  if (is('You measure where things are')) return { step: 'find', at: Number(user.content[1].text.match(/passage (\d+)/)[1]), text, pictures };
+  if (is('You measure where things are in a picture')) return { step: 'find', at: Number(user.content[1].text.match(/passage (\d+)/)[1]), text, pictures };
+  if (is('so that a circle can be drawn around')) return { step: 'measure', text, pictures };
+  if (is('a pink ellipse was drawn')) return { step: 'inside', text, pictures };
+  if (is('Did the circles hit?')) return { step: 'match', numbers: [...text.matchAll(/^(\d+)\. Meant for/gm)].map((m) => Number(m[1])), text, pictures };
   if (is('You study the paper for the narrator')) return { step: 'study', text, pictures };
   if (is('You are the editor of such a film')) return { step: 'edit', at: Number(text.match(/Rewrite chapter (\d+)/)[1]) - 1, text, pictures };
   if (is('You write all that the narrator says')) return { step: 'tell', text, pictures };
@@ -274,12 +301,18 @@ export function filmAi({ answers = gelAnswers(), verdicts = () => null, changes 
     if (other !== undefined) return typeof other === 'string' || other instanceof Response ? other : JSON.stringify(other);
     const answer = {
       plan: () => answers.plan,
+      gather: () => answers.needed,
+      cover: () => answers.cover,
+      weigh: () => answers.weighed,
       look: () => answers.looks[asked.at],
       find: () => {
         const { panels, marks } = answers.looks[asked.at];
         const named = [...panels.map((p) => [`panel ${p.id}`, p]), ...marks.map((m, i) => [`spot ${i + 1}`, m])];
         return { boxes: named.map(([id, { left, top, right, bottom }]) => ({ id, seen: true, left, top, right, bottom })) };
       },
+      measure: () => answers.measured,
+      inside: () => ({ pictures: Array.from({ length: asked.pictures }, (_, i) => ({ number: i + 1, inside: 'Two curves on top of each other.', empty: 20 })) }),
+      match: () => ({ circles: asked.numbers.map((number) => ({ number, why: '', hit: answers.hits?.[number] ?? 'yes' })) }),
       study: () => answers.notes,
       edit: () => {
         const first = answers.chapters.slice(0, asked.at).flat().length;
