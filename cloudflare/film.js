@@ -35,12 +35,15 @@ const MOST_CLAIMS = 5;
 const MOST_CHAPTERS = 9;
 /** A chapter with more scenes than these is written in parts */
 const SCENES_AT_ONCE = 4;
-const MOST_MARKS = 5;
+const MOST_MARKS = 6;
 const MOST_BOARDS = 4;
 const MOST_ITEMS = 5;
 const MOST_PICTURE_BYTES = 8 * 1024 * 1024;
 const KINDS = ['title', 'statement', 'board', 'figure', 'equation', 'numbers', 'quote'];
 
+/** What a paper can be, and so the shape of its film. Those of the second list weigh ideas, and only their boards have verdicts. */
+const PAPERS = ['explanations', 'map', 'method', 'finding', 'structure', 'theory', 'argument', 'review'];
+const WEIGHING = ['explanations', 'argument'];
 const VERDICTS = ['yes', 'no', 'partly', 'open'];
 
 const cleanText = (value) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
@@ -193,7 +196,8 @@ export function cleanPlan(raw, paper, caught = []) {
   }));
   chapters = chapters.filter((c) => c.scenes.length);
   for (const chapter of chapters) chapter.scenes = withoutRows(chapter.scenes);
-  const boards = plannedBoards(raw.boards, chapters);
+  const kind = PAPERS.includes(cleanText(raw.kind)) ? cleanText(raw.kind) : null;
+  const boards = plannedBoards(raw.boards, chapters, !kind || WEIGHING.includes(kind));
   if (!cleanText(raw.question) || !kept.length || !chapters.length) throw unreadable();
   if (chapters[0].scenes[0].kind !== 'title') chapters[0].scenes.unshift({ kind: 'title', tells: 'The puzzle, in one or two sentences.' });
 
@@ -208,6 +212,12 @@ export function cleanPlan(raw, paper, caught = []) {
     used.add(at);
   }
 
+  const mainPicture = numberOf(raw.mainPicture);
+  if (kind === 'map' && used.has(mainPicture)) {
+    alongPicture(chapters, mainPicture, Object.keys(boards).filter((name) => boards[name].style === 'steps'));
+    chapters = chapters.filter((c) => c.scenes.length);
+  }
+
   const figures = asList(raw.figures)
     .map((f) => ({ passage: numberOf(f.passage), finding: cleanText(f.finding), leadsTo: cleanText(f.leadsTo) }))
     .filter((f) => used.has(f.passage));
@@ -216,7 +226,7 @@ export function cleanPlan(raw, paper, caught = []) {
   const parts = chapters.flatMap(({ scenes, ...chapter }) =>
     Array.from({ length: Math.ceil(scenes.length / SCENES_AT_ONCE) }, (_, i) => ({ ...chapter, scenes: scenes.slice(i * SCENES_AT_ONCE, (i + 1) * SCENES_AT_ONCE) }))
   );
-  return { question: cleanText(raw.question), claims: kept.map((i) => found[i]), figures, leftOut, boards, awkward, chapters: parts };
+  return { kind, question: cleanText(raw.question), claims: kept.map((i) => found[i]), figures, leftOut, boards, awkward, chapters: parts };
 }
 
 /** Statements in a row are one scene with more to say. Otherwise a film turns into slides. */
@@ -228,8 +238,33 @@ const withoutRows = (scenes) =>
     return kept;
   }, []);
 
-/** The boards of a plan by their names, each with a scene that settles what no other one does */
-function plannedBoards(raw, chapters) {
+const MOST_RETURNS = 2;
+
+/**
+ * A paper that maps something out is told along its map: seen whole at first, then again for a moment after every part
+ * that was filled in, though not so often that it tires, and gone through at the end, when all its parts are known.
+ */
+function alongPicture(chapters, at, steps) {
+  if (chapters.length < 2) return;
+  const isMap = (s) => s.kind === 'figure' && s.passage === at;
+  const planned = chapters.at(-1).scenes.find(isMap)?.tells ?? '';
+  // Its stages on a board would be the same thing twice
+  const isDouble = (s) => s.kind === 'board' && steps.includes(s.board);
+  for (const chapter of chapters) chapter.scenes = chapter.scenes.filter((s) => !isMap(s) && !isDouble(s));
+  const map = (role, tells) => ({ kind: 'figure', passage: at, role, tells });
+  const [first, ...middle] = chapters.slice(0, -1);
+  const last = chapters.at(-1).scenes;
+  first.scenes.splice(1, 0, map('whole', 'The authors’ own picture of the answer, whole and only for a moment: what it maps out, and that the film goes through it part by part. No details yet.'));
+  for (const { scenes } of middle.filter((c) => c.scenes.some((s) => s.kind === 'figure')).slice(0, MOST_RETURNS)) {
+    scenes.push(map('part', 'The map again, for a moment: only the part of it that this chapter has filled in, and what comes next on it.'));
+  }
+  // What the film comes to is said over the map, and not over a sentence
+  const closing = last.at(-1)?.kind === 'statement' ? last.pop().tells : '';
+  last.push(map('end', `The map a last time, now that its parts are known: once through it from start to finish. ${planned} It ends the film with the answer to its question, in one or two sentences that don’t go through the parts again. ${closing}`.replace(/\s+/g, ' ').trim()));
+}
+
+/** The boards of a plan by their names. In a paper that weighs ideas, each has a scene that settles what no other one does. */
+function plannedBoards(raw, chapters, isWeighing) {
   const boards = {};
   for (const board of asList(raw).slice(0, MOST_BOARDS)) {
     const name = boardName(board.name);
@@ -239,9 +274,10 @@ function plannedBoards(raw, chapters) {
     });
     const scenes = chapters.flatMap((c) => c.scenes).filter((s) => s.board === name);
     if (!name || !items.length || !scenes.length) continue;
-    boards[name] = { style: ['questions', 'steps', 'points'].includes(board.style) ? board.style : 'points', heading: cleanText(board.heading), items };
-    if (board.style !== 'questions') {
-      // Steps and limits are neither right nor wrong
+    const style = ['questions', 'steps', 'points'].includes(board.style) && (isWeighing || board.style !== 'questions') ? board.style : 'points';
+    boards[name] = { style, heading: cleanText(board.heading), items };
+    if (style !== 'questions') {
+      // Steps, stages and limits are neither right nor wrong
       for (const scene of scenes) delete scene.settles;
       continue;
     }
@@ -422,9 +458,9 @@ function describeLook(paper, look, at) {
     .join('\n');
 }
 
-function describePlan({ question, claims, chapters }, here) {
+function describePlan({ kind, question, claims, chapters }, here) {
   const told = (c, i) => `${i + 1}. "${c.name}"${i === here ? ' (THIS ONE)' : ''}: ${c.tells}`;
-  return `The question: ${question}\nThe claims:\n${claims.map((c, i) => `${i + 1}. ${c.text}`).join('\n')}\nThe chapters:\n${chapters.map(told).join('\n')}`;
+  return `${kind ? `The kind of paper: ${kind}\n` : ''}The question: ${question}\nThe claims:\n${claims.map((c, i) => `${i + 1}. ${c.text}`).join('\n')}\nThe chapters:\n${chapters.map(told).join('\n')}`;
 }
 
 const itemsOf = (items) => items.map((item, i) => `${i + 1}. ${item.title}${item.text ? `, ${item.text}` : ''}`).join('; ');
@@ -549,8 +585,11 @@ const catching = (work, step, problems, scenes = []) => {
 /** Spoken words for a scene */
 const WORDS = { title: 60, statement: 35, figure: 65, equation: 50, numbers: 35, quote: 30 };
 const WORDS_OF_ITEM = 22;
+/** For the map of a paper, by what it is there for */
+const WORDS_OF_MAP = { whole: 35, part: 25, end: 90 };
 
-function wordsFor(plan, { kind, board, passage: at, settles }, paper) {
+function wordsFor(plan, { kind, board, passage: at, settles, role }, paper) {
+  if (role) return WORDS_OF_MAP[role];
   if (kind === 'figure' && paper.segments[at].type === 'table') return 55;
   if (kind === 'board') return 12 + WORDS_OF_ITEM * (settles?.length || plan.boards[board]?.items.length || 2);
   return WORDS[kind];
@@ -562,6 +601,7 @@ function describeScene(plan, scene, isBack) {
   const settles = scene.settles?.map(({ item, is }) => `item ${item}${is ? `: "${is}"` : ''}`).join(', ');
   return [
     `${scene.kind}${scene.passage !== undefined ? `, passage ${scene.passage}` : ''}${scene.board ? `, board "${scene.board}"` : ''}: ${scene.tells}`,
+    scene.kind === 'figure' && isBack && 'The viewer has seen this picture before.',
     board && (isBack ? 'The board comes back.' : `Its items come in: ${itemsOf(board.items)}.`),
     scene.kind === 'board' && !board && !isBack && 'The plan has no items for it, so choose 2 to 4, and write its "style", "heading" and "items", each with "title" and "text".',
     settles && `Settles ${settles}`,
@@ -578,6 +618,7 @@ function groundFor({ paper, work }) {
   const figures = [...new Set(plan.chapters.flatMap(figuresOf))];
   return [
     `THE PAPER\n\n${paperFor(paper, [...figures, ...figures.flatMap((at) => mentionsOf(paper, at)), ...plan.claims.flatMap((c) => c.sources.map((s) => s.segment))], TELL_LENGTH)}`,
+    plan.kind && `WHAT KIND OF PAPER IT IS\n${plan.kind}${WEIGHING.includes(plan.kind) ? '' : ', so nothing in it gets a verdict'}`,
     `THE QUESTION\n${plan.question}`,
     `THE CLAIMS\n${plan.claims.map((c, i) => `${i + 1}. ${c.text}`).join('\n')}`,
     figures.length && `WHAT IS SEEN IN THE FIGURES\n${figures.map((at) => describeLook(paper, work.looks[at], at)).join('\n\n')}`,
@@ -594,8 +635,8 @@ function describeScenes(paper, plan) {
   const scenes = plan.chapters.flatMap(({ name, tells, scenes: list }, i) => [
     ...(plan.chapters[i - 1]?.name === name ? [] : [`"${name}": ${tells}`]),
     ...list.map((scene) => {
-      const isBack = known.has(scene.board);
-      if (scene.board) known.add(scene.board);
+      const isBack = known.has(scene.board ?? scene.passage);
+      known.add(scene.board ?? scene.passage);
       const length = wordsFor(plan, scene, paper);
       words += length;
       return `  ${++number}. (about ${length} words) ${describeScene(plan, scene, isBack)}`;
@@ -753,11 +794,11 @@ async function write(job, here) {
   const about = [...figures, ...chapter.scenes.flatMap((s) => s.passage ?? []), ...figures.flatMap((at) => mentionsOf(paper, at)), ...work.plan.claims.flatMap((c) => c.sources.map((s) => s.segment))];
   const from = scenesBefore(work, here);
   const told = work.told.slice(from, from + chapter.scenes.length);
-  const known = new Set(boardsBefore(work, here).keys());
+  const known = new Set([...boardsBefore(work, here).keys(), ...work.plan.chapters.slice(0, here).flatMap(figuresOf)]);
   const scenes = chapter.scenes.map((scene, i) => {
     const { heading, text, beats } = told[i];
-    const isBack = known.has(scene.board);
-    if (scene.board) known.add(scene.board);
+    const isBack = known.has(scene.board ?? scene.passage);
+    known.add(scene.board ?? scene.passage);
     return [
       `${i + 1}. ${describeScene(work.plan, scene, isBack)}`,
       heading && `   heading: ${heading}`,
@@ -1197,7 +1238,7 @@ export function progressOf(work) {
 const stateOf = ({ film, work }) => (work ? { film: null, progress: progressOf(work) } : { film, progress: null });
 
 /** Goes up when steps that were kept can't be gone on with any more */
-const FORMAT = 3;
+const FORMAT = 4;
 
 const newWork = (paper, model) => ({
   format: FORMAT,

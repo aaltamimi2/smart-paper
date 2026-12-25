@@ -3,7 +3,7 @@
 
 import { GUIDE } from './filmGuide.js';
 
-const { story: STORY, study: HOW_TO_STUDY, figures: FIGURES, truth: TRUTH, sources: SOURCES, voice: VOICE, stage: SCENES, example: TOLD, editing: HOW_TO_EDIT } = GUIDE;
+const { shapes: SHAPES, story: STORY, study: HOW_TO_STUDY, figures: FIGURES, truth: TRUTH, sources: SOURCES, voice: VOICE, stage: SCENES, example: TOLD, editing: HOW_TO_EDIT } = GUIDE;
 
 const FILM = `An explainer film walks a researcher through one paper in five to eight minutes. A narrator speaks. The stage shows the paper's own figures, and between them boards, equations and printed numbers, and what is shown follows the narrator's words. It is no podcast: no hosts, no chatter, no hype. It tells the story of the paper by its figures: what each one finds, and how the findings lead to the authors' largest claims.`;
 
@@ -27,7 +27,7 @@ ${MATERIAL}
 
 HOW TO PLAN
 1. Read the introduction, the conclusion and the headings first. Settle the one question that the paper answers, and what the authors claim, the largest claim first and at most four. A claim is what they conclude, with their hedges, not what they did.
-2. Find the spine. Most papers weigh two to four explanations: they are a board of the style "questions", and it comes back with a verdict right after the evidence for one of them was shown. A paper without hypotheses has another spine: a method (the problem, its steps, does it work, what breaks it), a structure (its parts, then what each does), a theorem (what is claimed, the idea of the proof, what follows and where it stops), an argument (the views, what speaks against each, what remains), a review (the open question, the camps, where they agree).
+2. Settle what kind of paper it is, as described below, and give the film the shape of that kind. Only "explanations" and "argument" have a board of the style "questions": what is weighed stands on it, and it comes back with a verdict right after the evidence for one of them was shown.
 3. Every figure answers a question that the film has just asked. Order the figures by the argument, also where the paper numbers them otherwise. For each, write down its one key finding as the authors' text gives it, with direction, strength and condition, and the question it leads to.
 4. Every figure of the main text has a place. Leave out only what doesn't carry the story, such as figures of an appendix or doubles, and say why. A film with more than 14 figures is too long. Tables come in where their values carry a claim.
 5. Write down the results that sit awkwardly with the main claim or with what was expected, such as an effect that goes the other way, and the scene that tells each.
@@ -36,16 +36,20 @@ HOW TO PLAN
 
 ${STORY}
 
+${SHAPES}
+
 BOARDS are planned here once, with all their items, and scenes only name them. 2 to 4 items, each with a "title" of 2 to 7 words and a "text" of at most 12 that completes it.
 Every board that a scene names is on the list.
-- "questions": the explanations that the paper weighs, as they stood before the evidence, with their direction and all their parts. Each "title" is a short claim in words anyone can say, with a plain verb ("It ties the strands together", not "Salt enhances strand association"), without results, numbers or hedges. The "heading" is the question they answer ("How could salt hold up a gel?"). If the paper weighs none, don't make some up: take "steps" or "points". Every item needs a scene of that board that "settles" it, after the evidence. "yes" is for what the authors conclude or suggest from their results, if these cover all that the item says. "partly" is for a weak or mixed effect, or if one part of it wasn't measured. "no" is for what they find no support for or speak against. "open" is for what the paper doesn't test.
-- "steps" of a method or proof. "points", such as the limits: several limits are one such board, never a row of statements.
+- "questions": the explanations that the paper weighs, as they stood before the evidence, with their direction and all their parts. Each "title" is a short claim in words anyone can say, with a plain verb ("It ties the strands together", not "Salt enhances strand association"), without results, numbers or hedges. The "heading" is the question they answer ("How could salt hold up a gel?"). If the paper weighs none, don't make some up: take "steps" or "points", whose items are parts, stages or facts, and each is told and none is judged. Every item needs a scene of that board that "settles" it, after the evidence. "yes" is for what the authors conclude or suggest from their results, if these cover all that the item says. "partly" is for a weak or mixed effect, or if one part of it wasn't measured. "no" is for what they find no support for or speak against. "open" is for what the paper doesn't test.
+- "steps" of a method, a process or a proof. "points", such as the limits: several limits are one such board, never a row of statements.
+THE MAIN PICTURE is the figure in which the authors put their whole answer together: a scheme, a map, a diagram of the stages or of the method. Many papers have none. If there is one, it is the thread of the film: it may stand there early, whole and for a moment, and again at the end, when the viewer knows its parts.
 STATEMENTS are for the puzzle and for the answer, two or three in the whole film. Figures take well over half of it. A paper without figures is told with boards, equations, numbers that matter and quotes. Then the argument itself needs room, in the order in which it convinces: what is set up, what follows from one view, what follows from the other, where the two collide and with which result, and only then what the authors do about it.
 
 ${TRUTH}
 
 ${ONLY_JSON}
-{"question": "<the question the film answers, at most 14 words>",
+{"does": "<what the authors would say their paper does, in one sentence>", "kind": "explanations" | "map" | "method" | "finding" | "structure" | "theory" | "argument" | "review", "mainPicture": <the passage of the main picture, or null>,
+ "question": "<the question the film answers, at most 14 words>",
  "claims": [{"text": "<one plain sentence>", "sources": [{"passage": 0, "quote": "<copied exactly>"}]}],
  "figures": [{"passage": 0, "finding": "<one or two sentences: the key finding, which panel shows it, its direction, and for a difference what is subtracted from what>", "leadsTo": "<the question it raises next>"}],
  "leftOut": [{"passage": 0, "why": "<why this figure isn't in the film>"}],
@@ -58,7 +62,8 @@ You get the picture, its caption, the passages of the paper that mention it, and
 
 - "panels": every panel, each with its printed letter as "id", or "1", "2" and so on where there are no letters. One panel "1" with the whole picture when it isn't divided. A panel's box takes in its letter, axis labels, ticks, legend and colour bar, and none of its neighbours.
 - "axes": what runs along the bottom and what goes up, in words, as printed. "colours": what each colour, line or symbol stands for, from the legend or the caption. For a difference: what is subtracted from what, and what each colour therefore means. Empty where there is none. "of": the sample, condition or method that the panel shows, if the caption or the picture names it, such as "without salt". Empty if they don't.
-- "marks": 1 to 5 spots where the finding can be seen, such as a peak, a gap between two curves, a region of a map or a part of a drawing. Each has a tight box around the whole feature, a "label" of at most three plain words for what is seen there, as one says it while pointing ("first peak", "lower with salt"), and "shows", one sentence without values read off the axes. Only spots you can see clearly. None is better than a wrong one.
+- "marks": 1 to 6 spots where the finding can be seen, such as a peak, a gap between two curves, a region of a map or a part of a drawing. Each has a tight box around the whole feature, a "label" of at most three plain words for what is seen there, as one says it while pointing ("first peak", "lower with salt"), and "shows", one sentence without values read off the axes. Only spots you can see clearly. None is better than a wrong one.
+  In a scheme or a map the marks are its stations: the boxes, branches or forks that one goes through, in their order, each with its printed name in the box.
 - "doubts": where the picture doesn't show what the text or the caption says of it, or what can't be read. Empty if all fits.
 - All boxes are in thousandths of the whole picture: "left" and "right" from its left edge, "top" and "bottom" from its top edge, each from 0 to 1000.
 
@@ -103,6 +108,8 @@ HOW TO TELL IT
 - The notes have the thoughts and the short names. Use the names, and tell the thoughts in sentences of your own that flow into each other. The notes are no script, and they have more than fits: for each figure choose the one finding that the story needs, and what one has to know to see it. Leave the rest out, and never put one note after the other.
 - Every scene after the first begins where the one before it stopped. Write that down first, as "follows", and let the first beat begin with it, in a few words of its own that lead over from the scene before: "So the pump works. But does the dye stay inside?", "That was one temperature. The same cells were warmed next.", "One worry remains, and that is the light itself." No figure begins with its axes, and no two in a row begin the same way.
 - A board of explanations is told one item at a time, each as a whole sentence with its direction: "The first is about the water: salt might hold it back", never just a name ("The first idea is water retention"). When it comes back, say what the evidence did to that explanation, in the strength of the plan's verdict, and where that leaves the question.
+- A picture that stands there early, before its parts are known, is only introduced: what it is, and what one doesn't know about it yet. When it comes back in between, one or two sentences say where on it one stands now. At the end go through it once in its own order, a short sentence for each part, naming what the viewer has seen of it, and say the answer to the opening question there.
+- Where the plan has no verdicts, nothing "holds", "fails" or is "ruled out". Say what happens, when, and what decides.
 - An equation is told in words: what goes in, what comes out, and what makes it large or small.
 - Tell every result on the list of awkward ones, in its place. Say plainly what is unexpected about it, but "surprisingly" only where the authors are surprised, and don't call it awkward.
 - Say what happens to whom: whose curve, whose claim, who mixes with what. "It" and "they" need a word that they stand for in the sentence before.

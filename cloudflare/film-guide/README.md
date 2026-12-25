@@ -7,7 +7,7 @@ Each step of the work gets the guides it needs:
 
 | Step | What it does | Guides |
 | --- | --- | --- |
-| plan | finds the question, the claims and the order of the figures | story, truth |
+| plan | finds the question, the claims and the order of the figures | shapes, story, truth |
 | look | looks at each figure, and finds its panels and the spots worth pointing at | – |
 | study | works out what a listener has to be told: who is who, how to read each figure, what one would expect to see | study, figures, truth |
 | tell | writes the whole narration in one go | story, figures, voice, truth, example |

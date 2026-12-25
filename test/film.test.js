@@ -439,6 +439,28 @@ test('an explanation that the plan never settles gets a scene for its verdict, a
   assert.ok(cleanPlan(steps, gelPaper()).chapters.every((c) => c.scenes.every((x) => !x.settles)), 'steps have no verdicts');
 });
 
+test('a paper that maps something out begins and ends with its map, and nothing in it gets a verdict', () => {
+  const { plan } = gelAnswers();
+  Object.assign(plan, { kind: 'map', mainPicture: 14 });
+  const { kind, boards, chapters } = cleanPlan(plan, gelPaper());
+  assert.equal(kind, 'map');
+  assert.equal(boards.why.style, 'points');
+  const { plan: staged } = gelAnswers();
+  Object.assign(staged, { kind: 'map', mainPicture: 14 });
+  staged.boards[0].style = 'steps';
+  assert.ok(cleanPlan(staged, gelPaper()).chapters.every((c) => c.scenes.every((x) => x.kind !== 'board')), 'its stages aren’t listed next to it');
+  assert.ok(chapters.every((c) => c.scenes.every((x) => !x.settles)));
+  const roles = chapters.map((c) => c.scenes.filter((x) => x.passage === 14).map((x) => x.role));
+  assert.deepEqual(roles, [['whole'], ['part'], ['end']]);
+  assert.equal(chapters[0].scenes[1].role, 'whole');
+  assert.equal(chapters.at(-1).scenes.at(-1).role, 'end');
+  assert.match(chapters.at(-1).scenes.at(-1).tells, /The answer\.$/, 'the closing sentence is said over the map');
+
+  const { plan: other } = gelAnswers();
+  Object.assign(other, { kind: 'finding', mainPicture: 14 });
+  assert.equal(cleanPlan(other, gelPaper()).chapters[0].scenes.length, 2, 'other papers keep their order');
+});
+
 test('statements in a row are one scene, and an equation that wasn’t read is none', () => {
   const { plan } = gelAnswers();
   plan.chapters[2].scenes.push({ kind: 'statement', tells: 'One limit.' }, { kind: 'equation', passage: 5, tells: 'The strength.' });
