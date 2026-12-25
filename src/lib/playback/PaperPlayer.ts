@@ -54,9 +54,9 @@ export interface PlayerOptions {
   recorded: boolean;
   /**
    * Makes or fetches a passage's audio. Rejects with an AudioUnavailableError whose message can be
-   * shown to the listener.
+   * shown to the listener. `isAwaited`: the voice is silent until it arrives.
    */
-  loadAudio: (index: number) => Promise<PaperAudioRecord>;
+  loadAudio: (index: number, isAwaited: boolean) => Promise<PaperAudioRecord>;
   onSegmentChange?: (index: number) => void;
   /** The passage at a place on the page, if there is one */
   passageAt?: (page: PagePlace) => number | null;
@@ -591,7 +591,7 @@ export class PaperPlayer {
 
   private async waitForAudio(index: number, turn: number): Promise<void> {
     for (let tries = 1; ; tries++) {
-      const audio = this.fetchAudio(index);
+      const audio = this.fetchAudio(index, true);
       let failure = await Promise.race([audio, wait(SLOW_AUDIO_MS).then(() => 'slow' as const)]);
       if (turn !== this.turn) return;
       if (failure === 'slow') {
@@ -803,14 +803,14 @@ export class PaperPlayer {
   }
 
   /** Resolves to null once the passage has audio, or to the reason it does not. */
-  private fetchAudio(index: number): Promise<AudioUnavailableError | null> {
+  private fetchAudio(index: number, isAwaited = false): Promise<AudioUnavailableError | null> {
     const pending = this.inFlight.get(index);
     if (pending) return pending;
     const { records, inFlight } = this;
     const lost = wait(LOST_AUDIO_MS).then(() => {
       throw new AudioUnavailableError('The studio voice does not answer.', true);
     });
-    const task = Promise.race([this.opts.loadAudio(index), lost])
+    const task = Promise.race([this.opts.loadAudio(index, isAwaited), lost])
       .then((rec) => {
         // The voice may have been changed while this was being made.
         if (records === this.records) this.addRecord(rec);
