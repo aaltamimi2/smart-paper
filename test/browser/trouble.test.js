@@ -113,6 +113,34 @@ browserTests('When something fails', () => {
     await page.waitForFunction(() => /0:0[1-9]/.test(document.querySelector('.time-readout').textContent));
   });
 
+  browserTest('a passage from the library does not wait until the device has written it down', async (reader) => {
+    reader.services.studio = true;
+    const paper = await reader.addPaper(shortPaper);
+    const before = await (await reader.device()).open(paper);
+    const saved = before.page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/audio'));
+    await before.play();
+    await saved;
+    await before.pause();
+    await before.wait(500);
+    await before.close();
+    const recorded = reader.services.recorded.length;
+
+    const device = await reader.device();
+    // A write that never comes to its end: it stays open as long as something is asked of it
+    await device.context.addInitScript(() => {
+      const { put } = IDBObjectStore.prototype;
+      IDBObjectStore.prototype.put = function (...args) {
+        const askOn = () => (this.count().onsuccess = askOn);
+        if (this.name === 'audio_chunks') askOn();
+        return put.apply(this, args);
+      };
+    });
+    const screen = await device.open(paper);
+    await screen.play();
+    await screen.recordingPlays();
+    assert.equal(reader.services.recorded.length, recorded, 'the passage was made again');
+  });
+
   browserTest('recordings that an earlier version kept on the device still play without the library', async (reader) => {
     reader.services.studio = true;
     const paper = await reader.addPaper(shortPaper);

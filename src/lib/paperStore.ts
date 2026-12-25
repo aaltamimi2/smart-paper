@@ -458,7 +458,8 @@ export async function withSound(record: PaperAudioRecord): Promise<PaperAudioRec
   if (resp.status === 404) return null;
   if (!resp.ok) throw new Error(`Saved audio could not be loaded (${resp.status}).`);
   const complete = { ...record, audioBase64: (await resp.json()).audioBase64 as string };
-  await setCachedAudioLocal(key, complete);
+  // A device can take long to write, and the voice is waiting
+  void setCachedAudioLocal(key, complete);
   return complete;
 }
 
