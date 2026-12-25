@@ -114,6 +114,23 @@ browserTests('Notes', () => {
     await until(async () => (await notesOn(reader, paper))[0]?.note === 'keep me too', 'saved after closing while typing');
   });
 
+  browserTest('is not said to be kept on a device that keeps nothing', async (reader) => {
+    const paper = await reader.addPaper();
+    const device = await reader.device({ desktop: true });
+    await device.context.addInitScript(() => {
+      IDBFactory.prototype.open = () => {
+        throw new DOMException('', 'InvalidStateError');
+      };
+    });
+    const screen = await device.open(paper);
+    reader.services.refuses = (req, pathname) => req.method === 'PUT' && pathname.includes('/notes/');
+    await screen.select(3, 10, 60);
+    await screen.button('Comment').click();
+    await screen.page.keyboard.type('keep me');
+    await screen.page.keyboard.press('Enter');
+    await screen.page.locator('.rd-note.is-unsaved', { hasText: 'Keep this page open' }).waitFor();
+  });
+
   browserTest('while one is written the page stays and the voice reads on', async (reader) => {
     const screen = await (await reader.device({ desktop: true })).open(await reader.addPaper());
     const { page } = screen;
