@@ -142,6 +142,20 @@
   transition: color 450ms ease, opacity 450ms ease, box-shadow 450ms ease;
 }
 
+/* As in the reader: what is out of sight is passed by when the page is painted. The glow of a figure needs more room. */
+@supports (overflow-clip-margin: 1px) {
+  .vd :is(.rd-p, .rd-equation):where(:not(.rd-p.rd-marked)) {
+    contain: layout paint;
+  }
+  .vd .rd-p:where(:not(.rd-marked)) {
+    margin-inline: -20px;
+    padding-inline: 20px;
+  }
+  .vd .rd-reference:where(:not(.rd-marked)) {
+    padding-left: calc(1.8em + 20px);
+  }
+}
+
 /* What is being read stands out by its ink, not by its size, so no line ever moves */
 .vd .rd-sentence.is-now {
   color: var(--rd-ink);
@@ -153,9 +167,16 @@
   background: none;
   -webkit-text-stroke: 0.028em currentColor;
 }
-.vd-marker {
+/* A room of its own for the mark. Its width changes at every frame while it slides, and only this is laid out with it. */
+.vd-marks {
   position: absolute;
   z-index: -1;
+  inset: 0;
+  contain: size layout;
+  pointer-events: none;
+}
+.vd-marker {
+  position: absolute;
   top: 0;
   left: 0;
   border-radius: 0.28em;

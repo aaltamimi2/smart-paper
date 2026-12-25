@@ -23,13 +23,13 @@ export function toDay(date: Date): string {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 }
 
+// Made once, since making one takes far longer than writing a date with it
+const DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+const DAY_AND_YEAR = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
 export function formatDay(day: string, withYear = true): string {
   const [y, m, d] = day.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: withYear ? 'numeric' : undefined,
-  });
+  return (withYear ? DAY_AND_YEAR : DAY).format(new Date(y, m - 1, d));
 }
 
 /** What moving a paper to a shelf changes. Dates that no longer apply are removed. */

@@ -1,5 +1,6 @@
 import type { PaperDocument } from '../../types/paper';
 import { hasPages, withoutVersion } from '../paperView.ts';
+import { atOnce, type Steps } from '../steps.ts';
 import { shelfOf } from '../shelves.ts';
 
 /** A recent paper the server found, before it is compared with the library */
@@ -53,8 +54,12 @@ const COMMON = new Set(
   fully highly best quality number set order time further key simple existing current across real world compared comparison remains further`.split(/\s+/)
 );
 
+const MATH = /\$[^$]*\$/g;
+/** Characters of a text that are read in one go, well under a millisecond's work */
+const PART_LENGTH = 8000;
+
 function words(text: string): string[] {
-  const plain = text.replace(/\$[^$]*\$/g, ' ').normalize('NFKD').toLowerCase();
+  const plain = text.replace(MATH, ' ').normalize('NFKD').toLowerCase();
   return plain.match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) ?? [];
 }
 
@@ -81,6 +86,32 @@ function bodyOf(paper: PaperDocument): string {
   return paper.segments.filter((s) => s.type === 'prose').map((s) => s.displayText).join(' ');
 }
 
+/** The words of a long text, some at a time. Formulas are taken out first, since one could lie across a cut. */
+function* wordsInParts(text: string): Generator<string[], void, void> {
+  const plain = text.replace(MATH, ' ');
+  for (let from = 0; from < plain.length; ) {
+    const space = plain.indexOf(' ', from + PART_LENGTH);
+    const to = space < 0 ? plain.length : space;
+    yield words(plain.slice(from, to));
+    from = to;
+  }
+}
+
+/** What was worked out from a paper's text. A paper keeps its passages while its reading spot or shelf changes. */
+function perText<T>(): { get: (paper: PaperDocument) => T | undefined; keep: (paper: PaperDocument, value: T) => T } {
+  const kept = new WeakMap<PaperDocument['segments'], { title: string; abstract: string; value: T }>();
+  return {
+    get: ({ segments, title, abstract }) => {
+      const known = kept.get(segments);
+      return known?.title === title && known.abstract === abstract ? known.value : undefined;
+    },
+    keep: ({ segments, title, abstract }, value) => {
+      kept.set(segments, { title, abstract, value });
+      return value;
+    },
+  };
+}
+
 /** How much a paper says about what the reader wants more of: from 1 down to -0.6 for a disliked one. */
 function interestIn(paper: PaperDocument, now = Date.now()): number {
   const shelf = shelfOf(paper);
@@ -102,7 +133,9 @@ function seedPapers(papers: PaperDocument[], now = Date.now()): PaperDocument[] 
 }
 
 /** The few phrases that say best what a paper is about. */
-export function searchPhrases(paper: PaperDocument): string[] {
+export function* searchPhrases(paper: PaperDocument): Steps<string[]> {
+  const known = counted.phrases.get(paper);
+  if (known) return known;
   const title = words(paper.title);
   const summary = words(summaryOf(paper));
   // "attention mechanism" and "attention mechanisms" are one phrase, searched as first written
@@ -116,9 +149,13 @@ export function searchPhrases(paper: PaperDocument): string[] {
   for (const pair of pairs(title)) add(pair, 3);
   for (const pair of pairs(summary)) add(pair, 1);
   // A phrase the whole paper keeps using says more than one it uses once
-  const body = pairs(words(bodyOf(paper)));
   const uses = new Map<string, number>();
-  for (const pair of body) uses.set(key(pair), (uses.get(key(pair)) ?? 0) + 1);
+  let before: string[] = [];
+  for (const part of wordsInParts(bodyOf(paper))) {
+    for (const pair of pairs([...before, ...part])) uses.set(key(pair), (uses.get(key(pair)) ?? 0) + 1);
+    before = part.slice(-1);
+    yield;
+  }
   for (const [k, entry] of scores) entry.score += Math.log2(1 + (uses.get(k) ?? 0));
   // Single words match far too much, so they are only used when there is little else
   if (scores.size < 2) for (const word of title) if (isSubject(word) && word.length > 3) add(word, 0.5);
@@ -127,67 +164,161 @@ export function searchPhrases(paper: PaperDocument): string[] {
     if (chosen.length === MAX_PHRASES) break;
     if (phrase.length <= 60 && !chosen.some((c) => c.split(' ').includes(phrase))) chosen.push(phrase);
   }
-  return chosen;
+  return counted.phrases.keep(paper, chosen);
 }
 
 /**
  * What the archives are searched for, one group of phrases per paper. Word files are the reader's own
  * writing, so nothing from them is sent anywhere. They still count when the results are ranked.
  */
-export function searchGroups(papers: PaperDocument[], now = Date.now()): string[][] {
-  return seedPapers(papers.filter(hasPages), now)
-    .map(searchPhrases)
-    .filter((phrases) => phrases.length > 0);
+export function* searchGroups(papers: PaperDocument[], now = Date.now()): Steps<string[][]> {
+  const groups: string[][] = [];
+  for (const paper of seedPapers(papers.filter(hasPages), now)) groups.push(yield* searchPhrases(paper));
+  return groups.filter((phrases) => phrases.length > 0);
 }
 
-type Vector = Map<string, number>;
+/** The terms of a paper as numbers, and how much it says of each: the logarithm of its count */
+interface Terms {
+  ids: Int32Array;
+  amounts: Float64Array;
+}
+
+/** What is known of the library's texts, for as long as the reader is signed in */
+const nothingCounted = () => ({
+  phrases: perText<string[]>(),
+  terms: perText<Terms>(),
+  /** Numbers instead of texts, so that a library of hundreds of papers can stay counted in a phone's memory */
+  stemNumbers: new Map<string, number>(),
+  /** The number of a word's stem as it was written, or -1 for one that names no subject */
+  wordNumbers: new Map<string, number>(),
+  termNumbers: new Map<number, number>(),
+});
+let counted = nothingCounted();
+/** More words than all papers together have */
+const MAX_WORDS = 2 ** 26;
+
+function numberIn<K>(numbers: Map<K, number>, key: K): number {
+  let number = numbers.get(key);
+  if (number === undefined) numbers.set(key, (number = numbers.size));
+  return number;
+}
+
+function wordNumber(word: string): number {
+  const { stemNumbers, wordNumbers } = counted;
+  let number = wordNumbers.get(word);
+  if (number === undefined) {
+    const root = stem(word);
+    number = isSubject(root) ? numberIn(stemNumbers, root) : -1;
+    wordNumbers.set(word, number);
+  }
+  return number;
+}
 
 /**
  * Title words count three times. Two-word terms are kept whole, beside their words. The full text, known
  * only for library papers, counts a little: it holds the subject's vocabulary that an abstract leaves out.
  */
-function termCounts(title: string, summary: string, body = ''): Vector {
-  const counts: Vector = new Map();
+function* countTerms(title: string, summary: string, body = ''): Steps<Terms> {
+  const counts = new Map<number, number>();
   for (const [text, weight] of [[title, 3], [summary, 1], [body, BODY_WEIGHT]] as const) {
-    const list = words(text).flatMap((w) => w.split('-')).map(stem);
-    for (const term of [...list.filter(isSubject), ...pairs(list)]) counts.set(term, (counts.get(term) ?? 0) + weight);
+    const add = (key: number) => {
+      const term = numberIn(counted.termNumbers, key);
+      counts.set(term, (counts.get(term) ?? 0) + weight);
+    };
+    let before = -1;
+    for (const part of wordsInParts(text)) {
+      for (const word of part.flatMap((w) => (w.includes('-') ? w.split('-') : w))) {
+        const number = wordNumber(word);
+        if (number >= 0) add(number);
+        if (number >= 0 && before >= 0) add((before + 1) * MAX_WORDS + number);
+        before = number;
+      }
+      yield;
+    }
   }
-  return counts;
+  return { ids: Int32Array.from(counts.keys()), amounts: Float64Array.from(counts.values(), Math.log1p) };
 }
 
-/** Rare terms weigh more, and every paper's vector has length 1. */
-function weigh(all: Vector[]): Vector[] {
-  const inPapers = new Map<string, number>();
-  for (const v of all) for (const term of v.keys()) inPapers.set(term, (inPapers.get(term) ?? 0) + 1);
-  return all.map((v) => {
-    const weighed = [...v].map(([term, n]) => [term, Math.log1p(n) * Math.log(1 + all.length / (inPapers.get(term) ?? 1))] as const);
-    const length = Math.hypot(...weighed.map(([, w]) => w)) || 1;
-    return new Map(weighed.map(([term, w]) => [term, w / length]));
-  });
-}
-
-function similarity(a: Vector, b: Vector): number {
-  let sum = 0;
-  for (const [term, w] of a) sum += w * (b.get(term) ?? 0);
-  return sum;
+/**
+ * How alike each library paper and each candidate are, by paper. Rare terms weigh more, and a paper's length
+ * makes no difference.
+ */
+function* compare(library: Terms[], candidates: Terms[]): Steps<Float64Array[]> {
+  const count = library.length + candidates.length;
+  const rarity = Float64Array.from({ length: count + 1 }, (_, papers) => Math.log(1 + count / papers));
+  const inPapers = new Int32Array(counted.termNumbers.size);
+  for (const { ids } of [...library, ...candidates]) {
+    for (const id of ids) inPapers[id] += 1;
+    yield;
+  }
+  const weigh = ({ ids, amounts }: Terms) => {
+    const weights = amounts.map((amount, i) => amount * rarity[inPapers[ids[i]]]);
+    const length = Math.sqrt(weights.reduce((sum, w) => sum + w * w, 0)) || 1;
+    return weights.map((w) => w / length);
+  };
+  // The candidates that use a term, so that each paper is gone through once and not once for each candidate
+  const uses = new Array<{ by: number; weight: number }[] | undefined>(counted.termNumbers.size);
+  for (const [by, terms] of candidates.entries()) {
+    weigh(terms).forEach((weight, i) => {
+      (uses[terms.ids[i]] ??= []).push({ by, weight });
+    });
+    yield;
+  }
+  const close: Float64Array[] = [];
+  for (const terms of library) {
+    const row = new Float64Array(candidates.length);
+    weigh(terms).forEach((weight, i) => {
+      const list = uses[terms.ids[i]];
+      if (list) for (const use of list) row[use.by] += use.weight * weight;
+    });
+    close.push(row);
+    yield;
+  }
+  return close;
 }
 
 export const titleKey = (title: string) => words(title).join(' ');
 
-export function inLibrary(papers: PaperDocument[]): (c: Candidate) => boolean {
+type Known = Pick<PaperDocument, 'sourceRef' | 'title' | 'abstract'>;
+let lastLibrary: { papers: Map<string, Known>; owned: (c: Candidate) => boolean } | null = null;
+
+/** Tells whether a paper found online is one of these. */
+export const inLibrary = (papers: PaperDocument[]) => atOnce(findInLibrary(papers));
+
+export function* findInLibrary(papers: PaperDocument[]): Steps<(c: Candidate) => boolean> {
+  // Every reading spot that is saved makes a new list of the same papers, in another order
+  const isSame = ({ id, sourceRef, title, abstract }: PaperDocument) => {
+    const known = lastLibrary?.papers.get(id);
+    return known?.sourceRef === sourceRef && known.title === title && known.abstract === abstract;
+  };
+  if (lastLibrary?.papers.size === papers.length && papers.every(isSame)) return lastLibrary.owned;
   const refs = new Set(papers.map((p) => withoutVersion(p.sourceRef)));
   const titles = new Set(papers.map((p) => titleKey(p.title)));
   // A paper whose title could not be read is known by its abstract
   const runs = (text: string) => {
     const list = words(text);
-    return list.slice(5).map((_w, i) => list.slice(i, i + 6).join(' '));
+    const plain = list.join(' ');
+    let from = 0;
+    let to = list.slice(0, 5).join(' ').length;
+    return list.slice(5).map((word, i) => {
+      to += word.length + 1;
+      const run = plain.slice(from, to);
+      from += list[i].length + 1;
+      return run;
+    });
   };
-  const written = new Set(papers.flatMap((p) => runs(p.abstract)));
+  const written = new Set<string>();
+  for (const p of papers) {
+    for (const run of runs(p.abstract)) written.add(run);
+    yield;
+  }
   const sameAbstract = (c: Candidate) => {
     const own = runs(c.abstract);
     return own.length > 0 && own.filter((run) => written.has(run)).length > own.length / 2;
   };
-  return (c) => refs.has(c.ref) || titles.has(titleKey(c.title)) || sameAbstract(c);
+  const owned = (c: Candidate) => refs.has(c.ref) || titles.has(titleKey(c.title)) || sameAbstract(c);
+  lastLibrary = { papers: new Map(papers.map(({ id, sourceRef, title, abstract }) => [id, { sourceRef, title, abstract }])), owned };
+  return owned;
 }
 
 export const share = (count: number, ceiling: number) => Math.min(1, Math.log1p(count) / Math.log1p(ceiling));
@@ -221,7 +352,7 @@ interface Closeness {
   papers: PaperDocument[];
   candidates: Candidate[];
   /** For each paper, how alike it and each candidate are */
-  rows: number[][];
+  rows: Float64Array[];
 }
 
 /** One for the articles on Home, and one for the suggestions in the queue */
@@ -231,15 +362,17 @@ let kept: Closeness[] = [];
 /** What is kept comes from the library, so it must not outlive the sign-in. */
 export function forgetCloseness(): void {
   kept = [];
+  lastLibrary = null;
+  counted = nothingCounted();
 }
 
 const sameSummary = (a: PaperDocument | Candidate, b: PaperDocument | Candidate) => a.title === b.title && a.abstract === b.abstract;
 
 /**
- * How alike each paper and each candidate are. This reads the full text of every paper, which can stop a phone
- * for a second, so it is only done again for other texts. Shelves, ratings and dates have no part in it.
+ * How alike each paper and each candidate are. This reads the full text of each new paper and compares it with
+ * all others, so it is only done again for other texts. Shelves, ratings and dates have no part in it.
  */
-function closeness(papers: PaperDocument[], candidates: Candidate[]): number[][] {
+function* closeness(papers: PaperDocument[], candidates: Candidate[]): Steps<Float64Array[]> {
   for (const k of kept) {
     if (k.candidates.length !== candidates.length || k.papers.length !== papers.length) continue;
     if (!candidates.every((c, i) => sameSummary(c, k.candidates[i]))) continue;
@@ -249,11 +382,11 @@ function closeness(papers: PaperDocument[], candidates: Candidate[]): number[][]
     kept = [k, ...kept.filter((other) => other !== k)];
     return places.map((i) => k.rows[i]);
   }
-  const vectors = weigh([
-    ...papers.map((p) => termCounts(p.title, summaryOf(p), bodyOf(p))),
-    ...candidates.map((c) => termCounts(c.title, c.abstract)),
-  ]);
-  const rows = papers.map((_p, j) => candidates.map((_c, i) => similarity(vectors[papers.length + i], vectors[j])));
+  const library: Terms[] = [];
+  for (const p of papers) library.push(counted.terms.get(p) ?? counted.terms.keep(p, yield* countTerms(p.title, summaryOf(p), bodyOf(p))));
+  const found: Terms[] = [];
+  for (const c of candidates) found.push(yield* countTerms(c.title, c.abstract));
+  const rows = yield* compare(library, found);
   kept = [{ papers, candidates, rows }, ...kept].slice(0, MAX_KEPT);
   return rows;
 }
@@ -268,21 +401,23 @@ export interface Match {
 }
 
 /** Compares papers with everything on the shelves. */
-export function matchLibrary(candidates: Candidate[], papers: PaperDocument[], now = Date.now()): { matches: Match[]; liked: number } {
+export function* matchLibrary(candidates: Candidate[], papers: PaperDocument[], now = Date.now()): Steps<{ matches: Match[]; liked: number }> {
   const history = papers.map((paper) => ({ paper, interest: interestIn(paper, now) })).filter((h) => h.interest !== 0);
 
   // Closeness counts against the best match each shelf paper has, so a paper with one near-twin among
   // the results doesn't hide what the others found. The floor keeps a poor best match from looking good.
-  const close = closeness(history.map((h) => h.paper), candidates);
+  const close = yield* closeness(history.map((h) => h.paper), candidates);
   const best = close.map((row) => Math.max(...row, GOOD_MATCH));
 
-  const matches = candidates.map((_c, i) => {
+  const matches: Match[] = [];
+  for (const i of candidates.keys()) {
     const pulls = history.map((h, j) => ({ paper: h.paper, raw: close[j][i], pull: (h.interest * close[j][i]) / best[j] }));
     const top = pulls.reduce((a, b) => (b.pull > a.pull ? b : a), { paper: null as PaperDocument | null, raw: 0, pull: 0 });
     const rest = pulls.reduce((sum, p) => sum + p.pull, 0) - top.pull;
     const match = Math.max(0, top.pull + 0.25 * rest);
-    return { because: top.paper, raw: match > 0 ? top.raw : 0, match };
-  });
+    matches.push({ because: top.paper, raw: match > 0 ? top.raw : 0, match });
+    yield;
+  }
   return { matches, liked: history.filter((h) => h.interest > 0).length };
 }
 
@@ -291,18 +426,20 @@ export function matchLibrary(candidates: Candidate[], papers: PaperDocument[], n
  * papers on the reader's shelves; votes or citations and how new it is decide between close matches.
  * With an empty library, votes and freshness decide alone.
  */
-export function rankPapers(candidates: Candidate[], papers: PaperDocument[], now = Date.now()): Recommendation[] {
-  const owned = inLibrary(papers);
+export function* rankPapers(candidates: Candidate[], papers: PaperDocument[], now = Date.now()): Steps<Recommendation[]> {
+  const owned = yield* findInLibrary(papers);
   const seen = new Set<string>();
-  const fresh = candidates.filter((c) => {
+  const fresh: Candidate[] = [];
+  for (const c of candidates) {
+    yield;
     const key = titleKey(c.title);
     const ageDays = (now - Date.parse(c.publishedOn)) / 86_400_000;
-    if (!(ageDays <= MAX_AGE_DAYS) || owned(c) || seen.has(key)) return false;
+    if (!(ageDays <= MAX_AGE_DAYS) || owned(c) || seen.has(key)) continue;
     seen.add(key);
-    return true;
-  });
+    fresh.push(c);
+  }
 
-  const { matches, liked } = matchLibrary(fresh, papers, now);
+  const { matches, liked } = yield* matchLibrary(fresh, papers, now);
 
   const ranked = fresh
     .map((candidate, i) => {

@@ -4,6 +4,7 @@ import type { PaperAssetRecord, PaperSegment } from '../../../types/paper';
 import type { Shown } from '../../../lib/film/state';
 import { fitToInk, lookAt, placeLabel, placeOf, sound, tour, union, type Ink, type Size } from './camera';
 import { moveTo, type Rect, type StageLayout } from './layout';
+import { useWhenStill } from './useWhenStill';
 
 interface FigureProps {
   scene: Extract<FilmScene, { kind: 'figure' }>;
@@ -38,6 +39,8 @@ export function Figure({ scene, shown, segment, picture, layout, isDocked, word,
   }, [scene.panels, ink]);
   // A new figure is seen whole for a moment before the camera goes in
   const [isSeen, setSeen] = useState(false);
+  const wait = useRef<HTMLElement | null>(null);
+  useWhenStill(wait, !isSeen, () => setSeen(true));
   const lit = isSeen ? panels.filter((p) => shown.panels.includes(p.id)) : [];
   const stop = isSeen && !lit.length && !isDocked ? tour(panels, sheet, room, word, words) : null;
   const boxes = lit.map((p) => p.box);
@@ -80,7 +83,7 @@ export function Figure({ scene, shown, segment, picture, layout, isDocked, word,
   const label = segment?.figureLabel || 'Figure';
   return (
     <div className="fs-place fs-figure" style={{ ...boxStyle(room), transform: isDocked ? moveTo(origin, layout.dock, room) : 'none' }}>
-      {!isSeen && <i className="fs-wait" onAnimationEnd={() => setSeen(true)} />}
+      {!isSeen && <i className="fs-wait" ref={wait} />}
       <div className={`fs-clip-x${isDocked ? ' is-docked' : ''}`}>
         <div className="fs-clip-y">
           <div className="fs-drift">

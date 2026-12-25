@@ -19,6 +19,29 @@ async function addFromLibraryPage(page, link) {
 }
 
 browserTests('The pages', () => {
+  browserTest('the kept texts of the papers are unpacked one at a time', async (reader) => {
+    for (let i = 0; i < 6; i++) await reader.addPaper();
+    const device = await reader.device();
+    await device.context.addInitScript(() => {
+      /** How many values were taken in each event */
+      window.testUnpacked = new Map();
+      const { get } = Object.getOwnPropertyDescriptor(IDBRequest.prototype, 'result');
+      Object.defineProperty(IDBRequest.prototype, 'result', {
+        get() {
+          const value = get.call(this);
+          if (value?.segments) window.testUnpacked.set(window.event, (window.testUnpacked.get(window.event) ?? 0) + 1);
+          return value;
+        },
+      });
+    });
+    const page = await device.visit('library');
+    await page.waitForSelector('.paper-tile');
+    await page.waitForTimeout(800);
+    await page.reload();
+    await page.waitForSelector('.paper-tile');
+    assert.deepEqual(await page.evaluate(() => [...window.testUnpacked.values()]), [1, 1, 1, 1, 1, 1]);
+  });
+
   browserTest('a paper that is in the library already opens, instead of a second copy', async (reader) => {
     const id = await reader.addPaper(shortPaper, { sourceType: 'arxiv', sourceRef: '2501.10000v2' });
     reader.services.outside = madeUpArxiv(await makePdf());
@@ -241,7 +264,7 @@ browserTests('The pages', () => {
     await add('Vesicles in a box');
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await page.getByText('Vesicles in a box').first().waitFor();
-    assert.equal((await readOnReturn()).texts, 3, 'each of the three papers once');
+    assert.equal((await readOnReturn()).texts, 1, 'only the new paper');
     assert.equal(await articles.count(), 3);
   });
 
@@ -414,6 +437,49 @@ browserTests('The pages', () => {
     await page.locator('.search-field input').press('Enter');
     await page.getByRole('heading', { name: 'New articles on “lipid”' }).waitFor();
   });
+
+  for (const desktop of [false, true]) {
+    browserTest(`a large library opens with its first papers, and going back leads to the same ones, on a ${desktop ? 'computer' : 'phone'}`, async (reader) => {
+      for (let i = 0; i < 70; i++) await reader.addPaper(shortPaper, { title: `Paper ${i}`, createdAt: 1000 - i });
+      const page = await (await reader.device({ desktop })).visit('challenge');
+      await page.getByRole('heading', { name: 'Reading challenge' }).waitFor();
+      await page.waitForFunction(() => !document.querySelector('.skeleton'));
+      const first = await page.evaluate(async () => {
+        [...document.querySelectorAll('nav button')].find((b) => b.textContent.trim() === 'Library').click();
+        while (!document.querySelector('.paper-tile')) await new Promise((resolve) => setTimeout(resolve));
+        return document.querySelectorAll('.paper-tile').length;
+      });
+      assert(first < 40, `${first} papers were drawn at once`);
+      await until(async () => (await page.locator('.paper-tile').count()) === 70, 'the others follow');
+      const last = page.locator('.paper-tile').nth(69);
+      assert.equal(await last.locator('.track-bar').count(), 0, 'the last one is not drawn in full');
+      await last.scrollIntoViewIfNeeded();
+      await until(async () => (await last.locator('.track-bar').count()) > 0, 'its track is drawn when it is near');
+
+      await page.locator('.paper-tile').nth(25).evaluate((card) => window.scrollTo(0, card.getBoundingClientRect().top + window.scrollY - 200));
+      await page.waitForTimeout(300);
+      const seen = () => page.evaluate(() => [Math.round(window.scrollY), document.elementFromPoint(120, 330).closest('.paper-tile')?.querySelector('h3').textContent]);
+      const before = await seen();
+      assert.match(before[1], /Paper \d+/);
+      await page.locator('.paper-tile').nth(25).locator('.cover-link').click();
+      await page.waitForFunction(() => location.hash.startsWith('#/paper/'));
+      await page.goBack();
+      await page.waitForSelector('.paper-tile');
+      await page.waitForTimeout(500);
+      assert.deepEqual(await seen(), before);
+
+      // Further down now, and away and back by the browser's own buttons
+      await page.locator('.paper-tile').nth(64).evaluate((card) => window.scrollTo(0, card.getBoundingClientRect().top + window.scrollY - 200));
+      await page.waitForTimeout(300);
+      const further = await seen();
+      await page.goBack();
+      await page.getByRole('heading', { name: 'Reading challenge', exact: true }).waitFor();
+      await page.goForward();
+      await page.waitForSelector('.paper-tile');
+      await page.waitForTimeout(500);
+      assert.deepEqual(await seen(), further);
+    });
+  }
 
   browserTest('a paper’s page on a phone shows Listen without scrolling, and a way into a project', async (reader) => {
     const paper = await reader.addPaper(longPaper, { title: 'A title long enough to take two or three lines on a phone, as titles do' });

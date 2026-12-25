@@ -10,7 +10,7 @@ import type { ChatDoor } from '../../lib/useChatDoor';
 import type { NoteDraft } from '../../lib/useNotebook';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { ShownPlayer } from '../../lib/playback/PaperPlayer';
-import { useCurrentWord } from '../../lib/playback/usePaperPlayer';
+import { useCurrentPassage, useCurrentWord, useWordIn } from '../../lib/playback/usePaperPlayer';
 import { AskedCards } from '../annotate/AskedCards';
 import { MarginPen } from '../annotate/MarginPen';
 import { isInSight } from '../annotate/NoteStrip';
@@ -59,7 +59,7 @@ export const noteLink = (id: string) => NOTE + id;
 
 /** The whole paper as one page. The part being read is highlighted where it stands. */
 export function ReaderView({ paper, pictures, player, look, annotations, page: notesPage, visit, lookedUp = null, chat, conversation, onAsk, onLabNote }: ReaderViewProps) {
-  const { segmentIndex } = useCurrentWord(player);
+  const segmentIndex = useCurrentPassage(player);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
   const { away, returnToVoice, playFrom, follow, visit: goTo, hold } = useFollowScroll(scrollRef, player, segmentIndex, { isVisit: lookedUp !== null });
@@ -189,10 +189,13 @@ export function ReaderView({ paper, pictures, player, look, annotations, page: n
 
 /** Draws the eye to something on the page */
 function pointOut(el: HTMLElement) {
+  // The ring lies outside the lines, where a closed-off paragraph shows nothing
+  const paragraph = el.closest('.rd-p');
+  paragraph?.classList.add('is-open');
   el.animate([{ outline: '3px solid var(--accent)', outlineOffset: '4px' }, { outline: '3px solid transparent', outlineOffset: '4px' }], {
     duration: 2200,
     easing: 'ease-in',
-  });
+  }).onfinish = () => paragraph?.classList.remove('is-open');
 }
 
 /** A note's card, if it is on the screen with all its words */
@@ -226,7 +229,7 @@ interface PaperArticleProps extends Pick<BlockProps, 'player' | 'onPlayFrom' | '
 }
 
 /** The paper's title, text, equations and figures in order, with the passage being read marked. */
-export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, lookedUp, page, under, end, children, drawnIn, goesTo, ...shared }: PaperArticleProps) {
+export const PaperArticle = memo(function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, lookedUp, page, under, end, children, drawnIn, goesTo, ...shared }: PaperArticleProps) {
   const blocks = useMemo(() => buildReaderBlocks(paper), [paper]);
   const marks = useMemo(() => marksOf(lookedUp ? [...notes, lookedUp] : notes), [lookedUp, notes]);
   const written = useMemo(() => notesByBlock(notes.filter((n) => n.note || n.state !== 'saved'), blocks), [blocks, notes]);
@@ -286,7 +289,7 @@ export function PaperArticle({ paper, pictures, segmentIndex, notes = NO_NOTES, 
       {children}
     </article>
   );
-}
+});
 
 function holds(block: ReaderBlock, index: number): boolean {
   if (block.kind === 'unread') return false;
@@ -501,9 +504,20 @@ function Highlight(props: {
   onMove: BlockProps['onMove'];
 }) {
   const { container, html, segment, index, tokens, player, onMove } = props;
-  const current = useCurrentWord(player);
-  const word = current.segmentIndex === index ? current.wordIndex : -1;
+  const word = useWordIn(player, index);
   const map = useMemo(() => mapSpokenToDisplay(spokenWords(segment.spokenText), tokens), [segment.spokenText, tokens]);
+  const shown = useRef<{ lit: HTMLElement[]; token: HTMLElement | null }>({ lit: [], token: null });
+
+  /** Leaves alone what stays lit, since taking a class off and on again styles the whole sentence anew. */
+  const show = (lit: HTMLElement[], token: HTMLElement | null) => {
+    const old = shown.current;
+    shown.current = { lit, token };
+    old.lit.forEach((s) => !lit.includes(s) && s.classList.remove('is-now'));
+    if (old.token !== token) old.token?.classList.remove('is-word');
+    lit.forEach((s) => s.classList.add('is-now'));
+    token?.classList.add('is-word');
+  };
+  useLayoutEffect(() => () => show([], null), []);
 
   useLayoutEffect(() => {
     const root = container.current;
@@ -513,14 +527,9 @@ function Highlight(props: {
     const token = (map.isReading || isBodyText(segment)) && word >= 0 ? root.querySelector<HTMLElement>(`[data-w="${map.tokenOf[word] ?? 0}"]`) : null;
     const sentence = token?.closest<HTMLElement>('.rd-sentence');
     const lit = sentence ? [sentence] : [...root.querySelectorAll<HTMLElement>('.rd-sentence')];
-    lit.forEach((s) => s.classList.add('is-now'));
-    token?.classList.add('is-word');
+    show(lit, token);
     // Before the first word, the page stays at the title
     if (index > 0 || word >= 0) onMove(token ?? lit[0] ?? root, figure);
-    return () => {
-      lit.forEach((s) => s.classList.remove('is-now'));
-      token?.classList.remove('is-word');
-    };
   }, [container, html, index, map, onMove, segment, word]);
 
   return null;
@@ -624,7 +633,6 @@ function Callout({ segment, index, player }: { segment: PaperSegment; index: num
 }
 
 export function useCue(cues: { spokenCue?: string }[] | undefined, segment: PaperSegment, index: number, player: ShownPlayer): number {
-  const { segmentIndex, wordIndex } = useCurrentWord(player);
   const spoken = useMemo(() => spokenWords(segment.spokenText), [segment.spokenText]);
-  return segmentIndex === index ? activeCue(spoken, cues, wordIndex) : -1;
+  return activeCue(spoken, cues, useWordIn(player, index));
 }

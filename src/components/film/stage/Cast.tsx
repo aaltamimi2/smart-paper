@@ -1,4 +1,5 @@
 import { useReducer, useRef, type ReactNode } from 'react';
+import { useWhenStill } from './useWhenStill';
 
 export interface Actor {
   /** Actors with the same key are the same thing, and move instead of being replaced */
@@ -19,17 +20,25 @@ export function Cast({ actors }: { actors: Actor[] }) {
     else known.current.set(key, { node, isLeaving: false });
   }
   return [...known.current].map(([key, { node, isLeaving }]) => (
-    <div
+    <Part
       key={key}
-      className={`fs-actor${isLeaving ? ' is-leaving' : ''}`}
-      inert={isLeaving}
-      onAnimationEnd={(e) => {
-        if (e.target !== e.currentTarget || !known.current.get(key)?.isLeaving) return;
+      isLeaving={isLeaving}
+      onGone={() => {
         known.current.delete(key);
         redraw();
       }}
     >
       {node}
-    </div>
+    </Part>
   ));
+}
+
+function Part({ isLeaving, onGone, children }: { isLeaving: boolean; onGone: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  useWhenStill(ref, isLeaving, onGone);
+  return (
+    <div ref={ref} className={`fs-actor${isLeaving ? ' is-leaving' : ''}`} inert={isLeaving}>
+      {children}
+    </div>
+  );
 }
