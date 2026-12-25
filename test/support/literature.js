@@ -45,7 +45,7 @@ const ANSWERS = {
     const n = (title) => Number(text.match(new RegExp(`\\[(\\d+)\\] ${title}`))?.[1]);
     return {
       papers: [
-        { n: n(TITLES.a), fit: 9, role: 'supports', why: 'Stiffer with cholesterol.' },
+        { n: n(TITLES.a), fit: 9, role: 'supports', why: 'Stiffer with cholesterol in 1,2-dioleoyl-sn-glycero-3-phosphocholine:1,2-dipalmitoylphosphatidylcholine:cholesterol.' },
         { n: n(TITLES.b), fit: 8, role: 'against', why: 'No change in DOPC.' },
         { n: n(TITLES.c), fit: 2, role: 'review', why: 'Too broad.' },
       ],
@@ -53,7 +53,7 @@ const ANSWERS = {
   },
   write: {
     quotes: [{ paper: 'S1', quote: 'words that are nowhere in this paper' }, { paper: 'S2', quote: 'In DOPC the bending modulus did not change with cholesterol' }],
-    answer: 'It depends on the lipid [S2]. Saturated membranes get stiffer [S1, S9].',
+    answer: 'It depends on the lipid [S2]. Saturated membranes get stiffer [S1, S9]. Of S1 only the abstract was there.',
   },
 };
 
