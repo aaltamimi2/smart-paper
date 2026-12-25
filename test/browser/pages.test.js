@@ -204,6 +204,50 @@ browserTests('The pages', () => {
     }
   });
 
+  browserTest('Home reads a paper’s text to choose articles once, and not again on the next visit', async (reader) => {
+    const add = (title) => reader.addPaper(shortPaper, { title, abstract: `${title}.` });
+    await add('Lipids in a box');
+    await add('Honey in the cold');
+    const device = await reader.device();
+    const papers = ['Lipids', 'Honey', 'Vesicles'].map((name, n) => ({
+      ref: `2612.0000${n}`, source: 'arxiv', title: `${name} in cold water`, authors: 'A. Author', abstract: `${name} settle slowly.`, venue: 'arXiv', publishedOn: '2026-12-20',
+    }));
+    await device.context.route('**/api/feed/hot', (route) => route.fulfill({ json: { papers, complete: true } }));
+    // Every text that is compared goes through this first
+    await device.context.addInitScript(() => {
+      const { normalize } = String.prototype;
+      window.seen = { texts: 0, article: 0 };
+      String.prototype.normalize = function (form) {
+        if (/^Passage 1 of .*Passage 3 of/.test(this)) window.seen.texts += 1;
+        if (this.startsWith('Lipids settle')) window.seen.article += 1;
+        return normalize.call(this, form);
+      };
+    });
+    const page = await device.visit();
+    const articles = page.locator('.article:not(.skeleton)');
+    await articles.first().waitFor();
+    const readOnReturn = async () => {
+      await page.evaluate(() => {
+        window.seen = { texts: 0, article: 0 };
+        location.hash = '#/';
+      });
+      await articles.first().waitFor();
+      await page.waitForTimeout(500);
+      return page.evaluate(() => window.seen);
+    };
+    const toLibrary = () => page.evaluate(() => (location.hash = '#/library'));
+    await toLibrary();
+    await page.getByText('Honey in the cold').first().waitFor();
+    assert.deepEqual(await readOnReturn(), { texts: 0, article: 1 }, 'the articles are put in order once, from what is known');
+
+    await toLibrary();
+    await add('Vesicles in a box');
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.getByText('Vesicles in a box').first().waitFor();
+    assert.equal((await readOnReturn()).texts, 3, 'each of the three papers once');
+    assert.equal(await articles.count(), 3);
+  });
+
   browserTest('opening an abstract on Home moves only the articles under it', async (reader) => {
     const papers = Array.from({ length: 9 }, (_, n) => ({
       ref: `10.1000/made-up-${n}`, source: 'doi', title: `Made-up article ${n}`, authors: 'Jane Doe', venue: 'Nature', published: new Date().toISOString(), field: 'chemistry', citations: 0,
