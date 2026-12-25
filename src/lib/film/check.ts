@@ -134,8 +134,8 @@ function copiedWords(say: string, sources: FilmSource[]): string {
 const CHATTER = /\b(?:let[’']s|dive in|deep dive|fascinating|crucially|game[- ]chang\w+|groundbreaking|revolutionary|remarkabl[ey]|stay tuned|buckle up|imagine|not just)\b/i;
 /** What the narrator would only say to somebody who makes the film */
 const BACKSTAGE = /\b(?:verdicts?|(?:the|this) board|in the (?:yes|no) direction|(?:\w+) item (?:now |is |gets|receives|finds)|this (?:film|scene|chapter)|awkward(?:ly)?)\b/i;
-/** The narrator is none of the authors */
-const WE = /\b(?:we|our|ours)\b/i;
+/** The narrator is none of the authors. In capitals, WE is short for something. */
+const WE = /\b(?:[Ww]e|[Oo]urs?|OURS?)\b/;
 /** So many words in a row that are the paper's own aren't told, but read out */
 const MOST_COPIED = 12;
 const LONGEST_STATEMENT = 18;
@@ -494,15 +494,19 @@ export function captionScene(paper: Paper, segment: number, base: { id: string; 
   const passage = paper.segments[segment];
   if (!isPicture(passage)) return null;
   const caption = spoken(firstSentence(passage.spokenText || ''));
-  const isSayable = caption && !UNSPEAKABLE.test(caption) && wordsOf(caption).length <= LONGEST_BEAT;
-  const say = isSayable ? caption : `This is ${labelOf(paper, segment) || 'a figure of the paper'}.`;
-  return {
+  const sources = [{ segment, quote: firstSentence(shownText(passage)) }];
+  const scene: FilmScene = {
     id: base.id,
     chapter: base.chapter,
     kind: 'figure',
     segment,
     heading: labelOf(paper, segment),
     panels: base.panels?.length ? base.panels : [{ id: '1', box: [0, 0, 1, 1], name: '' }],
-    beats: [{ say, sources: [{ segment, quote: firstSentence(shownText(passage)) }] }],
+    beats: [],
   };
+  const checker = new Checker(paper);
+  checker.beat(scene.id, scene, { say: caption, sources });
+  const isSayable = caption && checker.problems.every((p) => p.kind === 'style');
+  scene.beats = [{ say: isSayable ? caption : `This is ${scene.heading || 'a figure of the paper'}.`, sources }];
+  return scene;
 }

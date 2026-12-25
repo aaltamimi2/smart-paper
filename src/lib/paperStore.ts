@@ -282,7 +282,9 @@ export function subscribeUserPapers(
 
 export async function saveCompiledPaper(
   paper: PaperDocument,
-  assets: PaperAssetRecord[]
+  assets: PaperAssetRecord[],
+  /** Called once the paper is in the library, before its pictures are */
+  onTextSaved?: () => void
 ): Promise<void> {
   const { isSample: _skip, ...docBody } = withoutUndefined(paper);
   const { paper: saved } = await apiJson<{ paper: PaperSummary }>('/api/papers?fields=summary', {
@@ -298,6 +300,7 @@ export async function saveCompiledPaper(
   emitPapers(paper.ownerId, [savedDoc, ...remaining]);
   // Reading can start before the paper is saved
   void sendUnsavedPositions([savedDoc]);
+  onTextSaved?.();
 
   await savePictures(assets);
 }
@@ -488,7 +491,11 @@ export async function savePaperAudioChunk(record: PaperAudioRecord): Promise<voi
     method: 'PUT',
     body: JSON.stringify(payload),
   });
-  // A list that was asked for earlier would have it made, and paid for, once more
+  await noteSavedAudio(record, id);
+}
+
+/** A list that was asked for before the passage was saved would have it made, and paid for, once more. */
+export async function noteSavedAudio(record: PaperAudioRecord, id: string): Promise<void> {
   const list = await savedAudio.get(`${record.paperId}|${record.voiceId}`)?.catch(() => null);
   if (list && !list[record.segmentId]) list[record.segmentId] = { ...record, id, audioBase64: '' };
 }

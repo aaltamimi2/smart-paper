@@ -1,5 +1,6 @@
 import type { PaperChapter, PaperSegment, TableText, UnreadText } from '../../types/paper';
 import type { Box, ReadingBlock, ReadingDocument, TableCells } from './blocks.ts';
+import { mentionOf } from './mentions.ts';
 import { proseToSpeech } from './proseToSpeech.ts';
 import { texToSpeech } from './texToSpeech.ts';
 
@@ -81,9 +82,8 @@ export function placeFigures(blocks: ReadingBlock[]): ReadingBlock[] {
   const order = (b: ReadingBlock) => (b.label?.match(/\d+/g) ?? []).map(Number);
   const floats = blocks.filter(isFloat).sort((a, b) => a.page - b.page || a.kind.localeCompare(b.kind) || (order(a)[0] ?? 0) - (order(b)[0] ?? 0) || (order(a)[1] ?? 0) - (order(b)[1] ?? 0));
   for (const f of floats) {
-    const [word, number] = (f.label ?? '').split(' ');
-    const name = word === 'Figure' ? 'Fig(?:ure|s|ures)?\\.?' : word === 'Table' ? 'Tab(?:le|les|s)?\\.?' : word;
-    const mention = number ? new RegExp(`\\b${name}\\s*(?:[\\d.]+\\w?\\s*(?:,|and|–|-)\\s*)*${number.replace(/\./g, '\\.')}(?![\\d]|\\.\\d)`, 'i') : null;
+    const [word] = (f.label ?? '').split(' ');
+    const mention = mentionOf(f.label);
     let at = mention ? text.findIndex((b) => b.kind === 'prose' && b.page >= f.page - 1 && b.page <= f.page + 1 && mention.test(b.text)) : -1;
     if (at < 0) {
       // Not mentioned nearby: the end of a paragraph on its own page
@@ -118,7 +118,6 @@ function lay(doc: ReadingDocument, crops: Map<ReadingBlock, Crop>, clip: number,
       chapterTitle,
       ...(b.isBackMatter ? { isBoilerplate: true } : {}),
       pageNumber: b.page,
-      pageAssetKey: `page_${b.page}`,
       ...(b.box ? { cropBox: b.box.map((v) => Math.round(v * 1e4) / 1e4) as Box } : {}),
       estimatedDurationMs: durationOf(part.spokenText),
       ...part,
@@ -250,15 +249,23 @@ function breakUp(s: string, limit: number): string[] {
 
 /** Lets a sentence that mentions "Figure 2" point to its picture. */
 function linkFigures(segments: PaperSegment[]): void {
-  const byLabel = new Map(segments.filter((s) => s.figureLabel).map((s) => [s.figureLabel as string, s]));
+  const named = segments.flatMap((figure) => {
+    const mention = figure.assetKey ? mentionOf(figure.figureLabel) : null;
+    return mention ? [{ figure, mention, label: `${figure.figureLabel}` }] : [];
+  });
   for (const s of segments) {
     if (s.type !== 'prose') continue;
-    const m = s.displayText.match(/\b(Fig(?:ure|s|ures)?|Tab(?:le|les)?|Algorithm)\.?\s*((?:[A-Z]\.?)?\d+(?:\.\d+)*)/);
-    const target = m && byLabel.get(`${/^Fig/.test(m[1]) ? 'Figure' : /^Tab/.test(m[1]) ? 'Table' : 'Algorithm'} ${m[2]}`);
-    if (!target?.assetKey) continue;
-    s.referencedFigureKey = target.assetKey;
-    s.referencedFigureLabel = target.figureLabel;
-    s.referencedFigureCaption = target.figureCaption;
+    // The one named first, and "Figure 2—figure supplement 1" rather than "Figure 2"
+    const [first] = named
+      .flatMap(({ figure, mention, label }) => {
+        const m = mention.exec(s.displayText);
+        return m ? [{ figure, label, at: m.index, end: m.index + m[0].length }] : [];
+      })
+      .sort((a, b) => a.at - b.at || Number(b.label.startsWith(`${a.label}—`)) - Number(a.label.startsWith(`${b.label}—`)) || a.end - b.end);
+    if (!first) continue;
+    s.referencedFigureKey = first.figure.assetKey;
+    s.referencedFigureLabel = first.figure.figureLabel;
+    s.referencedFigureCaption = first.figure.figureCaption;
   }
 }
 

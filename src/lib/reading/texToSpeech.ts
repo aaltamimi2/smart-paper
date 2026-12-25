@@ -30,9 +30,9 @@ type Node =
 const GREEK: Record<string, string> = {
   α: 'alpha', β: 'beta', γ: 'gamma', δ: 'delta', ε: 'epsilon', ϵ: 'epsilon', ζ: 'zeta', η: 'eta',
   θ: 'theta', ϑ: 'theta', ι: 'iota', κ: 'kappa', λ: 'lambda', μ: 'mu', µ: 'mu', ν: 'nu', ξ: 'xi',
-  π: 'pi', ρ: 'rho', σ: 'sigma', ς: 'sigma', τ: 'tau', υ: 'upsilon', φ: 'phi', ϕ: 'phi', χ: 'chi',
+  π: 'pi', ρ: 'rho', ϱ: 'rho', σ: 'sigma', ς: 'sigma', τ: 'tau', υ: 'upsilon', φ: 'phi', ϕ: 'phi', χ: 'chi',
   ψ: 'psi', ω: 'omega', Γ: 'Gamma', Δ: 'Delta', Θ: 'Theta', Λ: 'Lambda', Ξ: 'Xi', Π: 'Pi',
-  Σ: 'Sigma', Φ: 'Phi', Ψ: 'Psi', Ω: 'Omega', ℓ: 'ell', ϖ: 'varpi', '∇': 'grad', '∂': 'partial',
+  Σ: 'Sigma', Υ: 'Upsilon', Φ: 'Phi', Ψ: 'Psi', Ω: 'Omega', ℓ: 'ell', ϖ: 'varpi', '∇': 'grad', '∂': 'partial',
 };
 const GREEK_CMDS = new Set([
   'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'varepsilon', 'zeta', 'eta', 'theta', 'vartheta',
@@ -54,39 +54,44 @@ const RELATIONS: Record<string, string> = {
   '≁': 'is not similar to', nsim: 'is not similar to', '∼': 'is drawn from', sim: 'is drawn from',
   '∝': 'is proportional to', propto: 'is proportional to',
   '∈': 'in', in: 'in', '∉': 'not in', notin: 'not in', '⊂': 'a subset of', subset: 'a subset of',
-  '⊆': 'a subset of', subseteq: 'a subset of', supset: 'a superset of',
+  '⊆': 'a subset of', subseteq: 'a subset of', supset: 'a superset of', '⊃': 'a superset of',
+  subsetneq: 'a proper subset of', '⊊': 'a proper subset of', supsetneq: 'a proper superset of', '⊋': 'a proper superset of', nsubseteq: 'not a subset of', '⊈': 'not a subset of', ni: 'contains', '∋': 'contains',
+  nmid: 'does not divide', '∤': 'does not divide',
   '→': 'goes to', to: 'goes to', rightarrow: 'goes to', longrightarrow: 'goes to',
-  '←': 'is set to', leftarrow: 'is set to', gets: 'is set to', '↦': 'maps to', mapsto: 'maps to',
+  '←': 'is set to', leftarrow: 'is set to', gets: 'is set to', '↦': 'maps to', mapsto: 'maps to', longmapsto: 'maps to', longleftarrow: 'is set to',
   '⇒': 'which implies', Rightarrow: 'which implies', implies: 'which implies', Longrightarrow: 'which implies',
+  '⇐': 'is implied by', Leftarrow: 'is implied by', Longleftarrow: 'is implied by', impliedby: 'is implied by',
   rightleftharpoons: 'is in equilibrium with', '⇌': 'is in equilibrium with',
-  '⟹': 'which implies', '⇔': 'if and only if', iff: 'if and only if', Leftrightarrow: 'if and only if',
+  '⟹': 'which implies', '⇔': 'if and only if', iff: 'if and only if', Leftrightarrow: 'if and only if', Longleftrightarrow: 'if and only if',
   '≻': 'is preferred to', succ: 'is preferred to', '⪰': 'is at least as good as', succeq: 'is at least as good as',
   '≺': 'precedes', prec: 'precedes', '⪯': 'precedes or equals', preceq: 'precedes or equals', '⋠': 'does not precede', npreceq: 'does not precede', perp: 'is independent of', '⊥': 'is independent of',
   lesssim: 'is roughly at most', '≲': 'is roughly at most', gtrsim: 'is roughly at least', '≳': 'is roughly at least',
-  '=:': 'which defines', eqqcolon: 'which defines', doteq: 'is defined as', leftrightarrow: 'corresponds to', '↔': 'corresponds to',
-  supseteq: 'a superset of', '⟶': 'goes to', hookrightarrow: 'goes to', asymp: 'is on the order of', vdash: 'proves', models: 'models',
+  '=:': 'which defines', eqqcolon: 'which defines', doteq: 'is defined as', leftrightarrow: 'corresponds to', '↔': 'corresponds to', longleftrightarrow: 'corresponds to',
+  supseteq: 'a superset of', '⊇': 'a superset of', '⟶': 'goes to', hookrightarrow: 'goes to', asymp: 'is on the order of', vdash: 'proves', models: 'models',
 };
 const BINARY: Record<string, string> = {
   '+': 'plus', '±': 'plus or minus', pm: 'plus or minus', mp: 'minus or plus',
   '×': 'times', times: 'times', '·': 'times', '⋅': 'times', cdot: 'times', '∗': 'times', '*': 'times', ast: 'times',
   '∘': 'composed with', circ: 'composed with', '⊙': 'element-wise times', odot: 'element-wise times',
-  '⊗': 'tensor', otimes: 'tensor', '⊕': 'direct sum', oplus: 'direct sum', '÷': 'divided by', div: 'divided by',
+  '⊗': 'tensor', otimes: 'tensor', '⊕': 'direct sum', oplus: 'direct sum', '⊖': 'circled minus', ominus: 'circled minus', '÷': 'divided by', div: 'divided by',
   '∪': 'union', cup: 'union', '∩': 'intersect', cap: 'intersect', setminus: 'without', '∖': 'without',
   '∧': 'and', wedge: 'and', land: 'and', '∨': 'or', vee: 'or', lor: 'or', '/': 'over',
   mod: 'mod', bmod: 'mod', pmod: 'mod',
 };
 const WORDS: Record<string, string> = {
   infty: 'infinity', '∞': 'infinity', forall: 'for all', '∀': 'for all', exists: 'there exists', '∃': 'there exists',
-  emptyset: 'the empty set', '∅': 'the empty set', hbar: 'h bar', '%': 'percent', '°': 'degrees', degree: 'degrees',
-  neg: 'not', '¬': 'not', Re: 'the real part of', Im: 'the imaginary part of', prime: 'prime', top: 'T', '⊤': 'T',
+  emptyset: 'the empty set', varnothing: 'the empty set', '∅': 'the empty set', hbar: 'h bar', '%': 'percent', '°': 'degrees', degree: 'degrees',
+  neg: 'not', lnot: 'not', '¬': 'not', Re: 'the real part of', Im: 'the imaginary part of', prime: 'prime', top: 'T', '⊤': 'T',
   therefore: 'therefore', dagger: 'dagger', '#': 'the number of', '&': 'and', '$': 'dollars', bot: 'bottom', checkmark: 'yes',
-  ddagger: 'double dagger', '†': 'dagger', '‡': 'double dagger', star: 'star', '⋆': 'star', aleph: 'aleph', angle: 'the angle', '′': 'prime',
+  ddagger: 'double dagger', '†': 'dagger', '‡': 'double dagger', star: 'star', '⋆': 'star', aleph: 'aleph', angle: 'the angle', triangle: 'triangle', '△': 'triangle', surd: 'the square root of', backslash: 'backslash', '′': 'prime',
   uparrow: 'up arrow', '↑': 'up arrow', downarrow: 'down arrow', '↓': 'down arrow', because: 'because', nexists: 'there does not exist',
 };
 const BIG: Record<string, string> = {
   sum: 'the sum', '∑': 'the sum', prod: 'the product', '∏': 'the product', int: 'the integral', '∫': 'the integral',
   iint: 'the double integral', iiint: 'the triple integral', iiiint: 'the quadruple integral', '∬': 'the double integral', '∭': 'the triple integral',
   oint: 'the contour integral', '∮': 'the contour integral', bigcup: 'the union', bigcap: 'the intersection',
+  coprod: 'the coproduct', bigsqcup: 'the disjoint union', biguplus: 'the disjoint union', bigoplus: 'the direct sum', bigotimes: 'the tensor product',
+  bigvee: 'the disjunction', bigwedge: 'the conjunction',
 };
 const OPERATORS: Record<string, string> = {
   min: 'the minimum', max: 'the maximum', argmin: 'the arg min', argmax: 'the arg max', sup: 'the supremum',
@@ -96,12 +101,13 @@ const FUNCTIONS: Record<string, string> = {
   log: 'log', ln: 'natural log', exp: 'the exponential', sin: 'sine', cos: 'cosine', tan: 'tangent', tanh: 'tanh',
   sinh: 'sinh', cosh: 'cosh', det: 'the determinant', dim: 'the dimension', Pr: 'the probability', deg: 'the degree',
   ker: 'the kernel', gcd: 'the greatest common divisor', arcsin: 'arc sine', arccos: 'arc cosine', arctan: 'arc tangent',
+  cot: 'cotangent', csc: 'cosecant', secant: 'secant', coth: 'coth', arg: 'the argument',
   Var: 'the variance', Cov: 'the covariance', mean: 'the mean', std: 'the standard deviation', sign: 'the sign', sgn: 'the sign',
   tr: 'the trace', Tr: 'the trace', rank: 'the rank', softmax: 'softmax',
 };
 const ACCENTS: Record<string, string> = {
   hat: 'hat', widehat: 'hat', bar: 'bar', overline: 'bar', tilde: 'tilde', widetilde: 'tilde', dot: 'dot',
-  ddot: 'double dot', mathring: 'ring', overrightarrow: '', underbar: '', vec: '', check: 'check', breve: 'breve', acute: '', grave: '', underline: '',
+  ddot: 'double dot', dddot: 'triple dot', mathring: 'ring', overrightarrow: '', underbar: '', vec: '', check: 'check', breve: 'breve', acute: '', grave: '', underline: '',
 };
 const STYLE_WITH_ARG = new Set([
   'mathbf', 'mathrm', 'mathit', 'mathsf', 'mathtt', 'mathcal', 'mathscr', 'mathfrak', 'mathbb', 'boldsymbol', 'bm',
@@ -111,10 +117,10 @@ const STYLE_WITH_ARG = new Set([
 /** Styles that set several letters as one word, where bold or script letters are usually separate variables. */
 const ROMAN = new Set(['mathrm', 'mathsf', 'mathtt', 'mathit', 'mathop', 'operatorname', 'operatorname*']);
 const ROMAN_SWITCH = new Set(['\\rm', '\\sf', '\\tt']);
-/** Paper macros that TeX itself does not define but that often survive in source. */
-const MACROS: Record<string, string> = { R: 'bbR', E: 'bbE', N: 'bbN', Z: 'bbZ', C: 'bbC', argmax: 'argmax', argmin: 'argmin', softmax: 'softmax', Var: 'Var', Cov: 'Cov' };
+/** Paper macros that TeX itself does not define but that often survive in source. \\mathrm{sec} means seconds, \\sec does not. */
+const MACROS: Record<string, string> = { R: 'bbR', E: 'bbE', N: 'bbN', Z: 'bbZ', C: 'bbC', argmax: 'argmax', argmin: 'argmin', softmax: 'softmax', Var: 'Var', Cov: 'Cov', sec: 'secant', lg: 'log' };
 const TEXT_CMDS = new Set(['text', 'textrm', 'textbf', 'textit', 'texttt', 'textsc', 'textsf', 'textnormal', 'textup', 'textsl', 'textmd', 'emph', 'mbox', 'hbox']);
-const SPACES = new Set([',', ';', ':', '!', ' ', 'quad', 'qquad', 'hspace', 'vspace', 'hskip', 'kern', 'thinspace', 'enspace', 'nobreakspace', 'space', 'mskip', 'mkern', 'penalty', 'medspace', 'thickspace', 'negthinspace']);
+const SPACES = new Set([',', ';', ':', '!', ' ', 'quad', 'qquad', 'hspace', 'hspace*', 'vspace', 'vspace*', 'hskip', 'kern', 'thinspace', 'enspace', 'nobreakspace', 'space', 'mskip', 'mkern', 'penalty', 'medspace', 'thickspace', 'negthinspace']);
 const IGNORED = new Set([
   'displaystyle', 'textstyle', 'scriptstyle', 'scriptscriptstyle', 'limits', 'nolimits', 'nonumber', 'notag', 'big', 'Big',
   'bigg', 'Bigg', 'bigl', 'bigr', 'Bigl', 'Bigr', 'biggl', 'biggr', 'Biggl', 'Biggr', 'bigm', 'Bigm', 'left', 'right',
@@ -133,9 +139,11 @@ function tokenize(src: string): string[] {
     // 1e-9 is how code and tables write a power of ten
     .replace(/(^|[^\w.])(\d+(?:\.\d+)?)[eE]([-−]\d+)(?![\w.])/g, '$1$2\\times 10^{$3}')
     .replace(/\\mid\s*\\mid|(?<!\\)\|\s*\|/g, TWO_BARS)
+    // TeX draws a long double arrow as two
+    .replace(/\\Leftarrow\s*\\Rightarrow(?![a-zA-Z])/g, '\\iff')
     // Integral signs set close together are one multiple integral
     .replace(/\\int(?:(?:\s|\\[!,;: ])*\\int(?![a-zA-Z])){1,3}(?![a-zA-Z])/g, (all) => `\\${'i'.repeat((all.match(/\\int/g) ?? []).length)}nt`);
-  const raw = clean.match(/\\[a-zA-Z]+\*?|\\[^a-zA-Z]|(?<!\d)\.\d+|\d+(?:[.,]\d+)*|:=|=:|\s+|[\s\S]/gu) || [];
+  const raw = clean.match(/\\(?:operatorname|tag|[hv]space)\*|\\[a-zA-Z]+|\\[^a-zA-Z]|(?<!\d)\.\d+|\d+(?:[.,]\d+)*|:=|=:|\s+|[\s\S]/gu) || [];
   const out: string[] = [];
   let depth = 0;
   for (const tok of raw) {
@@ -455,7 +463,7 @@ class Parser {
   }
 
   private environment(env: string): Node {
-    if (/^(array|tabular|subarray)/.test(env)) {
+    if (/^(array|tabular|subarray|align(ed)?at)/.test(env)) {
       if (this.peek() === '[') this.optArg();
       this.rawArg();
     }
@@ -1407,13 +1415,13 @@ function speakList(items: Node[], terse = false, dims = false): string {
     } else if (isTimes(n) && next && prev === 'atom' && readsAsBy(items, i, dims)) push('by', 'bin');
     else if (isDot(n) && (!next || val(next) === '|' || val(next) === 'mid' || val(next) === ',') && (prev === 'start' || prev === 'punct')) push('dot', 'atom');
     else if (/^(circ|∘)$/.test(v) && [items[i - 1], next].some((x) => x?.t === 'fence' || (x?.t === 'script' && /^(T|top|⊤)$/.test(plain(x.sup))))) push('element-wise times', 'bin');
-    // h*/γ
-    else if (/^[*∗]$/.test(v) && prev === 'atom' && (!next || !isOperand(next))) push('star', 'atom');
+    // h*/γ, and X ≃ *, a point
+    else if (/^[*∗]$/.test(v) && (prev !== 'atom' || !next || !isOperand(next))) push('star', 'atom');
     else if (isDot(n) && isDotProduct(items, i, hasIntegral)) {
       tail = tail === 'group' ? 'loose' : tail;
       push('dot', 'bin');
     } else if (BINARY[v]) push(BINARY[v], 'bin');
-    else if (WORDS[v]) push(WORDS[v], v === '&' ? 'bin' : /^(forall|exists|∀|∃|neg|¬|#)$/.test(v) ? 'op' : 'atom');
+    else if (WORDS[v]) push(WORDS[v], v === '&' ? 'bin' : /^(forall|exists|∀|∃|neg|lnot|¬|#|surd)$/.test(v) ? 'op' : 'atom');
     else if (GREEK[v]) push(GREEK[v], 'atom', '', true);
     else if (GREEK_CMDS.has(v)) push(v === 'varpi' ? v : v.replace(/^var/, ''), 'atom', '', true);
     else if (v === ',' || v === ';') {
@@ -1452,12 +1460,15 @@ const ALONE: Record<string, string> = {
   '\\ell_2': 'L2', '\\ell_{2}': 'L2', '\\ell_1': 'L1', '\\ell_{1}': 'L1', '\\cdot': 'dot', '\\bullet': '', '\\rightleftharpoons': 'in equilibrium with', '|': 'bar', '/': 'slash', '\\circ': 'circle', '<': 'less than', '>': 'greater than',
 };
 
+// A name from the paper, such as "constructor", must not find what every object inherits
+for (const table of [GREEK, RELATIONS, BINARY, WORDS, BIG, OPERATORS, FUNCTIONS, ACCENTS, MACROS, BB, ABBREVIATIONS, DERIVATIVE_ORDER, ALONE, ELEMENTS]) Object.setPrototypeOf(table, null);
+
 /** Speaks a TeX expression. Returns an empty string when there is nothing to say. */
 /** An arrow that landed on a bracket or a sign, and a prime that shares its place with a power: "u^{'2}" */
 function settle(tex: string): string {
   return tex
     // Directions, not relations: "I_⊥" and "I_∥"
-    .replace(/([_^])\s*(?:\{\s*(?:\\perp|⊥|\\bot)\s*\}|\\perp(?![a-zA-Z]))/g, '$1{\\text{perpendicular}}')
+    .replace(/_\s*(?:\{\s*(?:\\perp|⊥|\\bot)\s*\}|\\perp(?![a-zA-Z]))/g, '_{\\text{perpendicular}}')
     .replace(/([_^])\s*(?:\{\s*(?:\\parallel|∥|\\\||\|\|)\s*\}|\\parallel(?![a-zA-Z]))/g, '$1{\\text{parallel}}')
     .replace(/\\(?:vec|hat|tilde|dot|bar)\{\s*([^\p{L}\d\\{}\s]{1,2})\s*\}/gu, '$1')
     .replace(/([a-zA-Z]|\})\s*\^\s*\{\s*(?:'|\\prime(?![a-zA-Z]))\s*(\d)\s*\}/g, "$1'^{$2}");

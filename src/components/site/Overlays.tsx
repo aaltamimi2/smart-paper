@@ -24,11 +24,11 @@ export function AuthNotice({ notice, onDismiss }: AuthNoticeProps) {
   );
 }
 
-/** Accepts a PDF or a Word file dropped anywhere on the page. */
-export function DropAnywhere({ disabled, onUploadFile, onRefuse }: { disabled: boolean; onUploadFile: (file: File) => void; onRefuse: () => void }) {
+/** Accepts a PDF or a Word file dropped anywhere on the page, or several where `onUploadFiles` takes them. */
+export function DropAnywhere({ disabled, onUploadFile, onUploadFiles, onRefuse }: { disabled: boolean; onUploadFile: (file: File) => void; onUploadFiles?: (files: File[]) => void; onRefuse: () => void }) {
   const [dragging, setDragging] = useState(false);
-  const handlers = useRef({ disabled, onUploadFile, onRefuse });
-  handlers.current = { disabled, onUploadFile, onRefuse };
+  const handlers = useRef({ disabled, onUploadFile, onUploadFiles, onRefuse });
+  handlers.current = { disabled, onUploadFile, onUploadFiles, onRefuse };
 
   useEffect(() => {
     let depth = 0;
@@ -49,11 +49,13 @@ export function DropAnywhere({ disabled, onUploadFile, onRefuse }: { disabled: b
       e.preventDefault();
       depth = 0;
       setDragging(false);
-      const file = Array.from(e.dataTransfer?.files ?? []).find(
+      const files = Array.from(e.dataTransfer?.files ?? []).filter(
         (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf') || isWordFile(f)
       );
       if (handlers.current.disabled) return;
-      if (file) handlers.current.onUploadFile(file);
+      const { onUploadFiles } = handlers.current;
+      if (files.length && onUploadFiles) onUploadFiles(files);
+      else if (files.length) handlers.current.onUploadFile(files[0]);
       else handlers.current.onRefuse();
     };
     window.addEventListener('dragenter', enter);
@@ -72,7 +74,7 @@ export function DropAnywhere({ disabled, onUploadFile, onRefuse }: { disabled: b
   return (
     <div className="drop-anywhere">
       <FileUp size={40} />
-      <strong>Drop the file to add it</strong>
+      <strong>{onUploadFiles ? 'Drop the PDFs to add them' : 'Drop the file to add it'}</strong>
     </div>
   );
 }

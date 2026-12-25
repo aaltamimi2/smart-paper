@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { layoutTex } from '../../src/lib/reading/mathLayout.ts';
-import { readSymbolFont } from '../../src/lib/reading/pdfItems.ts';
+import { readSymbolFont } from '../../src/lib/reading/symbolFont.ts';
 import { readPdfLayout } from '../../src/lib/reading/pdfLayout.ts';
 import type { PdfPageText, PdfTextItem } from '../../src/lib/reading/pdfLines.ts';
 

@@ -2,6 +2,7 @@
 // is at the same word afterwards, and their notes are on the same words.
 
 import assert from 'node:assert/strict';
+import { READING_VERSION } from '../../src/lib/again/version.ts';
 import { browserTest, browserTests, makePdf, makeTextPdf, until } from './support/app.js';
 
 const TITLE = 'How honey settles in cold water';
@@ -102,6 +103,9 @@ browserTests('Reading a paper again', () => {
     assert.equal(segments[segment].displayText.split(' ').slice(from, notes[0].place.to[1] + 1).join(' '), noted);
     assert.equal(notes[1].place, undefined);
     assert.deepEqual([shelf, rating, tags], ['reading', 4, ['sticky']]);
+    const { assets } = await reader.api(`papers/${paper}/assets`);
+    assert.deepEqual(Object.keys(assets), ['page_1_e2'], 'the page on its cover is kept, and no other');
+    assert.deepEqual([...new Set(segments.flatMap((s) => s.pageAssetKey ?? []))], ['page_1_e2']);
 
     // And it goes on from there, also after closing the app
     await screen.play();
@@ -228,7 +232,7 @@ browserTests('Reading a paper again', () => {
   });
 
   browserTest('only a paper with an older reading offers it', async (reader) => {
-    const { page } = await setUp(reader, { more: { readBy: { from: 'pdf', version: 1 } } });
+    const { page } = await setUp(reader, { more: { readBy: { from: 'pdf', version: READING_VERSION.pdf } } });
     await page.locator('h1').waitFor();
     await page.locator('.your-reading').waitFor();
     assert.equal(await offer(page).count(), 0);

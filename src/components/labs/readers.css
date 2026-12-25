@@ -1,0 +1,133 @@
+/* The tabs of Settings, and the AI readers in one of them */
+.settings-tabs {
+  display: flex;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-2);
+}
+.settings-tabs button {
+  flex: 1;
+  min-height: 40px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text-secondary);
+  font-size: var(--size-text);
+  font-weight: 600;
+}
+.settings-tabs [aria-selected='true'] {
+  background: var(--bg-surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+  color: var(--text-primary);
+}
+
+.readers .text-btn {
+  padding: 0;
+  font-size: inherit;
+}
+.readers > .btn {
+  align-self: flex-start;
+}
+.readers header h3 {
+  margin: 0;
+  color: var(--rd-pen);
+  font-size: var(--size-title);
+}
+.readers-new {
+  display: grid;
+  gap: 14px;
+}
+.settings-form textarea.text-input {
+  min-height: 120px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.settings-form textarea.readers-markdown {
+  font-family: var(--font-mono);
+  font-size: var(--size-small);
+}
+/* Smaller letters make an iPhone zoom in on the field */
+@media (pointer: coarse) {
+  .settings-form textarea.readers-markdown {
+    font-size: 1rem;
+  }
+}
+.readers-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.readers-list li + li {
+  border-top: 1px solid var(--border-subtle);
+}
+.readers-list [data-lab] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  text-align: left;
+}
+.readers-list [data-lab] > span {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.readers-list strong {
+  color: var(--rd-pen);
+  font-size: var(--size-lead);
+}
+.readers-list svg {
+  flex: none;
+}
+@media (hover: hover) {
+  .readers-list [data-lab]:hover strong {
+    text-decoration: underline;
+  }
+}
+.readers-gone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+}
+.readers-back {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  min-height: 44px;
+  margin: -8px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: var(--size-text);
+  font-weight: 600;
+}
+.readers-persona h4 {
+  margin: 1.1em 0 0.35em;
+  font-size: var(--size-lead);
+}
+.readers-persona h4:first-child {
+  margin-top: 0;
+}
+.readers-persona li + li {
+  margin-top: 0.3em;
+}
+.readers-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.readers .readers-problem {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--size-text);
+}

@@ -158,6 +158,23 @@ CREATE TABLE IF NOT EXISTS paper_labs (
   PRIMARY KEY (paper_id, lab)
 );
 
+-- AI readers that the owner described, and what they changed about the ones that come with the app, which are in
+-- cloudflare/personas.js. Empty text there means no change. A removed one keeps its row, and can be brought back.
+CREATE TABLE IF NOT EXISTS ai_readers (
+  owner_id TEXT NOT NULL,
+  id TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  about TEXT NOT NULL DEFAULT '',
+  -- Who it is and what it asks, in Markdown, as the model gets it
+  persona TEXT NOT NULL DEFAULT '',
+  -- The colour it writes in, as a place in PENS of src/lib/readers/roster.ts
+  pen INTEGER NOT NULL DEFAULT 0,
+  removed_at INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, id)
+);
+
 -- The explainer film of a paper, and the one that is being made
 CREATE TABLE IF NOT EXISTS paper_films (
   paper_id TEXT PRIMARY KEY,
@@ -169,6 +186,27 @@ CREATE TABLE IF NOT EXISTS paper_films (
   busy_until INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL
 );
+
+-- Questions to the literature: what was found, and the searches that are still going on. They outlive the paper or
+-- project they were asked from.
+CREATE TABLE IF NOT EXISTS research (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  question TEXT NOT NULL,
+  paper_id TEXT,
+  project_id TEXT,
+  result_json TEXT,
+  -- What the steps came to so far. Empty when it is finished.
+  work_json TEXT,
+  -- Which paper of the library a found one became, by its key
+  added_json TEXT NOT NULL DEFAULT '{}',
+  -- Until when nobody else may do the next step. It also tells a request whether the turn is still its own.
+  busy_until INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_research_owner
+  ON research (owner_id, created_at DESC);
 
 -- Questions and the answers they got, asked about one paper or across one project.
 CREATE TABLE IF NOT EXISTS exchanges (

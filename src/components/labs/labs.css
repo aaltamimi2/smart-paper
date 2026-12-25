@@ -1,27 +1,7 @@
 /*
- * The AI labs that read along (beta). Each has a pen of its own, away from the reader's teal and the yellow of
- * the voice. --rd-pen is what everything in a note is drawn with.
+ * The AI readers that read along (beta). LabPens gives each its colour as --rd-pen, which everything in a note is
+ * drawn with.
  */
-.watch-workspace,
-.project-notes {
-  --lab-vanlehn: #a3182c;
-  --lab-dft: #0a559c;
-  --lab-ai: #7d2a93;
-}
-.watch-workspace:has(.rd-frame[data-theme='dark']) {
-  --lab-vanlehn: #f59aa3;
-  --lab-dft: #8fc1f5;
-  --lab-ai: #dba6ea;
-}
-[data-lab='vanlehn'] {
-  --rd-pen: var(--lab-vanlehn);
-}
-[data-lab='dft'] {
-  --rd-pen: var(--lab-dft);
-}
-[data-lab='ai'] {
-  --rd-pen: var(--lab-ai);
-}
 /* There can be many of these, so they are quieter than what the reader marked */
 .rd-mark.has-words[data-lab] {
   box-shadow: inset 0 -1.5px color-mix(in srgb, var(--rd-pen) 45%, transparent);
@@ -91,7 +71,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-@container rd-scroll (min-width: 45.5em) {
+@container rd-scroll (min-width: 44em) {
   .can-note .rd-thread.is-closed .rd-note-words {
     display: block;
     overflow: visible;
@@ -198,6 +178,11 @@
   cursor: default;
   opacity: 0.6;
 }
+.labs-menu .labs-edit svg {
+  flex: none;
+  margin: 0 1px;
+  color: var(--text-secondary);
+}
 .labs-status {
   color: var(--rd-pen);
   font-weight: 600;
@@ -247,6 +232,12 @@
   }
   .labs-menu > :not(.labs-row) {
     grid-column: 1 / -1;
+  }
+  .labs-menu > .labs-switch {
+    grid-column: 1 / 3;
+  }
+  .labs-menu > .labs-edit {
+    grid-area: 1 / 3;
   }
   .labs-menu .labs-intro,
   .labs-row .quiet {

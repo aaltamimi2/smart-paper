@@ -8,7 +8,7 @@ import { apiJson, reloadLibrary } from './paperStore';
 export type NotebookStatus = 'loading' | 'ready' | 'error';
 
 /** What a reader writes. With an `id` it changes an earlier note. */
-export interface NoteDraft extends Pick<PaperNote, 'via' | 'by' | 'lab' | 'replyTo' | 'said' | 'callId' | 'forAgents' | 'sources' | 'wasIn'> {
+export interface NoteDraft extends Pick<PaperNote, 'via' | 'by' | 'lab' | 'labName' | 'replyTo' | 'said' | 'callId' | 'forAgents' | 'sources' | 'wasIn'> {
   id?: string;
   quote: string;
   note: string;
@@ -150,16 +150,16 @@ export function useNotebook(paperId: string, edition: number, enabled: boolean):
   );
 
   const save = useCallback(
-    async ({ id = crypto.randomUUID(), quote, note, place, via, by, lab, replyTo, said, callId, forAgents, sources, wasIn, edition: measuredIn = edition }: NoteDraft) => {
+    async ({ id = crypto.randomUUID(), quote, note, place, via, by, lab, labName, replyTo, said, callId, forAgents, sources, wasIn, edition: measuredIn = edition }: NoteDraft) => {
       let before: PaperNote | undefined;
       change((list) => {
         before = list.find((n) => n.id === id);
         // The library's clock says when it was changed. Until then the AI labs don't take it for something new.
-        const next: PaperNote = { createdAt: Date.now(), updatedAt: 0, via, by, lab, replyTo, said, callId, forAgents, sources, wasIn, ...before, id, paperId, quote, note, place: measuredIn === edition ? place : undefined };
+        const next: PaperNote = { createdAt: Date.now(), updatedAt: 0, via, by, lab, labName, replyTo, said, callId, forAgents, sources, wasIn, ...before, id, paperId, quote, note, place: measuredIn === edition ? place : undefined };
         return before ? list.map((n) => (n.id === id ? next : n)) : [...list, next];
       });
       try {
-        const saved = await apiJson<{ note: PaperNote }>(`${pathOf(paperId)}/notes/${id}`, { method: 'PUT', body: JSON.stringify({ quote, note, place, via, by, lab, replyTo, said, callId, forAgents, sources, wasIn, edition: measuredIn }) });
+        const saved = await apiJson<{ note: PaperNote }>(`${pathOf(paperId)}/notes/${id}`, { method: 'PUT', body: JSON.stringify({ quote, note, place, via, by, lab, labName, replyTo, said, callId, forAgents, sources, wasIn, edition: measuredIn }) });
         const { createdAt, updatedAt, place: placed, wasIn: lostIn } = saved.note;
         // Written in the old text, and the library found its place in this one
         const moved = measuredIn === edition ? {} : { place: placed, wasIn: lostIn };

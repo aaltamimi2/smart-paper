@@ -3,6 +3,8 @@
 const TIMEOUT_MS = 30_000;
 const MAX_BYTES = 35 * 1024 * 1024;
 const PMC_BUCKET = 'https://pmc-oa-opendata.s3.amazonaws.com';
+/** A redirect isn't followed, and as an answer that is not ok it is refused. Cloudflare doesn't know `redirect: 'error'`. */
+const NO_REDIRECT = { redirect: 'manual' };
 
 class OpenPaperError extends Error {
   constructor(status, message) {
@@ -17,18 +19,19 @@ const NOT_A_FIGURE = /_ESM\.|i?equ?\d|_si_|supp|thumb|logo/i;
 
 /**
  * PubMed Central keeps each version of an article in its own folder, and not every one has a PDF.
- * Answers the addresses of the PDF and the first figure, each null when there is none.
+ * Answers the addresses of the newest PDF and of the first figure beside it, each null when there is none.
  */
 export async function readPmcFiles(pmcid, signal = AbortSignal.timeout(TIMEOUT_MS)) {
-  const response = await fetch(`${PMC_BUCKET}/?list-type=2&prefix=${pmcid}.`, { signal, redirect: 'error' });
+  const response = await fetch(`${PMC_BUCKET}/?list-type=2&prefix=${pmcid}.`, { signal, ...NO_REDIRECT });
   if (!response.ok) throw new OpenPaperError(502, `PubMed Central answered with an error (${response.status}).`);
   const listing = await response.text();
   const address = (key) => (key ? `${PMC_BUCKET}/${key}` : null);
   // The article itself is named after its folder; other PDFs are supplements
-  const pdf = listing.match(new RegExp(`<Key>(${pmcid}\\.(\\d+)/${pmcid}\\.\\2\\.pdf)</Key>`))?.[1];
+  const pdfs = [...listing.matchAll(new RegExp(`<Key>((${pmcid}\\.(\\d+)/)${pmcid}\\.\\3\\.pdf)</Key>`, 'g'))];
+  const [, pdf, folder = ''] = pdfs.sort((a, b) => b[3] - a[3])[0] ?? [];
   const [figure] = [...listing.matchAll(/<Key>([\w./-]+)<\/Key>/g)]
     .map((m) => m[1])
-    .filter((key) => PICTURE.test(key) && !NOT_A_FIGURE.test(key.split('/')[1] ?? ''))
+    .filter((key) => key.startsWith(folder) && PICTURE.test(key) && !NOT_A_FIGURE.test(key.split('/')[1] ?? ''))
     .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   return { pdf: address(pdf), figure: address(figure) };
 }
@@ -45,7 +48,7 @@ async function downloadPdf(ref) {
   const url = await source.locate(ref, signal);
   if (!url) throw new OpenPaperError(404, 'This paper has no PDF that can be downloaded.');
 
-  const response = await fetch(url, { signal, redirect: 'error' });
+  const response = await fetch(url, { signal, ...NO_REDIRECT });
   if (!response.ok) throw new OpenPaperError(502, `The paper could not be downloaded (${response.status}).`);
   if (Number(response.headers.get('content-length')) > MAX_BYTES) {
     await response.body?.cancel();
