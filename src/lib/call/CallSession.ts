@@ -491,7 +491,6 @@ export class CallSession {
     const segment = this.open.paper.segments[segmentIndex];
     if (!segment) return undefined;
     return {
-      segmentId: segment.id,
       segmentIndex,
       word: Math.max(0, wordIndex),
       label: passageLabel(segment),
@@ -635,7 +634,7 @@ export class CallSession {
       case 'start_background_work': {
         const request = String(args.request ?? '').trim();
         if (!request) return { content: 'Say what to find out.' };
-        own.startWork({ kind: args.kind === 'analysis' ? 'analysis' : 'literature', request, turnId: turn.id, place: turn.place });
+        own.startWork({ kind: args.kind === 'analysis' ? 'analysis' : 'literature', request, place: turn.place });
         return { content: 'Started. The result is announced later.', isSilent: true };
       }
       case 'control_reading':

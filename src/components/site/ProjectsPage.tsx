@@ -2,13 +2,12 @@ import { useState } from 'react';
 import { FolderOpen, Plus } from 'lucide-react';
 import type { PaperDocument, Project } from '../../types/paper';
 import { plural } from '../../lib/paperView';
-import { go, goBack } from '../../lib/route';
+import { go } from '../../lib/route';
 import { lastOpened } from '../../lib/shelves';
 import { useSort } from '../../lib/useSort';
-import { CoverStack } from './Shelves';
-import { ErrorNote } from './PageHead';
-import { NewProjectSheet, useAllProjects } from './projects';
-import { BackTitle } from './ShelfPage';
+import { BackTitle, ErrorNote } from './PageHead';
+import { LoadFailed, NewProjectSheet, useAllProjects } from './projects';
+import { ShelfTile } from './Shelves';
 import { SortRow } from './SortRow';
 
 type ProjectSort = 'changed' | 'opened' | 'created' | 'name';
@@ -46,7 +45,7 @@ export function ProjectsPage({ papers, ready }: ProjectsPageProps) {
 
   return (
     <main className="page">
-      <BackTitle title="Projects" fallback={() => goBack({ screen: 'library' })}>
+      <BackTitle title="Projects" fallback={{ screen: 'library' }}>
         {loaded && projects.length > 0 && (
           <button type="button" className="btn btn-primary" onClick={() => setNaming(true)}>
             <Plus size={18} />
@@ -63,17 +62,7 @@ export function ProjectsPage({ papers, ready }: ProjectsPageProps) {
         <div className="shelf-tiles">
           {sortProjects(projects, papersOf, choice.sort, choice.reversed).map((project) => {
             const inside = papersOf(project);
-            return (
-              <article key={project.id} className="card shelf-tile">
-                <CoverStack papers={inside} />
-                <span className="shelf-tile-text">
-                  <button type="button" className="cover-link" onClick={() => go({ screen: 'project', projectId: project.id })}>
-                    {project.name}
-                  </button>
-                  <span className="quiet">{plural(inside.length, 'paper')}</span>
-                </span>
-              </article>
-            );
+            return <ShelfTile key={project.id} papers={inside} name={project.name} count={plural(inside.length, 'paper')} to={{ screen: 'project', projectId: project.id }} />;
           })}
         </div>
       )}
@@ -98,16 +87,5 @@ export function ProjectsPage({ papers, ready }: ProjectsPageProps) {
         <NewProjectSheet onClose={() => setNaming(false)} onCreated={({ id }) => go({ screen: 'project', projectId: id })} />
       )}
     </main>
-  );
-}
-
-export function LoadFailed({ what, onRetry }: { what: string; onRetry: () => void }) {
-  return (
-    <p className="empty-line quiet" role="alert">
-      {what} could not be loaded.{' '}
-      <button type="button" className="text-btn" onClick={onRetry}>
-        Try again
-      </button>
-    </p>
   );
 }

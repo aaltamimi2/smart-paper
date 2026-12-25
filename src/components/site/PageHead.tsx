@@ -1,8 +1,9 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { User } from '../../lib/firebase';
-import { ArrowRight, Search, X } from 'lucide-react';
+import { ArrowRight, ChevronLeft, Search, X } from 'lucide-react';
 import { plural, readArxivIds, readChemrxivLink } from '../../lib/paperView';
+import { goBack, type Route } from '../../lib/route';
 import { ChemrxivHint } from './ChemrxivHint';
 import { QueueButton } from './queue';
 import { AccountButton } from './SiteNav';
@@ -99,6 +100,27 @@ export function PageHead({
         )}
       </form>
       {chemrxiv && <ChemrxivHint page={chemrxiv} />}
+    </div>
+  );
+}
+
+export function BackTitle({
+  title,
+  fallback,
+  children,
+}: {
+  title: string;
+  /** Where back goes when this page was opened directly */
+  fallback: Route;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="back-title">
+      <button type="button" className="round-btn" onClick={() => goBack(fallback)} aria-label="Back">
+        <ChevronLeft size={24} />
+      </button>
+      <h1>{title}</h1>
+      {children}
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { passageAt } from '../../lib/reader/document';
 import type { FilmScreen } from '../../lib/film/useFilmScreen';
 import { placeKey, spokenWordAt } from '../../lib/reader/notes';
 import { placeQuote } from '../../lib/readers/placeQuote';
-import { go } from '../../lib/route';
+import { go, openSource } from '../../lib/route';
 import type { Annotations } from '../../lib/annotate/useAnnotations';
 import type { Labs } from '../../lib/readers/useLabs';
 import type { DeepResearch } from '../../lib/research/useResearch';
@@ -152,10 +152,9 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
     },
     [paper.segments, player]
   );
-  const openSource = useCallback((source: ExchangeSource) => {
-    if (source.url) window.open(source.url, '_blank', 'noopener');
-    else if (source.paperId === paper.id && source.at) show(source.at);
-    else if (source.paperId) go({ screen: 'read', paperId: source.paperId, at: source.at });
+  const showSource = useCallback((source: ExchangeSource) => {
+    if (!source.url && source.paperId === paper.id && source.at) show(source.at);
+    else openSource(source);
   }, [paper.id, show]);
   const [tappedNote, setTappedNote] = useState<string | null>(null);
   const leaveTapped = useCallback(() => setTappedNote(null), []);
@@ -164,8 +163,8 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
   const { jot, finish, remove, retry, speak, recording } = annotations;
   const figureAt = useMemo(() => figuresOf(paper, pictures), [paper, pictures]);
   const page = useMemo(
-    (): NotesOnPage => ({ write, jot, finish, remove, retry, speak, recording, onListen: listen, onOpenSource: openSource, opened, figureAt }),
-    [figureAt, finish, jot, listen, opened, openSource, recording, remove, retry, speak, write]
+    (): NotesOnPage => ({ write, jot, finish, remove, retry, speak, recording, onListen: listen, onOpenSource: showSource, opened, figureAt }),
+    [figureAt, finish, jot, listen, opened, recording, remove, retry, showSource, speak, write]
   );
   const askAbout = useCallback(
     ({ quote, place }: NoteDraft) => {

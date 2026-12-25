@@ -5,7 +5,7 @@ import { hasPages } from '../../lib/paperView';
 import { describeFailure } from '../../lib/noSignal';
 import { countFound, turnsOf, type AskMode, type Literature } from '../../lib/research/literature';
 import { deleteExchange } from '../../lib/useNotebook';
-import { askProject, type useProjectNotebook } from '../../lib/useProjects';
+import { askProject, type ProjectNotebook } from '../../lib/useProjects';
 import { AgentNoteStatus } from '../AgentNoteStatus';
 import { AnswerText } from '../AnswerText';
 import { CopyAnswer } from '../CopyAnswer';
@@ -24,7 +24,7 @@ export interface AskSetup {
 interface ProjectAskProps {
   project: Project;
   papers: PaperDocument[];
-  notebook: ReturnType<typeof useProjectNotebook>;
+  notebook: ProjectNotebook;
   setup: AskSetup;
   literature: Literature;
   mode: AskMode;

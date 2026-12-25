@@ -8,11 +8,12 @@ import { usePaperPlayback, type PaperPlayback } from './nowPlaying';
 import { PaperTrack } from './PaperTrack';
 import { QueueToggle } from './queue';
 
-function timeLabel(paper: PaperDocument, playback: PaperPlayback): string {
-  if (shelfOf(paper) === 'read' && !playback.isPlaying) return 'Read';
-  if (playback.state === 'started') return `${formatListenTime(playback.leftMs)} left`;
-  return formatListenTime(playback.totalMs);
-}
+/** What is left to hear, or the whole length */
+export const listenTime = ({ state, leftMs, totalMs }: PaperPlayback) =>
+  state === 'started' ? `${formatListenTime(leftMs)} left` : formatListenTime(totalMs);
+
+const timeLabel = (paper: PaperDocument, playback: PaperPlayback) =>
+  shelfOf(paper) === 'read' && !playback.isPlaying ? 'Read' : listenTime(playback);
 
 function listenLabel(paper: PaperDocument, playback: PaperPlayback): string {
   if (playback.isPlaying) return `Pause ${paper.title}`;
@@ -23,7 +24,20 @@ export function PlayIcon({ playing, size }: { playing: boolean; size: number }) 
   return playing ? <Pause size={size} fill="currentColor" /> : <Play size={size} fill="currentColor" />;
 }
 
-function TitleLink({ paper }: { paper: PaperDocument }) {
+export function RoundPlay({ paper, playback, label }: { paper: PaperDocument; playback: PaperPlayback; label?: string }) {
+  return (
+    <button
+      type="button"
+      className="round-btn round-play"
+      onClick={() => playback.onListen(paper)}
+      aria-label={label ?? (playback.isPlaying ? 'Pause' : 'Play')}
+    >
+      <PlayIcon playing={playback.isPlaying} size={20} />
+    </button>
+  );
+}
+
+export function TitleLink({ paper }: { paper: PaperDocument }) {
   return (
     <button type="button" className="cover-link" onClick={() => go({ screen: 'paper', paperId: paper.id })}>
       <span>{paper.title}</span>
@@ -99,7 +113,7 @@ export function FeaturedPaper({ paper, eyebrow }: { paper: PaperDocument; eyebro
           <TitleLink paper={paper} />
         </h2>
         <p className="quiet one-line">{shortAuthors(paper.authors)}</p>
-        <PaperTrack paper={paper} fraction={playback.fraction} bars={84} size="large" />
+        <PaperTrack paper={paper} fraction={playback.fraction} bars={84} isLarge />
         <div className="featured-foot">
           <button
             type="button"
@@ -115,7 +129,6 @@ export function FeaturedPaper({ paper, eyebrow }: { paper: PaperDocument; eyebro
             </strong>
             <span className="quiet">{timeLabel(paper, playback)}</span>
           </span>
-          <QueueToggle paper={paper} />
         </div>
       </div>
     </article>
@@ -135,14 +148,7 @@ export function RailCard({ paper }: { paper: PaperDocument }) {
         <PaperTrack paper={paper} fraction={playback.fraction} bars={40} />
         <span className="quiet one-line">{timeLabel(paper, playback)}</span>
       </div>
-      <button
-        type="button"
-        className="round-btn round-play"
-        onClick={() => playback.onListen(paper)}
-        aria-label={listenLabel(paper, playback)}
-      >
-        <PlayIcon playing={playback.isPlaying} size={20} />
-      </button>
+      <RoundPlay paper={paper} playback={playback} label={listenLabel(paper, playback)} />
     </article>
   );
 }

@@ -1,21 +1,13 @@
-/* The app opened from the Home Screen, and the banner about signing in again or a new version */
+/* The app opened from the Home Screen, and the banner about signing in again or a new version, whose frame is in site.css */
 
 .app-banner {
-  position: fixed;
   z-index: 60;
   top: calc(12px + env(safe-area-inset-top));
-  left: 50%;
-  display: flex;
-  align-items: center;
   gap: 10px;
   width: max-content;
   max-width: calc(100% - 24px);
   padding: 6px 6px 6px 18px;
-  transform: translateX(-50%);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
   background: var(--bg-surface);
-  box-shadow: var(--shadow-float);
   color: var(--text-primary);
   font-size: var(--size-text);
   line-height: 1.3;

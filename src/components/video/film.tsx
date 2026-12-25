@@ -1,7 +1,7 @@
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import type { PaperAudioRecord, PaperDocument } from '../../types/paper';
-import { resolveActiveWordIndex } from '../../lib/mathSpeech';
+import { resolveActiveWordIndex } from '../../lib/speechTime';
 import { base64ToBytes } from '../../lib/playback/mp3';
 import type { PlayerSnapshot, ShownPlayer } from '../../lib/playback/PaperPlayer';
 import { loadSampleAudio } from '../../lib/playback/sampleAudio';

@@ -6,7 +6,7 @@ import { pickCover } from '../../lib/covers';
 import { createOrRotatePreviewLink } from '../../lib/previewClient';
 import { sourceLine } from '../../lib/paperName';
 import { formatPublished, publishedOf } from '../../lib/published';
-import { countKinds, formatListenTime, hasPages, plural } from '../../lib/paperView';
+import { countKinds, hasPages, plural } from '../../lib/paperView';
 import { equationNumber } from '../../lib/reader/document';
 import { go, goBack } from '../../lib/route';
 import { datesLine, shelfLabel, shelfOf } from '../../lib/shelves';
@@ -20,7 +20,7 @@ import { usePaperPlayback } from './nowPlaying';
 import { FinishButton } from './FinishButton';
 import { ErrorNote } from './PageHead';
 import { ReadAgainNote } from './ReadAgainNote';
-import { PlayIcon } from './PaperCard';
+import { listenTime, PlayIcon } from './PaperCard';
 import { useAllProjects } from './projects';
 import { QueueToggle } from './queue';
 import { useReading } from './reading';
@@ -32,12 +32,12 @@ interface PaperPageProps {
   paper: PaperDocument | null;
   ready: boolean;
   /** It is about to open for reading */
-  isOpening?: boolean;
+  isOpening: boolean;
   userId: string | null;
   /** The pictures of this paper if it is the one that is open for reading */
   pictures: PaperPictures | null;
-  previewToken?: string | null;
-  isPreview?: boolean;
+  previewToken: string | null;
+  isPreview: boolean;
   onDelete: (paper: PaperDocument) => void;
   /** Only in the reader's own library */
   readAgain?: ReadAgain;
@@ -95,12 +95,12 @@ function PaperOverview({
   onDelete,
   readAgain,
   onWatch,
-}: Omit<PaperPageProps, 'paper' | 'ready'> & { paper: PaperDocument }) {
+}: Omit<PaperPageProps, 'paper' | 'ready' | 'isOpening'> & { paper: PaperDocument }) {
   const playback = usePaperPlayback(paper);
   const page = pageOfPaper(paper);
   const isOwn = !paper.isSample && !isPreview;
   const published = publishedOf(paper);
-  const own = usePaperPictures(pictures ? null : paper, { userId, previewToken: previewToken ?? null });
+  const own = usePaperPictures(pictures ? null : paper, { userId, previewToken });
   const assets = (pictures ?? own).pictures;
   const [fullAbstract, setFullAbstract] = useState(false);
   const [shareState, setShareState] = useState<'idle' | 'working' | 'copied' | 'made' | 'error'>('idle');
@@ -205,7 +205,7 @@ function PaperOverview({
             paper={paper}
             fraction={playback.fraction}
             bars={96}
-            size="large"
+            isLarge
             onSeek={listenFrom}
           />
           <ul className="track-key">
@@ -225,9 +225,7 @@ function PaperOverview({
                 <span className="listen-label">
                   {playback.state === 'started' ? 'Resume' : 'Listen'}
                   <span className="listen-comma">, </span>
-                  <span className="listen-time">
-                    {playback.state === 'started' ? `${formatListenTime(playback.leftMs)} left` : formatListenTime(playback.totalMs)}
-                  </span>
+                  <span className="listen-time">{listenTime(playback)}</span>
                 </span>
               )}
             </button>
@@ -239,7 +237,6 @@ function PaperOverview({
                 Watch
               </button>
             )}
-            {!isOwn && <QueueToggle paper={paper} />}
           </div>
           {isOwn && <YourReading paper={paper} />}
           {readAgain && <ReadAgainNote paper={paper} readAgain={readAgain} />}
@@ -279,7 +276,7 @@ function PaperOverview({
                   <button
                     key={s.id}
                     type="button"
-                    className="card strip-card eq-card"
+                    className="card strip-card"
                     onClick={() => listenFrom(s.index)}
                   >
                     <FitMath className="eq-math" latex={s.latex as string} />
@@ -386,7 +383,7 @@ function FigureCard({
 }) {
   const asset = segment.assetKey ? assets[segment.assetKey] : undefined;
   return (
-    <button type="button" className="card strip-card fig-card" onClick={onPlay}>
+    <button type="button" className="card strip-card" onClick={onPlay}>
       <span className="fig-img">
         {asset && <img src={asset.dataUrl} alt="" width={asset.width} height={asset.height} loading="lazy" />}
       </span>

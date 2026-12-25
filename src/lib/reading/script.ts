@@ -1,4 +1,5 @@
 import type { PaperChapter, PaperSegment, TableText, UnreadText } from '../../types/paper';
+import { estimateSpeechDurationMs } from '../speechTime.ts';
 import type { Box, ReadingBlock, ReadingDocument, TableCells } from './blocks.ts';
 import { mentionOf } from './mentions.ts';
 import { proseToSpeech } from './proseToSpeech.ts';
@@ -24,8 +25,6 @@ export interface Crop {
 const CLIP = 420;
 /** firestore.rules refuses papers with more segments than this */
 const MAX_SEGMENTS = 1000;
-
-const durationOf = (spoken: string) => Math.max(900, Math.round((spoken.split(/\s+/).filter(Boolean).length / 2.55) * 1000));
 
 /** Which pictures the script needs: every figure and table, and equations without exact TeX. */
 export function planCrops(doc: Pick<ReadingDocument, 'blocks'>): Map<ReadingBlock, Crop> {
@@ -118,12 +117,11 @@ function lay(doc: ReadingDocument, crops: Map<ReadingBlock, Crop>, clip: number,
     segments.push({
       id: `seg_${index}`,
       index,
-      chapterId: '',
       chapterTitle,
       ...(b.isBackMatter ? { isBoilerplate: true } : {}),
       pageNumber: b.page,
       ...(b.box ? { cropBox: b.box.map((v) => Math.round(v * 1e4) / 1e4) as Box } : {}),
-      estimatedDurationMs: durationOf(part.spokenText),
+      estimatedDurationMs: estimateSpeechDurationMs(part.spokenText, 900),
       ...part,
     });
   };
@@ -280,14 +278,10 @@ function chaptersOf(segments: PaperSegment[]): PaperChapter[] {
   const chapters: PaperChapter[] = [];
   segments.forEach((s, i) => {
     const opens = s.type === 'heading' && (s.headingLevel ?? 1) <= depth;
-    if (opens || !chapters.length) {
-      if (chapters.length < 100)
-        chapters.push({ id: `ch_${chapters.length + 1}`, title: s.chapterTitle, startSegmentIndex: i, endSegmentIndex: i, isBoilerplate: Boolean(s.isBoilerplate) });
+    if (!chapters.length || (opens && chapters.length < 100)) {
+      chapters.push({ id: `ch_${chapters.length + 1}`, title: s.chapterTitle, startSegmentIndex: i });
     }
-    const chapter = chapters[chapters.length - 1];
-    chapter.endSegmentIndex = i;
-    s.chapterId = chapter.id;
-    s.chapterTitle = chapter.title;
+    s.chapterTitle = chapters[chapters.length - 1].title;
   });
   return chapters;
 }

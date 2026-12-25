@@ -34,7 +34,6 @@ export async function loadSampleAudio(
     binary += String.fromCharCode(...view.subarray(i, i + 0x8000));
   }
   return {
-    ownerId: 'sample',
     paperId,
     segmentId: segment.id,
     voiceId: 'sample',

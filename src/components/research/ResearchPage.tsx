@@ -9,10 +9,8 @@ import type { DeepResearch } from '../../lib/research/useResearch';
 import { go, goBack, type Route } from '../../lib/route';
 import { AnswerText } from '../AnswerText';
 import { Prose } from '../Prose';
-import { ErrorContext, ErrorNote } from '../site/PageHead';
-import { ProjectNameForm, useAllProjects } from '../site/projects';
-import { LoadFailed } from '../site/ProjectsPage';
-import { BackTitle } from '../site/ShelfPage';
+import { BackTitle, ErrorContext, ErrorNote } from '../site/PageHead';
+import { LoadFailed, ProjectNameForm, useAllProjects } from '../site/projects';
 import { AddFoot, OwnedFoot } from './FoundActions';
 import './research.css';
 
@@ -47,15 +45,15 @@ export function ResearchPage({ researchId, research, onRemove, found, papers, re
     if (finished?.id === researchId) dismiss();
   }, [dismiss, finished, researchId]);
 
-  const back = () => goBack(run ? originOf(run) : { screen: 'library' });
+  const origin: Route = run ? originOf(run) : { screen: 'library' };
   const remove = () => {
     if (!window.confirm('Delete this search? Papers that you added stay in your library.')) return;
-    onRemove(researchId).then(back, () => tell('This search could not be deleted. Check your connection and try again.'));
+    onRemove(researchId).then(() => goBack(origin), () => tell('This search could not be deleted. Check your connection and try again.'));
   };
 
   return (
     <main className="page rs-page">
-      <BackTitle title="Deep research" fallback={back}>
+      <BackTitle title="Deep research" fallback={origin}>
         {run && (
           <button type="button" className="round-btn" onClick={remove} aria-label="Delete search">
             <Trash2 size={18} />

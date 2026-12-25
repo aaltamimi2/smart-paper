@@ -1,16 +1,31 @@
 import type { PaperDocument } from '../../types/paper';
 import { plural } from '../../lib/paperView';
-import { go } from '../../lib/route';
+import { go, type Route } from '../../lib/route';
 import { allTags, SHELVES, shelfOf } from '../../lib/shelves';
 import { Cover } from './Cover';
 import { useAllProjects } from './projects';
 
 /** The first covers of a shelf or project, the later ones showing behind the first */
-export function CoverStack({ papers }: { papers: PaperDocument[] }) {
+function CoverStack({ papers }: { papers: PaperDocument[] }) {
   return (
     <span className="cover-stack" aria-hidden="true">
       {[0, 1, 2].map((i) => (papers[i] ? <Cover key={i} paper={papers[i]} /> : <span key={i} className="cover cover-blank" />))}
     </span>
+  );
+}
+
+/** A shelf, a project or all projects, with how much is in it */
+export function ShelfTile({ papers, name, count, to }: { papers: PaperDocument[]; name: string; count: string; to: Route }) {
+  return (
+    <article className="card shelf-tile">
+      <CoverStack papers={papers} />
+      <span className="shelf-tile-text">
+        <button type="button" className="cover-link" onClick={() => go(to)}>
+          {name}
+        </button>
+        <span className="quiet">{count}</span>
+      </span>
+    </article>
   );
 }
 
@@ -22,27 +37,9 @@ export function Shelves({ papers }: { papers: PaperDocument[] }) {
     <div className="shelf-tiles five">
       {SHELVES.map(({ id, label }) => {
         const inside = papers.filter((p) => shelfOf(p) === id);
-        return (
-          <article key={id} className="card shelf-tile">
-            <CoverStack papers={inside} />
-            <span className="shelf-tile-text">
-              <button type="button" className="cover-link" onClick={() => go({ screen: 'shelf', shelf: id })}>
-                {label}
-              </button>
-              <span className="quiet">{plural(inside.length, 'paper')}</span>
-            </span>
-          </article>
-        );
+        return <ShelfTile key={id} papers={inside} name={label} count={plural(inside.length, 'paper')} to={{ screen: 'shelf', shelf: id }} />;
       })}
-      <article className="card shelf-tile">
-        <CoverStack papers={inProjects} />
-        <span className="shelf-tile-text">
-          <button type="button" className="cover-link" onClick={() => go({ screen: 'projects' })}>
-            Projects
-          </button>
-          <span className="quiet">{status === 'ready' ? plural(projects.length, 'project') : '\u00a0'}</span>
-        </span>
-      </article>
+      <ShelfTile papers={inProjects} name="Projects" count={status === 'ready' ? plural(projects.length, 'project') : '\u00a0'} to={{ screen: 'projects' }} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { isHomeScreenApp } from '../homeScreen';
 import type { LeftPlace, PagePlace, PaperAudioRecord, PaperSegment, ReadingPosition } from '../../types/paper';
-import { resolveActiveWordIndex } from '../mathSpeech';
+import { resolveActiveWordIndex } from '../speechTime';
 import {
   base64ToBytes,
   DEFAULT_SILENCE,

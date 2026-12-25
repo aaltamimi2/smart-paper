@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react';
 import { Image, Table, X } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
-import { formatTimeMs } from '../../lib/mathSpeech';
+import { formatTimeMs } from '../../lib/speechTime';
 import { hasPages } from '../../lib/paperView';
 import { equationNumber, figureName, isFloat } from '../../lib/reader/document';
 import { proseHtml, texHtml } from '../../lib/tex';
