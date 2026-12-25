@@ -1,4 +1,4 @@
-// Cloudflare D1 + Workers KV (or optional R2) storage adapter for Smart Paper.
+// Cloudflare D1 + Workers KV storage adapter for Smart Paper.
 // Keeps lightweight structured metadata in D1 and binary images/audio + large paper bodies in KV,
 // eliminating Firestore's 1 MiB document cap and 4 KiB read-unit metering.
 
@@ -30,8 +30,6 @@ const MOST_ATTEMPTS = 5;
 const VALID_SHELVES = new Set(['want', 'reading', 'read', 'dropped']);
 const VALID_RATINGS = new Set([0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]);
 const VALID_SOURCE_TYPES = new Set(['pdf', 'arxiv']);
-const VALID_STATUSES = new Set(['compiling', 'ready', 'error']);
-const VALID_MATH_MODES = new Set(['professor', 'guided', 'strict']);
 const VALID_ASSET_KINDS = new Set(['page', 'figure', 'table']);
 const VALID_IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 const VALID_AUDIO_MIMES = new Set(['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/ogg']);
@@ -57,19 +55,6 @@ function safeJsonParse(raw, fallback) {
   }
 }
 
-export function decodeImageDataUrl(dataUrl) {
-  const match = String(dataUrl || '').match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
-  if (!match) return null;
-  const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
-  if (!VALID_IMAGE_MIMES.has(mimeType)) return null;
-  const binary = atob(match[2]);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return { mimeType, bytes };
-}
-
 /** Every reading of a paper has a key of its own, since KV can answer with what a key had before for a minute. */
 function paperBodyKvKey(ownerId, paperId, edition = 1) {
   return `paper_body:${ownerId}:${paperId}${edition > 1 ? `:${edition}` : ''}`;
@@ -90,50 +75,6 @@ function originalKvKey(ownerId, paperId) {
 
 function audioKvKey(ownerId, audioId) {
   return `audio:${ownerId}:${audioId}`;
-}
-
-function createBlobBackend(env) {
-  if (env.R2) {
-    return {
-      async putBytes(key, bytes, contentType) {
-        await env.R2.put(key, bytes, { httpMetadata: contentType ? { contentType } : undefined });
-      },
-      async getBytes(key) {
-        const obj = await env.R2.get(key);
-        return obj ? await obj.arrayBuffer() : null;
-      },
-      async putText(key, text) {
-        await env.R2.put(key, text, { httpMetadata: { contentType: 'application/json; charset=utf-8' } });
-      },
-      async getText(key) {
-        const obj = await env.R2.get(key);
-        return obj ? await obj.text() : null;
-      },
-      async remove(key) {
-        await env.R2.delete(key);
-      },
-    };
-  }
-  if (!env.BLOBS) {
-    throw new StoreError(503, 'Blob storage (BLOBS KV or R2) is not bound.');
-  }
-  return {
-    async putBytes(key, bytes) {
-      await env.BLOBS.put(key, bytes);
-    },
-    async getBytes(key) {
-      return env.BLOBS.get(key, 'arrayBuffer');
-    },
-    async putText(key, text) {
-      await env.BLOBS.put(key, text);
-    },
-    async getText(key) {
-      return env.BLOBS.get(key, 'text');
-    },
-    async remove(key) {
-      await env.BLOBS.delete(key);
-    },
-  };
 }
 
 /** Phones and computers set their clocks themselves, so honest ones are this close */
@@ -295,8 +236,8 @@ function readCall(row) {
 
 // Everything about a paper except its text, which can be megabytes. `rev` says when the text was saved,
 // so that a device can tell whether the copy it keeps is current. A text in KV leaves these three in D1.
-const SUMMARY_COLUMNS = `id, owner_id, title, authors, venue, abstract, source_type, source_ref, page_count, status,
-  math_mode, figure_interludes, estimated_duration_ms, progress_segment_index, position_json, shelf, rating,
+const SUMMARY_COLUMNS = `id, owner_id, title, authors, venue, abstract, source_type, source_ref, page_count,
+  estimated_duration_ms, progress_segment_index, position_json, shelf, rating,
   started_on, finished_on, tags_json, opened_at, published_on, created_at, updated_at,
   json_extract(body_json, '$.rev', '$.edition', '$.readBy') AS about_text`;
 
@@ -327,9 +268,6 @@ function paperSummary(row, { rev, edition, readBy } = aboutText(row)) {
     sourceType: row.source_type,
     sourceRef: refOf(row),
     pageCount: Number(row.page_count) || 1,
-    status: row.status,
-    mathMode: row.math_mode,
-    figureInterludes: Boolean(row.figure_interludes),
     estimatedDurationMs: Number(row.estimated_duration_ms) || 0,
     progressSegmentIndex: Number(row.progress_segment_index) || 0,
     createdAt: Number(row.created_at) || 0,
@@ -381,16 +319,11 @@ function textFrom(input, rev) {
   };
 }
 
-export function withoutText(paper) {
-  const { chapters, symbolRegistry, pronunciationGlossary, segments, unread, ...summary } = paper;
-  return summary;
-}
-
 /** The text of a paper from its row, or from KV when it is a long one */
 async function readBody(row, blobs) {
   const inRow = safeJsonParse(row.body_json, {});
   if (!row.body_in_kv) return inRow;
-  return safeJsonParse(await blobs.getText(paperBodyKvKey(row.owner_id, row.id, inRow.edition)), {});
+  return safeJsonParse(await blobs.get(paperBodyKvKey(row.owner_id, row.id, inRow.edition), 'text'), {});
 }
 
 async function hydratePaperRow(row, blobs) {
@@ -412,7 +345,10 @@ export function createCloudflareStore(env) {
   if (!db) {
     throw new StoreError(503, 'D1 database (DB) is not bound.');
   }
-  const blobs = createBlobBackend(env);
+  const blobs = env.BLOBS;
+  if (!blobs) {
+    throw new StoreError(503, 'Blob storage (BLOBS KV) is not bound.');
+  }
 
   async function requirePaperOwner(ownerId, paperId) {
     const row = await db
@@ -442,7 +378,7 @@ export function createCloudflareStore(env) {
     const size = new TextEncoder().encode(text).byteLength;
     if (size > MAX_PAPER_BODY_BYTES) throw new StoreError(413, 'Compiled paper exceeds maximum supported size.');
     if (!alwaysInKv && size <= D1_BODY_THRESHOLD_BYTES) return { bodyInKv: 0, bodyJson: text };
-    await blobs.putText(paperBodyKvKey(ownerId, paperId, body.edition), text);
+    await blobs.put(paperBodyKvKey(ownerId, paperId, body.edition), text);
     const { rev, edition, readBy } = body;
     return { bodyInKv: 1, bodyJson: JSON.stringify({ rev, edition, readBy }) };
   }
@@ -453,7 +389,7 @@ export function createCloudflareStore(env) {
    */
   async function moverBetween(ownerId, paperId, from, to) {
     if (from >= to) return null;
-    const steps = await Promise.all(Array.from({ length: to - from }, (_, i) => blobs.getText(movesKvKey(ownerId, paperId, from + i))));
+    const steps = await Promise.all(Array.from({ length: to - from }, (_, i) => blobs.get(movesKvKey(ownerId, paperId, from + i), 'text')));
     const moves = steps.map((text) => safeJsonParse(text, null));
     return moves.every(Boolean) ? through(moves.map(mover)) : null;
   }
@@ -554,9 +490,6 @@ export function createCloudflareStore(env) {
       const sourceType = VALID_SOURCE_TYPES.has(input.sourceType) ? input.sourceType : 'pdf';
       const sourceRef = String(input.sourceRef || '').slice(0, 300);
       const pageCount = Math.min(2000, Math.max(1, Math.round(Number(input.pageCount) || 1)));
-      const status = VALID_STATUSES.has(input.status) ? input.status : 'ready';
-      const mathMode = VALID_MATH_MODES.has(input.mathMode) ? input.mathMode : 'professor';
-      const figureInterludes = input.figureInterludes ? 1 : 0;
       const estimatedDurationMs = Math.min(36_000_000, Math.max(0, Math.round(Number(input.estimatedDurationMs) || 0)));
       const progressSegmentIndex = Math.min(10_000, Math.max(0, Math.round(Number(input.progressSegmentIndex) || 0)));
       const now = Date.now();
@@ -581,20 +514,16 @@ export function createCloudflareStore(env) {
         .prepare(
           `INSERT INTO papers (
             id, owner_id, title, authors, venue, abstract,
-            source_type, source_ref, page_count, status, math_mode,
-            figure_interludes, estimated_duration_ms, progress_segment_index,
+            source_type, source_ref, page_count, estimated_duration_ms, progress_segment_index,
             shelf, rating, started_on, finished_on, tags_json, published_on,
             body_in_kv, body_json, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             title = excluded.title,
             authors = excluded.authors,
             venue = excluded.venue,
             abstract = excluded.abstract,
             page_count = excluded.page_count,
-            status = excluded.status,
-            math_mode = excluded.math_mode,
-            figure_interludes = excluded.figure_interludes,
             estimated_duration_ms = excluded.estimated_duration_ms,
             shelf = excluded.shelf,
             rating = excluded.rating,
@@ -616,9 +545,6 @@ export function createCloudflareStore(env) {
           sourceType,
           sourceRef,
           pageCount,
-          status,
-          mathMode,
-          figureInterludes,
           estimatedDurationMs,
           progressSegmentIndex,
           shelf,
@@ -637,8 +563,7 @@ export function createCloudflareStore(env) {
       const row = await withNewColumns(db, () =>
         db.prepare(`SELECT ${SUMMARY_COLUMNS} FROM papers WHERE id = ?`).bind(id).first()
       );
-      const { rev: _rev, ...text } = body;
-      return { ...paperSummary(row), ...text };
+      return paperSummary(row);
     },
 
     /** Adds the text of tables to a paper that was saved before tables were read. The rest of it stays as it is. */
@@ -699,7 +624,7 @@ export function createCloudflareStore(env) {
 
         const rev = Date.now();
         const body = { ...textFrom(text, rev), edition: from + 1 };
-        await blobs.putText(movesKvKey(ownerId, paperId, from), movesText);
+        await blobs.put(movesKvKey(ownerId, paperId, from), movesText);
         const { bodyInKv, bodyJson } = await keepBody(ownerId, paperId, body);
 
         const old = await readBody(row, blobs);
@@ -781,7 +706,7 @@ export function createCloudflareStore(env) {
         return {
           answer: { paper: paperSummary(summary), lostNotes: lost + late.lost, lostFilm: Boolean(work) },
           /** Takes away what only the old text used. Nothing waits for it. */
-          cleanUp: () => Promise.allSettled(gone.map((key) => blobs.remove(key))),
+          cleanUp: () => Promise.allSettled(gone.map((key) => blobs.delete(key))),
         };
       }
     },
@@ -981,7 +906,7 @@ export function createCloudflareStore(env) {
         ...(audioRows || []).map((r) => r.kv_key),
         originalKvKey(ownerId, paperId),
       ];
-      await Promise.allSettled(kvKeys.map((k) => blobs.remove(k)));
+      await Promise.allSettled(kvKeys.map((k) => blobs.delete(k)));
 
       await db.batch([
         touchProjectsOf(paperId),
@@ -1014,17 +939,7 @@ export function createCloudflareStore(env) {
       const createdAt = Math.max(1, Math.round(Number(input.createdAt) || Date.now()));
 
       let mimeType = String(input.mimeType || '').toLowerCase();
-      let bytes = input.bytes;
-
-      if (!bytes && input.dataUrl) {
-        const decoded = decodeImageDataUrl(input.dataUrl);
-        if (!decoded) {
-          throw new StoreError(400, 'Asset image must be a valid JPEG, PNG, or WebP data URL.');
-        }
-        mimeType = decoded.mimeType;
-        bytes = decoded.bytes;
-      }
-
+      const { bytes } = input;
       if (mimeType === 'image/jpg') mimeType = 'image/jpeg';
       if (!VALID_IMAGE_MIMES.has(mimeType) || !(bytes instanceof Uint8Array) || bytes.byteLength === 0) {
         throw new StoreError(400, 'Invalid image asset payload.');
@@ -1034,7 +949,7 @@ export function createCloudflareStore(env) {
       }
 
       const key = assetKvKey(ownerId, paperId, assetKey);
-      await blobs.putBytes(key, bytes, mimeType);
+      await blobs.put(key, bytes);
 
       await db
         .prepare(
@@ -1080,17 +995,13 @@ export function createCloudflareStore(env) {
       return assets;
     },
 
-    async getAssetMeta(ownerId, paperId, assetKey) {
-      return db
+    async getAssetBinary(ownerId, paperId, assetKey) {
+      const meta = await db
         .prepare('SELECT * FROM paper_assets WHERE owner_id = ? AND paper_id = ? AND asset_key = ?')
         .bind(ownerId, paperId, assetKey)
         .first();
-    },
-
-    async getAssetBinary(ownerId, paperId, assetKey) {
-      const meta = await this.getAssetMeta(ownerId, paperId, assetKey);
       if (!meta) return null;
-      const buffer = await blobs.getBytes(meta.kv_key);
+      const buffer = await blobs.get(meta.kv_key, 'arrayBuffer');
       if (!buffer) return null;
       return {
         mimeType: meta.mime_type || 'image/jpeg',
@@ -1131,7 +1042,7 @@ export function createCloudflareStore(env) {
         .prepare('SELECT kv_key FROM paper_audio WHERE id = ? AND owner_id = ? AND paper_id = ?')
         .bind(audioId, ownerId, paperId)
         .first();
-      return row ? blobs.getText(row.kv_key) : null;
+      return row ? blobs.get(row.kv_key, 'text') : null;
     },
 
     async saveAudioChunk(ownerId, record) {
@@ -1158,7 +1069,7 @@ export function createCloudflareStore(env) {
 
       const id = `${paperId}__${segmentId}__${voiceId}__${modelId}`.replace(/[^a-zA-Z0-9_-]/g, '_');
       const key = audioKvKey(ownerId, id);
-      await blobs.putText(key, audioBase64);
+      await blobs.put(key, audioBase64);
 
       await db
         .prepare(
@@ -1213,16 +1124,15 @@ export function createCloudflareStore(env) {
       if (!Number.isInteger(t) || t < 1 || t > 1000) {
         throw new StoreError(400, 'Reading goal target must be between 1 and 1000.');
       }
-      const updatedAt = Date.now();
       await db
         .prepare(
           `INSERT INTO reading_goals (owner_id, year, target, updated_at)
            VALUES (?, ?, ?, ?)
            ON CONFLICT(owner_id, year) DO UPDATE SET target = excluded.target, updated_at = excluded.updated_at`
         )
-        .bind(ownerId, y, t, updatedAt)
+        .bind(ownerId, y, t, Date.now())
         .run();
-      return { year: y, target: t, updatedAt };
+      return { year: y, target: t };
     },
 
     /* ----------------------------------------------------------- Queue */
@@ -1240,16 +1150,15 @@ export function createCloudflareStore(env) {
         throw new StoreError(400, 'Queue must contain up to 100 paper IDs.');
       }
       const clean = paperIds.map((id) => sanitizeId(id, 'paper ID'));
-      const updatedAt = Date.now();
       await db
         .prepare(
           `INSERT INTO queues (owner_id, paper_ids_json, updated_at)
            VALUES (?, ?, ?)
            ON CONFLICT(owner_id) DO UPDATE SET paper_ids_json = excluded.paper_ids_json, updated_at = excluded.updated_at`
         )
-        .bind(ownerId, JSON.stringify(clean), updatedAt)
+        .bind(ownerId, JSON.stringify(clean), Date.now())
         .run();
-      return { paperIds: clean, updatedAt };
+      return { paperIds: clean };
     },
 
     /* ----------------------------------------------------------- Followed Topics */
@@ -1274,16 +1183,15 @@ export function createCloudflareStore(env) {
       if (clean.join('').length > 1200) {
         throw new StoreError(400, 'Followed topics exceed maximum length.');
       }
-      const updatedAt = Date.now();
       await db
         .prepare(
           `INSERT INTO followed_topics (owner_id, topics_json, updated_at)
            VALUES (?, ?, ?)
            ON CONFLICT(owner_id) DO UPDATE SET topics_json = excluded.topics_json, updated_at = excluded.updated_at`
         )
-        .bind(ownerId, JSON.stringify(clean), updatedAt)
+        .bind(ownerId, JSON.stringify(clean), Date.now())
         .run();
-      return { topics: clean, updatedAt };
+      return { topics: clean };
     },
 
     /* ----------------------------------------------------------- Projects */
@@ -1506,7 +1414,7 @@ export function createCloudflareStore(env) {
       if (bytes.byteLength === 0 || bytes.byteLength > MAX_ORIGINAL_BYTES) {
         throw new StoreError(413, 'This file is too large to keep.');
       }
-      await blobs.putBytes(originalKvKey(ownerId, paperId), bytes, mimeType);
+      await blobs.put(originalKvKey(ownerId, paperId), bytes);
       await db.batch([
         db
           .prepare(
@@ -1527,7 +1435,7 @@ export function createCloudflareStore(env) {
         )
         .bind(sanitizeId(paperId, 'paper ID'), ownerId)
         .first();
-      const bytes = row && (await blobs.getBytes(originalKvKey(ownerId, paperId)));
+      const bytes = row && (await blobs.get(originalKvKey(ownerId, paperId), 'arrayBuffer'));
       if (!bytes) return null;
       return { mimeType: row.mime_type, bytes, name: refOf(row) };
     },
@@ -1676,12 +1584,6 @@ export function createCloudflareStore(env) {
         .prepare(`UPDATE paper_films SET ${change}busy_until = 0, updated_at = ? WHERE paper_id = ? AND owner_id = ? AND busy_until = ?`)
         .bind(...(film ? [JSON.stringify(film)] : []), Date.now(), paperId, ownerId, turn)
         .run();
-    },
-
-    async deleteFilm(ownerId, paperId) {
-      await requirePaperOwner(ownerId, sanitizeId(paperId, 'paper ID'));
-      await db.prepare('DELETE FROM paper_films WHERE paper_id = ? AND owner_id = ?').bind(paperId, ownerId).run();
-      return { deleted: true };
     },
 
     /** Saves a call as it stands. The app sends it again whenever something was said or found. */

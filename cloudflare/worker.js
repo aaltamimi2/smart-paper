@@ -1,6 +1,6 @@
 // Smart Paper Cloudflare Pages Worker (`dist/_worker.js`).
-// Uses Cloudflare Access JWT verification, D1 for structured library state, KV (or optional R2)
-// for binary figure/page images, audio chunks, and oversized paper bodies, and reuses the shared
+// Uses Cloudflare Access JWT verification, D1 for structured library state, KV for
+// binary figure/page images, audio chunks, and oversized paper bodies, and reuses the shared
 // open-archive route modules from `server/`.
 
 import { registerArxivSourceRoute } from '../server/arxivSource.js';
@@ -18,7 +18,7 @@ import { readWithFish } from './fishVoice.js';
 import { applyPronunciationGlossary } from './glossary.js';
 import { takeLabTurn } from './labs.js';
 import { afterRequest, describeFolders } from './notesSync.js';
-import { createCloudflareStore, StoreError, withoutText } from './store.js';
+import { createCloudflareStore, StoreError } from './store.js';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{24,96}$/;
 /** The PDF only passes through here. This is what a phone can still open. */
@@ -211,142 +211,6 @@ function createAnswerStore(env, ctx) {
   };
 }
 
-/* ------------------------------------------- AI / TTS helpers (identical semantics to server.js) */
-
-function buildSurgicalEnrichPrompt({ mathMode, figureInterludes, isContinuation, knownSymbols }) {
-  const mathGuidance =
-    mathMode === 'strict'
-      ? 'Speak equations with accurate, natural mathematical phrasing ("the sum over i from 1 to N of...") without raw LaTeX punctuation.'
-      : mathMode === 'guided'
-        ? 'Speak equations like a clear professor at a whiteboard: explain what each major term computes in plain researcher English while referencing the symbol names, plus one crisp sentence of intuition.'
-        : 'Speak equations the way a professor or researcher actually says them aloud in a seminar: convey the semantic meaning and key symbol names naturally without reading LaTeX syntax or subscripts robotically.';
-
-  const figureGuidance = figureInterludes
-    ? 'For each figure/table, include the exact verbatim figureCaption AND a concise 1-2 sentence spokenText walkthrough explaining the key visual pattern or winning table result.'
-    : 'For each figure/table, include the exact verbatim figureCaption AND set spokenText to a clean spoken reading of the label and verbatim caption (no extra podcast commentary).';
-
-  const continuityNote = isContinuation
-    ? `This is a continuation batch of pages from the same paper. Reuse these already-defined symbols consistently: ${JSON.stringify(
-        knownSymbols.slice(0, 45)
-      )}. Leave metadata fields empty unless missing; return newly discovered symbols, equations, figures/tables, and inlineMathFixes for these pages.`
-    : 'On this first batch, extract clean paper metadata (title, authors, venue, abstract) from page 1 in addition to symbols, equations, figures/tables, and inlineMathFixes.';
-
-  return `You are Smart Paper's Surgical Math & Figure Enricher for an Audible/Kindle-style verbatim scientific paper reader.
-
-CRITICAL RULE: Do NOT rewrite or output body prose! The client already reads 100% of the authors' body prose literally word-for-word from the PDF.
-Your ONLY job is to inspect the page images and extracted page text and produce surgical overlays for:
-1. DISPLAY EQUATIONS (every numbered or prominent display formula visible on these pages):
-   - Provide clean KaTeX latex (double-escaped for JSON), equationLabel (e.g. "Equation (1)"), pageNumber.
-   - anchorBefore: copy an EXACT 4-9 word verbatim phrase from the prose immediately preceding this equation on that page so we splice it at the exact right position.
-   - rawSnippet: copy a short 12-45 character snippet of the raw PDF text belonging to this equation (if present in the extracted text) so we replace garbled equation text rather than reading it twice.
-   - spokenText: ${mathGuidance}
-   - equationTerms: 2-4 sub-expressions [{ id, latex, label, spokenCue }] where spokenCue is an EXACT 2-6 word phrase appearing verbatim inside spokenText so the player spotlights each term in lockstep with the voice.
-   - activeSymbols: list of key LaTeX symbols used in this equation.
-2. FIGURES & TABLES (every Figure, Diagram, Chart, Algorithm box, or Table visible on these pages):
-   - kind: "figure" or "table", figureLabel (e.g. "Figure 1", "Table 2"), pageNumber.
-   - cropBox: [x, y, w, h] in normalized 0..1 coordinates tightly framing the figure graphic or table on that page (exclude surrounding body columns; avoid cutting off axis labels or column headers).
-   - figureCaption: the COMPLETE, EXACT verbatim caption printed below/above the figure or table.
-   - spokenText: ${figureGuidance}
-   - callouts: 1-3 visual spotlight boxes [{ label, box: [x, y, w, h], spokenCue }] normalized 0..1 RELATIVE TO THE CROPPED FIGURE (not the full page!), with spokenCue matching an exact phrase in spokenText.
-3. GLOBAL SYMBOL REGISTRY & PRONUNCIATION GLOSSARY:
-   - Extract key mathematical symbols (symbol, spoken, meaning, firstChapter) and tricky domain pronunciations (e.g. arXiv -> archive, ReLU -> rel-you, BLEU -> blue).
-4. INLINE MATH SPEECH FIXES (inlineMathFixes):
-   - Spot garbled inline math tokens in the extracted PDF prose (for example "dk", "dv", "dmodel", "QK T", "WO", "R d") and provide clean spoken replacements (e.g. "d sub k", "d-model", "Q times K transpose") so the verbatim audio never trips on inline notation.
-5. ${continuityNote}
-
-Return ONLY valid JSON with keys: title, authors, venue, abstract, symbolRegistry, pronunciationGlossary, inlineMathFixes, equations, figures.`;
-}
-
-function extractJsonObject(rawText) {
-  const trimmed = String(rawText || '').trim();
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-    if (fenced) return JSON.parse(fenced[1].trim());
-    const first = trimmed.indexOf('{');
-    const last = trimmed.lastIndexOf('}');
-    if (first >= 0 && last > first) return JSON.parse(trimmed.slice(first, last + 1));
-    throw new Error('Model response did not contain valid JSON.');
-  }
-}
-
-async function runGeminiJson({ apiKey, prompt, pages }) {
-  const parts = [{ text: prompt }];
-  for (const page of pages) {
-    parts.push({
-      text: `\n=== PAGE ${page.pageNumber} EXTRACTED TEXT ===\n${String(page.text || '').slice(0, 6500)}`,
-    });
-    if (page.imageDataUrl && page.imageDataUrl.startsWith('data:image/')) {
-      const [meta, data] = page.imageDataUrl.split(',');
-      const mimeMatch = meta.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64$/);
-      if (mimeMatch && data) {
-        parts.push({ inline_data: { mime_type: mimeMatch[1], data } });
-      }
-    }
-  }
-  const resp = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts }],
-        generationConfig: {
-          temperature: 0.15,
-          responseMimeType: 'application/json',
-          maxOutputTokens: 12000,
-        },
-      }),
-    }
-  );
-  if (!resp.ok) {
-    throw new Error(`Gemini API error (${resp.status}): ${(await resp.text()).slice(0, 300)}`);
-  }
-  const data = await resp.json();
-  const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
-  if (!text) throw new Error('Gemini returned an empty response.');
-  return extractJsonObject(text);
-}
-
-async function runOpenAiJson({ apiKey, prompt, pages }) {
-  const content = [{ type: 'text', text: prompt }];
-  for (const page of pages) {
-    content.push({
-      type: 'text',
-      text: `\n=== PAGE ${page.pageNumber} EXTRACTED TEXT ===\n${String(page.text || '').slice(0, 6500)}`,
-    });
-    if (page.imageDataUrl && page.imageDataUrl.startsWith('data:image/')) {
-      content.push({ type: 'image_url', image_url: { url: page.imageDataUrl, detail: 'high' } });
-    }
-  }
-  const resp = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model: 'gpt-4o-mini',
-      temperature: 0.15,
-      response_format: { type: 'json_object' },
-      max_tokens: 10000,
-      messages: [
-        {
-          role: 'system',
-          content:
-            'You extract structured LaTeX equations, professor-style equation narration, figure/table crop boxes, exact captions, and mathematical symbol definitions as valid JSON.',
-        },
-        { role: 'user', content },
-      ],
-    }),
-  });
-  if (!resp.ok) {
-    throw new Error(`OpenAI API error (${resp.status}): ${(await resp.text()).slice(0, 300)}`);
-  }
-  const data = await resp.json();
-  const text = data?.choices?.[0]?.message?.content || '';
-  if (!text) throw new Error('OpenAI returned an empty response.');
-  return extractJsonObject(text);
-}
-
 function alignmentToWordTimings(alignment) {
   if (!alignment || !Array.isArray(alignment.characters)) {
     return { wordTimings: [], durationMs: 0 };
@@ -487,20 +351,9 @@ async function handlePreviewRoute(request, url, store, env) {
       return json({ error: 'This preview link is scoped to a different paper.' }, 403);
     }
 
-    // Single asset HEAD/GET: fast single-document lookup (zero full-paper or all-assets scans!)
+    // One picture, without loading the paper or its other pictures
     if (sub.length === 4 && sub[2] === 'assets') {
       const assetKey = sub[3];
-      if (request.method === 'HEAD') {
-        const meta = await store.getAssetMeta(tok.ownerId, paperId, assetKey);
-        if (!meta) return new Response(null, { status: 404 });
-        return new Response(null, {
-          status: 200,
-          headers: {
-            'Content-Type': meta.mime_type || 'image/jpeg',
-            'Cache-Control': 'private, max-age=300',
-          },
-        });
-      }
       const binary = await store.getAssetBinary(tok.ownerId, paperId, assetKey);
       if (!binary) return json({ error: 'Asset not found.' }, 404);
       return new Response(binary.buffer, {
@@ -747,47 +600,6 @@ export function createWorkerHandler(options = {}) {
           });
         }
 
-        // Surgical AI enricher
-        if ((pathname === '/api/papers/enrich' || pathname === '/api/papers/compile') && request.method === 'POST') {
-          const body = await readJsonBody(request);
-          const {
-            pages = [],
-            mathMode = 'professor',
-            figureInterludes = false,
-            provider = 'gemini',
-            isContinuation = false,
-            knownSymbols = [],
-          } = body || {};
-          if (!Array.isArray(pages) || pages.length === 0) {
-            return json({ error: 'No pages provided for enrichment.' }, 400);
-          }
-          const geminiKey = String(request.headers.get('x-gemini-key') || env.GEMINI_API_KEY || '').trim();
-          const openaiKey = String(request.headers.get('x-openai-key') || env.OPENAI_API_KEY || '').trim();
-          const useProvider =
-            provider === 'openai' && openaiKey ? 'openai' : geminiKey ? 'gemini' : openaiKey ? 'openai' : null;
-          if (!useProvider) {
-            return json(
-              {
-                error:
-                  'No AI model API key provided. Add a Gemini or OpenAI API key in Settings for multimodal equation & figure enrichment.',
-                code: 'MISSING_LLM_KEY',
-              },
-              400
-            );
-          }
-          const prompt = buildSurgicalEnrichPrompt({
-            mathMode,
-            figureInterludes,
-            isContinuation,
-            knownSymbols,
-          });
-          const enriched =
-            useProvider === 'gemini'
-              ? await runGeminiJson({ apiKey: geminiKey, prompt, pages })
-              : await runOpenAiJson({ apiKey: openaiKey, prompt, pages });
-          return json({ provider: useProvider, result: enriched });
-        }
-
         // ElevenLabs TTS proxy
         if (pathname === '/api/tts/elevenlabs' && request.method === 'POST') {
           const apiKey = String(request.headers.get('x-elevenlabs-key') || env.ELEVENLABS_API_KEY || '').trim();
@@ -865,23 +677,19 @@ export function createWorkerHandler(options = {}) {
         // Everything below uses D1 + KV storage
         const segs = pathname.split('/').filter(Boolean).map((s) => decodeURIComponent(s)); // ['api', ...]
 
-        // /api/papers: whole papers, or with ?fields=summary everything but their text, or with ?ids=a,b only those
+        // /api/papers: everything about every paper but its text, or with ?ids=a,b these papers with their text
         if (segs.length === 2 && segs[1] === 'papers') {
-          const summary = url.searchParams.get('fields') === 'summary';
           if (request.method === 'GET') {
             const ids = url.searchParams.get('ids');
             const papers =
               ids !== null
                 ? await store.getPapersById(user.uid, ids.split(',').filter(Boolean))
-                : summary
-                  ? await store.listPaperSummaries(user.uid)
-                  : await store.listPapersForOwner(user.uid);
+                : await store.listPaperSummaries(user.uid);
             return json({ papers });
           }
           if (request.method === 'POST') {
             const body = await readJsonBody(request);
-            const paper = await store.savePaper(user.uid, body?.paper || body);
-            return json({ paper: summary ? withoutText(paper) : paper }, 201);
+            return json({ paper: await store.savePaper(user.uid, body?.paper) }, 201);
           }
         }
 
@@ -915,7 +723,6 @@ export function createWorkerHandler(options = {}) {
 
           if (segs.length === 4 && segs[3] === 'film') {
             if (request.method === 'GET') return json(await getFilm({ store, ownerId: user.uid, paperId }));
-            if (request.method === 'DELETE') return json(await store.deleteFilm(user.uid, paperId));
             if (request.method === 'POST') {
               const body = await readJsonBody(request);
               const step = takeFilmStep({ store, ownerId: user.uid, paperId, headers: request.headers, env, body, wait: options.filmWait });
@@ -955,7 +762,7 @@ export function createWorkerHandler(options = {}) {
 
           if (segs.length === 4 && segs[3] === 'reading' && request.method === 'PATCH') {
             const body = await readJsonBody(request);
-            const updated = await store.updatePaperReading(user.uid, paperId, body?.patch || body);
+            const updated = await store.updatePaperReading(user.uid, paperId, body?.patch);
             return json(updated);
           }
 
@@ -990,17 +797,6 @@ export function createWorkerHandler(options = {}) {
 
           if (segs.length === 5 && segs[3] === 'assets') {
             const assetKey = segs[4];
-            if (request.method === 'HEAD') {
-              const meta = await store.getAssetMeta(user.uid, paperId, assetKey);
-              if (!meta) return new Response(null, { status: 404 });
-              return new Response(null, {
-                status: 200,
-                headers: {
-                  'Content-Type': meta.mime_type || 'image/jpeg',
-                  'Cache-Control': 'private, max-age=31536000, immutable',
-                },
-              });
-            }
             if (request.method === 'GET') {
               const binary = await store.getAssetBinary(user.uid, paperId, assetKey);
               if (!binary) return json({ error: 'Asset not found.' }, 404);
@@ -1014,22 +810,15 @@ export function createWorkerHandler(options = {}) {
             }
             if (request.method === 'PUT') {
               const contentType = (request.headers.get('content-type') || '').toLowerCase();
-              let saved;
-              if (contentType.startsWith('image/')) {
-                const bytes = new Uint8Array(await request.arrayBuffer());
-                saved = await store.saveAsset(user.uid, paperId, assetKey, {
-                  kind: request.headers.get('x-asset-kind') || 'figure',
-                  pageNumber: Number(request.headers.get('x-asset-page') || 1),
-                  width: Number(request.headers.get('x-asset-width') || 1),
-                  height: Number(request.headers.get('x-asset-height') || 1),
-                  createdAt: Number(request.headers.get('x-asset-created') || Date.now()),
-                  mimeType: contentType.split(';')[0].trim(),
-                  bytes,
-                });
-              } else {
-                const body = await readJsonBody(request);
-                saved = await store.saveAsset(user.uid, paperId, assetKey, body);
-              }
+              const saved = await store.saveAsset(user.uid, paperId, assetKey, {
+                kind: request.headers.get('x-asset-kind') || 'figure',
+                pageNumber: Number(request.headers.get('x-asset-page') || 1),
+                width: Number(request.headers.get('x-asset-width') || 1),
+                height: Number(request.headers.get('x-asset-height') || 1),
+                createdAt: Number(request.headers.get('x-asset-created') || Date.now()),
+                mimeType: contentType.split(';')[0].trim(),
+                bytes: new Uint8Array(await request.arrayBuffer()),
+              });
               return json({ asset: saved }, 201);
             }
           }
@@ -1241,7 +1030,7 @@ export function createWorkerHandler(options = {}) {
 
       // Static frontend assets & SPA fallback via Cloudflare Pages ASSETS binding
       if (env.ASSETS) {
-        let assetResp = await env.ASSETS.fetch(request);
+        const assetResp = await env.ASSETS.fetch(request);
         if (pathname.startsWith('/assets/')) {
           // Pages answers with index.html for files it doesn't have. After a deploy, that would be kept as the script.
           const isMissing = !assetResp.ok || (assetResp.headers.get('Content-Type') || '').startsWith('text/html');
@@ -1250,9 +1039,6 @@ export function createWorkerHandler(options = {}) {
           const headers = new Headers(assetResp.headers);
           headers.set('Cache-Control', 'private, max-age=31536000, immutable');
           return new Response(assetResp.body, { status: assetResp.status, headers });
-        }
-        if (assetResp.status === 404 && request.method === 'GET' && !/\.[a-z0-9]{1,8}$/i.test(pathname)) {
-          assetResp = await env.ASSETS.fetch(new Request(new URL('/index.html', url.origin), request));
         }
         if (cookiesToSet.length > 0) {
           const headers = new Headers(assetResp.headers);

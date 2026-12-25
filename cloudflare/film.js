@@ -29,6 +29,7 @@ const WRITE_LENGTH = 90_000;
 const MEND_LENGTH = 60_000;
 /** Passages before and after one that a chapter is about, as many as there is room for */
 const AROUND = [8, 5, 3, 1, 0];
+const MOST_MENTIONS = 10;
 /** Corrections of a chapter, before what still fails is left out */
 const MOST_MENDS = 2;
 const MOST_CLAIMS = 5;
@@ -93,7 +94,7 @@ export function namedIn(text) {
 }
 
 /** The passages that say something about a figure: those that name it, and what follows them */
-function mentionsOf(paper, at, most = 10) {
+function mentionsOf(paper, at) {
   const [name] = namedIn(paper.segments[at].figureLabel ?? '');
   const found = new Set();
   paper.segments.forEach((s, i) => {
@@ -102,7 +103,7 @@ function mentionsOf(paper, at, most = 10) {
     const next = paper.segments[i + 1];
     if (next?.type === 'prose' && !next.isBoilerplate && next.chapterTitle === s.chapterTitle) found.add(i + 1);
   });
-  return [...found].slice(0, most);
+  return [...found].slice(0, MOST_MENTIONS);
 }
 
 /** The paper for the writer: all of it, or of a very long one what the chapter is about */
@@ -292,7 +293,7 @@ const CONCLUDING = [/\b(?:conclu\w+|summary|significance)\b/i, /\b(?:discussion|
 const CONCLUSIONS_LENGTH = 9000;
 
 /** The abstract and the end of a paper, where its authors say what they make of it */
-export function conclusionsOf(paper) {
+function conclusionsOf(paper) {
   const inSection = (pattern) => paper.segments.flatMap((s, i) => (s.type === 'prose' && !s.isBoilerplate && pattern.test(s.chapterTitle ?? '') ? [i] : []));
   const abstract = inSection(/^\W*abstract\b/i);
   let end = CONCLUDING.map(inSection).find((list) => list.length) ?? [];
@@ -361,7 +362,7 @@ async function weigh(job) {
 /* ------------------------------------------------------- The pictures */
 
 /** The scale a model measured in: thousandths as it was asked to, or fractions, or pixels */
-export function scaleOf(boxes, { width, height }) {
+function scaleOf(boxes, { width, height }) {
   const right = Math.max(0, ...boxes.map((b) => Number(b.right) || 0));
   const bottom = Math.max(0, ...boxes.map((b) => Number(b.bottom) || 0));
   if (right <= 1.05 && bottom <= 1.05) return [1, 1];
@@ -738,7 +739,7 @@ function checkChapter(paper, work, here) {
   return { scenes, problems, mended };
 }
 
-const catching = (work, step, problems, scenes = []) => {
+const catching = (work, step, problems, scenes) => {
   const said = (where) => {
     const [id, part] = where.split('.');
     const scene = scenes.find((s) => s.id === id);
@@ -1207,7 +1208,7 @@ function showWhole(draft, where) {
 }
 
 /** Puts what the model changed into a chapter. Gives the ids of everything that is new. */
-export function applyChanges(work, here, changes, asked, paper) {
+function applyChanges(work, here, changes, asked, paper) {
   const chapter = work.chapters[here];
   const changed = [];
   const drop = new Set();
@@ -1342,7 +1343,7 @@ async function reviewAgain(job, here) {
 /* ------------------------------------------------------ The whole film */
 
 /** Puts the film together from what held up. Throws when that is too little. */
-export function finishFilm(paper, work) {
+function finishFilm(paper, work) {
   const { plan } = work;
   const leftOut = plan.leftOut.map((f) => f.passage);
   const raw = { title: plan.question, claims: plan.claims, scenes: work.chapters.flatMap((_, i) => scenesOf(work, i)), model: work.model, madeAt: Date.now() };
@@ -1441,7 +1442,7 @@ const CIRCLE_STEPS = ['measure', 'closer', 'circle'];
 const DO = { plan, gather, weigh, look, study, tell, edit, cover, measure, closer: measure, circle, write, review, mend, again: reviewAgain };
 
 /** What can be done next, all at the same time. The circles need drawings from the app, and are looked at while the story is written. */
-export function nextTasks(work) {
+function nextTasks(work) {
   const aims = work.plan ? aimed(work).map((at) => ({ step: work.looks[at].aim, at, doing: `Pointing at ${work.labels[at] || 'a figure'}` })) : [];
   return [...storyTasks(work), ...aims];
 }
@@ -1466,7 +1467,7 @@ function storyTasks(work) {
 
 const STAGES = { write: 0, review: 0.5, mend: 0.7, again: 0.85, done: 1 };
 
-export function progressOf(work) {
+function progressOf(work) {
   const [first] = nextTasks(work).toSorted((a, b) => Number(b.step === 'write') - Number(a.step === 'write'));
   const doing = first?.doing ?? 'Checking the whole video';
   if (!work.plan) return { done: 0.02, doing };

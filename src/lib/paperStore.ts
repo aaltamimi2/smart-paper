@@ -183,7 +183,7 @@ const PAPERS_PER_REQUEST = 20;
 
 /** The library. A paper's text is downloaded once, then comes from this device until it changes. */
 async function loadLibrary(ownerId: string): Promise<PaperDocument[]> {
-  const { papers: summaries } = await apiJson<{ papers: PaperSummary[] }>('/api/papers?fields=summary');
+  const { papers: summaries } = await apiJson<{ papers: PaperSummary[] }>('/api/papers');
   const isCurrent = (summary: PaperSummary, text?: PaperText): text is PaperText =>
     text !== undefined && text.textRev === summary.textRev;
 
@@ -285,7 +285,7 @@ export async function saveCompiledPaper(
   assets: PaperAssetRecord[]
 ): Promise<void> {
   const { isSample: _skip, ...docBody } = withoutUndefined(paper);
-  const { paper: saved } = await apiJson<{ paper: PaperSummary }>('/api/papers?fields=summary', {
+  const { paper: saved } = await apiJson<{ paper: PaperSummary }>('/api/papers', {
     method: 'POST',
     body: JSON.stringify({ paper: docBody }),
   });

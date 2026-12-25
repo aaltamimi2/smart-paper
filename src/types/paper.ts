@@ -1,6 +1,5 @@
 import { LABS, type LabId } from '../lib/readers/roster.ts';
 
-export type MathMode = 'professor' | 'guided' | 'strict';
 export type SegmentType = 'heading' | 'prose' | 'equation' | 'figure' | 'table';
 
 export interface EquationTerm {
@@ -166,9 +165,6 @@ export interface PaperDocument extends PaperReading {
   sourceType: 'pdf' | 'arxiv';
   sourceRef: string;
   pageCount: number;
-  status: 'compiling' | 'ready' | 'error';
-  mathMode: MathMode;
-  figureInterludes: boolean;
   chapters: PaperChapter[];
   symbolRegistry: SymbolEntry[];
   pronunciationGlossary: PronunciationEntry[];
@@ -332,8 +328,6 @@ export interface UserSettings {
   elevenLabsApiKey: string;
   elevenLabsVoiceId: string;
   elevenLabsModelId: 'eleven_flash_v2_5' | 'eleven_multilingual_v2' | 'eleven_v3';
-  mathMode: MathMode;
-  figureInterludes: boolean;
   skipBoilerplate: boolean;
   playbackRate: number;
   /** Whether AI labs read along in every paper that is opened, and which */
@@ -384,8 +378,6 @@ export const DEFAULT_SETTINGS: UserSettings = {
   elevenLabsApiKey: '',
   elevenLabsVoiceId: 'JBFqnCBsd6RMkjVDRZzb',
   elevenLabsModelId: 'eleven_flash_v2_5',
-  mathMode: 'professor',
-  figureInterludes: false,
   skipBoilerplate: true,
   playbackRate: 1.0,
   labsOn: false,

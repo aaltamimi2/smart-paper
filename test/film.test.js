@@ -12,7 +12,7 @@ import { filmAi, gelAnswers, gelPaper } from './support/gel.js';
 
 const SCHEMA = fs.readFileSync(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8');
 const KEY = { 'x-openrouter-key': 'stand-in' };
-const PICTURE = 'data:image/png;base64,iVBORw0KGgo=';
+const PICTURE = Buffer.from('iVBORw0KGgo=', 'base64');
 
 const realFetch = globalThis.fetch;
 let env, ai, requests, hold;
@@ -55,11 +55,13 @@ async function api(path, method = 'GET', body = undefined, headers = KEY) {
   return { status: response.status, ...(await response.json()) };
 }
 const film = (method, body, headers) => api('papers/gel/film', method, body, headers);
+const deleteFilm = () => env.DB.prepare('DELETE FROM paper_films').run();
 const step = (body = {}) => film('POST', { provider: 'openrouter', ...body });
 
 async function addPaper(more) {
   await api('papers', 'POST', { paper: gelPaper('gel', more) });
-  for (const key of ['figure_1', 'figure_2']) await api(`papers/gel/assets/${key}`, 'PUT', { kind: 'figure', width: 900, height: 500, dataUrl: PICTURE });
+  const headers = { 'Content-Type': 'image/png', 'X-Asset-Width': '900', 'X-Asset-Height': '500' };
+  for (const key of ['figure_1', 'figure_2']) await handler(new Request(`http://localhost/api/papers/gel/assets/${key}`, { method: 'PUT', headers, body: PICTURE }), env);
 }
 
 /** Sends the request again until there is a film */
@@ -101,7 +103,7 @@ test('a film is made step by step, and stays with its paper until one of them is
   assert.equal(requests.length, asked);
   assert.equal((await film('GET', undefined, { 'x-who': 'other@x.y' })).status, 404);
 
-  assert.deepEqual(await film('DELETE'), { status: 200, deleted: true });
+  await deleteFilm();
   assert.equal((await film('GET')).film, null);
   await make();
   assert.equal((await api('papers/gel', 'DELETE')).deleted, true);
@@ -163,7 +165,7 @@ test('an answer that can’t be read is asked for again, and the reader hears of
   ai = filmAi({ before: ({ step: name }) => (name === 'plan' && failures-- > 0 ? 'Sure! Here is your film: {"question": "Why' : undefined) });
   await make();
   assert.equal(stepsOf('plan').length, 3);
-  await film('DELETE');
+  await deleteFilm();
   ai = filmAi({ before: () => 'I would rather chat.' });
   assert.deepEqual([(await step()).status, (await step()).status, (await step()).status], [200, 200, 502]);
   assert.equal((await film('GET')).progress.doing, 'Reading the paper');
@@ -188,7 +190,7 @@ test('a film deleted while it is made does not come back', async () => {
   hold = new Promise((resolve) => (release = resolve));
   const working = step();
   while (!requests.length) await new Promise((resolve) => setTimeout(resolve, 2));
-  await film('DELETE');
+  await deleteFilm();
   release();
   assert.deepEqual(await working, { status: 200, film: null, progress: null });
   assert.equal((await film('GET')).progress, null);
@@ -301,7 +303,7 @@ test('numbers in quotation marks, panels by their full names and counting from 0
   const { film: made } = await make();
   const clean = filmAi();
   ai = clean;
-  await film('DELETE');
+  await deleteFilm();
   const { film: usual } = await make();
   assert.deepEqual(made.scenes, usual.scenes);
 });
@@ -380,7 +382,7 @@ test('a film doesn’t wait for circles that nobody can draw', async () => {
   assert.deepEqual(pointsOf(made).map((p) => p.length), [2, 1]);
   assert.equal(stepsOf('measure').length + stepsOf('inside').length, 0);
 
-  await film('DELETE');
+  await deleteFilm();
   ai = filmAi({ before: (asked) => (asked.step === 'inside' ? 'no idea' : undefined) });
   assert.deepEqual(pointsOf((await makeDrawing()).film).map((p) => p.length), [0, 0], 'and one that can’t be judged isn’t shown');
 });
@@ -418,7 +420,7 @@ test('the narrator tells it from notes, and every chapter is read aloud and writ
   assert.match(stepsOf('write')[1].text, new RegExp(`beat: ${better}`));
 
   // An editor that lost count, or lost a scene, changes nothing there
-  await film('DELETE');
+  await deleteFilm();
   ai = filmAi({ before: edits(([, board]) => [{ ...board, scene: 3 }]) });
   await make();
   const [, second] = stepsOf('write').map((s) => s.text.split('WRITE CHAPTER')[1]);
@@ -589,7 +591,7 @@ test('a board without its verdict is sent back, and a verdict is judged and can 
   assert.match(stepsOf('mend')[0].faults[0].join(), /c3s3,item 2 of the board gets no verdict/);
   assert.equal(made.scenes.at(-2).beats[0].cues, undefined, 'a verdict that still fails goes');
 
-  await film('DELETE');
+  await deleteFilm();
   const strong = { ...gelAnswers(), weighed: { ideas: [] } };
   strong.chapters[2][2].beats[0].cues[0].is = 'yes';
   ai = filmAi({ answers: strong, verdicts: (id, what) => (id === 'c3s3.verdict2' && /with "yes"/.test(what) ? 'too strong: one part was not measured' : null) });
@@ -598,7 +600,7 @@ test('a board without its verdict is sent back, and a verdict is judged and can 
   assert.equal(stepsOf('mend').length, 0);
   assert.deepEqual(stepsOf('review').at(-1).ids, ['c3s3.verdict2']);
 
-  await film('DELETE');
+  await deleteFilm();
   const concluded = gelAnswers();
   concluded.chapters[2][2].beats[0].cues[0].is = 'yes';
   ai = filmAi({ answers: concluded });
@@ -619,7 +621,7 @@ test('a board says what a checked sentence says of an idea, unless that mark was
   const told = made.scenes.flatMap((s) => s.beats).find((b) => b.say === say);
   assert.deepEqual(told.cues, [{ do: 'verdict', item: 1, is: 'partly', at: 'The second idea' }]);
 
-  await film('DELETE');
+  await deleteFilm();
   beat.cues = [{ do: 'verdict', item: 2, is: 'partly' }];
   ai = filmAi({ answers, verdicts: (id) => (id === 'c3s3.verdict2' ? 'unsupported: nothing says so' : null) });
   const { film: next } = await make();
@@ -635,7 +637,7 @@ test('what still fails after a correction gets one more, and a picture that neve
   assert.equal(stepsOf('mend').length, 2);
   assert.match(JSON.stringify(made.scenes), /stay slightly heavier/);
 
-  await film('DELETE');
+  await deleteFilm();
   ai = filmAi({ changes: { 'c2s1.beat2': again }, verdicts: (id) => (id === 'c2s1.beat2' ? 'wrong picture: the circle is beside the curve' : null) });
   const { film: next } = await make();
   const beat = next.scenes.flatMap((s) => s.beats).find((b) => /stay slightly heavier/.test(b.say));

@@ -1,6 +1,6 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import type { CompileProgress, MathMode, PaperAssetRecord, PaperDocument, PaperSegment, TableText } from '../types/paper';
+import type { CompileProgress, PaperAssetRecord, PaperDocument, PaperSegment, TableText } from '../types/paper';
 import { READING_VERSION } from './again/version';
 import { titleWithoutHeading } from './paperName';
 import { shownPages } from './pictureKeys';
@@ -30,8 +30,6 @@ export interface CompileParams {
   sourceRef: string;
   ownerId: string;
   idToken: string;
-  mathMode: MathMode;
-  figureInterludes: boolean;
   skipBoilerplate: boolean;
   /** Pages whose pictures are wanted besides those that the paper itself shows */
   morePages?: number[];
@@ -119,9 +117,6 @@ export async function compilePdfIntoPaper(params: CompileParams): Promise<{ pape
     sourceType: arxivId ? 'arxiv' : params.sourceType,
     sourceRef: (arxivId ?? params.sourceRef).slice(0, 280),
     pageCount: Math.min(500, pdf.numPages),
-    status: 'ready',
-    mathMode: params.mathMode,
-    figureInterludes: params.figureInterludes,
     chapters: script.chapters,
     symbolRegistry: [],
     pronunciationGlossary: [
