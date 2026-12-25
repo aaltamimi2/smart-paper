@@ -1,5 +1,6 @@
 import type { ReadingBlock, ReadingDocument, TableCells } from './blocks.ts';
 import { ommlToTex } from './ommlToTex.ts';
+import { readSymbolFont } from './symbolFont.ts';
 import type { ZipFiles } from './zip.ts';
 
 /**
@@ -282,16 +283,12 @@ class Lists {
 
 /* ------------------------------------------------------------------ text */
 
-/** Word's Symbol font keeps Greek letters and signs under ordinary letters' codes */
-const SYMBOL_FONT: Record<string, string> = Object.fromEntries([
-  ...[...'ABCDEFGHIKLMNOPQRSTUWXYZabcdefghiklmnopqrstuwxyzjJvV'].map((c, i) => [c, [...'ΑΒΧΔΕΦΓΗΙΚΛΜΝΟΠΘΡΣΤΥΩΞΨΖαβχδεφγηικλμνοπθρστυωξψζϕϑϖς'][i]]),
-  ...Object.entries({ 0xa3: '≤', 0xa5: '∞', 0xab: '↔', 0xac: '←', 0xad: '↑', 0xae: '→', 0xaf: '↓', 0xb0: '°', 0xb1: '±', 0xb3: '≥', 0xb4: '×', 0xb5: '∝', 0xb6: '∂', 0xb7: '•', 0xb8: '÷', 0xb9: '≠', 0xba: '≡', 0xbb: '≈', 0xbc: '…', 0xc5: '⊕', 0xc4: '⊗', 0xce: '∈', 0xd1: '∇', 0xd5: '∏', 0xd6: '√', 0xd7: '·', 0xe5: '∑', 0xf2: '∫', 0x2d: '−' }).map(([code, c]) => [String.fromCharCode(Number(code)), c]),
-]);
-const fromSymbolFont = (s: string) => [...s].map((c) => {
-  const code = c.charCodeAt(0);
-  const low = code >= 0xf000 && code <= 0xf0ff ? String.fromCharCode(code - 0xf000) : c;
-  return SYMBOL_FONT[low] ?? low;
-}).join('');
+/** In a run of Word's Symbol font, ordinary characters stand for its signs as well */
+const fromSymbolFont = (s: string) => s.replace(/[\u0000-\u00ff\uf000-\uf0ff]/g, (c) => {
+  const code = c.charCodeAt(0) & 0xff;
+  const sign = readSymbolFont(String.fromCharCode(0xf000 + code));
+  return sign >= '\uf000' ? String.fromCharCode(code) : sign;
+});
 
 interface Piece {
   kind: 'text' | 'math' | 'display' | 'image' | 'box' | 'lost-equation';
@@ -374,7 +371,7 @@ const tidy = (s: string) => s.replace(/[\u200b\u2060\u00ad\ufeff]/g, '').replace
 const READ = 'read';
 const FLOATS = 'inside figures and tables';
 const CAPTION = /^((?:Supplementary|Supporting|Extended Data)\s+)?(Figure|Fig\.?|Scheme|Chart|Graph|Plate|Table|Tab\.?|Algorithm|Listing)\s*((?:[A-Z]\.?)?\d+(?:[.-]\d+)*[a-z]?|[IVXL]+)\b\s*([.:|–—-])?/i;
-const REFERENCES = /^(?:[\dIVX]+(?:\.\d+)*\.?\s+)?(?:references|bibliography|literature cited|works cited|reference list)\s*:?$/i;
+const REFERENCES = /^(?:[\dIVX]+(?:\.\d+)*\.?\s+)?(?:references|bibliography|literature cited|works cited|reference list|references and notes|notes and references|references cited)\s*:?$/i;
 const BACK_MATTER = /^(?:[\dIVX]+(?:\.\d+)*\.?\s+)?(?:acknowled?ge?ments?|author contributions?|competing interests?|(?:declaration of )?(?:competing|conflicts?) (?:of )?interests?|funding|credit authorship.*|(?:data|code) availability.*)\s*:?$/i;
 /** Names that programs write into the author field */
 const NOT_AN_AUTHOR = /^(?:python-docx|microsoft office user|office|user|admin(?:istrator)?|owner|windows user|author|unknown|un-named|apache poi|openpyxl|pandoc|claude|chatgpt|)$/i;
