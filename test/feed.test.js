@@ -46,7 +46,7 @@ function archives(url) {
   if (hostname === 'huggingface.co') return Response.json([]);
   if (hostname === 'export.arxiv.org') return new Response('<feed></feed>');
   if (hostname === 'arxiv.org') return new Response(PAGE);
-  return new Response(BUCKET.filter((key) => key.startsWith(searchParams.get('prefix'))).map((key) => `<Key>${key}</Key>`).join(''));
+  return new Response(BUCKET.filter((key) => key.startsWith(searchParams.get('prefix') ?? '')).map((key) => `<Key>${key}</Key>`).join(''));
 }
 
 let server;

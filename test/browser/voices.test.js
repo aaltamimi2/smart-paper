@@ -37,9 +37,9 @@ browserTests('The reading voice', () => {
     reader.services.studio = true;
     const paper = await reader.addPaper();
     const screen = await (await reader.device({ desktop: true })).open(paper);
-    await screen.tapSentence(9);
-    await isRecordingOn(screen);
-    await screen.wait(2500);
+    await screen.tapSentence(12);
+    // Far enough into the passage to tell its first word from the spot
+    await until(async () => (await screen.spot()).word >= 5, 'the recording is a few words in', 20_000);
     await screen.pause();
     const spot = await screen.spot();
     const { page } = screen;
