@@ -637,21 +637,17 @@ export function App() {
       signedUser: User,
       source: DownloadedPaper,
       onProgress: (progress: CompileProgress) => void,
-      /** How a paper that is read again was read before */
-      asBefore?: Pick<PaperDocument, 'mathMode' | 'figureInterludes'>,
       morePages?: number[]
     ) =>
       (await importTools()).compilePdfIntoPaper({
         ...source,
         ownerId: signedUser.uid,
         idToken: await signedUser.getIdToken(),
-        mathMode: asBefore?.mathMode ?? settings.mathMode,
-        figureInterludes: asBefore?.figureInterludes ?? settings.figureInterludes,
         skipBoilerplate: settings.skipBoilerplate,
         morePages,
         onProgress,
       }),
-    [settings.figureInterludes, settings.mathMode, settings.skipBoilerplate]
+    [settings.skipBoilerplate]
   );
 
   /** Puts a paper of the library into the project that was chosen when adding it began */
@@ -667,8 +663,6 @@ export function App() {
               bytes,
               filename: upload.name,
               ownerId: signedUser.uid,
-              mathMode: settings.mathMode,
-              figureInterludes: settings.figureInterludes,
               skipBoilerplate: settings.skipBoilerplate,
               onProgress: setCompileProgress,
             })
@@ -714,7 +708,7 @@ export function App() {
         setCompileProgress({ stage: 'error', label: 'This paper could not be opened', detail: msg, percent: 0 });
       }
     },
-    [alsoSay, compilePaper, settings.figureInterludes, settings.mathMode, settings.skipBoilerplate, signInToAdd]
+    [alsoSay, compilePaper, settings.skipBoilerplate, signInToAdd]
   );
 
   const handleUploadFile = useCallback(
@@ -1039,7 +1033,7 @@ export function App() {
     async (paper: PaperDocument): Promise<PaperAssetRecord[]> => {
       const signedUser = auth.currentUser;
       if (!signedUser || !isPublished(paper)) return [];
-      const again = await compilePaper(signedUser, await downloadPaper(signedUser, paper.sourceRef), () => {}, undefined, pagesNeeded(paper));
+      const again = await compilePaper(signedUser, await downloadPaper(signedUser, paper.sourceRef), () => {}, pagesNeeded(paper));
       return picturesThatFit(paper, again.paper, again.assets);
     },
     [compilePaper]
@@ -1131,20 +1125,17 @@ export function App() {
       const signedUser = auth.currentUser;
       if (!signedUser) throw new Error('Sign in to read this paper again.');
       const file = chosen ?? (isPublished(paper) ? undefined : await uploadOf(signedUser, paper));
-      const { mathMode, figureInterludes, sourceRef } = paper;
       if (file && isWordFile(file)) {
         return (await importTools()).compileWordIntoPaper({
           bytes: await file.arrayBuffer(),
           filename: file.name,
           ownerId: signedUser.uid,
-          mathMode,
-          figureInterludes,
           skipBoilerplate: settings.skipBoilerplate,
           onProgress,
         });
       }
-      const source = file ? { pdfBytes: await file.arrayBuffer(), sourceType: 'pdf' as const, sourceRef } : await downloadPaper(signedUser, sourceRef);
-      return compilePaper(signedUser, source, onProgress, { mathMode, figureInterludes });
+      const source = file ? { pdfBytes: await file.arrayBuffer(), sourceType: 'pdf' as const, sourceRef: paper.sourceRef } : await downloadPaper(signedUser, paper.sourceRef);
+      return compilePaper(signedUser, source, onProgress);
     },
     onSaving: () => void writeSpot(),
     onSaved: (paper, file) => {

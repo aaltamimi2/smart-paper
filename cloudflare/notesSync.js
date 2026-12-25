@@ -90,7 +90,7 @@ async function sendProject(store, target, project) {
 }
 
 /** Sends every project that changed and has been quiet since. */
-export async function sendNotes(store, target) {
+async function sendNotes(store, target) {
   const now = Date.now();
   const behind = await store.listBehindProjects(keyOf(target), now - QUIET_MS, now - RETRY_MS);
   const gone = await store.listGoneProjects(now - RETRY_MS);

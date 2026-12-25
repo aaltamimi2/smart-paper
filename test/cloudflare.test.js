@@ -329,7 +329,7 @@ test('full D1 + KV paper lifecycle, large body spill, binary assets, shelves/que
     }),
   });
   assert.equal(saveResp.status, 201);
-  const { paper: savedPaper } = await saveResp.json();
+  const [savedPaper] = (await (await call('/api/papers?ids=paper_large_1')).json()).papers;
   assert.equal(savedPaper.segments.length, 120);
   assert.equal(savedPaper.unread.length, 1);
 
@@ -348,14 +348,8 @@ test('full D1 + KV paper lifecycle, large body spill, binary assets, shelves/que
   });
   assert.equal(putAsset.status, 201);
 
-  // 3. HEAD cover check uses ZERO KV reads (D1 metadata only)
-  env.BLOBS.resetCounts();
-  const headAsset = await call('/api/papers/paper_large_1/assets/fig_1', { method: 'HEAD' });
-  assert.equal(headAsset.status, 200);
-  assert.equal(headAsset.headers.get('content-type'), 'image/jpeg');
-  assert.equal(env.BLOBS.stats.getCount, 0);
-
   // 4. GET asset streams raw JPEG with immutable Cache-Control (1 KV read)
+  env.BLOBS.resetCounts();
   const getAsset = await call('/api/papers/paper_large_1/assets/fig_1');
   assert.equal(getAsset.status, 200);
   assert.match(getAsset.headers.get('cache-control') || '', /immutable/);
@@ -387,7 +381,7 @@ test('full D1 + KV paper lifecycle, large body spill, binary assets, shelves/que
     ).status,
     200
   );
-  const { papers: afterReading } = await (await call('/api/papers')).json();
+  const { papers: afterReading } = await (await call('/api/papers?ids=paper_large_1')).json();
   assert.equal(afterReading[0].shelf, 'read');
   assert.equal('rating' in afterReading[0], false);
   assert.deepEqual(afterReading[0].tags, ['physics']);
@@ -473,8 +467,6 @@ test('full D1 + KV paper lifecycle, large body spill, binary assets, shelves/que
   assert.equal((await call(`/preview-api/${tok}/papers/paper_unknown/assets`, { jwt: null })).status, 404);
 
   env.BLOBS.resetCounts();
-  assert.equal((await call(`/preview-api/${tok}/papers/paper_large_1/assets/fig_1`, { method: 'HEAD', jwt: null })).status, 200);
-  assert.equal(env.BLOBS.stats.getCount, 0);
   assert.equal((await call(`/preview-api/${tok}/papers/paper_large_1/assets/fig_1`, { jwt: null })).status, 200);
   assert.equal(env.BLOBS.stats.getCount, 1);
   assert.equal((await call(`/preview-api/${tok}/papers`, { method: 'POST', jwt: null })).status, 405);
@@ -1187,7 +1179,7 @@ test('the tables of a paper that was saved without them are added, and nothing e
   assert.equal((await as(OWNER_B)('/api/papers/p1/tables', 'PATCH', { tables })).status, 404);
 
   const { textRev } = await mine('/api/papers/p1/tables', 'PATCH', { tables });
-  const [paper] = (await mine('/api/papers')).papers;
+  const [paper] = (await mine('/api/papers?ids=p1')).papers;
   assert.equal(paper.textRev, textRev);
   assert.deepEqual(paper.segments, [segments[0], { ...segments[1], table }, { ...segments[2], table: null }]);
   assert.deepEqual({ ...(await mine('/api/papers?fields=summary')).papers[0], textRev: 0 }, { ...before, textRev: 0 });

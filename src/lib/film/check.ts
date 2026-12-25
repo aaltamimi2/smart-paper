@@ -38,13 +38,13 @@ const MOST_WORDS = 3200;
 const FEWEST_BEATS = 5;
 const MOST_QUOTE_WORDS = 80;
 /** Smaller than this, a panel or a circle can't be seen */
-const SMALLEST_PANEL = 0.004;
+export const SMALLEST_PANEL = 0.004;
 const SMALLEST_POINT = 0.0003;
 /** Models measure pictures roughly, so a box may stick out a little, and is cut */
 const OVERHANG = 0.05;
 
-const cleanText = (value: unknown): string => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
-const asList = (value: unknown): Record<string, unknown>[] =>
+export const cleanText = (value: unknown): string => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
+export const asList = (value: unknown): Record<string, unknown>[] =>
   Array.isArray(value) ? value.filter((item) => item && typeof item === 'object') : [];
 
 export const isPicture = (segment?: PaperSegment) =>

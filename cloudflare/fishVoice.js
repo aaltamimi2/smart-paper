@@ -14,13 +14,13 @@ const TIMEOUT_MS = 60_000;
 const CALL_TIMEOUT_MS = 2500;
 
 /** Fish takes text in square brackets as a direction, such as [whispering], and doesn't say it. */
-export const withoutDirections = (text) => text.replace(/\[/g, '(').replace(/\]/g, ')').replace(/<\|/g, '').replace(/\|>/g, '');
+const withoutDirections = (text) => text.replace(/\[/g, '(').replace(/\]/g, ')').replace(/<\|/g, '').replace(/\|>/g, '');
 
 /**
  * Takes { text, voiceId, glossary }. Gives { status, body }: the sound with the time of each word, or an `error`
  * for the listener, `temporary` when trying again soon may work.
  */
-export async function readWithFish(key, { text, voiceId, glossary } = {}) {
+export async function readWithFish(key, { text, voiceId, glossary }) {
   const refuse = (status, error, temporary = false) => ({ status, body: { error, temporary } });
   if (!key) return refuse(400, 'The Fish voice needs your OpenRouter key in Settings.');
   const input = withoutDirections(applyPronunciationGlossary(String(text ?? '').trim(), glossary));

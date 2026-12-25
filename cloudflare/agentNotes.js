@@ -35,7 +35,7 @@ export function splitAnswer(text) {
 export async function saveAgentNote(store, ownerId, paper, asked, note) {
   const { question, segmentIndex, sources, exchangeId, projectId } = asked;
   try {
-    const { quote, place } = paper.segments?.length ? answerNote(paper, { question, answer: note, segmentIndex }) : { quote: '' };
+    const { quote, place } = paper.segments.length ? answerNote(paper, { question, answer: note, segmentIndex }) : { quote: '' };
     return await store.saveNote(ownerId, paper.id, crypto.randomUUID(), {
       quote, place, note, by: 'ai', said: readQuestion(question).question, sources, forAgents: true, exchangeId, projectId, edition: paper.edition,
     });
