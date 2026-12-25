@@ -40,11 +40,10 @@ export function Quote({ source, paper, layout, progress }: { source: FilmSource;
     while (first > 0 && length() < most * 0.8) first--;
     while (after < tokens.length && length() < most) after++;
     while (first > 0 && length() < most) first--;
-    return { words: tokens.slice(first, after).map((t) => partsHtml(t.parts)), from: start - first, to: end - first, first };
+    return { words: tokens.slice(first, after).map((t) => partsHtml(t.parts)), from: start - first, to: end - first };
   }, [most, source.quote, text]);
   const marked = from + Math.ceil(progress * (to - from));
-  const letters = words.length;
-  const size = shape === 'wide' ? (letters > 80 ? 1.45 : 1.7) * em : (letters > 60 ? 1.12 : 1.24) * em;
+  const size = shape === 'wide' ? (words.length > 80 ? 1.45 : 1.7) * em : (words.length > 60 ? 1.12 : 1.24) * em;
   return (
     <section className="fs-place fs-quote" style={{ left: main.x, top: main.y, width: main.w, height: main.h }}>
       <Fit height={main.h}>

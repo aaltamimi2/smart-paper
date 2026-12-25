@@ -63,10 +63,6 @@ export class TurnDetector {
     return wasShort ? 'dropped' : 'end';
   }
 
-  get isTalking(): boolean {
-    return this.talking;
-  }
-
   /** What was heard was the paper's own voice, or nothing. Asks for a louder sound next time. */
   distrust(): void {
     this.cautionDb = Math.min(MAX_CAUTION_DB, this.cautionDb + 4);

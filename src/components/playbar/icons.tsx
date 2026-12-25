@@ -2,7 +2,7 @@
 
 export function PlayIcon() {
   return (
-    <svg className="pb-play-icon" viewBox="0 0 32 32" aria-hidden="true">
+    <svg viewBox="0 0 32 32" aria-hidden="true">
       <path d="M8.5 5.6v20.8L26 16z" fill="currentColor" stroke="currentColor" strokeWidth="3.2" strokeLinejoin="round" />
     </svg>
   );

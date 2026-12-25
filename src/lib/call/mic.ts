@@ -42,14 +42,14 @@ export function describeMicFailure(err: unknown): string {
 }
 
 /** iPhones only record while the page's sound is set to both play and record. */
-export function setSoundUse(use: 'playback' | 'play-and-record'): void {
+function setSoundUse(use: 'playback' | 'play-and-record'): void {
   const nav = navigator as Navigator & { audioSession?: { type: string } };
   if (nav.audioSession) nav.audioSession.type = use;
 }
 
 /**
- * Listens to the reader. Hands-free it cuts out speech by itself; with `hold` it records from
- * `startTalking` until `stopTalking`.
+ * Listens to the reader. Hands-free it cuts out speech by itself; with `handsFree`
+ * off it records from `startTalking` until `stopTalking`.
  */
 export class Microphone {
   private stream: MediaStream | null = null;

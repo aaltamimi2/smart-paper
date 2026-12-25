@@ -31,7 +31,7 @@ export function CallSheet({ calls, onOpenSource }: CallSheetProps) {
   return (
     <Sheet title={shown === 'all' ? 'Background checks' : 'Background check'} onClose={() => show(null)}>
       {session && now && shown === 'all' && (
-        <label className="call-switch">
+        <label className="switch-row">
           <span>
             Hands-free
             <small>Off means you tap Talk first, which helps when speakers are loud.</small>
@@ -50,7 +50,7 @@ export function CallSheet({ calls, onOpenSource }: CallSheetProps) {
 function Finding({ finding, onOpenSource, onRetry }: { finding: CallFinding; onOpenSource: CallSheetProps['onOpenSource']; onRetry: () => void }) {
   const { status, verdict, request, headline, text, sources, step, place } = finding;
   const [words, ...code] = text.split(/\n*\*\*Calculation\*\*\n*/);
-  const blocks = [...code.join('\n').matchAll(/```(js|text)\n([\s\S]*?)\n```/g)];
+  const blocks = [...code.join('\n').matchAll(/```(?:js|text)\n([\s\S]*?)\n```/g)];
   return (
     <article className="call-finding">
       <p className="quiet">
@@ -91,8 +91,8 @@ function Finding({ finding, onOpenSource, onRetry }: { finding: CallFinding; onO
           {blocks.length > 0 && (
             <details>
               <summary>The calculation</summary>
-              {blocks.map(([, kind, body], i) => (
-                <pre key={i} className={`is-${kind}`}>
+              {blocks.map(([, body], i) => (
+                <pre key={i}>
                   {body}
                 </pre>
               ))}

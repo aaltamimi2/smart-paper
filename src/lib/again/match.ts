@@ -1,5 +1,5 @@
-import type { NoteSpot, PaperDocument, PaperSegment } from '../../types/paper';
-import { buildReaderBlocks, type ReaderBlock } from '../reader/document.ts';
+import type { NoteSpot, PaperDocument } from '../../types/paper';
+import { buildReaderBlocks, isFloat, type ReaderBlock } from '../reader/document.ts';
 import { shownText } from '../reader/notes.ts';
 import { spokenWords, tokenizeDisplay, type DisplayToken } from '../reader/wordMap.ts';
 import type { Address, Moves, Run } from './moves.ts';
@@ -16,8 +16,6 @@ interface Word {
 const plain = (text: string) => text.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const plainMath = (latex: string) => latex.replace(/\\(?:mathrm|mathbf|text|left|right|displaystyle|,|;|!|quad)(?![a-zA-Z])|[\s{}]/g, '');
 const wordOf = (token: DisplayToken) => token.parts.map((p) => (p.math ? plainMath(p.text) : plain(p.text))).join('');
-
-const isFloat = (s: PaperSegment) => s.type === 'figure' || s.type === 'table';
 
 /** Compares two texts of one paper. `from` is the edition of the old one. */
 export function findMoves(old: PaperDocument, now: PaperDocument, from: number): Moves {
@@ -105,7 +103,7 @@ const MOST_COMPARED = 1500;
  * For each word of `a` the same one in `b`, or -1. Parts of the text can have changed places. `fits` rules out pairs
  * whose words are equal by chance.
  */
-export function pairWords(a: Pick<Word, 'text' | 'isEquation'>[], b: Pick<Word, 'text' | 'isEquation'>[], fits: (i: number, j: number) => boolean = () => true): number[] {
+function pairWords(a: Word[], b: Word[], fits: (i: number, j: number) => boolean = () => true): number[] {
   const pairs = new Array<number>(a.length).fill(-1);
   const back = new Array<number>(b.length).fill(-1);
   const pair = (i: number, j: number) => {
@@ -119,9 +117,8 @@ export function pairWords(a: Pick<Word, 'text' | 'isEquation'>[], b: Pick<Word, 
     for (const [words, i] of onlyOnce(a, pairs, length)) {
       const j = inB.get(words);
       if (i < 0 || j === undefined || j < 0 || !fits(i, j)) continue;
-      let [x, y] = [i, j];
       for (let n = 0; n < length; n++) if (isFree(i + n, j + n)) pair(i + n, j + n);
-      [x, y] = [i - 1, j - 1];
+      let [x, y] = [i - 1, j - 1];
       while (isFree(x, y) && a[x].text === b[y].text) pair(x--, y--);
       [x, y] = [i + length, j + length];
       while (isFree(x, y) && a[x].text === b[y].text) pair(x++, y++);
@@ -179,10 +176,10 @@ function nearShown(pairs: number[], a: Word[], b: Word[]): (from: number, to: nu
   };
 }
 
-const rowOf = (words: Pick<Word, 'text'>[]) => words.map((w) => w.text).join(' ');
+const rowOf = (words: Word[]) => words.map((w) => w.text).join(' ');
 
 /** Rows of `length` words that no other row equals, with their start. -1 for those that come twice. */
-function onlyOnce(words: Pick<Word, 'text'>[], pairs: number[], length: number): Map<string, number> {
+function onlyOnce(words: Word[], pairs: number[], length: number): Map<string, number> {
   const found = new Map<string, number>();
   for (let i = 0; i + length <= words.length; i++) {
     const row = words.slice(i, i + length);
@@ -195,7 +192,7 @@ function onlyOnce(words: Pick<Word, 'text'>[], pairs: number[], length: number):
 
 type Pair = (i: number, j: number) => void;
 
-function fillGap(a: Pick<Word, 'text' | 'isEquation'>[], b: Pick<Word, 'text' | 'isEquation'>[], a0: number, a1: number, b0: number, b1: number, pair: Pair) {
+function fillGap(a: Word[], b: Word[], a0: number, a1: number, b0: number, b1: number, pair: Pair) {
   const [n, m] = [a1 - a0, b1 - b0];
   if (!n || !m || n > MOST_COMPARED || m > MOST_COMPARED) return;
   const width = m + 1;
@@ -225,7 +222,7 @@ function fillGap(a: Pick<Word, 'text' | 'isEquation'>[], b: Pick<Word, 'text' | 
 }
 
 /** Words that differ, between two that are equal: joined, taken apart, or read differently one by one. */
-function fillRest(a: Pick<Word, 'text' | 'isEquation'>[], b: Pick<Word, 'text' | 'isEquation'>[], a0: number, a1: number, b0: number, b1: number, pair: Pair) {
+function fillRest(a: Word[], b: Word[], a0: number, a1: number, b0: number, b1: number, pair: Pair) {
   const [mine, theirs] = [a.slice(a0, a1), b.slice(b0, b1)];
   if (!mine.length || !theirs.length) return;
   const joined = mine.map((w) => w.text).join('');

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Box } from '../../../types/film.ts';
 import { fitToInk, lookAt, placeOf, sound, tour, union, type Ink } from './camera.ts';
-import { captionLines, layoutStage, type Rect } from './layout.ts';
+import { layoutStage, type Rect } from './layout.ts';
+import { captionLines } from '../../../lib/video/subtitles.ts';
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-6, `${a} is not ${b}`);
 

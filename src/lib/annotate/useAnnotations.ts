@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PaperDocument, PaperNote } from '../../types/paper';
 import { keytermsOf, transcribe } from '../call/hear';
 import { describeMicFailure, Microphone } from '../call/mic';
+import { describeFailure } from '../noSignal';
 import type { Reading } from '../playback/PaperPlayer';
 import { editionOf } from '../again/version';
 import { noteHere } from '../reader/notes';
@@ -176,9 +177,8 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
         const problem = await store({ ...note, sound: undefined, draft: { ...note.draft, note: text } }, ofPaper);
         tell(problem || 'Note saved', text);
       } catch (err) {
-        const why = err instanceof Error && navigator.onLine ? err.message : 'There is no connection.';
         const isKept = await keepNote({ id: note.id, paperId: ofPaper, draft: note.draft, sound: note.sound });
-        const problem = `${why} ${isKept ? 'Your recording is kept on this device.' : KEEP_OPEN}`;
+        const problem = `${describeFailure(err, 'It could not be written down.')} ${isKept ? 'Your recording is kept on this device.' : KEEP_OPEN}`;
         change(note.id, { ...note, state: 'unsaved', problem }, ofPaper);
         tell('Your note', problem);
       } finally {
@@ -439,7 +439,6 @@ export function useAnnotations({ paper, library, notebook, player, voiceKeys }: 
     });
     return [...shown, ...own];
     // openHere is a new list only when `open` or the paper changed
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [edition, open, paperId, saved]);
 
   return useMemo(

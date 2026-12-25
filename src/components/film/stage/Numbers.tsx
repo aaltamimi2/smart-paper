@@ -19,7 +19,7 @@ export function Numbers({ scene, shown, layout }: { scene: NumbersScene; shown: 
   const isTable = !hasBars && shape !== 'upright';
   const size = Math.max(1.5 * em, Math.min(shape === 'wide' ? 5 * em : 3.4 * em, room.h / items.length / (hasBars ? 2.9 : isTable ? 1.9 : 2.3), room.w / (isTable ? 14 : 7.5)));
   return (
-    <section className={`fs-place fs-numbers${hasBars ? ' has-bars' : isTable ? ' is-table' : ''}`} style={{ left: room.x, top: room.y, width: room.w, height: room.h, '--size': `${size}px` } as React.CSSProperties}>
+    <section className={`fs-place fs-numbers${isTable ? ' is-table' : ''}`} style={{ left: room.x, top: room.y, width: room.w, height: room.h, '--size': `${size}px` } as React.CSSProperties}>
       <Fit height={room.h}>
         {items.map((item, i) => {
           const isHere = shown.items.includes(i);

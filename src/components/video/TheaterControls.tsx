@@ -1,16 +1,10 @@
-import type { ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Loader2, Pause, Play, RotateCcw, RotateCw, Undo2, X } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
 import { SKIP_MS } from '../../lib/playback/mediaSession';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { usePlaybackPosition } from '../../lib/playback/usePaperPlayer';
+import type { BarExtra } from '../playbar/PlayBar';
 import { Timeline } from '../playbar/Timeline';
-
-/** Something else to do while watching, such as a call: a button, and a strip that stays while it goes on */
-export interface TheaterExtra {
-  button: ReactNode;
-  live?: ReactNode;
-}
 
 interface TheaterControlsProps {
   player: PaperPlayer;
@@ -18,7 +12,7 @@ interface TheaterControlsProps {
   /** Where the voice is when it is off the screen */
   away: 'above' | 'below' | null;
   onReturn: () => void;
-  extras?: (TheaterExtra | undefined)[];
+  extras?: (BarExtra | undefined)[];
 }
 
 /** The controls of a phone in full screen: along the lower edge, as in a video app. */
@@ -47,7 +41,7 @@ export function TheaterControls({ player, paper, away, onReturn, extras = [] }: 
           <RotateCcw size={27} strokeWidth={1.6} />
           <span aria-hidden="true">15</span>
         </button>
-        <button type="button" className="vd-control is-play" onClick={player.toggle} aria-label={isPlaying ? 'Pause' : 'Play'}>
+        <button type="button" className="vd-control" onClick={player.toggle} aria-label={isPlaying ? 'Pause' : 'Play'}>
           {isBuffering ? <Loader2 size={26} className="spin" /> : isPlaying ? <Pause size={26} fill="currentColor" strokeWidth={1} /> : <Play size={26} fill="currentColor" strokeWidth={1} />}
         </button>
         <button type="button" className="vd-control" onClick={() => player.skipBy(SKIP_MS)} aria-label="Forward 15 seconds">

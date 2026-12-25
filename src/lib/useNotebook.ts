@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Exchange, LabState, NotePlace, PaperNote } from '../types/paper';
 import type { PaperCall } from '../types/call';
-import { deleteCall, exchangesOf, withHeldCalls } from './call/callStore';
+import { exchangesOf, withHeldCalls } from './call/callStore';
 import { editionOf } from './again/version';
 import { apiJson, reloadLibrary } from './paperStore';
 
@@ -49,7 +49,6 @@ export interface PaperNotebook {
   removeExchange: (exchange: Exchange) => Promise<void>;
   /** Shows a call as it now is. The call saves itself. */
   putCall: (call: PaperCall) => void;
-  removeCall: (call: PaperCall) => Promise<void>;
 }
 
 export interface LabTurn {
@@ -210,10 +209,6 @@ export function useNotebook(paperId: string, edition: number, enabled: boolean):
     if (call.paperId !== current.current) return;
     setCalls((list) => (list.some((c) => c.id === call.id) ? list.map((c) => (c.id === call.id ? call : c)) : [...list, call]));
   }, []);
-  const removeCall = useCallback(async (call: PaperCall) => {
-    await deleteCall(call);
-    setCalls((list) => list.filter((c) => c.id !== call.id));
-  }, []);
 
   const conversation = useMemo(
     () => [...exchanges, ...calls.flatMap(exchangesOf)].sort((a, b) => a.createdAt - b.createdAt),
@@ -221,7 +216,7 @@ export function useNotebook(paperId: string, edition: number, enabled: boolean):
   );
 
   return useMemo(
-    () => ({ paperId, enabled, status, notes, exchanges, conversation, calls, labs, retry, refreshLabs, addLabTurn, save, remove, addExchange, addNote, removeExchange, putCall, removeCall }),
-    [addExchange, addLabTurn, addNote, calls, conversation, enabled, exchanges, labs, notes, paperId, putCall, refreshLabs, remove, removeCall, removeExchange, retry, save, status]
+    () => ({ paperId, enabled, status, notes, exchanges, conversation, calls, labs, retry, refreshLabs, addLabTurn, save, remove, addExchange, addNote, removeExchange, putCall }),
+    [addExchange, addLabTurn, addNote, calls, conversation, enabled, exchanges, labs, notes, paperId, putCall, refreshLabs, remove, removeExchange, retry, save, status]
   );
 }
