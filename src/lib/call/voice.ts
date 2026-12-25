@@ -104,6 +104,7 @@ export class Voice {
   stop(): void {
     this.stopNow.abort();
     this.stopNow = new AbortController();
+    for (const { sound } of this.queue) void sound?.then((url) => url && URL.revokeObjectURL(url));
     this.queue = [];
     this.waiting?.end();
     this.waiting = null;
@@ -149,10 +150,7 @@ export class Voice {
       const { text, sound } = this.queue[0];
       const url = this.useDevice ? null : ((await sound) ?? null);
       while (this.waiting && !signal.aborted) await this.waiting.promise;
-      if (signal.aborted) {
-        if (url) URL.revokeObjectURL(url);
-        return;
-      }
+      if (signal.aborted) return;
       this.queue.shift();
       this.prepare();
       this.options.onSentence(text);

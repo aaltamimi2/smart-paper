@@ -60,6 +60,7 @@ import {
   DEFAULT_SETTINGS,
   type CompileProgress,
   type Exchange,
+  type ExchangeSource,
   type PaperAssetRecord,
   type PaperAudioRecord,
   type PaperDocument,
@@ -78,6 +79,7 @@ import type { NoteToSave } from './lib/call/CallSession';
 import { answerNote, noteHere } from './lib/reader/notes';
 import { NO_SIGNAL } from './lib/noSignal';
 import { useChatDoor } from './lib/useChatDoor';
+import type { Sent } from './components/playbar/ChatPanel';
 import type { PaperView } from './components/reader/ReaderToolbar';
 import { VoiceNoteButton, VoiceNoteStrip } from './components/annotate/VoiceNote';
 import { LabPens } from './components/labs/LabPens';
@@ -1282,7 +1284,6 @@ export function App() {
     editionOf(activePaper ?? {}),
     Boolean(user) && papers.some((p) => p.id === activePaper?.id)
   );
-  const conversation = useMemo(() => ({ ...notebook, exchanges: notebook.conversation }), [notebook]);
   const saveSpokenNote = async ({ id = crypto.randomUUID(), spot, ...written }: NoteToSave, callId: string) => {
     if (!activePaper) return null;
     await notebook.save({ ...noteHere(activePaper, spot), ...written, id, via: 'call', callId });
@@ -1305,6 +1306,21 @@ export function App() {
     isReady: Boolean(settings.openrouterApiKey || serverKeys.openrouter),
     saveNote: saveSpokenNote,
   });
+  const [sentQuestions, setSentQuestions] = useState<Sent[]>([]);
+  const openSource = ({ paperId, at, url }: ExchangeSource) => {
+    if (url) window.open(url, '_blank', 'noopener');
+    else if (paperId) go({ screen: 'read', paperId, at });
+    if (!url) call.show(null);
+  };
+  const { removeExchange } = call;
+  const conversation = useMemo(
+    () => ({
+      ...notebook,
+      exchanges: notebook.conversation,
+      removeExchange: async (e: Exchange) => (e.callId ? removeExchange(e) : notebook.removeExchange(e)),
+    }),
+    [notebook, removeExchange]
+  );
 
   const chatDoor = useChatDoor(route.screen === 'read' ? activePaper?.id : undefined);
   const annotations = useAnnotations({
@@ -1607,6 +1623,7 @@ export function App() {
   const handleSignOut = useCallback(() => {
     setSettingsTab(null);
     setActivePaper(null);
+    setSentQuestions([]);
     waiting.clear();
     forgetSuggestions();
     forgetUpNext();
@@ -1745,6 +1762,8 @@ export function App() {
                   chat: {
                     door: chatDoor,
                     notebook: conversation,
+                    sent: sentQuestions,
+                    setSent: setSentQuestions,
                     figureAt: figuresOf(activePaper, pictures),
                     onKeep: notebook.enabled ? (e) => annotations.highlight(answerNote(activePaper, e)) : undefined,
                     onAsk: async (question, askedAt) => {
@@ -1757,6 +1776,7 @@ export function App() {
                       return exchange;
                     },
                     onOpenExchange: (e) => (e.findingId ? call.show(e.findingId) : undefined),
+                    onOpenSource: openSource,
                     onShow: (at) => go({ screen: 'read', paperId: activePaper.id, at }, { replace: true }),
                   },
                   call: callControls,
@@ -1885,11 +1905,7 @@ export function App() {
           )}
           <CallSheet
             calls={notebook.calls}
-            onOpenSource={({ paperId, at, url }) => {
-              if (url) window.open(url, '_blank', 'noopener');
-              else if (paperId) go({ screen: 'read', paperId, at });
-              if (!url) call.show(null);
-            }}
+            onOpenSource={openSource}
           />
           {finishedPaper && followedBy && !finishOpen && (
             <FinishStrip paper={finishedPaper} onOpen={() => setFinishOpen(true)} onClose={closeFinished} />
