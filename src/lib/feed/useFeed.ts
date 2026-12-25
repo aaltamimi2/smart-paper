@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MAX_TOPICS } from './articles';
 import { auth } from '../firebase';
 import type { Article } from './articles';
+import { dropFigure, forgetFigures, keepFigure, keptFigure } from './figures';
 
 const STORAGE_KEY = 'smart_paper_feed_v1';
 const FRESH_MS = 2 * 3600_000;
@@ -57,6 +58,8 @@ function keep(key: Key, answer: Answer): void {
 /** What was fetched follows from the reader's topics, so it leaves this device with the sign-out. */
 export function forgetFeed(): void {
   kept = {};
+  figures.clear();
+  forgetFigures();
   try {
     localStorage.removeItem(STORAGE_KEY);
   } catch {
@@ -219,15 +222,37 @@ export function useFeed(keys: Key[]): Feed {
 }
 
 const figures = new Map<string, Promise<string | null>>();
+/** Papers whose address is from an earlier visit, so its picture may be gone by now */
+const fromEarlier = new Set<string>();
 
 /** The first figure of an arXiv paper, looked up when its card comes near the screen. */
 export function findFigure(ref: string): Promise<string | null> {
   const known = figures.get(ref);
   if (known) return known;
-  const asked = request('figure', { ref })
-    .then((resp) => resp.json() as Promise<{ figure: string | null }>)
-    .then((r) => r.figure);
+  const earlier = keptFigure(ref);
+  if (earlier) fromEarlier.add(ref);
+  const asked = earlier
+    ? Promise.resolve(earlier)
+    : request('figure', { ref })
+        .then((resp) => resp.json() as Promise<{ figure: string | null }>)
+        .then(({ figure }) => {
+          // None can also mean that arXiv didn't answer, so that isn't kept. After a sign-out, nothing is.
+          if (figure && figures.get(ref) === asked) keepFigure(ref, figure);
+          return figure;
+        });
   figures.set(ref, asked);
   asked.catch(() => figures.delete(ref));
   return asked;
+}
+
+/** Another address for a figure whose picture didn't load. Only one from an earlier visit is asked for again, once. */
+export async function replaceFigure(ref: string, broken: string): Promise<string | null> {
+  if (fromEarlier.delete(ref)) {
+    figures.delete(ref);
+    dropFigure(ref);
+  }
+  const figure = await findFigure(ref);
+  if (figure !== broken) return figure;
+  dropFigure(ref);
+  return null;
 }
