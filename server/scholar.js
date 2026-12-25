@@ -425,7 +425,8 @@ const text = (markup) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-/** The paragraphs of an article as arXiv (HTML) or PubMed Central (XML) publishes it, without its references */
+/** The paragraphs of an article as arXiv (HTML) or PubMed Central (XML) publishes it, without its references.
+ * They are kept: with a change here, the number in `foundTextKvKey` (cloudflare/store.js) goes up. */
 export function paragraphsOf(markup) {
   const body = markup.replace(/<ref-list\b[\s\S]*?<\/ref-list>/gi, '').replace(/<section[^>]*class="[^"]*ltx_bibliography[\s\S]*?<\/section>/gi, '');
   return [...body.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)].map((m) => text(m[1])).filter((p) => p.length > 80);

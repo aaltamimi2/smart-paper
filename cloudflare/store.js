@@ -29,6 +29,9 @@ const MAX_MOVES_BYTES = 5 * 1024 * 1024;
 /** A spot saved at the same moment makes a new text start over with it */
 const MOST_ATTEMPTS = 5;
 
+/** What goes with a paper besides its pictures and recordings, which also have files */
+const OF_A_PAPER = ['preview_tokens', 'project_papers', 'paper_notes', 'paper_labs', 'paper_films', 'exchanges', 'calls', 'paper_files'];
+
 const VALID_SHELVES = new Set(['want', 'reading', 'read', 'dropped']);
 const VALID_RATINGS = new Set([0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]);
 const VALID_SOURCE_TYPES = new Set(['pdf', 'arxiv']);
@@ -78,6 +81,15 @@ function originalKvKey(ownerId, paperId) {
 function audioKvKey(ownerId, audioId) {
   return `audio:${ownerId}:${audioId}`;
 }
+
+/**
+ * The paragraphs of an open paper from arXiv or PubMed Central, for every reader. The number goes up when
+ * `paragraphsOf` changes. The preview has the same KV, so one key never holds what two versions of it made.
+ */
+function foundTextKvKey(ref) {
+  return `found-text/v1/${ref}`;
+}
+const KEEP_FOUND_SECONDS = 7 * 86_400;
 
 /** Phones and computers set their clocks themselves, so honest ones are this close */
 const CLOCK_DRIFT_MS = 60_000;
@@ -354,7 +366,8 @@ const READING_FIELDS = {
   finishedOn: ['finished_on', isDay, 'Invalid finishedOn date.'],
 };
 
-export function createCloudflareStore(env) {
+/** With `ctx`, Cloudflare lets what nobody waits for finish after the answer */
+export function createCloudflareStore(env, ctx) {
   const db = env.DB;
   if (!db) {
     throw new StoreError(503, 'D1 database (DB) is not bound.');
@@ -362,6 +375,12 @@ export function createCloudflareStore(env) {
   const blobs = env.BLOBS;
   if (!blobs) {
     throw new StoreError(503, 'Blob storage (BLOBS KV) is not bound.');
+  }
+
+  /** Takes away files that no row names any more. One that stays costs room and nothing else. */
+  async function removeFiles(keys) {
+    const failed = (await Promise.allSettled(keys.map((key) => blobs.delete(key)))).filter((r) => r.status === 'rejected');
+    if (failed.length) console.error(`${failed.length} of ${keys.length} files could not be deleted:`, failed[0].reason);
   }
 
   async function requirePaperOwner(ownerId, paperId) {
@@ -714,7 +733,7 @@ export function createCloudflareStore(env) {
         return {
           answer: { paper: paperSummary(summary), lostNotes: lost + late.lost, lostFilm: Boolean(work) },
           /** Takes away what only the old text used. Nothing waits for it. */
-          cleanUp: () => Promise.allSettled(gone.map((key) => blobs.delete(key))),
+          cleanUp: () => removeFiles(gone),
         };
       }
     },
@@ -856,43 +875,24 @@ export function createCloudflareStore(env) {
       return { updated: true };
     },
 
+    /** Deletes a paper. Its files go with `cleanUp`, once the library has let go of it, and nothing waits for that. */
     async deletePaperCascade(ownerId, paperId) {
       sanitizeId(paperId, 'paper ID');
-      const paperRow = await requirePaperOwner(ownerId, paperId);
-
-      const { results: assetRows } = await db
-        .prepare('SELECT kv_key FROM paper_assets WHERE owner_id = ? AND paper_id = ?')
-        .bind(ownerId, paperId)
-        .all();
-      const { results: audioRows } = await db
-        .prepare('SELECT kv_key FROM paper_audio WHERE owner_id = ? AND paper_id = ?')
-        .bind(ownerId, paperId)
-        .all();
-
-      const kvKeys = [
-        ...(paperRow.body_in_kv ? [paperBodyKvKey(ownerId, paperId, Number(paperRow.edition))] : []),
-        ...Array.from({ length: Number(paperRow.edition) - 1 }, (_, i) => movesKvKey(ownerId, paperId, i + 1)),
-        ...(assetRows || []).map((r) => r.kv_key),
-        ...(audioRows || []).map((r) => r.kv_key),
-        originalKvKey(ownerId, paperId),
-      ];
-      await Promise.allSettled(kvKeys.map((k) => blobs.delete(k)));
-
-      await db.batch([
+      const { body_in_kv: inKv, edition } = await requirePaperOwner(ownerId, paperId);
+      const deleteFrom = (table, answer = '') => db.prepare(`DELETE FROM ${table} WHERE owner_id = ? AND paper_id = ?${answer}`).bind(ownerId, paperId);
+      const [assets, audio] = await db.batch([
+        ...['paper_assets', 'paper_audio'].map((table) => deleteFrom(table, ' RETURNING kv_key')),
         touchProjectsOf(paperId),
-        db.prepare('DELETE FROM paper_assets WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
-        db.prepare('DELETE FROM paper_audio WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
-        db.prepare('DELETE FROM preview_tokens WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
-        db.prepare('DELETE FROM project_papers WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
-        db.prepare('DELETE FROM paper_notes WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
-        db.prepare('DELETE FROM paper_labs WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
-        db.prepare('DELETE FROM paper_films WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
-        db.prepare('DELETE FROM exchanges WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
-        db.prepare('DELETE FROM calls WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
-        db.prepare('DELETE FROM paper_files WHERE owner_id = ? AND paper_id = ?').bind(ownerId, paperId),
+        ...OF_A_PAPER.map((table) => deleteFrom(table)),
         db.prepare('DELETE FROM papers WHERE id = ? AND owner_id = ?').bind(paperId, ownerId),
       ]);
-      return { deleted: true };
+      const keys = [
+        ...(inKv ? [paperBodyKvKey(ownerId, paperId, Number(edition))] : []),
+        ...Array.from({ length: Number(edition) - 1 }, (_, i) => movesKvKey(ownerId, paperId, i + 1)),
+        ...[...assets.results, ...audio.results].map((row) => row.kv_key),
+        originalKvKey(ownerId, paperId),
+      ];
+      return { cleanUp: () => removeFiles(keys) };
     },
 
     /* ----------------------------------------------------------- Assets */
@@ -1577,13 +1577,19 @@ export function createCloudflareStore(env) {
       return meta.changes > 0;
     },
 
-    /** Ends a turn, with the finished film if it is. */
+    /** Ends a turn, with the finished film if it is. The recordings of the film before it go then. */
     async endFilmTurn(ownerId, paperId, turn, film = null) {
       const change = film ? 'film_json = ?, work_json = NULL, ' : '';
-      await db
+      const { meta } = await db
         .prepare(`UPDATE paper_films SET ${change}busy_until = 0, updated_at = ? WHERE paper_id = ? AND owner_id = ? AND busy_until = ?`)
         .bind(...(film ? [JSON.stringify(film)] : []), Date.now(), paperId, ownerId, turn)
         .run();
+      if (!film || !meta.changes) return;
+      const { results } = await db
+        .prepare("DELETE FROM paper_audio WHERE owner_id = ? AND paper_id = ? AND segment_id GLOB 'film-*' AND segment_id NOT GLOB ? RETURNING kv_key")
+        .bind(ownerId, paperId, `film-${film.madeAt}-*`)
+        .all();
+      await removeFiles(results.map((row) => row.kv_key));
     },
 
     /* ------------------------------------------------------------ Research */
@@ -1645,6 +1651,19 @@ export function createCloudflareStore(env) {
 
     async endResearchTurn(ownerId, id, turn) {
       await db.prepare('UPDATE research SET busy_until = 0 WHERE id = ? AND owner_id = ? AND busy_until = ?').bind(id, ownerId, turn).run();
+    },
+
+    /** The paragraphs of an open paper that a search found, or null when they are not kept */
+    async getFoundText(ref) {
+      const text = safeJsonParse(await blobs.get(foundTextKvKey(ref), 'text').catch(() => null), null);
+      return Array.isArray(text) && text.length && text.every((p) => typeof p === 'string') ? text : null;
+    },
+
+    /** Keeps them for the next question once `reading` has them, also when that is too late for this one. Nobody waits for it. */
+    keepFoundText(ref, reading) {
+      const keep = (text) => text.length && blobs.put(foundTextKvKey(ref), JSON.stringify(text), { expirationTtl: KEEP_FOUND_SECONDS });
+      const kept = reading.then(keep).catch(() => {});
+      ctx?.waitUntil?.(kept);
     },
 
     /** Remembers which paper of the library a found one became */

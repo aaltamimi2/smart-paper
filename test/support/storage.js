@@ -19,7 +19,7 @@ export function createDatabase(beforeTrip = () => {}) {
   const statement = (sql, values = []) => {
     const all = () => ({ results: sqlite.prepare(sql).all(...values) });
     // Rows too, since a batch can read
-    const run = () => (/^SELECT/.test(sql) ? all() : { success: true, meta: { changes: sqlite.prepare(sql).run(...values).changes } });
+    const run = () => (/^SELECT|\bRETURNING\b/.test(sql) ? all() : { success: true, meta: { changes: sqlite.prepare(sql).run(...values).changes } });
     return {
       sql,
       runNow: run,
