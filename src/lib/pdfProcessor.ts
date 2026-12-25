@@ -3,7 +3,7 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { CompileProgress, MathMode, PaperAssetRecord, PaperDocument, PaperSegment, TableText } from '../types/paper';
 import { READING_VERSION } from './again/version';
 import { titleWithoutHeading } from './paperName';
-import { MAX_STORED_PAGES } from './pictureKeys';
+import { shownPages } from './pictureKeys';
 import { doisIn, findPublished } from './published';
 import { arxivHtmlSteps, assignPages, findArxivId, htmlLooksComplete } from './reading/arxivHtml';
 import { StandardFonts } from './pdfFonts';
@@ -33,6 +33,8 @@ export interface CompileParams {
   mathMode: MathMode;
   figureInterludes: boolean;
   skipBoilerplate: boolean;
+  /** Pages whose pictures are wanted besides those that the paper itself shows */
+  morePages?: number[];
   onProgress?: (p: CompileProgress) => void;
 }
 
@@ -73,29 +75,37 @@ export async function compilePdfIntoPaper(params: CompileParams): Promise<{ pape
   const crops = planned.map(([, crop]) => crop);
   const cut = new Map<string, Cut>();
   // Figures whose place on the page is unknown show their whole page
-  const needed = new Set(script.segments.map((s) => s.assetKey).filter((k) => k?.startsWith('page_')));
+  const standIns = script.segments.filter((s) => s.assetKey?.startsWith('page_')).map((s) => s.pageNumber);
+  const kept = new Set([...shownPages(script.segments), ...standIns, ...(params.morePages ?? [])]);
   for (let n = 1; n <= pdf.numPages; n++) {
     report('rendering', `Preparing figures, page ${n} of ${pdf.numPages}`, 'Cutting out figures and tables…', 52 + Math.round((n / pdf.numPages) * 44));
     const own = crops.filter((c) => c.page === n);
-    const keepPage = n <= MAX_STORED_PAGES || needed.has(`page_${n}`);
-    if (!own.length && !keepPage) continue;
+    if (!own.length && !kept.has(n)) continue;
     const record = (assetKey: string, kind: PaperAssetRecord['kind'], image: Picture): PaperAssetRecord => ({ ownerId: params.ownerId, paperId, assetKey, kind, pageNumber: n, createdAt: Date.now(), ...image });
     const drawn = await renderPage(pdf, n, own.length ? PICTURE_PAGE_WIDTH : 1000);
     const { canvas } = drawn;
     for (const crop of own) {
       await breathe();
       const piece = cutOut(drawn, crop);
-      if (!piece) continue;
+      if (!piece) {
+        // A crop that came out empty falls back to its page
+        kept.add(n);
+        continue;
+      }
       cut.set(crop.assetKey, piece);
       assets.push(record(crop.assetKey, crop.kind, piece.picture));
     }
-    if (keepPage) assets.push(record(`page_${n}`, 'page', toPicture(canvas, 0, 0, canvas.width, canvas.height, 1000, 0.72)));
+    if (kept.has(n)) assets.push(record(`page_${n}`, 'page', toPicture(canvas, 0, 0, canvas.width, canvas.height, 1000, 0.72)));
     release(canvas);
   }
   placeRows(script.segments, planned, cut);
-  // A crop that came out empty falls back to its page
   const saved = new Set(assets.map((a) => a.assetKey));
-  for (const s of script.segments) if (s.assetKey && !saved.has(s.assetKey)) s.assetKey = `page_${s.pageNumber}`;
+  for (const s of script.segments) {
+    const page = `page_${s.pageNumber}`;
+    if (s.assetKey && !saved.has(s.assetKey)) s.assetKey = page;
+    // A page that is named but not kept would make the paper look incomplete
+    if (saved.has(page)) s.pageAssetKey = page;
+  }
 
   const now = Date.now();
   const paper: PaperDocument = {
