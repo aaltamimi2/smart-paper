@@ -173,6 +173,11 @@
   display: grid;
   gap: 12px;
 }
+/* Names of lipids and other chemicals are wider than a phone */
+.rs-answer,
+.rs-paper {
+  overflow-wrap: anywhere;
+}
 .rs-answer .answer {
   font-size: var(--size-lead);
   line-height: 1.6;
