@@ -93,7 +93,7 @@ browserTests('The margin', () => {
     await page.keyboard.press('Enter');
     await page.locator('.rd-chat .pb-answer', { hasText: 'Second answer.' }).waitFor();
     // It is still about the same words
-    const { exchanges } = await reader.api(`papers/${paper}/notebook`);
+    const { exchanges } = await reader.notebook(paper);
     assert.equal(exchanges.length, 2);
     assert.equal(new Set(exchanges.map((e) => `${e.segmentIndex} ${e.question.split('\n')[0]}`)).size, 1);
     await page.keyboard.press('Escape');

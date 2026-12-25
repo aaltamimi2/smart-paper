@@ -38,7 +38,6 @@ function lively() {
   return labs;
 }
 
-const notebookOf = (reader, paper) => reader.api(`papers/${paper}/notebook`);
 
 /** Waits until the labs have had nothing to do for a while */
 async function untilQuiet(labs) {
@@ -71,7 +70,7 @@ browserTests('AI labs', () => {
       assert.deepEqual(labs.read.toSorted(), NAMES.toSorted(), 'each reads the paper once');
       assert(labs.answered.length <= 9, `${labs.answered.length} turns to answer`);
       assert.equal(await page.locator('.rd-thread').count(), 6);
-      const { notes } = await notebookOf(reader, paper);
+      const { notes } = await reader.notebook(paper);
       const own = notes.find((n) => n.lab === 'dft' && !n.replyTo);
       assert.deepEqual(own.place, { from: [12, 2], to: [12, 7] });
       assert.equal(await page.locator('mark[data-lab="dft"]').first().innerText(), quoteOf(12));
@@ -86,7 +85,7 @@ browserTests('AI labs', () => {
       await thread.getByRole('button', { name: 'Done' }).click();
       await until(() => labs.answered.length > before, 'a lab answers the reader');
       await untilQuiet(labs);
-      const answers = (await notebookOf(reader, paper)).notes.filter((n) => n.replyTo === own.id);
+      const answers = (await reader.notebook(paper)).notes.filter((n) => n.replyTo === own.id);
       const mine = answers.findIndex((n) => !n.by);
       assert.equal(answers[mine].note, 'Is the functional really the problem?');
       const after = answers.length - mine - 1;

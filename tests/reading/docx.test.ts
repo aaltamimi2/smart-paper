@@ -4,50 +4,7 @@ import { deflateRawSync } from 'node:zlib';
 import { openWordParts, readDocx, type WordParts, type WordReading } from '../../src/lib/reading/docx.ts';
 import { buildScript } from '../../src/lib/reading/script.ts';
 import { openZip } from '../../src/lib/reading/zip.ts';
-
-/* An XML tree just large enough for the reader, so these tests need no package. */
-
-class XmlNode {
-  nodeType: number;
-  nodeName: string;
-  attributes: Record<string, string>;
-  text: string;
-  childNodes: XmlNode[] = [];
-  parentNode: XmlNode | null = null;
-  constructor(nodeType: number, nodeName: string, attributes: Record<string, string> = {}, text = '') {
-    this.nodeType = nodeType;
-    this.nodeName = nodeName;
-    this.attributes = attributes;
-    this.text = text;
-  }
-  getAttribute(name: string): string | null {
-    return this.attributes[name] ?? null;
-  }
-  get textContent(): string {
-    return this.nodeType === 3 ? this.text : this.childNodes.map((c) => c.textContent).join('');
-  }
-}
-
-const decode = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-
-function parse(xml: string): Node {
-  const root = new XmlNode(9, '#document');
-  let at = root;
-  for (const [piece] of xml.matchAll(/<[^>]+>|[^<]+/g)) {
-    if (piece.startsWith('<?')) continue;
-    if (piece.startsWith('</')) at = at.parentNode as XmlNode;
-    else {
-      const node = piece.startsWith('<')
-        ? new XmlNode(1, (piece.match(/^<([\w:]+)/) as RegExpMatchArray)[1], Object.fromEntries([...piece.matchAll(/([\w:]+)="([^"]*)"/g)].map((m) => [m[1], decode(m[2])])))
-        : new XmlNode(3, '#text', {}, decode(piece));
-      node.parentNode = at;
-      at.childNodes.push(node);
-      if (node.nodeType === 1 && !piece.endsWith('/>')) at = node;
-    }
-  }
-  assert.equal(at, root, 'the test snippet has unbalanced tags');
-  return root as unknown as Node;
-}
+import { parseXml } from './support.ts';
 
 const STYLES = `<w:styles><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
 <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/></w:style>
@@ -58,7 +15,7 @@ const NUMBERING = `<w:numbering><w:abstractNum w:abstractNumId="7"><w:lvl w:ilvl
 <w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="(%2)"/></w:lvl></w:abstractNum><w:num w:numId="3"><w:abstractNumId w:val="7"/></w:num></w:numbering>`;
 
 const read = (body: string, more: Partial<WordParts> = {}): WordReading =>
-  readDocx({ document: parse(`<w:document><w:body>${body}</w:body></w:document>`), styles: parse(STYLES), numbering: parse(NUMBERING), footnotes: null, endnotes: null, relationships: parse('<Relationships><Relationship Id="r1" Target="media/a.png"/><Relationship Id="r2" Target="media/b.png"/></Relationships>'), core: null, ...more });
+  readDocx({ document: parseXml(`<w:document><w:body>${body}</w:body></w:document>`), styles: parseXml(STYLES), numbering: parseXml(NUMBERING), footnotes: null, endnotes: null, relationships: parseXml('<Relationships><Relationship Id="r1" Target="media/a.png"/><Relationship Id="r2" Target="media/b.png"/></Relationships>'), core: null, ...more });
 
 const run = (text: string, look = '') => `<w:r><w:rPr>${look}</w:rPr><w:t>${text}</w:t></w:r>`;
 const para = (inner: string, pPr = '') => `<w:p><w:pPr>${pPr}</w:pPr>${inner.startsWith('<') ? inner : run(inner)}</w:p>`;
@@ -122,7 +79,7 @@ test('footnotes follow their paragraph; deleted and hidden text and field codes 
   const r = read(
     para(`${run('Kept')}<w:r><w:footnoteReference w:id="2"/></w:r><w:del><w:r><w:delText> gone</w:delText></w:r></w:del>${run(' secret', '<w:vanish/>')}` +
       '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:t>CODE</w:t></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t> result</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>'),
-    { footnotes: parse(`<w:footnotes><w:footnote w:id="2">${para('A note.')}</w:footnote></w:footnotes>`) },
+    { footnotes: parseXml(`<w:footnotes><w:footnote w:id="2">${para('A note.')}</w:footnote></w:footnotes>`) },
   );
   assert.deepEqual(r.doc.blocks.map((b) => [b.kind, b.text, b.label]), [['prose', 'Kept^1 result', undefined], ['footnote', 'A note.', '1']]);
   assert.equal(r.doc.audit.unaccounted, 0);
@@ -150,6 +107,6 @@ test('a zip archive is unpacked, and other files are refused', async () => {
   end.writeUInt16LE(1, 10);
   end.writeUInt32LE(30 + name.length + data.length, 16);
   const zip = openZip(new Uint8Array(Buffer.concat([local, name, data, entry, name, end])));
-  assert.ok(zip && (await openWordParts(zip, parse)));
+  assert.ok(zip && (await openWordParts(zip, parseXml)));
   assert.equal(openZip(new Uint8Array(Buffer.from([0xd0, 0xcf, 0x11, 0xe0]))), null);
 });

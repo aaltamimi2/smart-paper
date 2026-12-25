@@ -41,8 +41,6 @@ export function pretendVoice({ reportsWords, slower, onSilent, clashes }) {
       return queue.length > 0;
     },
     getVoices: () => [],
-    addEventListener() {},
-    removeEventListener() {},
     cancel() {
       clearTimeout(timer);
       const cut = current;

@@ -1,6 +1,8 @@
 // A made-up paper about gels, and an AI that writes a film about it. Tests change single answers of this AI to see
 // what becomes of a mistake.
 
+import * as prompts from '../../cloudflare/filmPrompts.js';
+
 const prose = (chapterTitle, displayText) => ({ type: 'prose', chapterTitle, displayText, spokenText: displayText });
 const heading = (displayText) => ({ type: 'heading', chapterTitle: displayText, displayText, spokenText: displayText });
 const figure = (n, chapterTitle, text) => ({
@@ -46,26 +48,12 @@ const SEGMENTS = [
   { ...prose('References', '1. A. Author, On gels.'), isBoilerplate: true },
 ];
 
-export const gelPaper = (id = 'gel', more = {}) => ({
-  id,
+export const gelPaper = (more = {}) => ({
+  id: 'gel',
   title: 'Why salted gels hold their shape',
-  authors: 'A. Author, B. Author',
-  venue: '',
-  abstract: '',
   sourceType: 'pdf',
-  sourceRef: 'gels.pdf',
-  pageCount: 5,
-  status: 'ready',
-  mathMode: 'professor',
-  figureInterludes: false,
-  chapters: [{ id: 'c', title: 'Introduction', startSegmentIndex: 0, endSegmentIndex: SEGMENTS.length - 1 }],
-  symbolRegistry: [],
-  pronunciationGlossary: [],
-  segments: SEGMENTS.map((s, index) => ({ id: `s${index}`, index, chapterId: 'c', pageNumber: 1, estimatedDurationMs: 5000, ...s })),
-  estimatedDurationMs: 100_000,
-  progressSegmentIndex: 0,
+  segments: SEGMENTS.map((s, index) => ({ id: `s${index}`, index, pageNumber: 1, ...s })),
   createdAt: 1,
-  updatedAt: 1,
   ...more,
 });
 
@@ -265,27 +253,32 @@ export const gelAnswers = () => ({
   ],
 });
 
-/** Which step a request to the AI is for, and which passage or chapter it is about */
-export function filmStepOf([system, user]) {
-  const text = typeof user.content === 'string' ? user.content : user.content[0].text;
-  const pictures = typeof user.content === 'string' ? 0 : user.content.filter((c) => c.type === 'image_url').length;
-  const is = (words) => system.content.includes(words);
-  if (is('You plan such a film')) return { step: 'plan', text, pictures };
-  if (is('list what a film about it must not leave out')) return { step: 'gather', text, pictures };
-  if (is('You read the finished narration')) return { step: 'cover', text, pictures };
-  if (is('what its authors make of their own results')) return { step: 'weigh', text, pictures };
-  if (is('You look at one figure')) return { step: 'look', at: Number(text.match(/CAPTION\n\[(\d+)\]/)[1]), text, pictures };
-  if (is('You measure where things are in a picture')) return { step: 'find', at: Number(user.content[1].text.match(/passage (\d+)/)[1]), text, pictures };
-  if (is('so that a circle can be drawn around')) return { step: 'measure', text, pictures };
-  if (is('a pink ellipse was drawn')) return { step: 'inside', text, pictures };
-  if (is('Did the circles hit?')) return { step: 'match', numbers: [...text.matchAll(/^(\d+)\. Meant for/gm)].map((m) => Number(m[1])), text, pictures };
-  if (is('You study the paper for the narrator')) return { step: 'study', text, pictures };
-  if (is('You are the editor of such a film')) return { step: 'edit', at: Number(text.match(/Rewrite chapter (\d+)/)[1]) - 1, text, pictures };
-  if (is('You write all that the narrator says')) return { step: 'tell', text, pictures };
-  if (is('You write one chapter')) return { step: 'write', at: Number(text.match(/WRITE CHAPTER (\d+)/)[1]) - 1, text, pictures };
-  if (is('You check the script')) return { step: 'review', ids: [...text.split('TO JUDGE')[1].matchAll(/^(title|claim\d+|c\d+s\w+\.\w+)$/gm)].map((m) => m[1]), text, pictures };
-  if (is('You correct a chapter')) return { step: 'mend', faults: [...text.split('ITS FAULTS')[1].matchAll(/^- (\S+): (.*)$/gm)].map((m) => [m[1], m[2]]), text, pictures };
-  return null;
+/** What a step is about, by the prompt that it is asked with: a passage, a chapter, or the parts of an answer */
+const STEPS = [
+  [prompts.PLAN, 'plan'],
+  [prompts.GATHER, 'gather'],
+  [prompts.COVER, 'cover'],
+  [prompts.WEIGH, 'weigh'],
+  [prompts.LOOK, 'look', (text) => ({ at: Number(text.match(/CAPTION\n\[(\d+)\]/)[1]) })],
+  [prompts.FIND, 'find', (_text, content) => ({ at: Number(content[1].text.match(/passage (\d+)/)[1]) })],
+  [prompts.MEASURE, 'measure'],
+  [prompts.INSIDE, 'inside'],
+  [prompts.MATCH, 'match', (text) => ({ numbers: [...text.matchAll(/^(\d+)\. Meant for/gm)].map((m) => Number(m[1])) })],
+  [prompts.STUDY, 'study'],
+  [prompts.EDIT, 'edit', (text) => ({ at: Number(text.match(/Rewrite chapter (\d+)/)[1]) - 1 })],
+  [prompts.TELL, 'tell'],
+  [prompts.WRITE, 'write', (text) => ({ at: Number(text.match(/WRITE CHAPTER (\d+)/)[1]) - 1 })],
+  [prompts.REVIEW, 'review', (text) => ({ ids: [...text.split('TO JUDGE')[1].matchAll(/^(title|claim\d+|c\d+s\w+\.\w+)$/gm)].map((m) => m[1]) })],
+  [prompts.MEND, 'mend', (text) => ({ faults: [...text.split('ITS FAULTS')[1].matchAll(/^- (\S+): (.*)$/gm)].map((m) => [m[1], m[2]]) })],
+];
+
+/** Which step a request to the AI is for, and what it is about */
+export function filmStepOf([system, { content }]) {
+  const [, step, about] = STEPS.find(([prompt]) => system.content.startsWith(prompt)) ?? [];
+  if (!step) return null;
+  const isText = typeof content === 'string';
+  const text = isText ? content : content[0].text;
+  return { step, ...about?.(text, content), text, pictures: isText ? 0 : content.filter((c) => c.type === 'image_url').length };
 }
 
 /**

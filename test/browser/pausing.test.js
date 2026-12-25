@@ -61,7 +61,7 @@ browserTests('Pausing', () => {
     const paper = await reader.addPaper();
     const screen = await (await reader.device()).open(paper);
     await screen.tapSentence(2);
-    await until(async () => (await screen.sound()).time > 0, 'the recording plays');
+    await screen.recordingPlays(0);
     for (let i = 0; i < 13; i++) {
       await screen.wait(reader.random(150, 1500));
       await screen.pause();
@@ -91,7 +91,7 @@ browserTests('Pausing', () => {
     const paper = await reader.addPaper();
     const screen = await (await reader.device()).open(paper);
     await screen.tapSentence(2);
-    await until(async () => (await screen.sound()).time > 0, 'the recording plays');
+    await screen.recordingPlays(0);
     await screen.wait(reader.random(1500, 4000));
     await screen.pause();
     await screen.wait(100);
@@ -105,15 +105,8 @@ browserTests('Pausing', () => {
     await other.play();
     await other.wait(900);
     await other.assertSpot(spot, 'while the sound is prepared');
-    const began = await until(async () => {
-      const isSounding = await other.page.evaluate(() => {
-        const sound = window.testAudio;
-        // A silent loop holds the place of the sound until it is there
-        return sound && !sound.loop && !sound.paused && sound.currentTime > 0;
-      });
-      return isSounding && other.spot();
-    }, 'the sound begins');
-    const ahead = wordNumber(began) - wordNumber(spot);
+    await other.recordingPlays(0);
+    const ahead = wordNumber(await other.spot()) - wordNumber(spot);
     assert(ahead >= 0 && ahead <= 4, `the sound began ${ahead} words after the spot`);
   });
 

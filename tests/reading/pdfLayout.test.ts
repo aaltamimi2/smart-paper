@@ -3,14 +3,7 @@ import { test } from 'node:test';
 import { layoutTex } from '../../src/lib/reading/mathLayout.ts';
 import { readSymbolFont } from '../../src/lib/reading/pdfItems.ts';
 import { readPdfLayout } from '../../src/lib/reading/pdfLayout.ts';
-import type { PdfPageText, PdfTextItem } from '../../src/lib/reading/pdfLines.ts';
-
-const item = (str: string, x: number, y: number, size = 10, font = 'Body-Regular'): PdfTextItem => ({ str, x, y, width: str.length * size * 0.45, size, font, rotated: false });
-const page = (items: PdfTextItem[], pageNumber = 1): PdfPageText => ({ pageNumber, width: 612, height: 792, items, graphics: [] });
-/** Lines of one column, from the top down */
-const column = (text: string[], x: number, y: number) => text.map((t, i) => item(t, x, y - i * 12));
-
-const long = 'the sample was held in water until every part of it had settled and the reading was steady again in';
+import { column, item, long, page } from './support.ts';
 
 test('a letterspaced abstract beside its keywords opens the paper', () => {
   const doc = readPdfLayout([page([

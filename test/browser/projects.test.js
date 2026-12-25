@@ -140,19 +140,11 @@ browserTests('Projects', () => {
     await page.locator('.tab-ask').click();
     await page.getByText('Third?').waitFor();
     await page.waitForTimeout(500);
-    const inSight = async (what) => {
-      const { y, height } = await what.boundingBox();
-      return y >= 0 && y + height <= page.viewportSize().height;
-    };
-    assert(await inSight(page.getByText('Third?')), 'it does not open at the newest question');
+    assert(await isInSight(page.getByText('Third?')), 'it does not open at the newest question');
     const field = page.getByPlaceholder('Ask about these papers');
-    assert(await inSight(field), 'the field is out of sight');
+    assert(await isInSight(field), 'the field is out of sight');
     await page.evaluate(() => document.querySelector('.project-ask').scrollIntoView({ block: 'start' }));
-    assert(await inSight(field), 'the field is at the end of all answers');
-    assert(await field.evaluate((el) => {
-      const { left, width, top, height } = el.getBoundingClientRect();
-      return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
-    }), 'something lies over the field');
+    assert(await isInSight(field), 'the field is at the end of all answers, or something lies over it');
 
     for (const size of [page.viewportSize(), { width: 750, height: 340 }]) {
       await page.setViewportSize(size);

@@ -1,16 +1,8 @@
 // The speed of the voice: small steps, the usual speeds, and never a lost place.
 
 import assert from 'node:assert/strict';
-import { browserTest, browserTests, until } from './support/app.js';
-import { wordNumber } from './support/screen.js';
-
-const SCREENS = {
-  'a phone': {},
-  'a small phone': { context: { viewport: { width: 320, height: 568 } } },
-  'a phone held sideways': { context: { viewport: { width: 750, height: 340 } } },
-  'a tablet': { context: { viewport: { width: 820, height: 1100 } } },
-  'a computer': { desktop: true, context: { viewport: { width: 1440, height: 900 } } },
-};
+import { browserTest, browserTests } from './support/app.js';
+import { SCREENS, wordNumber } from './support/screen.js';
 
 const shown = (screen) => screen.page.locator('.transport-speed').textContent();
 
@@ -20,8 +12,7 @@ browserTests('The speed', () => {
       const screen = await (await reader.device(options)).open(await reader.addPaper());
       const { page } = screen;
       const { width, height } = page.viewportSize();
-      const close = page.getByRole('button', { name: 'Close panel' });
-      if (await close.count()) await close.click();
+      await screen.closePanel();
       await page.click('.transport-speed');
       for (const button of await page.locator('.speed button').all()) {
         const box = await button.boundingBox();
@@ -45,7 +36,7 @@ browserTests('The speed', () => {
     reader.services.studio = true;
     const screen = await (await reader.device()).open(await reader.addPaper());
     await screen.tapSentence(2);
-    await until(async () => (await screen.sound()).time > 0, 'the recording plays');
+    await screen.recordingPlays(0);
     for (let i = 0; i < 7; i++) await screen.changeSpeed();
     assert.equal(await screen.page.evaluate(() => window.testAudio.playbackRate), 1.35);
     assert(await screen.isPlaying());

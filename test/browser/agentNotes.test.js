@@ -8,7 +8,7 @@ const NOTE = `Test whether weighted sampling suits our work, with contacts $${TE
 const ANSWER = `It asks whether to test it.\n<for-agents>\n${NOTE}\n</for-agents>`;
 const REPO = { NOTES_REPO: 'me/library', NOTES_FOLDER: 'projects', NOTES_PUBLIC: 'true' };
 
-const notesOf = async (reader, paper) => (await reader.api(`papers/${paper}/notebook`)).notes;
+const notesOf = async (reader, paper) => (await reader.notebook(paper)).notes;
 
 async function putInProject(reader, papers) {
   const id = `${reader.id}-project`;
@@ -73,7 +73,7 @@ browserTests('Notes for the coding agents', () => {
     await screen.tapSentence(2);
     await screen.wait(1500);
     await screen.page.locator('.call-button:visible').first().click();
-    await until(async () => /Listening/.test((await screen.page.locator('.call-words').first().textContent({ timeout: 1000 }).catch(() => '')) ?? ''), 'the call listens', 25_000);
+    await until(async () => /Listening/.test(await screen.callWords()), 'the call listens', 25_000);
     reader.services.hears = 'Leave a note for my coding agents to try this.';
     await screen.talk();
     const [note] = await until(async () => {
