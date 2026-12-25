@@ -57,7 +57,8 @@ async function dropOldAudio(papers: PaperDocument[]): Promise<void> {
   }
 }
 
-export async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
+/** With `onProgress`, says so whenever a piece of the answer has arrived. */
+export async function apiJson<T>(url: string, init?: RequestInit, onProgress?: () => void): Promise<T> {
   const resp = await fetch(url, {
     credentials: 'same-origin',
     cache: 'no-store',
@@ -71,7 +72,7 @@ export async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
     window.dispatchEvent(new Event('smart-paper-request-failed'));
     throw err;
   });
-  const text = await resp.text();
+  const text = await (onProgress ? textInPieces(resp, onProgress) : resp.text());
   let data: Record<string, unknown> = {};
   if (text) {
     try {
@@ -86,6 +87,20 @@ export async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
     throw Object.assign(new Error(message), { status: resp.status });
   }
   return data as T;
+}
+
+async function textInPieces(resp: Response, onPiece: () => void): Promise<string> {
+  onPiece();
+  const reader = resp.body?.getReader();
+  if (!reader) return resp.text();
+  const decoder = new TextDecoder();
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    onPiece();
+    text += decoder.decode(value, { stream: true });
+  }
 }
 
 function dataUrlToBinary(dataUrl: string): { mimeType: string; bytes: Uint8Array<ArrayBuffer> } | null {
@@ -150,10 +165,38 @@ function emitTopics(ownerId: string, next: string[] | null): void {
 }
 
 const PAPERS_PER_REQUEST = 20;
+/** A download of the library from which nothing arrives for this long has failed. A slow one can take longer. */
+const STANDSTILL_SECONDS = 15;
+
+type Ask = <T>(url: string) => Promise<T>;
+
+/**
+ * Runs `load`, and ends its requests when nothing arrives from any of them for a while. On a train, a request can be
+ * left with neither an answer nor an error. They are watched as one, since a weak signal brings one after the other.
+ */
+async function endedAtStandstill<T>(load: (ask: Ask) => Promise<T>): Promise<T> {
+  const standstill = new AbortController();
+  let quietSeconds = 0;
+  const onProgress = () => {
+    quietSeconds = 0;
+  };
+  // Counted, not read off a clock, so that the time a phone was asleep is no standstill
+  const watch = setInterval(() => {
+    if (++quietSeconds >= STANDSTILL_SECONDS) standstill.abort();
+  }, 1000);
+  try {
+    return await load((url) => {
+      onProgress();
+      return apiJson(url, { signal: standstill.signal }, onProgress);
+    });
+  } finally {
+    clearInterval(watch);
+  }
+}
 
 /** The library. A paper's text is downloaded once, then comes from this device until it changes. */
-async function loadLibrary(ownerId: string): Promise<PaperDocument[]> {
-  const { papers: summaries } = await apiJson<{ papers: PaperSummary[] }>('/api/papers');
+async function loadLibrary(ownerId: string, ask: Ask): Promise<PaperDocument[]> {
+  const { papers: summaries } = await ask<{ papers: PaperSummary[] }>('/api/papers');
   const isCurrent = (summary: PaperSummary, text?: PaperText): text is PaperText =>
     text !== undefined && text.textRev === summary.textRev;
 
@@ -166,11 +209,17 @@ async function loadLibrary(ownerId: string): Promise<PaperDocument[]> {
   const requests = [];
   for (let i = 0; i < missing.length; i += PAPERS_PER_REQUEST) {
     const ids = missing.slice(i, i + PAPERS_PER_REQUEST).map((s) => encodeURIComponent(s.id));
-    requests.push(apiJson<{ papers: PaperDocument[] }>(`/api/papers?ids=${ids.join(',')}`));
+    requests.push(
+      ask<{ papers: PaperDocument[] }>(`/api/papers?ids=${ids.join(',')}`).then(({ papers }) => {
+        // Kept at once, so that the next try needs only the rest when one of them fails
+        void keepPaperTexts(papers);
+        return papers;
+      })
+    );
   }
-  const downloaded = (await Promise.all(requests)).flatMap(({ papers }) => papers);
+  const downloaded = (await Promise.all(requests)).flat();
   for (const paper of downloaded) texts.set(paper.id, textOf(paper));
-  void keepPaperTexts(downloaded, summaries.map((s) => s.id));
+  void keepPaperTexts([], summaries.map((s) => s.id));
 
   // One without a text was deleted on another device just now. One that was read again just now comes whole with
   // its text, since a reading spot from before would be somewhere else in it.
@@ -209,7 +258,7 @@ export function subscribeUserPapers(
     clearTimeout(retry);
     const request = ++requests;
     const before = changesTaken;
-    loadLibrary(ownerId).then(
+    endedAtStandstill((ask) => loadLibrary(ownerId, ask)).then(
       (papers) => {
         if (!active || request < answered) return;
         if (changesTaken !== before) return refresh();
@@ -222,7 +271,8 @@ export function subscribeUserPapers(
         void sendUnsentChanges(ownerId);
       },
       (err) => {
-        if (!active || request < answered) return;
+        // One that was asked for later is still on its way, and says itself how it went
+        if (!active || request < requests) return;
         retry = setTimeout(refresh, Math.min(MAX_RETRY_MS, FIRST_RETRY_MS * 2 ** failures));
         failures += 1;
         if (failures === 1) onError?.(err instanceof Error ? err.message : 'Could not load library.');
