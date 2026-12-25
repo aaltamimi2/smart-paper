@@ -13,6 +13,7 @@ import {
   forgetCachedAudio,
   forgetUnkeptAudio,
   getCachedAudioLocal,
+  isRefusal,
   loadSavedAudio,
   noteSavedAudio,
   PicturesUnsavedError,
@@ -37,7 +38,9 @@ import { forgetSuggestions } from './lib/recommend/useRecommendations';
 import { forgetUpNext, useUpNext } from './lib/recommend/useUpNext';
 import { moveToShelf, shelfOf, toDay } from './lib/shelves';
 import { useProjects } from './lib/useProjects';
-import { useHeldPapers, type HeldPaper } from './lib/useHeldPapers';
+import { pause, useHeldPapers, type HeldPaper } from './lib/useHeldPapers';
+import { claimPaper, forgetUnfinished, keepUnfinished, STILL_ADDED, takeOutPictures, unfinishedPapers, unlessItCrashes, type UnfinishedPaper } from './lib/unfinishedPapers';
+import type { CompileParams } from './lib/pdfProcessor';
 import { usePublished } from './lib/usePublished';
 import { useQueueIds } from './lib/useQueueIds';
 import {
@@ -112,7 +115,7 @@ import { loadSampleAudio } from './lib/playback/sampleAudio';
 import type { FilmGuide } from './lib/film/FilmGuide';
 import { usePaperPlayer } from './lib/playback/usePaperPlayer';
 import { readingVoiceFor } from './lib/readingVoice';
-import { latestPosition } from './lib/position';
+import { latestPosition, withLatestPosition } from './lib/position';
 import { forgetLeftInVideo, keepLeftInVideo, wasLeftInVideo } from './lib/leftInVideo';
 import type { Article } from './lib/feed/articles';
 import { useKeptSpot } from './lib/useKeptSpot';
@@ -198,6 +201,9 @@ function describeSaveFailure(err: unknown): string {
   return 'This paper is open, but it could not be saved to your library. You can keep listening; import it again later to find it on your other devices.';
 }
 
+const notSavedYet = (isKept: boolean) =>
+  `This paper is open, but it could not be saved to your library yet. Smart Paper will try again by itself${isKept ? '' : ' while it is open'}.`;
+
 /** The next paper's opening is prepared when this much of the current one is left. */
 const PREPARE_NEXT_MS = 4 * 60_000;
 const PREPARE_LENGTH_MS = 60_000;
@@ -207,6 +213,9 @@ const DOWNLOAD_NEXT_MS = 15 * 60_000;
 const MAX_FAILED_DOWNLOADS = 3;
 const DOWNLOAD_AGAIN_MS = 2 * 60_000;
 const PREPARE_AGAIN_MS = 10_000;
+/** The part of the app that cuts pictures could not be downloaded */
+const IMPORT_AGAIN_MS = 5000;
+const KNOWN_WITHIN_MS = 5000;
 /** ElevenLabs voices that the AI speaks with in calls: Sarah, or George where Sarah reads the papers */
 const CALL_VOICE = 'EXAVITQu4vr4xnSDxMaL';
 const OTHER_CALL_VOICE = 'JBFqnCBsd6RMkjVDRZzb';
@@ -466,7 +475,7 @@ export function App() {
       wantedRef.current = null;
       setAwaited(null);
       const held = waiting.find(paper.id);
-      if (held) setFreshPictures(paper.id, held.assets);
+      if (held && !held.cutting) setFreshPictures(paper.id, held.assets);
       setPlayWhenReady({ from: segmentIndex });
       handleOpenPaper(paper);
     },
@@ -495,12 +504,18 @@ export function App() {
 
   const handleChangeReading = useCallback((paper: PaperDocument, patch: ReadingPatch) => {
     setErrorMessage(null);
+    const held = waiting.find(paper.id);
+    if (held && !papersRef.current.some((p) => p.id === paper.id)) {
+      // Saved with it
+      held.reading = { ...held.reading, ...patch };
+      return;
+    }
     updatePaperReading(paper.id, patch).then(
       // Without a signal it needs no message: it goes out by itself, like the reading spot
       (saved) => !saved && navigator.onLine && setErrorMessage(KEPT_HERE),
       () => setErrorMessage('That change could not be saved.')
     );
-  }, []);
+  }, [waiting.find]);
 
   // Coding agents look at the library through a preview link, and what they open isn't what the reader opened.
   const shownId = route.screen === 'paper' || route.screen === 'read' ? route.paperId : undefined;
@@ -560,11 +575,10 @@ export function App() {
       signedUser: User,
       source: PaperFile,
       onProgress: (progress: CompileProgress) => void,
-      { file, morePages }: {
+      { file, ...more }: {
         /** The PDF or Word file, when it was uploaded */
         file?: File;
-        morePages?: number[];
-      } = {}
+      } & Pick<CompileParams, 'morePages' | 'onText' | 'signal'> = {}
     ) => {
       const tools = await importTools();
       const options = {
@@ -573,56 +587,143 @@ export function App() {
         onProgress,
       };
       if (file && isWordFile(file)) return tools.compileWordIntoPaper({ ...options, bytes: source.pdfBytes, filename: file.name });
-      return tools.compilePdfIntoPaper({ ...options, ...source, morePages });
+      return tools.compilePdfIntoPaper({ ...options, ...source, ...more });
     },
     [settings.skipBoilerplate]
   );
 
   /** Puts a paper of the library into the project that was chosen when adding it began */
   const putInProject = useRef<(paperId: string, projectId: string | null) => void>(() => {});
+  const { hold, save: saveHeld, now: heldNow } = waiting;
+  /** Settles once the library has arrived */
+  const [arrival] = useState(() => {
+    let tell = () => {};
+    return { here: new Promise<void>((resolve) => (tell = resolve)), tell };
+  });
+  useEffect(() => {
+    if (user && libraryReady) arrival.tell();
+  }, [arrival, libraryReady, user]);
+
+  /** Saves a new paper, which can be read meanwhile, and what was chosen or uploaded with it */
+  const bringIn = async (
+    paper: PaperDocument,
+    pictures: PaperAssetRecord[] | Promise<PaperAssetRecord[]>,
+    { projectId, upload, stop, isKept }: { projectId: string | null; upload?: File; stop: AbortController; /** This device can save it at the next start too */ isKept: boolean }
+  ) => {
+    setFreshPictures(paper.id, pictures);
+    const saved = await waiting.join({
+      ref: paper.sourceType === 'arxiv' ? paper.sourceRef : paper.id,
+      paper,
+      ...(Array.isArray(pictures) ? { assets: pictures } : { assets: [], cutting: pictures }),
+      audio: [],
+      stop: () => stop.abort(),
+      onFailure: (err, isInLibrary) => alsoSay(isInLibrary || isRefusal(err) ? describeSaveFailure(err) : notSavedYet(isKept)),
+    });
+    if (!saved) return;
+    putInProject.current(paper.id, projectId);
+    if (upload && paper.sourceType !== 'arxiv') void saveOriginal(paper.id, upload);
+  };
+
   const runCompilationPipeline = async (source: PaperFile, projectId: string | null, upload?: File) => {
     const signedUser = await signInToAdd();
     if (!signedUser) return;
 
-    try {
-      const { paper, assets } = await compilePaper(signedUser, source, setCompileProgress, { file: upload });
-
-      // A file from arXiv says which paper it is, and a second copy would have its own reading spot and notes
-      const owned = paper.sourceType === 'arxiv' ? ownedCopy(papersRef.current, paper.sourceRef) : undefined;
-      if (owned) {
-        setCompileProgress(null);
-        putInProject.current(owned.id, projectId);
-        go({ screen: 'paper', paperId: owned.id });
-        return;
-      }
-
-      setFreshPictures(paper.id, assets);
+    const stop = new AbortController();
+    let isOpen = false;
+    // A file from arXiv says which paper it is, and a second copy would have its own reading spot and notes
+    const opensOwn = (paper: PaperDocument) => {
+      const all = [...papersRef.current, ...heldNow().flatMap((h) => (h.isJoining ? [h.paper] : []))];
+      const owned = paper.sourceType === 'arxiv' ? ownedCopy(all, paper.sourceRef) : undefined;
+      if (!owned) return false;
+      setCompileProgress(null);
+      putInProject.current(owned.id, projectId);
+      go({ screen: 'paper', paperId: owned.id });
+      return true;
+    };
+    const open = (paper: PaperDocument, pictures: PaperAssetRecord[] | Promise<PaperAssetRecord[]>, isKept: boolean) => {
+      isOpen = true;
+      // The paper is open from here on; a failed save must never take it away
+      void bringIn(paper, pictures, { projectId, upload, stop, isKept });
       setActivePaper(paper);
       setActiveStart(START_OF_PAPER);
       setActiveIndex(0);
       go({ screen: 'paper', paperId: paper.id });
       setCompileProgress(null);
+    };
 
-      // The paper is already open; a failed save must never take it away
-      void saveCompiledPaper(paper, assets, () => {
-        putInProject.current(paper.id, projectId);
-        if (upload && paper.sourceType !== 'arxiv') void saveOriginal(paper.id, upload);
-      }).catch((err) => {
-        console.error('Saving the paper failed', err);
-        alsoSay(describeSaveFailure(err));
+    try {
+      const reading = compilePaper(signedUser, source, (progress) => !isOpen && setCompileProgress(progress), {
+        file: upload,
+        signal: stop.signal,
+        onText: async (text, pdf) => {
+          if (opensOwn(text.paper)) {
+            stop.abort();
+            return false;
+          }
+          void claimPaper(text.paper.id);
+          // A device that can't keep it opens it when it can be saved, so that no paper is read that could get lost
+          if (!(await keepUnfinished({ ...text, pdf, projectId, uploadedAs: upload?.name }))) return false;
+          open(text.paper, reading.then(({ assets }) => assets), true);
+          return true;
+        },
       });
+      const { paper, assets } = await reading;
+      if (!isOpen && !opensOwn(paper)) open(paper, assets, false);
     } catch (err) {
+      if (isOpen || stop.signal.aborted) return;
       setErrorMessage(err instanceof Error ? err.message : 'This file could not be read.');
       setCompileProgress(null);
     }
   };
+
+  // Papers that were open but not saved yet when the page was closed or crashed
+  const lastCut = useRef<Promise<unknown>>(Promise.resolve());
+  const finishPaper = (unfinished: UnfinishedPaper) => {
+    const { paper, pdf, projectId, uploadedAs } = unfinished;
+    if (waiting.find(paper.id)) return;
+    const stop = new AbortController();
+    const upload = uploadedAs === undefined ? undefined : new File([pdf], uploadedAs, { type: 'application/pdf' });
+    const cut = async (): Promise<PaperAssetRecord[]> => {
+      // Only then is it known whether the paper is in it
+      await arrival.here;
+      if (!(await claimPaper(paper.id))) {
+        void waiting.cancel(paper.id);
+        // Not an empty answer, which would hide the pictures that the other tab saves
+        throw new Error('Another tab is adding this paper.');
+      }
+      let tools = await importTools().catch(() => null);
+      while (!tools && !stop.signal.aborted) {
+        await pause(IMPORT_AGAIN_MS);
+        tools = await importTools().catch(() => null);
+      }
+      const pictures = await unlessItCrashes(paper.id, async () => tools?.cutKeptPictures(unfinished, pdf, stop.signal) ?? []);
+      if (pictures) return pictures;
+      takeOutPictures(paper);
+      alsoSay(`The pictures of “${paper.title}” could not be made on this device, so it was added without them.`);
+      return [];
+    };
+    // One paper at a time, so that a phone has the memory for it, and a crash counts for the right one
+    const pictures = lastCut.current.then(cut);
+    lastCut.current = pictures.catch(() => {});
+    void bringIn(paper, pictures, { projectId, upload, stop, isKept: true });
+  };
+  const latestFinish = useRef(finishPaper);
+  latestFinish.current = finishPaper;
+  const readerId = user?.uid;
+  /** Before that, a paper that is missing from the library may still be on this device */
+  const [knowsUnfinished, setKnowsUnfinished] = useState(false);
+  useEffect(() => {
+    if (!readerId) return;
+    const finishing = unfinishedPapers(readerId).then((papers) => papers.forEach((p) => latestFinish.current(p)));
+    // An iPhone sometimes doesn't answer at all
+    void Promise.race([finishing, pause(KNOWN_WITHIN_MS)]).then(() => setKnowsUnfinished(true));
+  }, [readerId]);
 
   // Downloads one paper at a time, leaving the open paper and what is playing alone.
   const lastDownload = useRef<Promise<unknown>>(Promise.resolve());
   const downloads = useRef(new Map<string, Promise<PaperDocument>>());
   /** Downloads for later use alone, by reference. Asking for the paper takes it off this list, and then it is saved. */
   const aheadOfTurn = useRef(new Set<string>());
-  const { hold, save: saveHeld, now: heldNow } = waiting;
   /** Called as soon as an import is in the library, while its pictures are still being sent */
   const onImported = useRef<(ref: string, paper: PaperDocument) => void>(() => {});
   const heldAs = useCallback((id: string) => heldNow().find((h) => withoutVersion(h.ref) === id), [heldNow]);
@@ -1301,6 +1402,7 @@ export function App() {
     if (!activePaper) throw new Error('No paper is open.');
     if (!navigator.onLine) throw new Error(NO_SIGNAL);
     await signedInUser('Sign in to ask questions about this paper.');
+    if (waiting.find(activePaper.id)) throw new Error(STILL_ADDED);
     const headers = { 'Content-Type': 'application/json', ...askKeys };
 
     const windowSegs = activePaper.segments.slice(
@@ -1349,6 +1451,7 @@ export function App() {
     const loss = paper.shelf === 'read' ? ' It will no longer count in your reading challenge.' : '';
     if (!window.confirm(`Delete "${paper.title}" from your library? Your notes and questions on it are deleted too.${loss}`)) return;
     try {
+      await waiting.cancel(paper.id);
       await deletePaperCascade(auth.currentUser.uid, paper.id);
       changeQueue((q) => dequeue(q, paper.id));
       startedNext(paper.id);
@@ -1365,9 +1468,9 @@ export function App() {
   const routePaperId = 'paperId' in route ? route.paperId : null;
   const routePaper = useMemo(() => {
     if (!routePaperId) return null;
-    const known = [...papers, ...(activePaper ? [activePaper] : []), SAMPLE_PAPER];
+    const known = [...papers, ...(activePaper ? [activePaper] : []), ...waiting.held.map((h) => withLatestPosition(h.paper)), SAMPLE_PAPER];
     return known.find((p) => p.id === routePaperId) ?? null;
-  }, [activePaper, papers, routePaperId]);
+  }, [activePaper, papers, routePaperId, waiting.held]);
 
   // Opening the reading screen by its address opens the paper too.
   const mustOpen = route.screen === 'read' && routePaper && routePaper.id !== activePaper?.id;
@@ -1541,7 +1644,7 @@ export function App() {
     forgetUnsent();
     forgetLeftInVideo();
     go({ screen: 'home' });
-    void Promise.all([forgetHeldPictures(), forgetKeptNotes(), forgetPaperTexts(), forgetCachedAudio()]).then(signOut);
+    void Promise.all([forgetUnfinished(), forgetHeldPictures(), forgetKeptNotes(), forgetPaperTexts(), forgetCachedAudio()]).then(signOut);
   }, [waiting.clear]);
 
   const importArxiv = (input: string, projectId: string | null = null) => {
@@ -1617,6 +1720,7 @@ export function App() {
               // The AI is still checking something from a call
               notebook.calls.some((c) => c.findings.some((f) => f.status === 'working')) ||
               Boolean((film ?? player)?.getSnapshot().isPlaying) ||
+              waiting.now().some((h) => h.isJoining) ||
               // Still on its way to the library
               Boolean(user && activePaper && !activePaper.isSample && !papers.some((p) => p.id === activePaper.id))
             }
@@ -1753,7 +1857,7 @@ export function App() {
           {!noLibrary && (route.screen === 'paper' || (isReading && !routePaper)) && (
             <PaperPage
               paper={routePaper}
-              ready={libraryReady}
+              ready={libraryReady && (!user || knowsUnfinished)}
               isOpening={isReading}
               userId={user?.uid ?? null}
               pictures={routePaper?.id === activePaper?.id ? pictures : null}

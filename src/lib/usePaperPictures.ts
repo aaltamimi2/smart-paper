@@ -34,14 +34,24 @@ export const figuresOf = (paper: PaperDocument, { pictures }: PaperPictures): Fi
   return picture && { src: picture.dataUrl, label: segment.figureLabel || 'Figure' };
 };
 
-/** Pictures of a paper that was just imported, so it can be read before they are saved. */
-let fresh: { paperId: string; pictures: PictureMap } | null = null;
+/** Pictures of the paper that was imported last, and of those whose pictures are still being cut, so they can be read before they are saved. */
+const fresh = new Map<string, PictureMap | Promise<PictureMap>>();
 
-export function setFreshPictures(paperId: string, pictures: PaperAssetRecord[]): void {
-  fresh = { paperId, pictures: byKey(pictures) };
+export function setFreshPictures(paperId: string, pictures: PaperAssetRecord[] | Promise<PaperAssetRecord[]>): void {
+  for (const [id, known] of fresh) if (!(known instanceof Promise)) fresh.delete(id);
+  if (Array.isArray(pictures)) {
+    fresh.set(paperId, byKey(pictures));
+    return;
+  }
+  const coming = pictures.then(byKey);
+  fresh.set(paperId, coming);
+  coming.then((cut) => fresh.set(paperId, cut), () => fresh.delete(paperId));
 }
 
-export const freshPictures = (paperId: string): PictureMap => (fresh?.paperId === paperId ? fresh.pictures : NONE);
+export function freshPictures(paperId: string): PictureMap {
+  const known = fresh.get(paperId);
+  return !known || known instanceof Promise ? NONE : known;
+}
 
 export function usePaperPictures(paper: PaperDocument | null, { userId, previewToken, restore }: Options): PaperPictures {
   const [state, setState] = useState<{ paperId: string; edition?: number } & Omit<PaperPictures, 'retry'>>();
@@ -55,11 +65,20 @@ export function usePaperPictures(paper: PaperDocument | null, { userId, previewT
     const opened = latest.current.paper;
     if (!opened || opened.isSample) return;
     // Those of a paper that was read again are in the library before its text is
-    if (fresh?.paperId === opened.id && !edition) {
-      setState({ paperId: opened.id, pictures: fresh.pictures, status: 'ready' });
+    const imported = edition ? undefined : fresh.get(opened.id);
+    let current = true;
+    if (imported instanceof Promise) {
+      const show = (pictures: PictureMap, status: PaperPictures['status']) => current && setState({ paperId: opened.id, pictures, status });
+      show(NONE, 'loading');
+      imported.then((cut) => show(cut, 'ready'), () => show(NONE, 'incomplete'));
+      return () => {
+        current = false;
+      };
+    }
+    if (imported) {
+      setState({ paperId: opened.id, pictures: imported, status: 'ready' });
       return;
     }
-    let current = true;
     const needed = pictureKeys(opened);
     let found: PictureMap = {};
     const show = (more: PictureMap, status?: PaperPictures['status']) => {

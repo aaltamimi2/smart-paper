@@ -345,13 +345,14 @@ function PageMenu({ page, isArxiv, onDelete }: { page: string | null; isArxiv: b
 
 /** The paper's shelf, rating, dates, projects and tags. */
 function YourReading({ paper }: { paper: PaperDocument }) {
-  const { onChange } = useReading();
+  const { papers, onChange } = useReading();
   const [editing, setEditing] = useState(false);
   const { enabled: hasProjects, projects } = useAllProjects();
   const inside = projects.filter((p) => p.paperIds.includes(paper.id)).map((p) => p.name);
   const details = [datesLine(paper), ...inside, ...(paper.tags ?? [])].filter(Boolean);
   return (
-    <div className="your-reading">
+    // The library keeps these with the paper, so they wait until it has it
+    <div className="your-reading" inert={!papers.some((p) => p.id === paper.id)}>
       <button type="button" className="btn shelf-btn" onClick={() => setEditing(true)} aria-haspopup="dialog">
         <Bookmark size={18} fill="currentColor" />
         {shelfLabel(shelfOf(paper))}

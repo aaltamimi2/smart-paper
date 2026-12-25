@@ -19,6 +19,8 @@ type Away = 'above' | 'below' | null;
 export interface Camera {
   /** `cut` goes there at once, as when the page was laid out again. `force` goes there even if the line is in view. */
   frame: (box: HTMLElement, line: HTMLElement, block: HTMLElement | null | undefined, how: { force: boolean; cut: boolean }) => void;
+  /** Whether a line stays where it is on the screen when what is above it changes its height */
+  holdsLine?: boolean;
   /** Lets go of the page, because the reader took hold of it */
   release?: () => void;
 }
@@ -33,6 +35,7 @@ function freeView(box: HTMLElement) {
 }
 
 const pageTurner: Camera = {
+  holdsLine: true,
   frame(box, spoken, figure, { force }) {
     const view = freeView(box);
     const line = spoken.getBoundingClientRect();
@@ -94,6 +97,19 @@ function showPlace(box: HTMLElement, { block, offset }: PagePlace): boolean {
   return true;
 }
 
+const topIn = (box: HTMLElement, line: HTMLElement) => line.getBoundingClientRect().top - box.getBoundingClientRect().top;
+
+/**
+ * Puts the page back so that a line stands where it was seen, when a picture has come in above it. Safari doesn't do
+ * that by itself. A page that was only scrolled is left alone.
+ */
+function holdLine(box: HTMLElement, { line, top, scrolled }: { line: HTMLElement; top: number; scrolled: number }): void {
+  if (!line.isConnected) return;
+  const by = topIn(box, line) - top;
+  const isMoved = Math.abs(by + box.scrollTop - scrolled) >= 1;
+  if (isMoved && Math.abs(by) >= 1) box.scrollTo({ top: box.scrollTop + by, behavior: 'auto' });
+}
+
 /**
  * Keeps the voice in view, until the reader scrolls away to look at something else. Then the page
  * stays where they put it until they ask to go back, also when they leave the paper and return.
@@ -107,6 +123,8 @@ export function useFollowScroll(
 ) {
   const following = useRef(true);
   const spoken = useRef<{ line: HTMLElement; block?: HTMLElement | null } | null>(null);
+  /** Where the spoken line was last seen, and how far the page was scrolled then */
+  const seen = useRef<{ line: HTMLElement; top: number; scrolled: number } | null>(null);
   const [away, setAway] = useState<Away>(null);
   /** Where the reader put the page, while it doesn't follow the voice */
   const held = useRef<PagePlace | null>(null);
@@ -121,13 +139,20 @@ export function useFollowScroll(
   /** The passage the voice moved to together with a place on the page */
   const arrivedAt = useRef(-1);
 
+  const seeLine = useCallback(() => {
+    const [box, line] = [scroller.current, spoken.current?.line];
+    seen.current = box && camera.holdsLine && line?.isConnected ? { line, top: topIn(box, line), scrolled: box.scrollTop } : null;
+  }, [camera, scroller]);
+
   const place = useCallback(
     (force: boolean, cut = false) => {
       const box = scroller.current;
       const now = spoken.current;
+      if (box && seen.current && !force) holdLine(box, seen.current);
       if (box && now?.line.isConnected) camera.frame(box, now.line, now.block, { force, cut });
+      seeLine();
     },
-    [camera, scroller]
+    [camera, scroller, seeLine]
   );
 
   const updateAway = useCallback(() => {
@@ -135,6 +160,8 @@ export function useFollowScroll(
     if (following.current || !box) {
       setAway(null);
       player.sees(null);
+      // Not where it was before the reader scrolled away
+      seeLine();
       return;
     }
     const line = spoken.current?.line;
@@ -145,7 +172,7 @@ export function useFollowScroll(
     const now = !at ? null : at.bottom < view.top + BAR ? 'above' : at.top > view.bottom ? 'below' : null;
     setAway(voice === line ? now : null);
     player.sees(now && readPlace(box, freeView(box).height * EYES));
-  }, [player, scroller]);
+  }, [player, scroller, seeLine]);
   useEffect(() => () => player.sees(null), [player]);
 
   const follow = useCallback(
@@ -296,7 +323,11 @@ export function useFollowScroll(
     // have come in above, so the place that is read then would be a wrong one.
     let putAt = -1;
     const onScroll = () => {
-      if (following.current) return;
+      if (following.current) {
+        // A picture can have come in since the page was scrolled
+        if (seen.current) holdLine(box, seen.current);
+        return seeLine();
+      }
       updateAway();
       // Read at every step: where the page was a moment ago is far from here in a fast scroll, and a
       // block that changes its height just then would take the page back there
@@ -349,7 +380,7 @@ export function useFollowScroll(
       box.removeEventListener('keydown', onKey);
       box.removeEventListener('scroll', onScroll);
     };
-  }, [camera, isVoiceInView, place, player, resume, scroller, updateAway]);
+  }, [camera, isVoiceInView, place, player, resume, scroller, seeLine, updateAway]);
 
   return { away, returnToVoice, playFrom, follow, visit, hold };
 }

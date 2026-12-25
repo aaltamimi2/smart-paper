@@ -28,3 +28,18 @@ export async function inSteps<T>(steps: Steps<T>, rest: () => Promise<void>): Pr
     await rest();
   }
 }
+
+/**
+ * Does the work for each page and gives the results in order. It starts on the next page while the caller is busy
+ * with one, because PDF.js has a thread of its own that would wait. Only one ahead, for a phone's memory.
+ */
+export async function* oneAhead<T>(pages: number[], work: (page: number) => Promise<T>): AsyncGenerator<[page: number, done: T], void, void> {
+  let next: Promise<T> | undefined;
+  for (const [i, page] of pages.entries()) {
+    const done = await (next ?? work(page));
+    next = i + 1 < pages.length ? work(pages[i + 1]) : undefined;
+    // One that fails is told of when its turn comes
+    next?.catch(() => {});
+    yield [page, done];
+  }
+}

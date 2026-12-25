@@ -239,7 +239,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
           onStage={isFull}
         />
       ) : (
-        <ReaderView {...{ paper, pictures, player, look, annotations, page, chat }} visit={lookedUp ?? visit} lookedUp={lookedUp?.words} conversation={notebook.conversation} onAsk={askAbout} onLabNote={setTappedNote} />
+        <ReaderView {...{ paper, pictures, player, look, annotations, page, chat }} keepsMargin={queue.enabled && !paper.isSample} visit={lookedUp ?? visit} lookedUp={lookedUp?.words} conversation={notebook.conversation} onAsk={askAbout} onLabNote={setTappedNote} />
       )}
       {!isVideo && (screen.wanted === 'film' || (isPhone && screen.wanted === 'text')) && <div className="vd-curtain" />}
       {lookUpAt && !isVideo && (

@@ -17,6 +17,7 @@ import { MAX_QUEUE } from './queue';
 import { devicePosition, forgetOnDevice, keepOnDevice, markSent, readPosition, withLatestPosition } from './position';
 import { lastOpened } from './shelves';
 import { mergeQueues, keepUnsent, undoOf, unsentOf, withPatch } from './unsent';
+import { forgetUnfinished } from './unfinishedPapers';
 import { forgetHeldPictures, heldPictures, holdPictures, releasePicture } from './unsavedPictures';
 
 export type Unsubscribe = () => void;
@@ -330,6 +331,17 @@ export async function saveCompiledPaper(
   /** Called once the paper is in the library, before its pictures are */
   onTextSaved?: () => void
 ): Promise<void> {
+  // When only the answer got lost the library has it already, by now perhaps with a shelf or a rating
+  const isKnown = cachedPapersOwner === paper.ownerId && cachedPapers.some((p) => p.id === paper.id);
+  // Awaited either way, so that `onTextSaved` never runs before the caller goes on
+  await (isKnown ? undefined : saveText(paper));
+  onTextSaved?.();
+
+  // From here on its pictures are safe by themselves
+  await savePictures(assets, () => void forgetUnfinished(paper.id));
+}
+
+async function saveText(paper: PaperDocument): Promise<void> {
   const { isSample: _skip, ...docBody } = paper;
   const { paper: saved } = await apiJson<{ paper: PaperSummary }>('/api/papers', {
     method: 'POST',
@@ -345,9 +357,6 @@ export async function saveCompiledPaper(
   emitPapers(paper.ownerId, [savedDoc, ...remaining]);
   // Reading can start before the paper is saved
   void sendUnsavedPositions([savedDoc]);
-  onTextSaved?.();
-
-  await savePictures(assets);
 }
 
 /** Adds the text of tables to a paper that was saved without it */
@@ -467,13 +476,15 @@ function underWay(run: Promise<void>): Promise<void> {
   return run;
 }
 
-/** Saves pictures to the library. Those that fail stay on this device until `saveHeldPictures`. */
-export const savePictures = (pictures: PaperAssetRecord[]): Promise<void> => underWay(holdAndUpload(pictures));
+/** Saves pictures to the library. Those that fail stay on this device until `saveHeldPictures`. `onSafe` is called once none can get lost. */
+export const savePictures = (pictures: PaperAssetRecord[], onSafe?: () => void): Promise<void> => underWay(holdAndUpload(pictures, onSafe));
 
-async function holdAndUpload(pictures: PaperAssetRecord[]): Promise<void> {
+async function holdAndUpload(pictures: PaperAssetRecord[], onSafe?: () => void): Promise<void> {
   const held = await holdPictures(pictures);
+  if (held) onSafe?.();
   try {
     await uploadPictures(pictures);
+    if (!held) onSafe?.();
   } catch (err) {
     if (held) throw new PicturesUnsavedError('Some pictures are not saved yet', { cause: err });
     throw err;
@@ -914,8 +925,12 @@ export async function saveTopics(ownerId: string, topics: string[]): Promise<voi
 export async function deletePaperCascade(ownerId: string, paperId: string): Promise<void> {
   await apiJson(`/api/papers/${encodeURIComponent(paperId)}`, {
     method: 'DELETE',
+  }).catch((err) => {
+    // It isn't in the library, as when its pictures were still being cut
+    if (err.status !== 404) throw err;
   });
   changesTaken += 1;
+  void forgetUnfinished(paperId);
   void forgetHeldPictures(paperId);
   forgetOnDevice(paperId);
   void forgetPaperTexts(paperId);

@@ -8,6 +8,7 @@ import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
 import { editionOf } from '../../lib/again/version';
 import { recordOf } from '../../lib/call/CallRecord';
 import { CallSession, type CallPaper, type CallSnapshot, type NoteToSave } from '../../lib/call/CallSession';
+import { STILL_ADDED } from '../../lib/unfinishedPapers';
 import { keepCall, sendHeldCalls } from '../../lib/call/callStore';
 import { pictureForModel } from '../../lib/call/picture';
 import { notesText } from '../../lib/call/prompts';
@@ -111,6 +112,11 @@ export function useCallHost(options: CallHostOptions): CallValue {
     if (!now.paper || !speaker) return;
     if (!now.isReady) {
       setProblem('Calls need an OpenRouter key. You can add one in Settings.');
+      return;
+    }
+    // What is said is kept with the paper in the library
+    if (!now.paper.isSample && !now.papers.some((p) => p.id === now.paper?.id)) {
+      setProblem(STILL_ADDED);
       return;
     }
     setProblem(null);
