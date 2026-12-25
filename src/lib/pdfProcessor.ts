@@ -9,7 +9,7 @@ import { doisIn, findPublished } from './published';
 import { arxivHtmlSteps, assignPages, findArxivId, htmlLooksComplete } from './reading/arxivHtml';
 import { StandardFonts } from './pdfFonts';
 import { withListing } from './reading/authors';
-import type { ReadingBlock, ReadingDocument } from './reading/blocks';
+import type { HtmlDocument, ReadingBlock, ReadingDocument } from './reading/blocks';
 import { checkTables } from './reading/htmlTable';
 import { readPageItems } from './reading/pdfItems';
 import { isSamePicture, matchTables } from './reading/matchTables';
@@ -50,11 +50,15 @@ export async function compilePdfIntoPaper(params: CompileParams): Promise<{ pape
   const report = (label: string, detail: string, percent: number) => params.onProgress?.({ label, detail, percent });
 
   report('Opening the PDF', 'Reading the text of every page…', 4);
-  const { pdf, pages } = await openPdf(params.pdfBytes, (n, of) =>
-    report(`Reading page ${n} of ${of}`, 'Putting the text in reading order…', 4 + Math.round((n / of) * 36))
-  );
+  let asked: Asked | undefined;
+  const { pdf, pages } = await openPdf(params.pdfBytes, (n, of, page) => {
+    report(`Reading page ${n} of ${of}`, 'Putting the text in reading order…', 4 + Math.round((n / of) * 36));
+    // The first page names the paper, so arXiv can answer while the others are read
+    const id = n === 1 && arxivIdOf([page], params);
+    if (id) asked = askArxiv(id);
+  });
   try {
-    return await compilePages(pdf, pages, params, report);
+    return await compilePages(pdf, pages, params, asked, report);
   } finally {
     await pdf.destroy();
   }
@@ -64,6 +68,7 @@ async function compilePages(
   pdf: pdfjsLib.PDFDocumentProxy,
   pages: PdfPageText[],
   params: CompileParams,
+  early: Asked | undefined,
   report: (label: string, detail: string, percent: number) => void
 ): Promise<{ paper: PaperDocument; assets: PaperAssetRecord[] }> {
   const paperId = `paper_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -72,12 +77,11 @@ async function compilePages(
   }
 
   report('Building the script', 'Working out headings, paragraphs, equations and figures…', 42);
-  const asked: { listing?: Promise<ArxivListing | null> } = {};
-  const { doc: read, arxivId, from } = await readPages(pages, params, (id) => {
-    report('Getting exact equations from arXiv', `arXiv:${id}`, 46);
-    asked.listing = fetchListing(id);
-  });
-  const listed = await asked.listing;
+  const arxivId = arxivIdOf(pages, params);
+  const asked = arxivId && (early?.id === arxivId ? early : askArxiv(arxivId));
+  if (arxivId) report('Getting exact equations from arXiv', `arXiv:${arxivId}`, 46);
+  const { doc: read, from } = await readPages(pages, asked ? asked.html : null);
+  const listed = asked ? await asked.listing : null;
   const doc = listed ? withListing(read, listed, pages.slice(0, 2).flatMap((p) => p.items.map((it) => it.str)).join(' ')) : read;
   const script = buildScript(doc, { skipBackMatter: params.skipBoilerplate });
   if (!script.segments.length) throw new Error('No readable text was found in this PDF.');
@@ -150,7 +154,7 @@ async function compilePages(
 const writtenTitle = (pdf: pdfjsLib.PDFDocumentProxy): Promise<unknown> =>
   pdf.getMetadata().then(({ info }) => (info as { Title?: unknown }).Title, () => undefined);
 
-async function openPdf(bytes: ArrayBuffer, onPage?: (n: number, of: number) => void | Promise<void>, most = Infinity): Promise<{ pdf: pdfjsLib.PDFDocumentProxy; pages: PdfPageText[] }> {
+async function openPdf(bytes: ArrayBuffer, onPage?: (n: number, of: number, page: PdfPageText) => void | Promise<void>, most = Infinity): Promise<{ pdf: pdfjsLib.PDFDocumentProxy; pages: PdfPageText[] }> {
   // Letters are drawn as shapes. Otherwise PDF.js adds every font of the PDF to our own page, and each
   // time Safari lays out all the text of the open paper again, which takes it half a second.
   const opening = pdfjsLib.getDocument({ data: new Uint8Array(bytes), disableFontFace: true, StandardFontDataFactory: StandardFonts });
@@ -161,7 +165,7 @@ async function openPdf(bytes: ArrayBuffer, onPage?: (n: number, of: number) => v
       const page = await pdf.getPage(n);
       pages.push(await readPageItems(page, pdfjsLib.OPS));
       page.cleanup();
-      await onPage?.(n, pdf.numPages);
+      await onPage?.(n, pdf.numPages, pages[n - 1]);
     }
     return { pdf, pages };
   } catch (err) {
@@ -195,15 +199,15 @@ export async function firstDois(pdfBytes: ArrayBuffer): Promise<string[]> {
   return doisOn(pages);
 }
 
+/** Which arXiv paper this is, by the stamp on its first page or by where it came from */
+const arxivIdOf = (pages: PdfPageText[], source: Pick<CompileParams, 'sourceType' | 'sourceRef'>): string | null =>
+  findArxivId(pages) ?? (source.sourceType === 'arxiv' ? readArxivId(source.sourceRef) : null);
+
 /** The paper in reading order: from arXiv's HTML where there is a good one, else from the PDF */
-async function readPages(pages: PdfPageText[], source: Pick<CompileParams, 'sourceType' | 'sourceRef'>, onArxiv?: (id: string) => void, rest = breathe) {
+async function readPages(pages: PdfPageText[], arxiv: Promise<HtmlDocument | null> | null, rest = breathe) {
   const fromPdf = await inSteps(pdfLayoutSteps(pages), rest);
-  const arxivId = findArxivId(pages) ?? (source.sourceType === 'arxiv' ? readArxivId(source.sourceRef) : null);
-  const pdf = { doc: fromPdf, arxivId, from: 'pdf' as const };
-  if (!arxivId) return pdf;
-  onArxiv?.(arxivId);
-  const html = await readFromArxiv(arxivId, fromPdf, pages, rest);
-  return html ? { doc: html, arxivId, from: 'html' as const } : pdf;
+  const html = arxiv && (await readFromArxiv(arxiv, fromPdf, pages, rest));
+  return html ? { doc: html, from: 'html' as const } : { doc: fromPdf, from: 'pdf' as const };
 }
 
 /**
@@ -218,7 +222,8 @@ export async function readTablesAgain(
 ): Promise<{ id: string; table: TableText | null }[]> {
   const { pdf, pages } = await openPdf(source.pdfBytes, rest);
   try {
-    const { doc: whole } = await readPages(pages, source, undefined, rest);
+    const arxivId = arxivIdOf(pages, source);
+    const { doc: whole } = await readPages(pages, arxivId ? fetchHtml(arxivId, rest) : null, rest);
     await rest();
     const doc = { ...whole, references: [], blocks: whole.blocks.filter((b) => b.kind === 'table' || b.cells) };
     const fresh = buildScript(doc, { skipBackMatter: false }).segments;
@@ -241,6 +246,15 @@ export async function readTablesAgain(
   }
 }
 
+/** What arXiv was asked about a paper. Nothing here fails: an answer that doesn't come is null. */
+interface Asked {
+  id: string;
+  html: Promise<HtmlDocument | null>;
+  listing: Promise<ArxivListing | null>;
+}
+
+const askArxiv = (id: string): Asked => ({ id, html: fetchHtml(id), listing: fetchListing(id) });
+
 interface ArxivListing {
   title: string;
   authors: string[];
@@ -261,14 +275,24 @@ async function fetchListing(id: string): Promise<ArxivListing | null> {
   }
 }
 
-/** The paper as arXiv's HTML gives it, or null when there is none or it doesn't match the PDF. */
-async function readFromArxiv(id: string, fromPdf: ReadingDocument, pages: PdfPageText[], rest: () => Promise<void>): Promise<ReadingDocument | null> {
+/** What arXiv's HTML of a paper says, or null when there is none. */
+async function fetchHtml(id: string, rest = breathe): Promise<HtmlDocument | null> {
   try {
     const resp = await fetch(`/api/arxiv-html?id=${encodeURIComponent(id)}`, {
       signal: AbortSignal.timeout(30000),
     });
-    if (!resp.ok) return null;
-    const html = await inSteps(arxivHtmlSteps(await resp.text()), rest);
+    return resp.ok ? await inSteps(arxivHtmlSteps(await resp.text()), rest) : null;
+  } catch (err) {
+    console.warn('arXiv HTML could not be read; reading from the PDF instead.', err);
+    return null;
+  }
+}
+
+/** The paper as arXiv's HTML gives it, or null when there is none or it doesn't match the PDF. */
+async function readFromArxiv(arxiv: Promise<HtmlDocument | null>, fromPdf: ReadingDocument, pages: PdfPageText[], rest: () => Promise<void>): Promise<ReadingDocument | null> {
+  try {
+    const html = await arxiv;
+    if (!html) return null;
     await rest();
     if (!htmlLooksComplete(html, fromPdf).ok) return null;
     await rest();
