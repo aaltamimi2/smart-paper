@@ -1,5 +1,5 @@
 import type { Column } from './pdfColumns.ts';
-import { EQ_NUMBER, type Line, makeLine, MATH_CHAR, NAMED_HEADING, NUMBERED_HEADING } from './pdfLines.ts';
+import { EQ_NUMBER, type Line, makeLine, MATH_CHAR, NAMED_HEADING, NUMBERED_HEADING, type PdfGraphic } from './pdfLines.ts';
 
 /* -------------------------------------------------------------- equations */
 
@@ -50,11 +50,13 @@ export function mergeEquations(lines: Line[], columns: Column[], bodySize: numbe
     }
   }
   // A numerator goes with the equation that its fraction bar runs through, not with the one above
-  const bars = lines[0]?.sheet.graphics.filter((b) => !b.image && b.y1 - b.y0 < 1.6 && b.x1 - b.x0 > 4 && b.x1 - b.x0 < 200) ?? [];
+  const bars = lines[0]?.sheet.graphics.filter((b) => !b.image && b.y1 - b.y0 < 1.6 && b.x1 - b.x0 > 4 && b.x1 - b.x0 < 300) ?? [];
   const spans = (g: Line[], y: number) => y < Math.max(...g.map((l) => l.top)) && y > Math.min(...g.map((l) => l.bottom));
   const ownBar = (l: Line) => bars
     .filter((b) => b.x0 < l.x1 && b.x1 > l.x0 && b.x0 - 4 < l.x0 && Math.abs(l.y - b.y0) < bodySize * 2.2)
     .sort((a, b) => Math.abs((l.top + l.bottom) / 2 - a.y0) - Math.abs((l.top + l.bottom) / 2 - b.y0))[0];
+  const hasNumber = (g: Line[]) => g.some((l) => EQ_NUMBER.test(l.text));
+  const isWithin = (l: Line, bar: PdfGraphic) => l.x0 > bar.x0 - 4 && l.x1 < bar.x1 + 4;
   for (const g of groups) {
     // Pull in the small loose pieces: limits, denominators, "if", braces
     for (let grown = true; grown; ) {
@@ -68,9 +70,12 @@ export function mergeEquations(lines: Line[], columns: Column[], bodySize: numbe
         // The part of an equation left of a tall bracket, and what stands over or under a fraction bar
         const beside = relation && l.y < top && l.y > bottom && g.some((o) => o.x0 > l.x0 && o.x1 > l.x1);
         const bar = ownBar(l);
-        const onBar = l.words <= 1 && l.text.length < 60 && bar !== undefined && spans(g, bar.y0);
+        const onBar = bar !== undefined && (l.words <= 1 ? l.text.length < 60 || isWithin(l, bar) : isWithin(l, bar) && !/\p{Ll}{4,}/u.test(l.text.replace(/\\\p{L}+/gu, ''))) && spans(g, bar.y0);
         if (bar && !onBar && groups.some((h) => h !== g && h[0].col === l.col && spans(h, bar.y0))) continue;
-        if (l.role === 'body' && (beside || onBar)) {
+        // The end of an equation, right behind the rest of it: "≈ (1 + Σ" and "P(E, r)) P"
+        const [before] = g.filter((o) => !EQ_NUMBER.test(o.text) && o.x0 < l.x0).sort((a, b) => b.x1 - a.x1);
+        const behind = l.words <= 3 && l.math > 0 && l.y < top && l.y > bottom && before !== undefined && l.x0 > before.x1 - l.size && l.x0 < before.x1 + l.size * 1.5 && l.x1 - l.x0 < (c.x1 - c.x0) * 0.4;
+        if (l.role === 'body' && (beside || onBar || behind)) {
           g.push(l);
           rest.delete(l);
           grown = true;
@@ -90,6 +95,8 @@ export function mergeEquations(lines: Line[], columns: Column[], bodySize: numbe
       if (l.col !== g[0].col || l.role !== 'body' || l.words > 0 || l.text.length > 8 || NAMED_HEADING.test(l.text) || l.x0 < columns[l.col].x0 + bodySize) continue;
       const from = g.reduce((a, o) => (Math.abs(o.y - l.y) < Math.abs(a.y - l.y) ? o : a));
       if (Math.abs(from.y - l.y) > leading * 2.6) continue;
+      // Of two numbered equations, the one on its line has it
+      if (hasNumber(g) && groups.some((h) => h !== g && hasNumber(h) && h.some((o) => o.col === l.col && Math.abs(o.y - l.y) < Math.min(leading * 0.5, Math.abs(from.y - l.y))))) continue;
       const between = [...rest].some((r) => r !== l && r.col === l.col && r.words > 2 && r.y < Math.max(from.y, l.y) && r.y > Math.min(from.y, l.y));
       const bar = ownBar(l);
       if (between || (bar && groups.some((h) => h !== g && h[0].col === l.col && spans(h, bar.y0)))) continue;
@@ -97,20 +104,20 @@ export function mergeEquations(lines: Line[], columns: Column[], bodySize: numbe
       rest.delete(l);
     }
     // Limits gathered as a formula of their own go back to the one they overlap
-    const other = groups.slice(groups.indexOf(g) + 1).find((h) => h[0].col === g[0].col && Math.max(Math.min(...g.map((l) => l.bottom)), Math.min(...h.map((l) => l.bottom))) < Math.min(Math.max(...g.map((l) => l.top)), Math.max(...h.map((l) => l.top))) && !(g.some((l) => EQ_NUMBER.test(l.text)) && h.some((l) => EQ_NUMBER.test(l.text))));
+    const other = groups.slice(groups.indexOf(g) + 1).find((h) => h[0].col === g[0].col && Math.max(Math.min(...g.map((l) => l.bottom)), Math.min(...h.map((l) => l.bottom))) < Math.min(Math.max(...g.map((l) => l.top)), Math.max(...h.map((l) => l.top))) && !(hasNumber(g) && hasNumber(h)));
     if (other) {
       other.push(...g);
       continue;
     }
     const text = g.map((l) => l.text).join(' ');
     // Loose symbols with no relation or number are more likely part of a drawing or a stray mark
-    const worthy = /[=≤≥≈∼∝∈→←<>:]/.test(text) || g.some((l) => EQ_NUMBER.test(l.text)) || g.length > 1;
+    const worthy = /[=≤≥≈∼∝∈→←<>:]/.test(text) || hasNumber(g) || g.length > 1;
     if (!worthy) {
       g.forEach((l) => rest.add(l));
       continue;
     }
     // Several numbered equations stacked in one group are separate equations
-    for (const part of splitByNumber(g)) {
+    for (const part of splitByNumber(g, (l) => ownBar(l)?.y0 ?? l.y)) {
       const items = [...part].sort((a, b) => (Math.abs(a.y - b.y) > bodySize * 0.5 ? b.y - a.y : a.x0 - b.x0));
       const joined = makeLine(items.flatMap((l) => l.items), part[0].sheet);
       joined.col = part[0].col;
@@ -128,7 +135,8 @@ export function mergeEquations(lines: Line[], columns: Column[], bodySize: numbe
   return [...out, ...rest];
 }
 
-function splitByNumber(g: Line[]): Line[][] {
+/** Gives each numbered equation its lines; a numerator goes where its fraction bar is, at the height that `levelOf` tells */
+function splitByNumber(g: Line[], levelOf: (l: Line) => number): Line[][] {
   // "(0)" in a limit is not the number at the right edge
   const right = Math.max(...g.map((l) => l.x1));
   const numbers = g.filter((l) => EQ_NUMBER.test(l.text) && l.x1 > right - l.size * 1.5).sort((a, b) => b.y - a.y);
@@ -136,8 +144,9 @@ function splitByNumber(g: Line[]): Line[][] {
   const parts: Line[][] = numbers.map(() => []);
   for (const l of g) {
     let best = 0;
+    const y = numbers.includes(l) ? l.y : levelOf(l);
     numbers.forEach((n, i) => {
-      if (Math.abs(n.y - l.y) < Math.abs(numbers[best].y - l.y)) best = i;
+      if (Math.abs(n.y - y) < Math.abs(numbers[best].y - y)) best = i;
     });
     parts[best].push(l);
   }

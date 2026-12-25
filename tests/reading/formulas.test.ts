@@ -15,6 +15,16 @@ const said: [string, string][] = [
   // A minus between two numbers can mean "to"
   ['sheared at $500-2000$ $s^{-1}$ in water', 'sheared at 500 to 2000 per second in water'],
   ['where $x=5-3$ is two', 'where x equals 5 minus 3 is two'],
+  // In many PDFs a formula holds only one half of a range
+  ['sheared at $k\\approx500-$2000 $s^{-1}$ in water', 'sheared at k is approximately 500 to 2000 per second in water'],
+  ['waits of 0$-10\\mu$s here', 'waits of 0 to 10 microseconds here'],
+  ['a slope of (2$-5)\\times10^{3}$ here', 'a slope of the quantity 2 to 5, times 10 to the 3 here'],
+  ['with weight 1 $-\\lambda$ here', 'with weight 1 minus lambda here'],
+  ['from $\\text{10}^{-7}-\\text{10}^{-5}$ in all', 'from 10 to the negative 7 to 10 to the negative 5 in all'],
+  // Labels that face each other are no range
+  ['the C24–C39 mismatch opens', 'the C24-C39 mismatch opens'],
+  ['carbons C12–C18 move', 'carbons C12 to C18 move'],
+  ['a force of 5 kcal/mol$\\boldsymbol{\\cdot}$Å^4 here', 'a force of 5 kilocalories per mole per angstrom to the 4 here'],
   // A formula that is set partly as text keeps its power
   ['the slope $\\delta T/(\\delta$$X)^{2}$ is small', 'the slope delta T over the quantity delta X, squared is small'],
   ['the ratio $C/(1-$a)^3 grows', 'the ratio C over the quantity 1 minus a, cubed grows'],
@@ -257,4 +267,61 @@ test('an equation keeps its number when that stands in square brackets', () => {
   const [block] = blocks.filter((b) => b.kind === 'equation');
   assert.equal(block.label, 'Equation (3)');
   assert.equal(block.tex, 'v=at+w');
+});
+
+/** A column of running text beside or around what is tested */
+const filler = (y: number, n: number, x = 60) => column(Array.from({ length: n }, () => long.slice(0, 54)), x, y);
+const math = (str: string, x: number, y: number, size = 10) => item(str, x, y, size, 'CMMI10');
+const roman = (str: string, x: number, y: number, size = 10) => item(str, x, y, size, 'CMR10');
+const line = (x0: number, x1: number, y: number): PdfGraphic => ({ x0, x1, y0: y, y1: y + 0.5, image: false });
+
+test('the number of an equation in square brackets may stand close behind it', () => {
+  const equation = [math('v', 130, 480), roman('=', 140, 480), math('a', 152, 480), roman('+', 162, 480), math('w', 174, 480), item('[8]', 184, 480)];
+  const [block] = readPdfLayout([sheet([...filler(720, 18), ...equation, ...filler(450, 18)])]).blocks.filter((b) => b.kind === 'equation');
+  assert.equal(block.label, 'Equation (8)');
+  assert.equal(block.tex, 'v=a+w');
+});
+
+test('two numbered equations close to each other keep their own fractions', () => {
+  // The numerator of the second stands nearer to the line of the first
+  const first = [math('u', 90, 500), roman('=', 100, 500), math('a', 112, 500), roman('+', 122, 500), math('b', 134, 500), roman('(1)', 280, 500)];
+  const second = [math('w', 90, 474), roman('=', 100, 474), math('b', 114, 481), math('d', 114, 467), math('c', 126, 474), roman('(2)', 280, 474)];
+  const { blocks } = readPdfLayout([sheet([...filler(720, 16), ...first, ...second, ...filler(440, 18)], [line(112, 121, 476.5)])]);
+  assert.deepEqual(blocks.filter((b) => b.kind === 'equation').map((b) => [b.label, b.tex]), [['Equation (1)', 'u=a+b'], ['Equation (2)', 'w=\\frac{b}{d}c']]);
+});
+
+test('a small fraction in a caption doesn\'t end it', () => {
+  // The line with the fraction stands a little further down than the others
+  const caption = [...column(['Figure 2. Drops on a cold glass plate, seen from above', 'and from the side by the light of a lamp that was hung'], 60, 500), item('where the share of the fall', 60, 472.5), item('K salt', 200, 476.5, 5.5), item('K salt + 1', 196, 468.5, 5.5), item('k', 224, 472.5), item('salt', 229, 471, 5.5), item('and k', 243, 472.5), item('water', 268, 471, 5.5), item('fell.', 284, 472.5), item('(b) The lamp was moved twice a day.', 60, 460)];
+  const { blocks } = readPdfLayout([sheet([...caption, ...filler(430, 25), ...filler(720, 48, 330)], [{ x0: 60, y0: 520, x1: 300, y1: 720, image: true }, line(196, 221, 474.5)])]);
+  assert.match(blocks.find((b) => b.kind === 'figure')?.text ?? '', /fell\..*The lamp was moved twice a day\.$/);
+});
+
+test('a picture wider than its column is cut only where text stands beside it', () => {
+  const picture: PdfGraphic = { x0: 300, y0: 520, x1: 570, y1: 720, image: true };
+  const caption = column(['Figure 3. Drops on a cold glass plate, seen from above'], 330, 505);
+  const at = (besideIt: PdfTextItem[]) => readPdfLayout([sheet([...besideIt, ...filler(480, 28), ...caption, ...filler(480, 28, 330)], [picture])]).blocks.find((b) => b.kind === 'figure')?.box ?? [0, 0, 0, 0];
+  assert.ok(at(column(Array.from({ length: 18 }, () => long.slice(0, 44)), 60, 720))[0] * 612 < 300, 'the letters of its panels stay whole');
+  assert.ok(at(filler(720, 18))[0] * 612 > 310, 'and no ends of lines are in it');
+});
+
+test('the lower edge of a tinted abstract doesn\'t take in the introduction', () => {
+  const abstract = column(Array.from({ length: 8 }, () => long), 60, 640);
+  const opening = column(['Drops have been weighed for as long as there', ...Array.from({ length: 30 }, () => long.slice(0, 50))], 60, 520);
+  const caption = column(['Figure 1. Drops on a cold glass plate, seen'], 330, 385);
+  const doc = readPdfLayout([sheet(
+    [item('On the weight of drops', 60, 720, 18), ...abstract, ...opening, ...caption, ...filler(360, 18, 330)],
+    [{ x0: 9, y0: 540, x1: 603, y1: 655, image: false }, { x0: 9, y0: 540, x1: 603, y1: 552, image: false }, { x0: 335, y0: 400, x1: 540, y1: 535, image: true }],
+  )]);
+  assert.ok(doc.blocks.some((b) => b.text.includes('Drops have been weighed')), 'the text beside the figure is read');
+  assert.ok((doc.blocks.find((b) => b.label === 'Figure 1')?.box?.[0] ?? 0) * 612 > 320);
+});
+
+test('two equations of which one reaches into the other are shown as one picture', () => {
+  // Pictures, since "a c" and "b c" have no sign between them that would make them formulas
+  const at = (y2: number) => readPdfLayout([sheet([...filler(720, 16),
+    math('u', 90, 500), roman('=', 100, 500), roman('=', 112, 500), math('a', 124, 500), roman('(1)', 280, 500), math('j', 124, 488, 7),
+    math('w', 90, y2), roman('=', 100, y2), roman('=', 112, y2), math('b', 124, y2), roman('(2)', 280, y2), math('k', 114, y2 + 12, 7), ...filler(y2 - 40, 14)])]).blocks.filter((b) => b.kind === 'equation').map((b) => b.label);
+  assert.deepEqual(at(470), ['Equation (1)', 'Equation (2)']);
+  assert.deepEqual(at(478), ['Equation (2)']);
 });

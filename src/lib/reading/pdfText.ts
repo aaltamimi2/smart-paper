@@ -186,12 +186,12 @@ function opensMath(it: PdfTextItem, items: PdfTextItem[], i: number): boolean {
 }
 
 /** TeX for a displayed equation, or null when its layout can't be read with confidence. */
-export function displayTex(l: Line): string | null {
+export function displayTex(l: Line, squareNumber: PdfTextItem[] = []): string | null {
   const parts = l.parts ?? [l];
   const items = parts.flatMap((p) => p.items).filter((it) => it.str.trim() || /[\u0000-\u001f]/.test(it.str));
   // The number at the right edge is a label, not mathematics
   const right = [...items].sort((a, b) => b.x - a.x);
-  let number: PdfTextItem[] = [];
+  let number = squareNumber;
   for (let n = 1; n <= Math.min(5, right.length); n++) {
     const tail = right.slice(0, n).sort((a, b) => a.x - b.x);
     if (/^\((?:[A-Z]\.?)?\d+(?:\.\d+)*[a-z]?\)$/.test(tail.map((t) => t.str.trim()).join(''))) number = tail;
