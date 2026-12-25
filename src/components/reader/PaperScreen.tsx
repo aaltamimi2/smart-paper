@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Captions, Clapperboard, Gauge, ListMusic, Maximize2, Minimize2, Play, RefreshCw, Text, X } from 'lucide-react';
 import type { ExchangeSource, PaperAudioRecord, PaperDocument, PaperNote } from '../../types/paper';
@@ -16,6 +16,7 @@ import { NoteStrip } from '../annotate/NoteStrip';
 import type { NotesOnPage } from '../annotate/PaperNotes';
 import { figuresOf, type PaperPictures } from '../../lib/usePaperPictures';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
+import { topicOf } from '../../lib/reader/asked';
 import { SpeedPicker } from '../playbar/Speed';
 import { ContentsPanel, type ContentsTab } from '../contents/ContentsPanel';
 import { LabNoteStrip } from '../labs/LabNoteStrip';
@@ -23,8 +24,9 @@ import { labsNews, LabsMenu, LabsRow } from '../labs/LabsMenu';
 import { FilmCard } from '../film/FilmCard';
 import { FilmView } from '../film/FilmView';
 import { ContentsIcon } from '../playbar/icons';
-import { ResearchMenu, researchNews, ResearchRow, ResearchStrip } from '../research/ResearchMenu';
+import { ResearchStrip } from '../research/ResearchStrip';
 import { FinishButton } from '../site/FinishButton';
+import { ErrorContext } from '../site/PageHead';
 import { useQueue } from '../site/queue';
 import type { TheaterExtra } from '../video/TheaterControls';
 import { useDownloads } from '../video/useDownloads';
@@ -46,9 +48,8 @@ export interface PaperScreenProps {
   annotations: Annotations;
   /** The AI labs that read along */
   labs: Labs;
-  /** The reader's questions to the literature, and whether there is a key for them */
+  /** The reader's searches of the literature */
   research: DeepResearch;
-  canAsk: boolean;
   onOpenSettings: () => void;
   onOpenReaders: () => void;
   /** What stays at hand in a phone's full screen, such as a call */
@@ -66,7 +67,7 @@ export interface PaperScreenProps {
 }
 
 /** An open paper: the full text by default, or its film, or its text as a video, with contents and notes beside it. */
-export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, onJump, notebook, annotations: allAnnotations, labs, research, canAsk, onOpenSettings, onOpenReaders, extras, showAt, chat, playbackRate, onChangePlaybackRate, screen, saidIn, onBack }: PaperScreenProps) {
+export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, onJump, notebook, annotations: allAnnotations, labs, research, onOpenSettings, onOpenReaders, extras, showAt, chat, playbackRate, onChangePlaybackRate, screen, saidIn, onBack }: PaperScreenProps) {
   const { shown: drawn, changeView: setView, isOn: isFilm, open: lookUp, visit: lookUpAt } = screen;
   const view = drawn === 'read' ? 'read' : 'video';
   const queue = useQueue();
@@ -78,7 +79,6 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
   const [look, changeLook] = looks[view];
   const [subtitles, setSubtitles] = useState(true);
   const [labsOpen, setLabsOpen] = useState(false);
-  const [researchOpen, setResearchOpen] = useState(false);
   const downloads = useDownloads({ paper, pictures, audioMap, player, theme: looks.video[0].theme });
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [isFullscreen, toggleFullscreen] = useFullscreen(rootRef);
@@ -197,10 +197,11 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [captions, isFilm, isVideo, setCaptions, toggleFull]);
 
-  const said = notice ? (
+  const { message: problem, tell } = useContext(ErrorContext);
+  const said = notice || problem ? (
     <div className="rd-notice" role="alert">
-      <span className="rd-news-words">{notice}</span>
-      <button type="button" onClick={dismissNotice} aria-label="Dismiss">
+      <span className="rd-news-words">{notice || problem}</span>
+      <button type="button" onClick={notice ? dismissNotice : () => tell(null)} aria-label="Dismiss">
         <X size={16} />
       </button>
     </div>
@@ -214,7 +215,14 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
       onClose={dismissNews}
     />
   ) : research.finished ? (
-    <ResearchStrip research={research} />
+    <ResearchStrip
+      research={research}
+      onShow={({ id, exchange }) => {
+        if (exchange?.paperId !== paper.id) go({ screen: 'research', researchId: id });
+        else if (chat.isOnPage) chat.openAt(topicOf(exchange));
+        else chat.open();
+      }}
+    />
   ) : null;
 
   return (
@@ -316,12 +324,11 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
           (!isTheater || !isVideo) && (
             <>
               {!isTheater && <FinishButton paper={paper} look="row" />}
-              {!isVideo && <ResearchRow research={research} paperId={paper.id} onOpen={() => setResearchOpen(true)} />}
               {!isVideo && <LabsRow labs={labs} onOpen={() => setLabsOpen(true)} />}
             </>
           )
         }
-        news={isVideo ? undefined : (labsNews(labs) ?? researchNews(research, paper.id))}
+        news={isVideo ? undefined : labsNews(labs)}
         buttons={(isTight) => (
           <>
             {isFilm && (
@@ -330,7 +337,6 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
               </button>
             )}
             {!isTheater && !isTight && <FinishButton paper={paper} look="bar" />}
-            {!isVideo && <ResearchMenu {...{ research, paper, canAsk, onOpenSettings }} isOpen={researchOpen} onOpen={setResearchOpen} hasButton={!isTight} />}
             {!isVideo && <LabsMenu labs={labs} isOpen={labsOpen} onOpen={setLabsOpen} hasButton={!isTight} notes={notebook.notes} onOpenSettings={onOpenSettings} onOpenReaders={onOpenReaders} />}
             {(document.fullscreenEnabled || isTheater) && (
               <button type="button" className="rd-round vd-fullscreen" aria-label={isTheater ? 'Leave the video' : isFull ? 'Leave full screen' : 'Full screen'} title="Full screen (F)" onClick={toggleFull}>
@@ -359,7 +365,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
           onClose={() => showPanel(false)}
         />
       )}
-      {tappedNote && !news && !notice && (
+      {tappedNote && !said && (
         <LabNoteStrip
           key={tappedNote}
           notes={notes}

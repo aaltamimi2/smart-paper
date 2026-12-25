@@ -133,8 +133,16 @@ test('the narrator is none of the authors, doesn’t read the paper out and does
   assert.deepEqual(kinds('Take out the salt, and the effect gets slightly weaker.'), []);
 });
 
+test('every figure that is named has to be there, also in a list, and every number has to be right', () => {
+  const kinds = (say: string) => check(film([scene({ beats: [{ say, sources }] })])).problems.map((p) => p.kind);
+  assert.deepEqual(kinds('Figures 1 and 7 show the gel without salt.'), ['reference']);
+  assert.deepEqual(kinds('In Figure 1, 87.44 percent of the samples changed.'), [], 'the 87 is no figure');
+  assert.deepEqual(kinds('A fifth of the cells lost their shape.'), ['number']);
+  assert.deepEqual(kinds('It took a million steps to get there.'), ['number']);
+});
+
 test('a scene that can’t be shown is told over the words that it quotes', () => {
-  for (const broken of [{ kind: 'statement', text: '' }, { kind: 'numbers', heading: 'x' }, { kind: 'equation', segment: 0 }, { kind: 'board', board: 'new' }]) {
+  for (const broken of [{ kind: 'statement', text: '' }, { kind: 'numbers', heading: 'x' }, { kind: 'equation', segment: 0 }, { kind: 'board', board: 'new' }, { kind: 'quote', source: 4 }, { kind: 'quote', source: { segment: 1, quote: ['Without'] } }]) {
     const { film: checked, problems } = check(film([scene(broken)]));
     assert.deepEqual([problems, checked.scenes[2].kind], [[], 'quote'], broken.kind);
   }

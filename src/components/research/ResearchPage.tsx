@@ -1,42 +1,43 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ExternalLink, FileUp, FolderPlus, Loader2, Plus, Trash2, X } from 'lucide-react';
+import { useContext, useEffect, useMemo, useState } from 'react';
+import { Check, ExternalLink, Loader2, Trash2, X } from 'lucide-react';
 import type { ExchangeSource, PaperDocument, Project } from '../../types/paper';
 import type { FoundPaper, Research, ResearchStage } from '../../types/research';
 import { plural, shortAuthors } from '../../lib/paperView';
 import { linkOf, ownedAs, ROLES, STAGES } from '../../lib/research/found';
-import { arrivalId, type Arrival, type FoundPapers } from '../../lib/research/useFoundPapers';
+import type { FoundPapers } from '../../lib/research/useFoundPapers';
 import type { DeepResearch } from '../../lib/research/useResearch';
 import { go, goBack, type Route } from '../../lib/route';
 import { AnswerText } from '../AnswerText';
 import { Prose } from '../Prose';
-import { ErrorNote } from '../site/PageHead';
+import { ErrorContext, ErrorNote } from '../site/PageHead';
 import { ProjectNameForm, useAllProjects } from '../site/projects';
 import { LoadFailed } from '../site/ProjectsPage';
 import { BackTitle } from '../site/ShelfPage';
+import { AddFoot, OwnedFoot } from './FoundActions';
 import './research.css';
 
 interface ResearchPageProps {
   researchId: string;
   research: DeepResearch;
+  /** Deletes a search, and its question in the chat */
+  onRemove: (id: string) => Promise<void>;
   found: FoundPapers;
   papers: PaperDocument[];
   ready: boolean;
   /** The project that new papers go into, null for the library alone */
   into: string | null;
   onChangeInto: (projectId: string | null) => void;
-  errorMessage: string | null;
-  onDismissError: () => void;
 }
 
 const originOf = ({ paperId, projectId }: Pick<Research, 'paperId' | 'projectId'>): Route =>
   projectId ? { screen: 'project', projectId } : paperId ? { screen: 'read', paperId } : { screen: 'library' };
 
 /** What a search of the literature came to, and each paper with the way to have it in the library. */
-export function ResearchPage({ researchId, research, found, papers, ready, into, onChangeInto, errorMessage, onDismissError }: ResearchPageProps) {
+export function ResearchPage({ researchId, research, onRemove, found, papers, ready, into, onChangeInto }: ResearchPageProps) {
   const { runs, problems, load, dismiss, finished } = research;
   const run = runs.find((r) => r.id === researchId);
   const [failure, setFailure] = useState<'gone' | 'failed' | null>(null);
-  const [problem, setProblem] = useState('');
+  const { tell } = useContext(ErrorContext);
   const isMissing = !run || (run.isDone && !run.result);
   useEffect(() => {
     if (!isMissing || failure || !research.enabled) return;
@@ -49,7 +50,7 @@ export function ResearchPage({ researchId, research, found, papers, ready, into,
   const back = () => goBack(run ? originOf(run) : { screen: 'library' });
   const remove = () => {
     if (!window.confirm('Delete this search? Papers that you added stay in your library.')) return;
-    research.remove(researchId).then(back, () => setProblem('This search could not be deleted. Check your connection and try again.'));
+    onRemove(researchId).then(back, () => tell('This search could not be deleted. Check your connection and try again.'));
   };
 
   return (
@@ -61,7 +62,7 @@ export function ResearchPage({ researchId, research, found, papers, ready, into,
           </button>
         )}
       </BackTitle>
-      {(errorMessage || problem) && <ErrorNote message={errorMessage || problem} onDismiss={() => (onDismissError(), setProblem(''))} />}
+      <ErrorNote />
       {isMissing || !run || !ready ? (
         failure === 'gone' ? (
           <p className="empty-line quiet">This search doesn’t exist any more.</p>
@@ -244,7 +245,6 @@ interface FoundCardProps {
 }
 
 function FoundCard({ run, paper, number, owned, project, found, isShown }: FoundCardProps) {
-  const arrival = found.arrivals.find((a) => a.id === arrivalId(run, paper));
   const { url, label } = linkOf(paper);
   return (
     <li id={`found-${paper.key}`} className={`card rs-paper${isShown ? ' is-shown' : ''}`}>
@@ -274,92 +274,12 @@ function FoundCard({ run, paper, number, owned, project, found, isShown }: Found
         </blockquote>
       )}
       <div className="rs-foot">
-        {owned ? <OwnedFoot {...{ owned, project }} /> : <AddFoot {...{ run, paper, project, found, arrival }} />}
+        {owned ? <OwnedFoot {...{ owned, project }} /> : <AddFoot {...{ run, paper, project, found }} />}
         <a className="rs-link" href={url} target="_blank" rel="noopener noreferrer">
           <ExternalLink size={16} />
           {label}
         </a>
       </div>
     </li>
-  );
-}
-
-function OwnedFoot({ owned, project }: { owned: PaperDocument; project: Project | null }) {
-  const { setPaper } = useAllProjects();
-  return (
-    <>
-      <button type="button" className="btn rs-owned" onClick={() => go({ screen: 'paper', paperId: owned.id })}>
-        <Check size={18} />
-        In your library
-      </button>
-      {project && !project.paperIds.includes(owned.id) && (
-        <button type="button" className="btn" onClick={() => setPaper(project, owned.id, true)}>
-          <FolderPlus size={18} />
-          Add to “{project.name}”
-        </button>
-      )}
-    </>
-  );
-}
-
-function AddFoot({ run, paper, project, found, arrival }: Pick<FoundCardProps, 'run' | 'paper' | 'project' | 'found'> & { arrival?: Arrival }) {
-  const input = useRef<HTMLInputElement | null>(null);
-  const projectId = project?.id ?? null;
-  if (arrival?.other) {
-    const { title, keep, drop } = arrival.other;
-    return (
-      <div className="rs-other" role="alert">
-        <p>
-          This PDF seems to be another paper: <strong>{title}</strong>
-        </p>
-        <button type="button" className="btn btn-sm" onClick={keep}>
-          Add it anyway
-        </button>
-        <button type="button" className="btn btn-sm" onClick={drop}>
-          Leave it out
-        </button>
-      </div>
-    );
-  }
-  if (arrival && !arrival.failed) {
-    return (
-      <span className="rs-arriving" role="status">
-        <Loader2 size={18} className="spin" />
-        {arrival.label}
-      </span>
-    );
-  }
-  return (
-    <>
-      {paper.open ? (
-        <button type="button" className="btn btn-primary" onClick={() => found.addOpen(run, paper, projectId)}>
-          <Plus size={18} />
-          {project ? `Add to “${project.name}”` : 'Add to library'}
-        </button>
-      ) : null}
-      {(!paper.open || arrival?.failed) && (
-        <button type="button" className="btn" onClick={() => input.current?.click()}>
-          <FileUp size={18} />
-          Add the PDF
-        </button>
-      )}
-      <input
-        ref={input}
-        type="file"
-        accept="application/pdf,.pdf"
-        aria-label={`PDF of ${paper.title}`}
-        hidden
-        onChange={(e) => {
-          const files = [...(e.target.files ?? [])];
-          e.target.value = '';
-          if (files.length) found.addFiles(run, files.slice(0, 1), paper, projectId);
-        }}
-      />
-      {arrival?.failed && (
-        <p className="rs-problem" role="alert">
-          {arrival.label}
-        </p>
-      )}
-    </>
   );
 }

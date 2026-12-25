@@ -7,10 +7,13 @@ import { AnswerPicture } from './AnswerPicture';
 import '../lib/reader/copyFormulas';
 import 'katex/dist/katex.min.css';
 
-interface AnswerTextProps {
+type AnswerTextProps = AnswerLook & (
+  | { sources: ExchangeSource[] | undefined; onOpenSource: (source: ExchangeSource) => void }
+  | { sources?: undefined; onOpenSource?: undefined }
+);
+
+interface AnswerLook {
   answer: string;
-  sources?: ExchangeSource[];
-  onOpenSource?: (source: ExchangeSource) => void;
   /** Shows how many sources there are, and the list once that is tapped. The numbers in the text always work. */
   foldSources?: boolean;
   /** Where the sources stand on the page anyway */

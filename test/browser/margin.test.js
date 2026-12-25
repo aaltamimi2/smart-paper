@@ -157,9 +157,10 @@ browserTests('The margin', () => {
       return { ...made, segments: made.segments.map((s, i) => (i === 5 ? { ...s, ...figure } : s)) };
     });
     const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-    await reader.api(`papers/${paper}/assets/fig-2`, { method: 'PUT', body: { dataUrl: png, width: 1, height: 1 } });
+    const device = await reader.device(WIDE);
+    await (await device.visit('library')).evaluate(async ([url, picture]) => fetch(url, { method: 'PUT', body: await (await fetch(picture)).blob() }), [`/api/papers/${paper}/assets/fig-2`, png]);
     reader.services.answers = 'See below.\n[[figure: Fig. 2A]]';
-    const screen = await (await reader.device(WIDE)).open(paper);
+    const screen = await device.open(paper);
     await askAbout(screen, 3, 'Show it');
     const picture = screen.page.locator('.rd-chat .answer-picture');
     await picture.getByText('Figure 2 of this paper').waitFor();
@@ -185,7 +186,8 @@ browserTests('The margin', () => {
 
     // A click on an empty line of the margin starts a note, and the chat makes way
     const margin = await page.locator('.rd-margin').boundingBox();
-    await page.mouse.click(margin.x + 60, list.y + list.height + 88);
+    const chat = await page.locator('.rd-chat .mc').boundingBox();
+    await page.mouse.click(margin.x + 60, chat.y + chat.height + 30);
     await page.locator('.rd-note-writing textarea').waitFor();
     assert.equal(await page.locator('.rd-chat .mc').count(), 0);
   });

@@ -11,6 +11,7 @@ import {
 import {
   audioCacheKey,
   deletePaperCascade,
+  forgetCachedAudio,
   getCachedAudioLocal,
   loadSavedAudio,
   noteSavedAudio,
@@ -61,6 +62,7 @@ import {
   DEFAULT_SETTINGS,
   type CompileProgress,
   type Exchange,
+  type ExchangeSource,
   type PaperAssetRecord,
   type PaperAudioRecord,
   type PaperDocument,
@@ -77,8 +79,9 @@ import { CallSheet } from './components/call/CallSheet';
 import { forgetHeldCalls } from './lib/call/callStore';
 import type { NoteToSave } from './lib/call/CallSession';
 import { answerNote, noteHere } from './lib/reader/notes';
-import { NO_SIGNAL } from './lib/noSignal';
+import { describeFailure, NO_SIGNAL } from './lib/noSignal';
 import { useChatDoor } from './lib/useChatDoor';
+import type { Sent } from './components/playbar/ChatPanel';
 import type { PaperView } from './components/reader/ReaderToolbar';
 import { VoiceNoteButton, VoiceNoteStrip } from './components/annotate/VoiceNote';
 import { LabPens } from './components/labs/LabPens';
@@ -95,6 +98,7 @@ import { LibraryTrouble } from './components/site/LibraryTrouble';
 import { MiniPlayer } from './components/site/MiniPlayer';
 import { NowPlayingContext } from './components/site/nowPlaying';
 import { OpeningSheet } from './components/site/OpeningSheet';
+import { ErrorContext } from './components/site/PageHead';
 import { PaperPage } from './components/site/PaperPage';
 import { ProjectsPage } from './components/site/ProjectsPage';
 import { ProjectsContext } from './components/site/projects';
@@ -119,6 +123,8 @@ import { editionOf } from './lib/again/version';
 import { LABS } from './lib/readers/roster';
 import { useLabs } from './lib/readers/useLabs';
 import { useReaders } from './lib/readers/useReaders';
+import type { Research } from './types/research';
+import type { Literature } from './lib/research/literature';
 import { useFoundPapers } from './lib/research/useFoundPapers';
 import { useResearch } from './lib/research/useResearch';
 import { useNotebook } from './lib/useNotebook';
@@ -242,7 +248,7 @@ export function App() {
   /** What a tap on another paper asked for: to carry on there, or to play it from a passage */
   const [playWhenReady, setPlayWhenReady] = useState<{ from?: number } | null>(null);
   const [papers, setPapers] = useState<PaperDocument[]>([]);
-  const [goals, setGoals] = useState<Record<number, number>>({});
+  const [goals, setGoals] = useState<Record<number, number> | null>(null);
   /** `undo` is there for a paper that was marked by hand just now */
   const [finished, setFinished] = useState<{ id: string; byHand?: boolean; undo?: ReadingPatch } | null>(null);
   const [activePaper, setActivePaper] = useState<PaperDocument | null>(null);
@@ -266,6 +272,7 @@ export function App() {
     percent: 0,
   });
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const problem = useMemo(() => ({ message: errorMessage, tell: setErrorMessage }), [errorMessage]);
   /** For saves that run side by side, so that one failure doesn't hide the other */
   const alsoSay = useCallback(
     (message: string) => setErrorMessage((now) => (!now || now === message ? message : `${now} ${message}`)),
@@ -276,16 +283,23 @@ export function App() {
     showStandaloneLink?: boolean;
   } | null>(null);
 
+  /** Whether the server has said which keys it has. Until then it is asked again whenever the library arrives. */
+  const keysKnown = useRef(Promise.resolve(false));
+  const askForServerKeys = useCallback(() => {
+    const ask = async () => {
+      const resp = await fetch('/api/health');
+      const { serverKeys: keys } = await resp.json();
+      if (keys) setServerKeys(keys);
+      return Boolean(keys);
+    };
+    keysKnown.current = keysKnown.current.then((known) => known || ask().catch(() => false));
+  }, []);
+
   // Normalize 127.0.0.1 -> localhost on initial load for Google Sign-In origin compatibility
   useEffect(() => {
     ensureLocalhostOrigin();
-    fetch('/api/health')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data?.serverKeys) setServerKeys(data.serverKeys);
-      })
-      .catch(() => {});
-  }, []);
+    askForServerKeys();
+  }, [askForServerKeys]);
 
   const verifyOwnerAccess = useCallback(async (candidate: User): Promise<boolean> => {
     try {
@@ -328,7 +342,7 @@ export function App() {
       unsubGoals = null;
       if (!nextUser) {
         setUser(null);
-        setGoals({});
+        setGoals(null);
         setAuthResolved(true);
         if (!previewToken) {
           setPapers([]);
@@ -371,7 +385,10 @@ export function App() {
             // When the sign-in has run out, AppBanner says so.
             if ((await checkApp()) !== 'signedOut') setLibraryFailed(true);
           },
-          (saved) => onLibraryArrived.current(saved)
+          (saved) => {
+            askForServerKeys();
+            onLibraryArrived.current(saved);
+          }
         );
       })();
     });
@@ -381,7 +398,7 @@ export function App() {
       unsubGoals?.();
       unsubAuth();
     };
-  }, [previewToken, verifyOwnerAccess]);
+  }, [askForServerKeys, previewToken, verifyOwnerAccess]);
 
   // Read-only preview mode loader when visiting `?preview=<token>` (e.g. single-paper share link) without a full session
   useEffect(() => {
@@ -401,9 +418,7 @@ export function App() {
       } catch (err) {
         if (cancelled) return;
         setPapers([]);
-        setErrorMessage(
-          err instanceof Error ? err.message : 'Preview link is invalid or has been revoked.'
-        );
+        setErrorMessage(describeFailure(err, 'Preview link is invalid or has been revoked.'));
         setLibraryReady(true);
       }
     })();
@@ -450,6 +465,14 @@ export function App() {
     }
     return null;
   }, [verifyOwnerAccess]);
+
+  /** Before a paper is added. Without an answer about the sign-in it says so. */
+  const signInToAdd = useCallback(async (): Promise<User | null> => {
+    setErrorMessage(null);
+    const signedUser = await ensureSignedInUser();
+    if (!signedUser && auth.currentUser) setErrorMessage(NO_SIGNAL);
+    return signedUser;
+  }, [ensureSignedInUser]);
 
   const handleOpenPaper = useCallback(
     (paper: PaperDocument, start = latestPosition(paper)) => {
@@ -617,29 +640,24 @@ export function App() {
       signedUser: User,
       source: DownloadedPaper,
       onProgress: (progress: CompileProgress) => void,
-      /** How a paper that is read again was read before */
-      asBefore?: Pick<PaperDocument, 'mathMode' | 'figureInterludes'>,
       morePages?: number[]
     ) =>
       (await importTools()).compilePdfIntoPaper({
         ...source,
         ownerId: signedUser.uid,
         idToken: await signedUser.getIdToken(),
-        mathMode: asBefore?.mathMode ?? settings.mathMode,
-        figureInterludes: asBefore?.figureInterludes ?? settings.figureInterludes,
         skipBoilerplate: settings.skipBoilerplate,
         morePages,
         onProgress,
       }),
-    [settings.figureInterludes, settings.mathMode, settings.skipBoilerplate]
+    [settings.skipBoilerplate]
   );
 
-  /** Puts a paper of the library in the project that was chosen when adding it began */
+  /** Puts a paper of the library into the project that was chosen when adding it began */
   const putInProject = useRef<(paperId: string, projectId: string | null) => void>(() => {});
   const runCompilationPipeline = useCallback(
     async (bytes: ArrayBuffer, sourceType: 'pdf' | 'arxiv', sourceRef: string, projectId: string | null, upload?: File) => {
-      setErrorMessage(null);
-      const signedUser = await ensureSignedInUser();
+      const signedUser = await signInToAdd();
       if (!signedUser) return;
 
       try {
@@ -648,8 +666,6 @@ export function App() {
               bytes,
               filename: upload.name,
               ownerId: signedUser.uid,
-              mathMode: settings.mathMode,
-              figureInterludes: settings.figureInterludes,
               skipBoilerplate: settings.skipBoilerplate,
               onProgress: setCompileProgress,
             })
@@ -695,7 +711,7 @@ export function App() {
         setCompileProgress({ stage: 'error', label: 'This paper could not be opened', detail: msg, percent: 0 });
       }
     },
-    [alsoSay, compilePaper, ensureSignedInUser, settings.figureInterludes, settings.mathMode, settings.skipBoilerplate]
+    [alsoSay, compilePaper, settings.skipBoilerplate, signInToAdd]
   );
 
   const handleUploadFile = useCallback(
@@ -777,8 +793,7 @@ export function App() {
   );
   const handleSubmitArxiv = useCallback(
     async (input: string, projectId: string | null) => {
-      setErrorMessage(null);
-      const signedUser = await ensureSignedInUser();
+      const signedUser = await signInToAdd();
       if (!signedUser) return;
       try {
         const arxivId = readArxivId(input) ?? input;
@@ -805,7 +820,7 @@ export function App() {
         setCompileProgress({ stage: 'error', label: 'Import failed', detail: msg, percent: 0 });
       }
     },
-    [ensureSignedInUser, heldAs, importPaper, runCompilationPipeline]
+    [heldAs, importPaper, runCompilationPipeline, signInToAdd]
   );
 
   /** For papers the reader asked for. A recommendation that fails on its own is passed over quietly. */
@@ -826,8 +841,16 @@ export function App() {
     setOpening(null);
     go({ screen: 'paper', paperId });
   }, []);
+  /** The project that papers being imported go into, by arXiv number */
+  const joining = useRef(new Map<string, string>());
+  const joinProject = (ref: string, paperId: string) => {
+    const id = withoutVersion(ref);
+    putInProject.current(paperId, joining.current.get(id) ?? null);
+    joining.current.delete(id);
+  };
   onImported.current = (ref, paper) => {
     openIfAwaited(ref, paper.id);
+    joinProject(ref, paper.id);
     if (wantedRef.current === ref) switchTo(paper);
   };
   const openArticle = useCallback(
@@ -851,9 +874,8 @@ export function App() {
   const [added, setAdded] = useState<AddedPapers | null>(null);
   const addSeveral = useCallback(
     async (ids: string[], projectId: string | null) => {
-      setErrorMessage(null);
       setAdded(null);
-      if (!(await ensureSignedInUser())) return;
+      if (!(await signInToAdd())) return;
       const failed: string[] = [];
       for (const [i, id] of ids.entries()) {
         setCompileProgress({
@@ -862,10 +884,13 @@ export function App() {
           detail: `arXiv ${id}`,
           percent: Math.round((i / ids.length) * 100),
         });
+        if (projectId) joining.current.set(withoutVersion(id), projectId);
         try {
           const paper = await importPaper({ ref: id, title: `arXiv ${id}` });
-          putInProject.current(paper.id, projectId);
+          // One that was in the library already
+          joinProject(id, paper.id);
         } catch {
+          joining.current.delete(withoutVersion(id));
           failed.push(id);
         }
       }
@@ -880,7 +905,7 @@ export function App() {
         setErrorMessage(`${failed.join(', ')} could not be added. Check the ${failed.length > 1 ? 'numbers' : 'number'}, or try again in a moment.`);
       }
     },
-    [ensureSignedInUser, importPaper]
+    [importPaper, signInToAdd]
   );
   const handleQueueByRef = useCallback(
     (wanted: { ref: string; title: string }) => {
@@ -1011,7 +1036,7 @@ export function App() {
     async (paper: PaperDocument): Promise<PaperAssetRecord[]> => {
       const signedUser = auth.currentUser;
       if (!signedUser || !isPublished(paper)) return [];
-      const again = await compilePaper(signedUser, await downloadPaper(signedUser, paper.sourceRef), () => {}, undefined, pagesNeeded(paper));
+      const again = await compilePaper(signedUser, await downloadPaper(signedUser, paper.sourceRef), () => {}, pagesNeeded(paper));
       return picturesThatFit(paper, again.paper, again.assets);
     },
     [compilePaper]
@@ -1103,20 +1128,17 @@ export function App() {
       const signedUser = auth.currentUser;
       if (!signedUser) throw new Error('Sign in to read this paper again.');
       const file = chosen ?? (isPublished(paper) ? undefined : await uploadOf(signedUser, paper));
-      const { mathMode, figureInterludes, sourceRef } = paper;
       if (file && isWordFile(file)) {
         return (await importTools()).compileWordIntoPaper({
           bytes: await file.arrayBuffer(),
           filename: file.name,
           ownerId: signedUser.uid,
-          mathMode,
-          figureInterludes,
           skipBoilerplate: settings.skipBoilerplate,
           onProgress,
         });
       }
-      const source = file ? { pdfBytes: await file.arrayBuffer(), sourceType: 'pdf' as const, sourceRef } : await downloadPaper(signedUser, sourceRef);
-      return compilePaper(signedUser, source, onProgress, { mathMode, figureInterludes });
+      const source = file ? { pdfBytes: await file.arrayBuffer(), sourceType: 'pdf' as const, sourceRef: paper.sourceRef } : await downloadPaper(signedUser, paper.sourceRef);
+      return compilePaper(signedUser, source, onProgress);
     },
     onSaving: () => void writeSpot(),
     onSaved: (paper, file) => {
@@ -1286,12 +1308,11 @@ export function App() {
     link: research.link,
   });
   const openResearch = route.screen === 'research' ? research.runs.find((r) => r.id === route.researchId) : undefined;
-  /** Where found papers go, once the reader chose. Before that it is the project that the search came from. */
-  const [foundInto, setFoundInto] = useState<{ researchId: string; projectId: string | null } | null>(null);
-  const intoOfSearch =
-    foundInto && foundInto.researchId === openResearch?.id
-      ? foundInto.projectId
-      : (projects.projects.find((p) => p.id === openResearch?.projectId || (openResearch?.paperId && p.paperIds.includes(openResearch.paperId)))?.id ?? null);
+  /** Where the papers of a search go, once the reader chose. Before that it is the project that the search came from. */
+  const [foundInto, setFoundInto] = useState<Record<string, string | null>>({});
+  const projectFor = ({ id, paperId, projectId }: Research) =>
+    projects.projects.find((p) => (id in foundInto ? p.id === foundInto[id] : p.id === projectId || (paperId && p.paperIds.includes(paperId)))) ?? null;
+  const intoOfSearch = (openResearch && projectFor(openResearch)?.id) ?? null;
 
   // Kept here, above the reading screen, because the play bar, the page and calls all use it
   const notebook = useNotebook(
@@ -1299,7 +1320,19 @@ export function App() {
     editionOf(activePaper ?? {}),
     Boolean(user) && papers.some((p) => p.id === activePaper?.id)
   );
-  const conversation = useMemo(() => ({ ...notebook, exchanges: notebook.conversation }), [notebook]);
+  const literature: Literature = {
+    research,
+    found,
+    papers,
+    canAsk,
+    onOpenSettings: openSettings,
+    projectFor,
+    remove: async (id) => {
+      await research.remove(id);
+      const asked = notebook.exchanges.find((e) => e.id === id);
+      if (asked) await notebook.removeExchange(asked);
+    },
+  };
   const saveSpokenNote = async ({ id = crypto.randomUUID(), spot, ...written }: NoteToSave, callId: string) => {
     if (!activePaper) return null;
     await notebook.save({ ...noteHere(activePaper, spot), ...written, id, via: 'call', callId });
@@ -1322,8 +1355,23 @@ export function App() {
     isReady: Boolean(settings.openrouterApiKey || serverKeys.openrouter),
     saveNote: saveSpokenNote,
   });
+  const [sentQuestions, setSentQuestions] = useState<Sent[]>([]);
+  const openSource = ({ paperId, at, url }: ExchangeSource) => {
+    if (url) window.open(url, '_blank', 'noopener');
+    else if (paperId) go({ screen: 'read', paperId, at });
+    if (!url) call.show(null);
+  };
+  const { removeExchange } = call;
+  const conversation = useMemo(
+    () => ({
+      ...notebook,
+      exchanges: notebook.conversation,
+      removeExchange: async (e: Exchange) => (e.callId ? removeExchange(e) : notebook.removeExchange(e)),
+    }),
+    [notebook, removeExchange]
+  );
 
-  const chatDoor = useChatDoor(route.screen === 'read' ? activePaper?.id : undefined);
+  const chatDoor = useChatDoor(route.screen === 'read' ? activePaper?.id : undefined, route.screen === 'research');
   const annotations = useAnnotations({
     paper: route.screen === 'read' ? activePaper : null,
     library: user && libraryReady ? papers : null,
@@ -1381,7 +1429,7 @@ export function App() {
     : undefined;
 
   const handleAskQuestion = useCallback(
-    async (questionText: string, askedAt: number): Promise<{ exchange: Exchange; note?: PaperNote }> => {
+    async (questionText: string, askedAt: number, foundIn?: string): Promise<{ exchange: Exchange; note?: PaperNote }> => {
       if (!activePaper) throw new Error('No paper is open.');
       if (!navigator.onLine) throw new Error(NO_SIGNAL);
       const signedUser = await ensureSignedInUser();
@@ -1412,6 +1460,7 @@ export function App() {
           currentSegment: activePaper.segments[askedAt],
           symbolRegistry: activePaper.symbolRegistry,
           surroundingContext,
+          foundIn,
           provider: settings.llmProvider,
         }),
       });
@@ -1511,7 +1560,7 @@ export function App() {
     [handleChangeReading]
   );
   const reading = useMemo(
-    () => ({ papers, goals, onChange: handleChangeReading, onSetGoal: handleSetGoal, onFinish: user ? finishByHand : undefined }),
+    () => ({ papers, goals: goals ?? {}, hasGoals: goals !== null, onChange: handleChangeReading, onSetGoal: handleSetGoal, onFinish: user ? finishByHand : undefined }),
     [finishByHand, goals, handleChangeReading, handleSetGoal, papers, user]
   );
   const playItem = useCallback(
@@ -1624,6 +1673,7 @@ export function App() {
   const handleSignOut = useCallback(() => {
     setSettingsTab(null);
     setActivePaper(null);
+    setSentQuestions([]);
     waiting.clear();
     forgetSuggestions();
     forgetCloseness();
@@ -1634,7 +1684,7 @@ export function App() {
     forgetUnsent();
     forgetLeftInVideo();
     go({ screen: 'home' });
-    void Promise.all([forgetHeldPictures(), forgetKeptNotes(), forgetPaperTexts()]).then(signOutUser);
+    void Promise.all([forgetHeldPictures(), forgetKeptNotes(), forgetPaperTexts(), forgetCachedAudio()]).then(signOutUser);
   }, [waiting.clear]);
 
   const importArxiv = useCallback(
@@ -1682,6 +1732,7 @@ export function App() {
 
   return (
     <ReadingContext.Provider value={reading}>
+      <ErrorContext.Provider value={problem}>
       <ProjectsContext.Provider value={projects}>
       <NowPlayingContext.Provider value={nowPlaying}>
         <QueueContext.Provider value={queueValue}>
@@ -1731,7 +1782,6 @@ export function App() {
                 notebook={notebook}
                 labs={labs}
                 research={research}
-                canAsk={canAsk}
                 onOpenSettings={openSettings}
                 onOpenReaders={() => setSettingsTab('readers')}
                 extras={[callControls, voiceNote]}
@@ -1761,18 +1811,23 @@ export function App() {
                   chat: {
                     door: chatDoor,
                     notebook: conversation,
+                    literature,
+                    sent: sentQuestions,
+                    setSent: setSentQuestions,
                     figureAt: figuresOf(activePaper, pictures),
                     onKeep: notebook.enabled ? (e) => annotations.highlight(answerNote(activePaper, e)) : undefined,
-                    onAsk: async (question, askedAt) => {
-                      if (call.session) {
+                    onAsk: async (question, askedAt, foundIn) => {
+                      // The call knows nothing of what a search found
+                      if (call.session && !foundIn) {
                         call.session.type(question, askedAt);
                         return null;
                       }
-                      const { exchange, note } = await handleAskQuestion(question, askedAt);
+                      const { exchange, note } = await handleAskQuestion(question, askedAt, foundIn);
                       if (note) notebook.addNote(note);
                       return exchange;
                     },
                     onOpenExchange: (e) => (e.findingId ? call.show(e.findingId) : undefined),
+                    onOpenSource: openSource,
                     onShow: (at) => go({ screen: 'read', paperId: activePaper.id, at }, { replace: true }),
                   },
                   call: callControls,
@@ -1792,8 +1847,6 @@ export function App() {
               isAdding={isAdding}
               added={added}
               onDismissAdded={() => setAdded(null)}
-              errorMessage={errorMessage}
-              onDismissError={() => setErrorMessage(null)}
               onImportArxiv={importArxiv}
               onAdd={() => setAddOpen(true)}
               onOpenSettings={openSettings}
@@ -1806,8 +1859,6 @@ export function App() {
               notesWaitingIn={annotations.waitingIn}
               ready={libraryReady}
               user={user}
-              errorMessage={errorMessage}
-              onDismissError={() => setErrorMessage(null)}
               onImportArxiv={importArxiv}
               onAdd={() => setAddOpen(true)}
               onOpenSettings={openSettings}
@@ -1821,12 +1872,10 @@ export function App() {
               ready={libraryReady}
               shelf={route.screen === 'shelf' ? route.shelf : undefined}
               tag={route.screen === 'tag' ? route.tag : undefined}
-              errorMessage={errorMessage}
-              onDismissError={() => setErrorMessage(null)}
             />
           )}
           {!noLibrary && route.screen === 'projects' && canTrack && (
-            <ProjectsPage papers={papers} ready={libraryReady} errorMessage={errorMessage} onDismissError={() => setErrorMessage(null)} />
+            <ProjectsPage papers={papers} ready={libraryReady} />
           )}
           {!noLibrary && route.screen === 'project' && canTrack && (
             <ProjectPage
@@ -1835,10 +1884,8 @@ export function App() {
               papers={papers}
               ready={libraryReady}
               ask={{ provider: settings.llmProvider, keys: askKeys, isReady: canAsk, onOpenSettings: openSettings }}
-              errorMessage={errorMessage}
-              onDismissError={() => setErrorMessage(null)}
               onAddNew={() => setAddOpen(true)}
-              research={research}
+              literature={literature}
             />
           )}
           {!noLibrary && route.screen === 'research' && canTrack && (
@@ -1846,21 +1893,16 @@ export function App() {
               key={route.researchId}
               researchId={route.researchId}
               research={research}
+              onRemove={literature.remove}
               found={found}
               papers={papers}
               ready={libraryReady}
               into={intoOfSearch}
-              onChangeInto={(projectId) => setFoundInto({ researchId: route.researchId, projectId })}
-              errorMessage={errorMessage}
-              onDismissError={() => setErrorMessage(null)}
+              onChangeInto={(projectId) => setFoundInto((now) => ({ ...now, [route.researchId]: projectId }))}
             />
           )}
           {!noLibrary && route.screen === 'challenge' && canTrack && (
-            <ChallengePage
-              ready={libraryReady}
-              errorMessage={errorMessage}
-              onDismissError={() => setErrorMessage(null)}
-            />
+            <ChallengePage ready={libraryReady} />
           )}
           {!noLibrary && (route.screen === 'paper' || (isReading && !routePaper)) && (
             <PaperPage
@@ -1877,8 +1919,6 @@ export function App() {
                 keepLeftInVideo(paper.id, true);
                 go({ screen: 'read', paperId: paper.id });
               }}
-              errorMessage={errorMessage}
-              onDismissError={() => setErrorMessage(null)}
             />
           )}
 
@@ -1890,7 +1930,7 @@ export function App() {
               disabled={isAdding}
               onUploadFile={(file) => uploadFile(file, openProject?.id)}
               onUploadFiles={openResearch?.result?.papers.length ? (files) => found.addFiles(openResearch, files, null, intoOfSearch) : undefined}
-              onRefuse={() => setErrorMessage('Smart Paper takes PDF and Word files. That file is neither.')}
+              onRefuse={setErrorMessage}
             />
           )}
 
@@ -1901,11 +1941,7 @@ export function App() {
           )}
           <CallSheet
             calls={notebook.calls}
-            onOpenSource={({ paperId, at, url }) => {
-              if (url) window.open(url, '_blank', 'noopener');
-              else if (paperId) go({ screen: 'read', paperId, at });
-              if (!url) call.show(null);
-            }}
+            onOpenSource={openSource}
           />
           {finishedPaper && followedBy && !finishOpen && (
             <FinishStrip paper={finishedPaper} onOpen={() => setFinishOpen(true)} onClose={closeFinished} />
@@ -1961,6 +1997,7 @@ export function App() {
         </QueueContext.Provider>
       </NowPlayingContext.Provider>
       </ProjectsContext.Provider>
+      </ErrorContext.Provider>
     </ReadingContext.Provider>
   );
 }

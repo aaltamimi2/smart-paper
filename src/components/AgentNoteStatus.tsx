@@ -10,7 +10,7 @@ const LAST_CHECK_MS = 60_000;
 
 interface AgentNoteStatusProps {
   note?: PaperNote;
-  onOpenSource?: (source: ExchangeSource) => void;
+  onOpenSource: (source: ExchangeSource) => void;
 }
 
 /** A note that an answer left for the coding agents, and where it is now, as the server knows it. */
