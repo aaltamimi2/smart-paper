@@ -1,7 +1,7 @@
-import { UsersRound } from 'lucide-react';
+import { UserRoundPlus, UsersRound } from 'lucide-react';
 import type { PaperNote } from '../../types/paper';
 import { plural } from '../../lib/paperView';
-import { LABS, type LabId } from '../../lib/readers/roster';
+import type { LabId } from '../../lib/readers/roster';
 import type { Labs } from '../../lib/readers/useLabs';
 import { useDismiss } from '../useDismiss';
 import './labs.css';
@@ -38,11 +38,13 @@ interface LabsMenuProps {
   /** All notes on the paper */
   notes: PaperNote[];
   onOpenSettings: () => void;
+  /** Opens the list of readers in Settings, to add, read or change them */
+  onOpenReaders: () => void;
 }
 
-/** The button for the AI labs that read along, with a menu to switch them on and pick them. */
-export function LabsMenu({ labs, isOpen, onOpen, hasButton, notes, onOpenSettings }: LabsMenuProps) {
-  const { on, chosen, setOn, choose, busy, problem, retry, start, isReady } = labs;
+/** The button for the AI readers, with a menu to switch them on and pick them. */
+export function LabsMenu({ labs, isOpen, onOpen, hasButton, notes, onOpenSettings, onOpenReaders }: LabsMenuProps) {
+  const { on, readers, chosen, setOn, choose, busy, problem, retry, start, isReady } = labs;
   const root = useDismiss<HTMLDivElement>(isOpen, () => onOpen(false));
   const news = labsNews(labs);
   const statusOf = (id: LabId) => {
@@ -78,7 +80,7 @@ export function LabsMenu({ labs, isOpen, onOpen, hasButton, notes, onOpenSetting
           <p className="labs-intro quiet">
             They read every paper you open and write in its margin. They argue with each other and answer your notes.
           </p>
-          {LABS.map(({ id, name, about }) => (
+          {readers.map(({ id, name, about }) => (
             <label key={id} className="labs-row" data-lab={id}>
               <input type="checkbox" checked={chosen.includes(id)} disabled={!on} onChange={(e) => choose(id, e.target.checked)} />
               <span>
@@ -92,6 +94,17 @@ export function LabsMenu({ labs, isOpen, onOpen, hasButton, notes, onOpenSetting
               </span>
             </label>
           ))}
+          <button
+            type="button"
+            className="vd-row labs-edit"
+            onClick={() => {
+              onOpen(false);
+              onOpenReaders();
+            }}
+          >
+            <UserRoundPlus size={18} />
+            Add or edit readers
+          </button>
           {on && problem && (
             <p className="labs-problem" role="alert">
               {problem.replace(TRY_AGAIN, '')}{' '}
@@ -116,7 +129,7 @@ export function LabsMenu({ labs, isOpen, onOpen, hasButton, notes, onOpenSetting
               </button>
             </p>
           )}
-          <p className="labs-fine quiet">AIs playing a lab, not real people. They can be wrong. A paper costs about 1 cent of your AI credit.</p>
+          <p className="labs-fine quiet">AIs playing a part, not real people. They can be wrong. A paper costs about {plural(Math.max(1, Math.round(chosen.length / 3)), 'cent')} of your AI credit.</p>
         </div>
       )}
     </div>

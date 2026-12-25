@@ -229,7 +229,7 @@ export function projectNotes(notebook: SavedNotebook, papers: CitedPaper[], isPu
         place: { quote: n.quote, ...placeIn(paper, placeKey(n.place)) },
         note: n.by === 'ai' ? forFolder(n.note) : n.note,
         by: n.by ?? 'reader',
-        author: n.lab && `an AI in the role of the ${labName(n.lab)}`,
+        author: n.lab && `an AI in the role of the ${labName(n)}`,
         replyTo: n.replyTo,
         via: n.via,
         said: n.said,

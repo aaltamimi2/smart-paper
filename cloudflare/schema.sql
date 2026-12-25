@@ -158,6 +158,23 @@ CREATE TABLE IF NOT EXISTS paper_labs (
   PRIMARY KEY (paper_id, lab)
 );
 
+-- AI readers that the owner described, and what they changed about the ones that come with the app, which are in
+-- cloudflare/personas.js. Empty text there means no change. A removed one keeps its row, and can be brought back.
+CREATE TABLE IF NOT EXISTS ai_readers (
+  owner_id TEXT NOT NULL,
+  id TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  about TEXT NOT NULL DEFAULT '',
+  -- Who it is and what it asks, in Markdown, as the model gets it
+  persona TEXT NOT NULL DEFAULT '',
+  -- The colour it writes in, as a place in PENS of src/lib/readers/roster.ts
+  pen INTEGER NOT NULL DEFAULT 0,
+  removed_at INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, id)
+);
+
 -- The explainer film of a paper, and the one that is being made
 CREATE TABLE IF NOT EXISTS paper_films (
   paper_id TEXT PRIMARY KEY,
