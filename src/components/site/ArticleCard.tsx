@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ExternalLink, ListPlus, Loader2, Plus } from 'lucide-react';
 import { pageOf, publisherOf, type FeedArticle } from '../../lib/feed/articles';
-import { findFigure } from '../../lib/feed/useFeed';
+import { findFigure, replaceFigure } from '../../lib/feed/useFeed';
 import { Prose } from '../Prose';
 import { plural, shortAuthors } from '../../lib/paperView';
 import { go } from '../../lib/route';
@@ -19,8 +19,14 @@ function facts(a: FeedArticle): string {
   return list.filter(Boolean).join(' · ');
 }
 
-/** The article's own figure, or for an arXiv paper the one found once its card comes near the screen */
-export function useFigure(article: Pick<FeedArticle, 'ref' | 'source' | 'figure'>, card: React.RefObject<HTMLElement | null>): string | null {
+/**
+ * The article's own figure, or for an arXiv paper the one found once its card comes near the screen.
+ * `onBroken` is for a picture that doesn't load: it shows another one, or none.
+ */
+export function useFigure(
+  article: Pick<FeedArticle, 'ref' | 'source' | 'figure'>,
+  card: React.RefObject<HTMLElement | null>
+): { figure: string | null; onBroken: () => void } {
   const [figure, setFigure] = useState(article.figure ?? null);
   const { ref, source } = article;
   useEffect(() => {
@@ -40,14 +46,17 @@ export function useFigure(article: Pick<FeedArticle, 'ref' | 'source' | 'figure'
       observer.disconnect();
     };
   }, [card, ref, source]);
-  return figure;
+  const onBroken = () => {
+    setFigure(null);
+    if (figure && source === 'arxiv') replaceFigure(ref, figure).then(setFigure, () => {});
+  };
+  return { figure, onBroken };
 }
 
 /** One new article: what it is, a look inside, and a button that brings it into the queue. */
 export function ArticleCard({ article, onAdd }: { article: FeedArticle; onAdd: () => void }) {
   const card = useRef<HTMLElement | null>(null);
-  const figure = useFigure(article, card);
-  const [broken, setBroken] = useState(false);
+  const { figure, onBroken } = useFigure(article, card);
   const [open, setOpen] = useState(false);
   const [visited, setVisited] = useState(false);
   const { papers } = useReading();
@@ -55,7 +64,7 @@ export function ArticleCard({ article, onAdd }: { article: FeedArticle; onAdd: (
   const owned = papers.find((p) => p.sourceRef.replace(/v\d+$/, '') === article.ref);
 
   return (
-    <article ref={card} className={`card article ${figure && !broken ? 'has-figure' : ''}`}>
+    <article ref={card} className={`card article ${figure ? 'has-figure' : ''}`}>
       <div className="article-text">
         <p className="article-facts">
           <span className="venue">{article.venue}</span>
@@ -86,9 +95,9 @@ export function ArticleCard({ article, onAdd }: { article: FeedArticle; onAdd: (
         )}
         {article.reason && <p className="suggestion-reason">{article.reason}</p>}
       </div>
-      {figure && !broken && (
+      {figure && (
         <span className="article-figure">
-          <img src={figure} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+          <img src={figure} alt="" loading="lazy" referrerPolicy="no-referrer" onError={onBroken} />
         </span>
       )}
       <div className="article-foot">
