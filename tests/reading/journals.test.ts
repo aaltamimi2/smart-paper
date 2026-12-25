@@ -468,7 +468,7 @@ test('the leading and the font set inside a drawing end with it', async () => {
     ['save', []], ['setLeading', [10]], ['restore', []],
     ['beginText', []], ['setTextMatrix', [1, 0, 0, 1, 60, 400]], ['showText', [[{ unicode: 'A', width: 600 }]]], ['nextLine', []], ['showText', [[{ unicode: 'B', width: 600 }]]],
   ];
-  const found = [400, 300].map((y, i) => ({ str: 'AB'[i], x: 60, y, width: 6, font: 'F1' }));
+  const found = [{ str: 'A', y: 400 }, { str: 'B', y: 300 }].map((f) => ({ ...f, x: 60, width: 6, font: 'F1' }));
   const read = await readSheet(found, list, OPS, FONTS);
   assert.deepEqual(read.items.map((it) => it.str), ['A']);
 });

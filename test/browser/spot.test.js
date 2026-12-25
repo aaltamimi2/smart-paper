@@ -10,12 +10,12 @@ const SETTLE_MS = 1800;
 
 browserTests('Coming back to a paper', () => {
   for (const desktop of [false, true]) {
-    for (const round of [1, 2]) browserTest(`after a reload or a week later, on a ${desktop ? 'computer' : 'phone'}, round ${round}`, async (reader) => {
+    for (const round of [1, 2, 3]) browserTest(`after a reload or a week later, on a ${desktop ? 'computer' : 'phone'}, round ${round}`, async (reader) => {
       const paper = await reader.addPaper();
       const device = await reader.device({ desktop });
       let screen = await device.open(paper);
       await screen.tapSentence(30);
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 2; i++) {
         await screen.wait(reader.random(700, 2500));
         await screen.pause();
         const spot = await screen.spot();
