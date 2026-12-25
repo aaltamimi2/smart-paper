@@ -47,6 +47,8 @@ export class Screen {
   async ready() {
     await this.page.waitForSelector(PLAY);
     await this.page.waitForFunction(() => document.querySelector('.rd-run, .vd [data-segment]'));
+    // A paper is drawn in steps, and tests reach for any part of it
+    await this.page.waitForFunction(() => !document.querySelector('[data-waits]'));
     await this.wait(400);
   }
 

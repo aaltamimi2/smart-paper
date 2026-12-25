@@ -198,6 +198,10 @@
   font: 500 var(--rd-size) / 1.5 'CMU Serif', 'Latin Modern Roman', Georgia, serif;
   overflow-wrap: break-word;
 }
+/* What changes in one block is no reason to look into the others */
+.rd-page [data-block] {
+  contain: layout;
+}
 .rd-page .katex {
   font-size: 1em;
 }
@@ -277,7 +281,7 @@
     --rd-room: 10px;
   }
   .rd-scroll :is(.rd-p, .rd-equation, .rd-figure):where(:not(.rd-p.rd-marked, .is-open)) {
-    contain: paint;
+    contain: layout paint;
   }
   .rd-scroll .rd-p:where(:not(.rd-marked, .is-open)) {
     margin-inline: calc(-1 * var(--rd-room));
