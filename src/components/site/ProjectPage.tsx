@@ -7,10 +7,9 @@ import { notesWith } from '../../lib/readers/threads';
 import { go, goBack, useLeftView } from '../../lib/route';
 import { ALL_SORTS, SORT_LABELS, sortLine, sortPapers } from '../../lib/shelves';
 import { useProjectNotebook, type ProjectNotebook } from '../../lib/useProjects';
-import type { DeepResearch } from '../../lib/research/useResearch';
+import type { AskMode, Literature } from '../../lib/research/literature';
 import { useSort } from '../../lib/useSort';
 import { AnswerText } from '../AnswerText';
-import { ResearchForm, ResearchList } from '../research/ResearchForm';
 import { labelOf, NoteRow } from '../NotesPanel';
 import { Cover } from './Cover';
 import { GitFolderLine } from './GitFolderLine';
@@ -28,17 +27,19 @@ interface ProjectPageProps {
   papers: PaperDocument[];
   ready: boolean;
   ask: AskSetup;
-  research: DeepResearch;
+  literature: Literature;
   /** Opens the sheet for a paper that isn't in the library yet */
   onAddNew: () => void;
 }
 
 const back = () => goBack({ screen: 'projects' });
+/** Where the questions have no column of their own, as in site.css */
+const ASK_IN_TAB = '(max-width: 1080px)';
 
-export function ProjectPage({ projectId, papers, ready, ask, research, onAddNew }: ProjectPageProps) {
+export function ProjectPage({ projectId, papers, ready, ask, literature, onAddNew }: ProjectPageProps) {
   const { status, projects, retry } = useAllProjects();
   const project = projects.find((p) => p.id === projectId);
-  if (project && ready) return <OpenProject {...{ project, papers, ask, research, onAddNew }} />;
+  if (project && ready) return <OpenProject {...{ project, papers, ask, literature, onAddNew }} />;
   return (
     <main className="page">
       <BackTitle title={project?.name ?? 'Project'} fallback={back} />
@@ -67,7 +68,7 @@ function OpenProject({
   project,
   papers,
   ask,
-  research,
+  literature,
   onAddNew,
 }: Omit<ProjectPageProps, 'projectId' | 'ready'> & { project: Project }) {
   const { rename, remove } = useAllProjects();
@@ -81,7 +82,15 @@ function OpenProject({
     answers.current?.scrollTo(0, left.answers);
     window.scrollTo(0, left.page);
   }, [isLoaded, left]);
-  const [sheet, setSheet] = useState<'papers' | 'name' | 'research' | null>(null);
+  const [sheet, setSheet] = useState<'papers' | 'name' | null>(null);
+  const [mode, setMode] = useState<AskMode>('here');
+  /** Counts how often the reader came to the questions by the button that looks for papers */
+  const [sent, setSent] = useState(0);
+  const findPapers = () => {
+    setMode('deep');
+    if (window.matchMedia(ASK_IN_TAB).matches) setTab('ask');
+    setSent((n) => n + 1);
+  };
   const { tell } = useContext(ErrorContext);
   const byId = useMemo(() => new Map(papers.map((p) => [p.id, p])), [papers]);
   const inside = project.paperIds.flatMap((id) => byId.get(id) ?? []);
@@ -118,26 +127,13 @@ function OpenProject({
           {tab === 'notes' ? (
             <ProjectNotes notebook={notebook} papers={inside} onRetry={notebook.retry} />
           ) : (
-            <ProjectPapers project={project} papers={inside} notebook={notebook} onAdd={() => setSheet('papers')} onFind={() => setSheet('research')} />
+            <ProjectPapers project={project} papers={inside} notebook={notebook} onAdd={() => setSheet('papers')} onFind={findPapers} />
           )}
         </div>
-        <ProjectAsk project={project} papers={inside} notebook={notebook} setup={ask} onOpenSource={openSource} list={answers} isBack={left !== null} isShown={tab === 'ask'} />
+        <ProjectAsk project={project} papers={inside} notebook={notebook} setup={ask} literature={literature} mode={mode} onChangeMode={setMode} sent={sent} onOpenSource={openSource} list={answers} isBack={left !== null} isShown={tab === 'ask'} />
       </div>
 
       {sheet === 'papers' && <AddPapersSheet project={project} papers={papers} onAddNew={() => (setSheet(null), onAddNew())} onClose={() => setSheet(null)} />}
-      {sheet === 'research' && (
-        <Sheet title="Deep research" onClose={() => setSheet(null)}>
-          <ResearchForm
-            research={research}
-            from={{ projectId: project.id }}
-            canAsk={ask.isReady}
-            onOpenSettings={ask.onOpenSettings}
-            onStarted={(run) => go({ screen: 'research', researchId: run.id })}
-          />
-          <ResearchList research={research} from={{ projectId: project.id }} />
-          <p className="quiet">It searches Europe PMC, arXiv and Crossref, and takes one to two minutes and less than 1 cent of your AI credit.</p>
-        </Sheet>
-      )}
       {sheet === 'name' && (
         <Sheet title="Rename project" onClose={() => setSheet(null)}>
           <ProjectNameForm label="Project name" name={project.name} onSave={async (name) => (await rename(project, name), setSheet(null))} />

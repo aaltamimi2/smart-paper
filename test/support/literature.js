@@ -55,11 +55,12 @@ const ANSWERS = {
     quotes: [{ paper: 'S1', quote: 'words that are nowhere in this paper' }, { paper: 'S2', quote: 'In DOPC the bending modulus did not change with cholesterol' }],
     answer: 'It depends on the lipid [S2]. Saturated membranes get stiffer [S1, S9]. Of S1 only the abstract was there.',
   },
+  more: 'Only the one on DOPC did, S1, by its Fig. S1.',
 };
 
-/** The step of a search that a question to the AI is from */
+/** The step of a search that a question to the AI is from. `more` is a question about what was found. */
 export const stepOf = ([{ content }]) =>
-  /plan a literature search/.test(content) ? 'plan' : /by their titles/.test(content) ? 'sift' : /weigh papers/.test(content) ? 'weigh' : 'write';
+  /The reader searched the literature/.test(content) ? 'more' : /plan a literature search/.test(content) ? 'plan' : /by their titles/.test(content) ? 'sift' : /weigh papers/.test(content) ? 'weigh' : 'write';
 
 /** What the AI answers. `answers` replaces that of a step, as a value or a function of the question. */
 export function askAi(messages, answers = {}) {

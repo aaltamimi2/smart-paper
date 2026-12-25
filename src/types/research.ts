@@ -1,3 +1,5 @@
+import type { Exchange } from './paper';
+
 /** What a found paper is to the question */
 export type FoundRole = 'foundation' | 'supports' | 'against' | 'method' | 'review' | 'related';
 
@@ -49,4 +51,18 @@ export interface Research {
   /** Papers of the library that came from a found one, by its key, such as a PDF the reader brought */
   added: Record<string, string>;
   progress?: { stage: ResearchStage; looked: number; kept: number };
+  /** Where in the paper it was asked, while it is worked on. Later its `exchange` has that. */
+  place?: { segmentIndex: number; label?: string; quote?: string };
+  /** The question with its answer in the conversation, which has the same id. Only the last step brings it. */
+  exchange?: Exchange;
+}
+
+/** Where a question to the literature comes from */
+export interface ResearchOrigin {
+  paperId?: string;
+  projectId?: string;
+  /** The passage that was open, in this edition of the paper's text, and the words that the question is about */
+  segmentIndex?: number;
+  edition?: number;
+  quote?: string;
 }

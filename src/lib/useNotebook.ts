@@ -191,7 +191,7 @@ export function useNotebook(paperId: string, edition: number, enabled: boolean):
 
   const addExchange = useCallback(
     (exchange: Exchange) => {
-      if (exchange.paperId === current.current) setExchanges((list) => [...list, exchange]);
+      if (exchange.paperId === current.current) setExchanges((list) => (list.some((e) => e.id === exchange.id) ? list : [...list, exchange]));
     },
     []
   );
