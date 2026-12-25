@@ -245,6 +245,13 @@ browserTests('The queue', () => {
       await page.locator(`.rd-scroll [data-segment="${passage}"]`).first().click();
       await until(() => reader.savedSpot(papers[index]).spot?.segmentIndex === passage, 'the reading spot is saved');
     };
+    // On an old phone the first search has to wait until the library has been gone through
+    const devtools = await page.context().newCDPSession(page);
+    await devtools.send('Emulation.setCPUThrottlingRate', { rate: 20 });
+    await page.evaluate((id) => (location.hash = `#/paper/${id}/read`), papers[1]);
+    await until(() => searches.length > 0, 'the papers are searched for');
+    await devtools.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    assert(searches[0].includes(subjects[1]), 'searched before the library was known');
     for (const [index, passage] of [[1, 2], [0, 2], [1, 3], [0, 3], [4, 2]]) await read(index, passage);
     assert.equal(searches.length, 1, 'the same four papers were searched for again');
     assert(!searches[0].includes(subjects[4]));
