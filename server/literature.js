@@ -38,6 +38,8 @@ export function readEurope(data) {
       // Its place in the archive, for its citations
       ...(r.source && r.id ? { epmc: `${r.source}/${r.id}` } : {}),
       url: doi ? `https://doi.org/${doi}` : `https://europepmc.org/article/PMC/${pmcid}`,
+      // Free to read there, though not always for programs
+      ...(pmcid ? { pmcid } : {}),
       // Its whole text can be read
       ...(pmcid && r.isOpenAccess === 'Y' ? { fullText: pmcid } : {}),
     };
