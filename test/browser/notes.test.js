@@ -66,7 +66,8 @@ browserTests('Notes', () => {
     await screen.button('Say it').click();
     await screen.talk();
     await screen.wait(1800);
-    await page.locator('.rd-note-stop').click();
+    assert.equal(await screen.button('Done').count(), 1, 'one button ends it');
+    await screen.button('Done').click();
     await page.waitForSelector('.rd-note.is-unsaved');
     assert.equal((await notesOn(reader, paper)).length, 0);
     await screen.reload();

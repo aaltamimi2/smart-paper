@@ -25,6 +25,12 @@
   display: block;
 }
 
+.call-words strong {
+  margin-right: 3px;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
 .call-words.is-voice {
   color: var(--text-primary);
 }

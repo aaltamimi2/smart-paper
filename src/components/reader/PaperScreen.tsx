@@ -154,11 +154,11 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
   const leaveTapped = useCallback(() => setTappedNote(null), []);
   useEffect(leaveTapped, [leaveTapped, paper.id, view]);
   const [opened, setOpened] = useState<{ id: string } | null>(null);
-  const { jot, finish, remove, retry, speak, stopSpeaking, recording } = annotations;
+  const { jot, finish, remove, retry, speak, recording } = annotations;
   const figureAt = useMemo(() => figuresOf(paper, pictures), [paper, pictures]);
   const page = useMemo(
-    (): NotesOnPage => ({ write, jot, finish, remove, retry, speak, stopSpeaking, recording, onListen: listen, onOpenSource: openSource, opened, figureAt }),
-    [figureAt, finish, jot, listen, opened, openSource, recording, remove, retry, speak, stopSpeaking, write]
+    (): NotesOnPage => ({ write, jot, finish, remove, retry, speak, recording, onListen: listen, onOpenSource: openSource, opened, figureAt }),
+    [figureAt, finish, jot, listen, opened, openSource, recording, remove, retry, speak, write]
   );
   const askAbout = useCallback(
     ({ quote, place }: NoteDraft) => {

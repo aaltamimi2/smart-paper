@@ -145,8 +145,7 @@
   gap: 4px;
   margin-top: 8px;
 }
-.rd-note-tools button,
-.rd-note-stop {
+.rd-note-tools button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -160,8 +159,7 @@
   color: var(--rd-pen);
   font: 600 var(--size-small) / 1 var(--font-sans);
 }
-.rd-note-tools .is-main,
-.rd-note-stop {
+.rd-note-tools .is-main {
   padding: 0 14px 0 11px;
   background: var(--rd-pen);
   color: var(--rd-paper);
@@ -170,8 +168,7 @@
   .rd-note-tools {
     gap: 8px;
   }
-  .rd-note-tools button,
-  .rd-note-stop {
+  .rd-note-tools button {
     min-width: 44px;
     min-height: 44px;
   }
