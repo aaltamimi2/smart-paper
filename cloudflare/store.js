@@ -172,6 +172,14 @@ function cleanNoteOrigin(input) {
   return json === '{}' ? null : json;
 }
 
+const readToken = (row) => ({
+  token: row.token,
+  ownerId: row.owner_id,
+  scope: row.scope,
+  paperId: row.paper_id || null,
+  createdAt: Number(row.created_at) || 0,
+});
+
 function readNote(row) {
   const kept = safeJsonParse(row.place_json, null);
   const place = cleanNotePlace(kept);
@@ -470,12 +478,6 @@ export function createCloudflareStore(env) {
     async ownsPaper(ownerId, paperId) {
       const row = await db.prepare('SELECT owner_id FROM papers WHERE id = ?').bind(paperId).first();
       return row?.owner_id === ownerId;
-    },
-
-    async getPaper(paperId) {
-      const row = await db.prepare('SELECT * FROM papers WHERE id = ?').bind(paperId).first();
-      if (!row) return null;
-      return hydratePaperRow(row, blobs);
     },
 
     async savePaper(ownerId, input) {
@@ -1444,7 +1446,7 @@ export function createCloudflareStore(env) {
     async getPaperToAsk(ownerId, paperId) {
       const kept = (table, time) => db.prepare(`SELECT * FROM ${table} WHERE owner_id = ? AND paper_id = ? ORDER BY ${time}`).bind(ownerId, paperId);
       const [papers, notes, exchanges, calls] = await db.batch([
-        db.prepare('SELECT * FROM papers WHERE owner_id = ? AND id = ?').bind(ownerId, sanitizeId(paperId, 'paper ID')),
+        db.prepare('SELECT * FROM papers WHERE owner_id = ? AND id = ?').bind(ownerId, paperId),
         kept('paper_notes', 'created_at'),
         kept('exchanges', 'created_at'),
         kept('calls', 'started_at'),
@@ -1807,14 +1809,7 @@ export function createCloudflareStore(env) {
         )
         .bind(ownerId)
         .all();
-      return (results || []).map((row) => ({
-        token: row.token,
-        ownerId: row.owner_id,
-        scope: row.scope,
-        paperId: row.paper_id || null,
-        active: Boolean(row.active),
-        createdAt: Number(row.created_at) || 0,
-      }));
+      return (results || []).map(readToken);
     },
 
     async getToken(token) {
@@ -1822,15 +1817,7 @@ export function createCloudflareStore(env) {
         .prepare('SELECT token, owner_id, scope, paper_id, active, created_at FROM preview_tokens WHERE token = ?')
         .bind(token)
         .first();
-      if (!row || !row.active) return null;
-      return {
-        token: row.token,
-        ownerId: row.owner_id,
-        scope: row.scope,
-        paperId: row.paper_id || null,
-        active: true,
-        createdAt: Number(row.created_at) || 0,
-      };
+      return row?.active ? readToken(row) : null;
     },
 
     async saveToken(record) {

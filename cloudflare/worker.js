@@ -211,10 +211,8 @@ async function handlePreviewRoute(request, url, store, env) {
 
   if (sub.length === 1 && sub[0] === 'papers') {
     if (tok.scope === 'paper' && tok.paperId) {
-      const paper = await store.getPaper(tok.paperId);
-      if (!paper || paper.ownerId !== tok.ownerId) {
-        return json({ error: 'Shared paper no longer exists.' }, 404);
-      }
+      const [paper] = await store.getPapersById(tok.ownerId, [tok.paperId]);
+      if (!paper) return json({ error: 'Shared paper no longer exists.' }, 404);
       return json({
         scope: 'paper',
         paperId: paper.id,
@@ -230,13 +228,10 @@ async function handlePreviewRoute(request, url, store, env) {
   }
 
   if (sub.length === 1 && sub[0] === 'latest') {
-    let paper = null;
-    if (tok.scope === 'paper' && tok.paperId) {
-      const p = await store.getPaper(tok.paperId);
-      if (p && p.ownerId === tok.ownerId) paper = p;
-    } else {
-      paper = await store.getLatestPaper(tok.ownerId);
-    }
+    const paper =
+      tok.scope === 'paper' && tok.paperId
+        ? (await store.getPapersById(tok.ownerId, [tok.paperId]))[0]
+        : await store.getLatestPaper(tok.ownerId);
     if (!paper) return json({ error: 'No uploaded papers found yet.' }, 404);
     const assets = await store.listAssetsForPaper(
       tok.ownerId,
@@ -278,8 +273,8 @@ async function handlePreviewRoute(request, url, store, env) {
     }
 
     if (sub.length === 2) {
-      const paper = await store.getPaper(paperId);
-      if (!paper || paper.ownerId !== tok.ownerId) return json({ error: 'Paper not found.' }, 404);
+      const [paper] = await store.getPapersById(tok.ownerId, [paperId]);
+      if (!paper) return json({ error: 'Paper not found.' }, 404);
       return json({ paper: sanitizePaperForPreview(paper, tok.scope) });
     }
     if (!(await store.ownsPaper(tok.ownerId, paperId))) return json({ error: 'Paper not found.' }, 404);
@@ -820,10 +815,7 @@ export function createWorkerHandler(options = {}) {
 
             if (scope === 'paper') {
               if (!paperId) return json({ error: 'paperId is required for paper preview links.' }, 400);
-              const paper = await store.getPaper(paperId);
-              if (!paper || paper.ownerId !== user.uid) {
-                return json({ error: 'Paper not found in your library.' }, 404);
-              }
+              if (!(await store.ownsPaper(user.uid, paperId))) return json({ error: 'Paper not found in your library.' }, 404);
             }
 
             const existing = await store.listTokensForOwner(user.uid);
