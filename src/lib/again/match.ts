@@ -31,6 +31,8 @@ export function findMoves(old: PaperDocument, now: PaperDocument, from: number):
     const [a, b] = [oldShown.findIndex((w) => w.at === i), newShown.findIndex((w) => w.at === j)];
     if (pairs[a] < 0) pairs[a] = b;
   }
+  const isNear = nearShown(pairs, oldShown, newShown);
+  const saidPairs = pairWords(oldSaid, newSaid, (i, j) => isNear(oldSaid[i].at as number, newSaid[j].at as number));
   const lastSaid = (words: Word[]): NoteSpot => {
     const last = words[words.length - 1];
     return last ? [last.at as number, last.word] : [0, 0];
@@ -38,7 +40,7 @@ export function findMoves(old: PaperDocument, now: PaperDocument, from: number):
   return {
     from,
     shown: runsOf(pairs, oldShown, newShown),
-    spoken: runsOf(pairWords(oldSaid, newSaid), oldSaid, newSaid),
+    spoken: runsOf(saidPairs, oldSaid, newSaid),
     passages,
     sizes: { old: sizesOf(oldShown), new: sizesOf(newShown) },
     floats: { old: floatsOf(old), new: floatsOf(now) },
@@ -99,8 +101,11 @@ const ANCHORS = [6, 4, 3];
 /** Longer stretches without a common word are left alone, since comparing them takes too long */
 const MOST_COMPARED = 1500;
 
-/** For each word of `a` the same one in `b`, or -1. Parts of the text can have changed places. */
-export function pairWords(a: Pick<Word, 'text' | 'isEquation'>[], b: Pick<Word, 'text' | 'isEquation'>[]): number[] {
+/**
+ * For each word of `a` the same one in `b`, or -1. Parts of the text can have changed places. `fits` rules out pairs
+ * whose words are equal by chance.
+ */
+export function pairWords(a: Pick<Word, 'text' | 'isEquation'>[], b: Pick<Word, 'text' | 'isEquation'>[], fits: (i: number, j: number) => boolean = () => true): number[] {
   const pairs = new Array<number>(a.length).fill(-1);
   const back = new Array<number>(b.length).fill(-1);
   const pair = (i: number, j: number) => {
@@ -113,7 +118,7 @@ export function pairWords(a: Pick<Word, 'text' | 'isEquation'>[], b: Pick<Word, 
     const inB = onlyOnce(b, back, length);
     for (const [words, i] of onlyOnce(a, pairs, length)) {
       const j = inB.get(words);
-      if (i < 0 || j === undefined || j < 0) continue;
+      if (i < 0 || j === undefined || j < 0 || !fits(i, j)) continue;
       let [x, y] = [i, j];
       for (let n = 0; n < length; n++) if (isFree(i + n, j + n)) pair(i + n, j + n);
       [x, y] = [i - 1, j - 1];
@@ -144,10 +149,34 @@ export function pairWords(a: Pick<Word, 'text' | 'isEquation'>[], b: Pick<Word, 
   for (let i = 0; i + length <= a.length; i++) {
     const row = a.slice(i, i + length);
     const j = row.every((_, n) => pairs[i + n] < 0) ? (inB.get(rowOf(row)) ?? -1) : -1;
-    if (j < 0) continue;
+    if (j < 0 || !fits(i, j)) continue;
     for (let n = 0; i + n < a.length && j + n < b.length && pairs[i + n] < 0 && a[i + n].text === b[j + n].text; n++) pairs[i + n] = j + n;
   }
   return pairs;
+}
+
+/** Passages that a passage read aloud can be away from where the page shows its words */
+const NEAR = 2;
+
+/**
+ * Whether an old passage's words can be read aloud in a new one, going by where the page shows them. Equations sound
+ * alike all over a paper ("This equation is shown on screen."), so what is heard alone doesn't tell them apart.
+ */
+function nearShown(pairs: number[], a: Word[], b: Word[]): (from: number, to: number) => boolean {
+  const places = new Map<number, Set<number>>();
+  pairs.forEach((j, i) => {
+    const [from, to] = [a[i].at, j < 0 ? '' : b[j].at];
+    if (typeof from === 'number' && typeof to === 'number') places.set(from, (places.get(from) ?? new Set()).add(to));
+  });
+  const known = [...places.keys()].sort((x, y) => x - y);
+  return (from, to) => {
+    const own = places.get(from);
+    if (own) return [...own].some((at) => Math.abs(at - to) <= NEAR);
+    // None of its words are shown any more: it belongs between the passages around it
+    const next = known.findIndex((at) => at > from);
+    const around = [known[next < 0 ? known.length - 1 : next - 1], known[next]].flatMap((at) => [...(places.get(at) ?? [])]);
+    return !around.length || (to >= Math.min(...around) - NEAR && to <= Math.max(...around) + NEAR);
+  };
 }
 
 const rowOf = (words: Pick<Word, 'text'>[]) => words.map((w) => w.text).join(' ');
