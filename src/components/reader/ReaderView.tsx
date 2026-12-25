@@ -547,8 +547,14 @@ function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom
     if (isActive && ref.current) onMove(ref.current);
   }, [isActive, onMove]);
 
+  const onClick = () => {
+    if (window.getSelection()?.isCollapsed === false) return;
+    if (mark && onOpenNote) onOpenNote(mark.id);
+    else onPlayFrom(index, 0, Infinity);
+  };
+
   return (
-    <div ref={ref} className={`rd-equation${isActive ? ' is-active' : ''}${mark ? ' rd-marked' : ''}`} data-segment={index} data-block={blockKey} data-note={mark?.id} data-lab={mark?.lab} onClick={() => (mark?.lab && onOpenNote ? onOpenNote(mark.id) : onPlayFrom(index, 0, Infinity))}>
+    <div ref={ref} className={`rd-equation${isActive ? ' is-active' : ''}${mark ? ' rd-marked' : ''}`} data-segment={index} data-block={blockKey} data-note={mark?.id} data-lab={mark?.lab} onClick={onClick}>
       <div className="rd-math">
         {segment.latex ? (
           <EquationTex segment={segment} index={index} isActive={isActive} player={player} />
