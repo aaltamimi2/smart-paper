@@ -11,11 +11,13 @@ import { parseRoute } from './lib/route';
 
 const reading = later(() => import('./components/reader/parts'));
 const project = later(() => import('./components/site/ProjectPage'));
+const research = later(() => import('./components/research/ResearchPage'));
 const answer = later(() => import('./components/AnswerText'));
 const tex = later(() => import('./lib/tex'));
 
 export const ReadingScreen = lazy(async () => ({ default: (await reading()).ReadingScreen }));
 const LazyProjectPage = lazy(async () => ({ default: (await project()).ProjectPage }));
+const LazyResearchPage = lazy(async () => ({ default: (await research()).ResearchPage }));
 const LazyAnswerText = lazy(async () => ({ default: (await answer()).AnswerText }));
 
 /** What the reading screen and its play bar go in */
@@ -31,6 +33,14 @@ export function ProjectPage(props: ComponentProps<typeof LazyProjectPage>) {
   return (
     <PartBoundary>
       <LazyProjectPage {...props} />
+    </PartBoundary>
+  );
+}
+
+export function ResearchPage(props: ComponentProps<typeof LazyResearchPage>) {
+  return (
+    <PartBoundary>
+      <LazyResearchPage {...props} />
     </PartBoundary>
   );
 }
@@ -52,6 +62,7 @@ export function fetchFirstPart(): void {
   const { screen } = parseRoute(location.hash);
   if (screen === 'read') reading().catch(() => {});
   if (screen === 'project') project().catch(() => {});
+  if (screen === 'research') research().catch(() => {});
 }
 
 let fetching = false;
@@ -65,6 +76,7 @@ export async function fetchLaterParts(canAdd: boolean): Promise<void> {
     await Promise.all(['500', '700'].map((weight) => document.fonts.load(`${weight} 1em "CMU Serif"`)));
     await tex();
     await project();
+    await research();
     if (canAdd) await importTools();
   } catch {
     // Each part is fetched again when it is needed

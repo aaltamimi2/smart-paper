@@ -204,7 +204,7 @@ export function readArxivFeed(xml) {
   });
 }
 
-const inArxivTurn = createTurns(ARXIV_GAP_MS);
+export const inArxivTurn = createTurns(ARXIV_GAP_MS);
 
 export function searchArxiv(query, { days, max, sortBy }, now) {
   const since = day(now - days * DAY_MS).replaceAll('-', '');
@@ -256,11 +256,12 @@ export async function popularPapers(days, now) {
 const EUROPE_RETRY_MS = 800;
 const inEuropeTurn = createTurns(0);
 
-export async function searchEuropePmc(query, { days, max, sort }, now) {
+/** `result` "lite" leaves out the abstracts, which the archive can take many seconds to send. */
+export async function searchEuropePmc(query, { days, max, sort, result = 'core' }, now) {
   const params = new URLSearchParams({
     query: `(${query}) AND FIRST_PDATE:[${day(now - days * DAY_MS)} TO ${day(now)}]`,
     format: 'json',
-    resultType: 'core',
+    resultType: result,
     pageSize: String(max),
     ...(sort && { sort }),
   });
