@@ -61,6 +61,8 @@ browserTests('Deep research', () => {
       assert.equal(await mine.getByRole('button', { name: /Add/ }).count(), 0);
       const link = card(page, TITLES.b).getByRole('link', { name: 'Open at ACS' });
       assert.equal(await link.getAttribute('href'), 'https://doi.org/10.1021/b');
+      const free = mine.getByRole('link', { name: 'Free at PubMed Central' });
+      assert.equal(await free.getAttribute('href'), 'https://pmc.ncbi.nlm.nih.gov/articles/PMC5/');
       assert.match(await card(page, TITLES.b).locator('blockquote').innerText(), /did not change with cholesterol/);
       // Nothing stands out over the side of the screen
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
