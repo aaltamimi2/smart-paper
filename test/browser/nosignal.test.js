@@ -18,7 +18,7 @@ const setQueue = (reader, paperIds) => reader.api('queue', { method: 'PUT', body
 
 const shelfButton = (page, name) => page.locator('.shelf-choice').getByRole('button', { name, exact: true });
 const isOn = async (page, name) => (await shelfButton(page, name).getAttribute('aria-pressed')) === 'true';
-const openShelves = (page) => page.locator('.shelf-btn').click();
+const openShelves = (page) => page.locator('.shelf-btn').first().click();
 
 browserTests('Without a signal', () => {
   browserTest('a paper that ends counts as read, and the next one leaves the queue, once it is back', async (reader) => {

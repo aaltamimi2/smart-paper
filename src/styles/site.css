@@ -811,6 +811,49 @@
   gap: 8px;
 }
 
+.page-menu {
+  position: relative;
+}
+
+.page-menu-list {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 8px);
+  right: 0;
+  display: grid;
+  min-width: 220px;
+  padding: 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-float);
+}
+
+.page-menu-list > * {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.page-menu-list > :hover {
+  background: var(--bg-surface-2);
+}
+
+.page-menu-list > .is-danger {
+  color: var(--danger);
+}
+
 .paper-hero {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -846,6 +889,10 @@
   line-height: 1.1;
   letter-spacing: -0.02em;
   text-wrap: balance;
+}
+
+.paper-hero h1.is-long {
+  font-size: clamp(2rem, 2.2vw, 2.8rem);
 }
 
 .paper-authors {
@@ -910,7 +957,9 @@
 /* Beside the contents, the strip ends before the next column */
 .paper-main .strip {
   margin-right: -16px;
-  padding-right: 16px;
+  padding-right: 56px;
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 56px);
+  mask-image: linear-gradient(to left, transparent, #000 56px);
 }
 
 .strip-card {
@@ -1265,7 +1314,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 18px;
+  gap: 8px 10px;
 }
 
 .your-reading > p {
@@ -2210,16 +2259,37 @@
     font-size: 2rem;
   }
 
+  .paper-hero h1.is-long {
+    font-size: 1.5rem;
+    line-height: 1.2;
+  }
+
   .paper-actions {
-    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .paper-actions .btn {
+    padding: 0 16px;
   }
 
   .paper-actions .btn-primary {
-    flex: 1 1 100%;
+    flex: 1;
   }
 
-  .paper-actions .btn:not(.btn-primary) {
-    flex: 1;
+  /* The time stands under the word, which leaves room for Read and Watch beside it */
+  .listen-comma {
+    display: none;
+  }
+
+  .listen-label {
+    display: grid;
+    line-height: 1.2;
+    text-align: left;
+  }
+
+  .listen-time {
+    font-size: 0.8125rem;
+    font-weight: 400;
   }
 
   .strip {

@@ -310,6 +310,15 @@ browserTests('The pages', () => {
     const listen = page.getByRole('button', { name: /^listen/i }).first();
     const { y, height } = await listen.boundingBox();
     assert(y + height < page.viewportSize().height - 80, `Listen is at ${y}`);
+    for (const name of ['Read', 'Watch']) {
+      const beside = await page.getByRole('button', { name, exact: true }).boundingBox();
+      assert.equal(beside.y, y, `${name} is beside Listen`);
+    }
+    assert.equal(await page.getByRole('button', { name: 'Delete paper' }).count(), 0, 'deleting is a step away');
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('button', { name: 'Delete paper' }).waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.getByRole('button', { name: 'Delete paper' }).count(), 0);
     await page.getByRole('button', { name: 'Add to project' }).click();
     await page.locator('dialog[open]').waitFor();
   });
