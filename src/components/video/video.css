@@ -144,15 +144,15 @@
 
 /* As in the reader: what is out of sight is passed by when the page is painted. The glow of a figure needs more room. */
 @supports (overflow-clip-margin: 1px) {
-  .vd :is(.rd-p, .rd-equation) {
+  .vd :is(.rd-p, .rd-equation):where(:not(.rd-p.rd-marked)) {
     contain: paint;
   }
-  .vd .rd-p {
-    margin-inline: -4px;
-    padding-inline: 4px;
+  .vd .rd-p:where(:not(.rd-marked)) {
+    margin-inline: -20px;
+    padding-inline: 20px;
   }
-  .vd .rd-reference {
-    padding-left: calc(1.8em + 4px);
+  .vd .rd-reference:where(:not(.rd-marked)) {
+    padding-left: calc(1.8em + 20px);
   }
 }
 

@@ -187,10 +187,13 @@ export function ReaderView({ paper, pictures, player, look, annotations, page: n
 
 /** Draws the eye to something on the page */
 function pointOut(el: HTMLElement) {
+  // The ring lies outside the lines, where a closed-off paragraph shows nothing
+  const paragraph = el.closest('.rd-p');
+  paragraph?.classList.add('is-open');
   el.animate([{ outline: '3px solid var(--accent)', outlineOffset: '4px' }, { outline: '3px solid transparent', outlineOffset: '4px' }], {
     duration: 2200,
     easing: 'ease-in',
-  });
+  }).onfinish = () => paragraph?.classList.remove('is-open');
 }
 
 /** A note's card, if it is on the screen with all its words */

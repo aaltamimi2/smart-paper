@@ -513,7 +513,7 @@ export class PaperPlayer {
       this.start(segmentIndex, elapsedMs, wordIndex);
     }
     this.refresh();
-    this.lookAtNextWord();
+    this.look();
   };
 
   get rate(): number {
@@ -720,7 +720,7 @@ export class PaperPlayer {
     this.landing = null;
     if (this.mode !== 'part' || landing === null) return;
     if (Math.abs(this.audio.currentTime - landing) > 0.2) this.audio.currentTime = landing;
-    this.lookAtNextWord();
+    this.look();
   }
 
   private handleTime(): void {
@@ -1154,6 +1154,7 @@ export class PaperPlayer {
       }
     }
     this.track();
+    this.look();
   }
 
   // ---- position ------------------------------------------------------------------------------
@@ -1174,11 +1175,13 @@ export class PaperPlayer {
     this.lookTimer = window.setTimeout(this.look, Math.min(most, Math.max(least, this.msToNextWord())));
   }
 
+  /** Reads the place now. Where it may be from a while ago, the next word can't be timed by it. */
   private look = (): void => {
+    window.clearTimeout(this.lookTimer);
+    if (!this.snapshot.isPlaying || document.hidden) return;
     // Goes on looking also when there is no place to read yet
     this.lookTimer = window.setTimeout(this.look, LOOK_AFTER_MS.most);
-    if (!this.snapshot.isPlaying || document.hidden) window.clearTimeout(this.lookTimer);
-    else if (this.mode === 'part') this.handleTime();
+    if (this.mode === 'part') this.handleTime();
     else if (this.mode === 'speech') this.readSpeechPosition();
   };
 
@@ -1195,8 +1198,9 @@ export class PaperPlayer {
     const chunk = this.chunks[this.chunkPos];
     const isLast = !chunk || wordIndex >= chunk.firstWord + chunk.wordCount - 1;
     if (this.mode !== 'speech' || this.hearsWords || isLast || !this.saying?.startedAt) return Infinity;
-    const perWord = this.spokenMsPerWord();
-    return perWord - ((performance.now() - this.chunkStartedAt) % perWord);
+    // Counted from the word that shows, so one that came due just now is late and not skipped
+    const dueAt = this.chunkStartedAt + (wordIndex + 1 - chunk.firstWord - this.chunkWord) * this.spokenMsPerWord();
+    return dueAt - performance.now();
   }
 
   private msPerWord(index: number): number {
