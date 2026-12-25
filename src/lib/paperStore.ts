@@ -26,17 +26,30 @@ const audioCache = deviceStore('smart_paper_audio_cache_v1', 'audio_chunks', { k
 /** The passages of about ten papers. The library has them too, so what is dropped here is only downloaded again. */
 const MAX_KEPT_PASSAGES = 1000;
 
+/** Recordings that the device has not kept, or not yet. Nothing else may have their sound, so they stay in memory. */
+const unkeptAudio = new Map<string, PaperAudioRecord>();
+
 export async function getCachedAudioLocal(cacheKey: string): Promise<PaperAudioRecord | null> {
+  const unkept = unkeptAudio.get(cacheKey);
+  if (unkept) return unkept;
   const found = await audioCache.run<{ record: PaperAudioRecord } | undefined>('readonly', (s) => [s.get(cacheKey)]);
   return found?.[0]?.record ?? null;
 }
 
 export async function setCachedAudioLocal(cacheKey: string, record: PaperAudioRecord): Promise<void> {
-  await audioCache.run<unknown>('readwrite', (s) => [s.put({ cacheKey, record })]);
+  unkeptAudio.set(cacheKey, record);
+  const kept = await audioCache.run<unknown>('readwrite', (s) => [s.put({ cacheKey, record })]);
+  if (kept && unkeptAudio.get(cacheKey) === record) unkeptAudio.delete(cacheKey);
+}
+
+/** Lets go of what a full device could not keep of the papers that were open before this one. */
+export function forgetUnkeptAudio(openPaperId?: string): void {
+  for (const [key, { paperId }] of unkeptAudio) if (paperId !== openPaperId) unkeptAudio.delete(key);
 }
 
 /** Without a paper, forgets the recordings of all papers. */
 export async function forgetCachedAudio(paperId?: string): Promise<void> {
+  for (const [key, record] of unkeptAudio) if (!paperId || record.paperId === paperId) unkeptAudio.delete(key);
   await audioCache.run<unknown>('readwrite', (s) => [paperId ? s.delete(IDBKeyRange.bound(`${paperId}__`, `${paperId}__\uffff`)) : s.clear()]);
 }
 
@@ -451,14 +464,18 @@ export async function withSound(record: PaperAudioRecord): Promise<PaperAudioRec
   const key = audioCacheKey(record.paperId, record.segmentId, record.voiceId);
   const kept = await getCachedAudioLocal(key);
   if (kept?.audioBase64) return kept;
+  // One that was made here got its id when it was saved
+  const id = record.id ?? (await loadSavedAudio(record.paperId, record.voiceId))[record.segmentId]?.id;
+  if (!id) return null;
   const resp = await fetch(
-    `/api/papers/${encodeURIComponent(record.paperId)}/audio/${encodeURIComponent(record.id ?? '')}`,
+    `/api/papers/${encodeURIComponent(record.paperId)}/audio/${encodeURIComponent(id)}`,
     { credentials: 'same-origin', cache: 'no-store' }
   );
   if (resp.status === 404) return null;
   if (!resp.ok) throw new Error(`Saved audio could not be loaded (${resp.status}).`);
   const complete = { ...record, audioBase64: (await resp.json()).audioBase64 as string };
-  await setCachedAudioLocal(key, complete);
+  // A device can take long to write, and the voice is waiting
+  void setCachedAudioLocal(key, complete);
   return complete;
 }
 
