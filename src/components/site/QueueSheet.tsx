@@ -301,15 +301,14 @@ function QueueRow({ item, editing, carried, offset, onGrab, onStep }: QueueRowPr
 /** Stands in for the cover of a paper that isn't in the library: a figure from it where one is found. */
 function PickCover({ pick, failed, busy }: { pick?: UpNextPick; failed?: boolean; busy: boolean }) {
   const box = useRef<HTMLSpanElement | null>(null);
-  const figure = useFigure(pick ?? { ref: '', source: 'pmc' }, box);
-  const [broken, setBroken] = useState(false);
+  const { figure, onBroken } = useFigure(pick ?? { ref: '', source: 'pmc' }, box);
   const Icon = failed ? CircleAlert : Sparkles;
   return (
     <span ref={box} className="cover queue-adding">
       {busy ? (
         <Loader2 size={20} className="spin" />
-      ) : figure && !broken && !failed ? (
-        <img src={figure} alt="" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+      ) : figure && !failed ? (
+        <img src={figure} alt="" referrerPolicy="no-referrer" onError={onBroken} />
       ) : (
         <Icon size={20} />
       )}

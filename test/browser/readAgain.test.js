@@ -102,6 +102,9 @@ browserTests('Reading a paper again', () => {
     assert.equal(segments[segment].displayText.split(' ').slice(from, notes[0].place.to[1] + 1).join(' '), noted);
     assert.equal(notes[1].place, undefined);
     assert.deepEqual([shelf, rating, tags], ['reading', 4, ['sticky']]);
+    const { assets } = await reader.api(`papers/${paper}/assets`);
+    assert.deepEqual(Object.keys(assets), ['page_1_e2'], 'the page on its cover is kept, and no other');
+    assert.deepEqual([...new Set(segments.flatMap((s) => s.pageAssetKey ?? []))], ['page_1_e2']);
 
     // And it goes on from there, also after closing the app
     await screen.play();

@@ -135,6 +135,75 @@ browserTests('The pages', () => {
     assert.equal(over, 0);
   });
 
+  /** Home with articles of arXiv. `answers` has the figure that the server finds for each, and `asked` which were looked up. */
+  async function homeWithFigures(reader, answers, isGone = () => false) {
+    const papers = Object.keys(answers).map((ref) => ({
+      ref, source: 'arxiv', title: `Paper ${ref}`, authors: 'A. Author', abstract: 'We draw figures.', venue: 'arXiv', publishedOn: '2026-12-20',
+    }));
+    const device = await reader.device({ desktop: true });
+    const asked = [];
+    await device.context.route('**/api/feed/hot', (route) => route.fulfill({ json: { papers, complete: true } }));
+    await device.context.route('**/api/feed/figure', (route) => {
+      const { ref } = route.request().postDataJSON();
+      asked.push(ref);
+      return route.fulfill({ json: { figure: answers[ref] } });
+    });
+    await device.context.route('https://arxiv.org/html/**', (route) =>
+      isGone(route.request().url())
+        ? route.fulfill({ status: 404 })
+        : route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"/>' })
+    );
+    const shown = (page) =>
+      page.locator('.article-figure img').evaluateAll((all) => all.filter((img) => img.naturalWidth === 600).map((img) => new URL(img.src).pathname).sort());
+    return { device, asked, shown };
+  }
+
+  browserTest('figures on Home show again on the next visit without being looked up, until the sign-out', async (reader) => {
+    const found = { '2612.00001': 'https://arxiv.org/html/2612.00001v1/x1.png', '2612.00002': 'https://arxiv.org/html/2612.00002v1/x1.png' };
+    const { device, asked, shown } = await homeWithFigures(reader, { ...found, '2612.00003': null });
+    const everyone = [...Object.keys(found), '2612.00003'];
+    const first = await device.visit();
+    await until(async () => (await shown(first)).length === 2 && asked.length === 3, 'the figures are found');
+    assert.deepEqual(asked.splice(0).sort(), everyone);
+
+    const second = await device.visit();
+    await until(async () => (await shown(second)).length === 2 && asked.length > 0, 'the figures show again');
+    await second.waitForTimeout(500);
+    // No figure can also mean that arXiv didn't answer
+    assert.deepEqual(asked.splice(0), ['2612.00003'], 'only the one without a figure is looked up');
+
+    await first.close();
+    await second.getByRole('button', { name: 'Settings' }).first().click();
+    await second.getByRole('button', { name: 'Sign out' }).click();
+    await second.waitForURL('**/cdn-cgi/access/logout*');
+    await until(() => asked.length === 3, 'they are looked up again');
+    assert.deepEqual(asked.sort(), everyone);
+  });
+
+  browserTest('a kept figure that is gone is looked up once more, and another one takes its place', async (reader) => {
+    const at = (name) => `https://arxiv.org/html/${name}`;
+    const answers = { '2612.00001': at('2612.00001v1/x1.png'), '2612.00002': at('2612.00002v1/x1.png') };
+    const gone = new Set();
+    const { device, asked, shown } = await homeWithFigures(reader, answers, (url) => gone.has(url));
+    const first = await device.visit();
+    await until(async () => (await shown(first)).length === 2, 'the figures are found');
+    await first.close();
+
+    // The first paper has another figure now, and for the second one the server still says the same
+    for (const url of Object.values(answers)) gone.add(url);
+    answers['2612.00001'] = at('2612.00001v2/x1.png');
+    for (const again of [['2612.00001', '2612.00002'], ['2612.00002']]) {
+      asked.length = 0;
+      const page = await device.visit();
+      await until(async () => (await shown(page)).length === 1 && asked.length === again.length, 'the new figure shows');
+      await page.waitForTimeout(800);
+      assert.deepEqual(asked.sort(), again, 'each is looked up once');
+      assert.deepEqual(await shown(page), ['/html/2612.00001v2/x1.png']);
+      assert.equal(await page.locator('.article-figure').count(), 1, 'no empty frame is left');
+      await page.close();
+    }
+  });
+
   browserTest('opening an abstract on Home moves only the articles under it', async (reader) => {
     const papers = Array.from({ length: 9 }, (_, n) => ({
       ref: `10.1000/made-up-${n}`, source: 'doi', title: `Made-up article ${n}`, authors: 'Jane Doe', venue: 'Nature', published: new Date().toISOString(), field: 'chemistry', citations: 0,

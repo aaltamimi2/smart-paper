@@ -203,10 +203,9 @@ export async function askAboutPaper({ store, ownerId, headers, env, body, drawin
   const model = requireModel(headers, env, body?.provider);
   const { paperTitle = '', currentSegment = null, symbolRegistry = [], surroundingContext = '' } = body;
   const paperId = body.paperId && (await store.ownsPaper(ownerId, String(body.paperId))) ? String(body.paperId) : null;
-  const { notes, calls, exchanges: earlier } = paperId
-    ? await store.getPaperNotebook(ownerId, paperId)
+  const { paper, notes, calls, exchanges: earlier } = paperId
+    ? await store.getPaperToAsk(ownerId, paperId)
     : { notes: [], calls: [], exchanges: [] };
-  const [paper] = paperId ? await store.getPapersById(ownerId, [paperId]) : [];
   // The device can still show the text from before the paper was read again
   const segmentIndex = paper ? await store.passageNow(ownerId, paper, body.edition, body.segmentIndex) : body.segmentIndex;
 
