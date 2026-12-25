@@ -113,8 +113,6 @@ function markUnnumbered(lines: Line[], bodySize: number): void {
   }
 }
 
-export const isReferencesTitle = (text: string): boolean => TITLE.test(text);
-
 /** The reference list, one string per entry. */
 export function readReferences(pages: Line[][], join: (before: string, after: string) => string): string[] {
   const entries: string[] = [];

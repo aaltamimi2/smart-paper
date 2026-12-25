@@ -54,7 +54,7 @@ export function markFrontMatter(first: Line[], bodySize: number, page: PdfPageTe
     });
   }
   const found = between
-    .filter((l) => !/^(?:read online|cite this|access|metrics|open(?: access)?|article|published|received|accepted)\b/i.test(l.text) && !l.opensAbstract && plainWords(l.text) < 5 && !looksNumbered(l) && !/:$|^(?:fax|phone|tel)\b|^(?:supporting information|running title|key ?words)\b/i.test(l.text) && (l.size >= bodySize * 0.85 || isNameList(l.text)) && !/@|universit|institut|department|laborator|school|college|research|inc\.|google|openai|microsoft|\d{4,}|https?\s*:|www\.|openreview|\bgroup\b/i.test(l.text))
+    .filter((l) => !/^(?:read online|cite this|access|metrics|open|article|published|received|accepted)\b/i.test(l.text) && !l.opensAbstract && plainWords(l.text) < 5 && !looksNumbered(l) && !/:$|^(?:fax|phone|tel)\b|^(?:supporting information|running title|key ?words)\b/i.test(l.text) && (l.size >= bodySize * 0.85 || isNameList(l.text)) && !/@|universit|institut|department|laborator|school|college|research|inc\.|google|openai|microsoft|\d{4,}|https?\s*:|www\.|openreview|\bgroup\b/i.test(l.text))
     .map((l) => withoutMarks(l).replace(/[∗†‡*§¶]/g, '').replace(/\s+/g, ' ').replace(/\s?,(?:\s?,)*/g, ',').trim())
     .filter((s) => /\p{Lu}\p{Ll}+/u.test(s) && s.length < 160);
   // "Check for updates" and "eLife Assessment" stand among the names in some journals
@@ -72,7 +72,7 @@ const nameSize = (l: Line): number => Math.max(...l.items.filter((it) => /\p{L}{
 /** The letters of a line without the small marks after the names, which point to addresses and notes */
 const withoutMarks = (l: Line, instead = ' '): string => {
   const size = nameSize(l);
-  return plainText(l.items.map((it) => (!it.str.trim() || (it.size > size * 0.85 && !/^[\d∗†‡*,§¶\s–-]+$/.test(it.str)) ? it : { ...it, str: /,\s*$/.test(it.str) ? ',' : instead })), l.y, l.size);
+  return plainText(l.items.map((it) => (!it.str.trim() || (it.size > size * 0.85 && !/^[\d∗†‡*,§¶\s–-]+$/.test(it.str)) ? it : { ...it, str: /,\s*$/.test(it.str) ? ',' : instead })), l.size);
 };
 
 /** The names of a list that runs on from line to line, as in most journals, whatever its length */

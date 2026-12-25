@@ -5,7 +5,7 @@ import { mentionOf } from '../../src/lib/reading/mentions.ts';
 import { buildScript } from '../../src/lib/reading/script.ts';
 
 const read = (...blocks: ReadingBlock[]) =>
-  buildScript({ title: '', authors: '', blocks, references: [], audit: { source: 'pdf', totalWords: 0, readWords: 0, leftOut: {}, unaccounted: 0 } }, { skipBackMatter: false }).segments;
+  buildScript({ title: '', authors: '', blocks, references: [], audit: { unaccounted: 0 } }, { skipBackMatter: false }).segments;
 const prose = (text: string, page = 1): ReadingBlock => ({ kind: 'prose', page, text });
 const figure = (label: string, page = 1): ReadingBlock => ({ kind: 'figure', page, text: `${label}. A drop.`, label, box: [0, 0, 1, 0.5] });
 

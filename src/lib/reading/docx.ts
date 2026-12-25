@@ -68,7 +68,7 @@ export interface WordImage {
   what: string;
 }
 
-export type WordPicture = { kind: 'images'; rows: WordImage[][] } | { kind: 'table'; table: WordTable };
+type WordPicture = { kind: 'images'; rows: WordImage[][] } | { kind: 'table'; table: WordTable };
 
 export interface WordReading {
   doc: ReadingDocument;
@@ -654,14 +654,13 @@ class WordReader {
   /* -------------------------------------------------------------- tables */
 
   private table(tbl: Element, next: Element | undefined): void {
-    const isCell = (c: Element) => tag(c) === 'tc';
     const unwrap = (n: Element, name: string): Element[] => kids(n).flatMap((k) => (tag(k) === name ? [k] : ['sdt', 'sdtContent', 'ins', 'customXml'].includes(tag(k)) ? unwrap(k, name) : []));
     const rows = unwrap(tbl, 'tr').filter((r) => {
       const gone = Boolean(at(r, 'trPr', 'del'));
       if (gone) this.leave(r, 'deleted text');
       return !gone;
     });
-    const cells = rows.map((r) => unwrap(r, 'tc').filter(isCell));
+    const cells = rows.map((r) => unwrap(r, 'tc'));
     const flat = cells.flat();
     const textOf = (n: Node) => find(n, ['t']).map((t) => t.textContent ?? '').join('');
     const words = flat.reduce((sum, c) => sum + countWords(textOf(c)), 0);
@@ -813,24 +812,12 @@ export function readDocx(parts: WordParts): WordReading {
     pictures.set(i.block, i.picture);
   }
 
-  const leftOut: Record<string, number> = {};
-  let totalWords = 0;
-  let readWords = 0;
-  let unaccounted = 0;
-  for (const t of find(body, ['t'])) {
-    const n = countWords(t.textContent ?? '');
-    const role = reader.roles.get(t);
-    totalWords += n;
-    if (role === READ) readWords += n;
-    else if (role) leftOut[role] = (leftOut[role] ?? 0) + n;
-    else unaccounted += n;
-  }
   const doc: ReadingDocument = {
     title: (title?.block.text ?? property('title')).replace(/＄/g, '$'),
     authors,
     blocks: kept.map((i) => i.block),
     references,
-    audit: { source: 'word', totalWords, readWords, leftOut, unaccounted },
+    audit: { unaccounted: find(body, ['t']).filter((t) => !reader.roles.has(t)).reduce((n, t) => n + countWords(t.textContent ?? ''), 0) },
   };
   return { doc, pictures };
 }

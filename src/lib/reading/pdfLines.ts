@@ -95,7 +95,7 @@ export const NUMBERED_HEADING = /^(?!I\s)(?:\d+(?:\.\d+)*\.?|[A-Z](?:\.\d+)+\.?|
 export const NAMED_HEADING = /^(abstract|summary|introduction|background|related works?|preliminaries|methods?|materials and methods|(?:computational|experimental) (?:methods?|details|section|procedures?)|methodology|approach|experiments?|results(?: and discussion)?|discussion|conclusions?|conclusions? and future work|limitations|references|bibliography|literature cited|acknowledge?ments?|author contributions?|competing interests?|conflicts? of interest|data availability|code availability|funding|supplementary (?:material|information)|appendix|appendices|contents|table of contents|checklist|broader impacts?|ethics statement|reproducibility statement)\s*:?\.?$/i;
 export const REFERENCES = /^(?:\d+\.?\s*|[IVX]+\.\s*)?(references|bibliography|literature cited|references and notes)\s*:?$/i;
 export const AFFILIATION = /universit|institut|department|laborator|\bschool\b|college|faculty|\bresearch\b|hospital|\bcent(?:er|re)s?\b|academy|corresponding author|\binc\b|\bltd\b|e-?mail|@/i;
-export const BACK_MATTER = /^(?:(?:\d+|[A-Z])\.?\s*)?(acknowledge?ments?|declaration of (?:conflicts? of )?(?:competing )?interests?|additional information|author contributions?|competing interests?|conflicts? of interest|funding|checklist|neurips paper checklist|associated content|author information|supporting information|data availability(?: statement)?)\b/i;
+export const BACK_MATTER = /^(?:(?:\d+|[A-Z])\.?\s*)?(acknowledge?ments?|declaration of (?:conflicts? of )?(?:competing )?interests?|additional information|author contributions?|competing interests?|conflicts? of interest|funding|checklist|neurips paper checklist|associated content|author information|supporting information|data availability)\b/i;
 
 export const median = (v: number[]) => (v.length ? [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] : 0);
 /** Ordinary words in small letters, which names and addresses hardly have */
@@ -233,7 +233,7 @@ export function makeLine(raw: PdfTextItem[], sheet: PdfPageText): Line {
   const y = [...yCount].sort((a, b) => b[1] - a[1])[0]?.[0] ?? items[0].y;
   const total = items.reduce((n, it) => n + chars(it), 0) || 1;
   // Some journals set a square before each section title
-  const plain = plainText(items, y, size).replace(/^[■◼]\s*/, '');
+  const plain = plainText(items, size).replace(/^[■◼]\s*/, '');
   // Letterspaced titles: "A B S T R A C T"
   const text = /^(?:\p{Lu}\s+){5,}\p{Lu}$/u.test(plain) ? plain.replace(/\s+/g, '') : plain;
   const byFont = new Map<string, number>();
@@ -263,7 +263,7 @@ export function makeLine(raw: PdfTextItem[], sheet: PdfPageText): Line {
 }
 
 /** Joins items with the spaces their positions imply. */
-export function plainText(items: PdfTextItem[], _y: number, size: number): string {
+export function plainText(items: PdfTextItem[], size: number): string {
   let out = '';
   let end: number | null = null;
   for (const it of items) {

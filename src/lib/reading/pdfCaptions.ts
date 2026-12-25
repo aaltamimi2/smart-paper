@@ -10,8 +10,6 @@ const SAYS = /^(?:[A-Z](?:\s?[,–-]\s?[A-Z]|,? and [A-Z])*,? )?(?:shows?|is|are
 /** The end of a line that a reference to a figure completes */
 const BREAKS_OFF = /(?:^|\s)(?:and|or|in|of|see|from|by|to|with|the|cf\.|see also)$|[,;(]$/;
 
-export const isCaptionLike = (text: string): boolean => CAPTION.test(text);
-
 /** What journals add under a figure: its own address, the list of files that go with it */
 const FURNITURE = /^(?:https?:\/\/doi\.org\/10\.\d{4,}\/\S+\.[gt]\d{3}$|The online version of this article includes)/;
 
@@ -77,7 +75,7 @@ function openCaption(start: Line, lines: Line[], columns: Column[], bodySize: nu
   if (!isBold && lineAbove(start, lines, Math.min(leading, start.size * 1.35) * 1.12)) return null;
 
   const isTable = /tab(?:le|\.)/i.test(name);
-  const word = /^(?:Algorithm|Chart|Listing|Video|Appendix|Author)/.test(name) ? name : /^(?:scheme|chart)/i.test(name) ? name[0] + name.slice(1).toLowerCase() : isTable ? 'Table' : 'Figure';
+  const word = /^(?:Algorithm|Listing|Video|Appendix|Author)/.test(name) ? name : /^(?:scheme|chart)/i.test(name) ? name[0] + name.slice(1).toLowerCase() : isTable ? 'Table' : 'Figure';
   // The paper itself can have a figure of the same number
   const series = /^S/.test(number) ? '' : /^(supp|e?si\b)/i.test(name) ? 'S' : /^extended/i.test(name) ? 'E' : '';
   const label = `${word.replace(/\s?[—–-]\s?/, '—')} ${series}${number}${supplement.replace(/^\s?[—–-]\s?/, '—')}`;

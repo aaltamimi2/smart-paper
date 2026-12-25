@@ -6,7 +6,7 @@ import { findFloats } from './pdfFloats.ts';
 import { markAffiliations, markFrontMatter } from './pdfFront.ts';
 import { headingStyle, markContentsRuns, markHeadings } from './pdfHeadings.ts';
 import { markJournalFurniture, markSecondPage, openingPage, withoutMastheads } from './pdfJournal.ts';
-import { BACK_MATTER, buildLines, countWords, EQ_NUMBER, extent, type Float, type Line, makeLine, NAMED_HEADING, NUMBERED_HEADING, type PdfGraphic, type PdfPageText, type PdfTextItem, type Rect, type Role, startsWithMark, toBox, union } from './pdfLines.ts';
+import { BACK_MATTER, buildLines, countWords, EQ_NUMBER, extent, type Float, type Line, makeLine, NAMED_HEADING, NUMBERED_HEADING, type PdfGraphic, type PdfPageText, type PdfTextItem, type Rect, startsWithMark, toBox, union } from './pdfLines.ts';
 import { markReferences, readReferences } from './pdfReferences.ts';
 import { splitRunIns } from './pdfRunIn.ts';
 import { readPdfTable } from './pdfTable.ts';
@@ -18,15 +18,10 @@ import { allAtOnce, type Steps } from './steps.ts';
  *
  * The central rule: every piece of text on a page gets exactly one role. It is read (heading,
  * prose, caption, footnote), shown as a picture (equation, figure, table), or left out for a
- * named reason (page number, running header, references). The audit at the end counts them all.
+ * named reason (page number, running header, references). What no rule claimed is counted at the end.
  */
 
 /* ------------------------------------------------------------------- main */
-
-/** Every line with the role it was given, for tests and debugging. */
-export function debugRoles(pages: PdfPageText[]): Line[] {
-  return allAtOnce(analyse(pages)).ordered.flat();
-}
 
 export const readPdfLayout = (pages: PdfPageText[]): ReadingDocument => allAtOnce(pdfLayoutSteps(pages));
 
@@ -40,7 +35,7 @@ export function* pdfLayoutSteps(pages: PdfPageText[]): Steps<ReadingDocument> {
     b.cells = cellsOf(b, pages);
     yield;
   }
-  return { title, authors, blocks, references: readReferences(ordered, (a, b) => joinHyphen(a, b, vocabulary)), audit: audit(pages, pageLines, ordered) };
+  return { title, authors, blocks, references: readReferences(ordered, (a, b) => joinHyphen(a, b, vocabulary)), audit: { unaccounted: unaccountedWords(pages, pageLines, ordered) } };
 }
 
 function cellsOf(table: ReadingBlock, pages: PdfPageText[]): ReadingBlock['cells'] {
@@ -250,7 +245,7 @@ function readingOrder(lines: Line[]): Line[] {
 /* ----------------------------------------------------------------- blocks */
 
 /** How often each word appears unbroken, whole and by its hyphenated parts. */
-export type Vocabulary = Map<string, number>;
+type Vocabulary = Map<string, number>;
 
 function buildVocabulary(lines: Line[]): Vocabulary {
   const v: Vocabulary = new Map();
@@ -269,7 +264,7 @@ function buildVocabulary(lines: Line[]): Vocabulary {
 }
 
 /** Joins a word broken over two lines, and keeps the hyphen where it belongs ("state-of-the-art"). */
-export function joinHyphen(before: string, after: string, vocabulary: Vocabulary): string {
+function joinHyphen(before: string, after: string, vocabulary: Vocabulary): string {
   const left = before.match(/([\p{L}\d]+(?:-[\p{L}\d]+)*)-$/u)?.[1] ?? '';
   const right = after.match(/^[\p{L}\d]+(?:-[\p{L}\d]+)*/u)?.[0] ?? '';
   if (!left || !right) return before + after;
@@ -494,40 +489,9 @@ function placeFloats(blocks: ReadingBlock[], floats: Float[], append: (a: string
   }
 }
 
-/* ------------------------------------------------------------------ audit */
-
-function audit(pages: PdfPageText[], raw: Line[][], ordered: Line[][]): ReadingDocument['audit'] {
-  const leftOut: Record<string, number> = {};
-  const names: Partial<Record<Role, string>> = {
-    header: 'page numbers and running headers',
-    front: 'title and authors',
-    float: 'inside figures and tables',
-    margin: 'notes of the journal',
-    toc: 'table of contents',
-    references: 'references',
-    equation: 'displayed equations',
-  };
-  let readWords = 0;
-  let counted = 0;
-  const used = new Set<PdfTextItem>();
-  const count = (l: Line) => {
-    l.items.forEach((it) => used.add(it));
-    const n = countWords(l.text);
-    counted += n;
-    const name = names[l.role];
-    if (name) leftOut[name] = (leftOut[name] || 0) + n;
-    else readWords += n;
-  };
-  ordered.flat().forEach(count);
-  raw.flat().filter((l) => ['header', 'toc', 'margin', 'front'].includes(l.role) && !used.has(l.items[0])).forEach(count);
-  let margin = 0;
-  let lost = 0;
-  for (const p of pages)
-    for (const it of p.items) {
-      if (!it.str.trim() || used.has(it)) continue;
-      if (it.rotated) margin += countWords(it.str);
-      else lost += countWords(it.str);
-    }
-  if (margin) leftOut['rotated margin text'] = margin;
-  return { source: 'pdf', totalWords: counted + margin + lost, readWords, leftOut, unaccounted: lost };
+/** Words that are in no line with a role */
+function unaccountedWords(pages: PdfPageText[], raw: Line[][], ordered: Line[][]): number {
+  const used = new Set(ordered.flat().flatMap((l) => l.items));
+  for (const l of raw.flat()) if (['header', 'toc', 'margin', 'front'].includes(l.role) && !used.has(l.items[0])) l.items.forEach((it) => used.add(it));
+  return pages.flatMap((p) => p.items).filter((it) => !it.rotated && !used.has(it)).reduce((n, it) => n + countWords(it.str), 0);
 }

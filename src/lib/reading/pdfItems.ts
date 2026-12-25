@@ -83,7 +83,7 @@ const JOINED: Record<string, string> = { '\ue09a': 'fj', '\ue09d': 'ft', '\ue103
 /** One of them is TeX's own font of large brackets under another name */
 const BIG_ALIAS = /^AdvP4C4E46/;
 /** The bar over a root, drawn as a row of ligatures */
-export const ROOT_BAR = '\ue100';
+const ROOT_BAR = '\ue100';
 
 /** TeX hangs its large brackets below the point they are written at and builds a bar from pieces: moves them onto the line they belong to. */
 function settleBigSigns<T extends PdfPageText['items'][number]>(signs: T[], items: T[]): T[] {

@@ -3,7 +3,7 @@ import type { HtmlTable } from './htmlTable.ts';
 /** Page position as fractions of the page: [x, y, w, h], with y measured from the top. */
 export type Box = [number, number, number, number];
 
-export type BlockKind = 'heading' | 'prose' | 'equation' | 'figure' | 'table' | 'footnote';
+type BlockKind = 'heading' | 'prose' | 'equation' | 'figure' | 'table' | 'footnote';
 
 /** The text of a table, cell by cell */
 export interface TableCells {
@@ -43,23 +43,17 @@ export interface ReadingBlock {
   isBackMatter?: boolean;
 }
 
-/** What happened to every word on the pages, so a loss can't go unnoticed. */
-export interface ReadingAudit {
-  source: 'pdf' | 'arxiv-html' | 'word';
-  totalWords: number;
-  /** Words that are read aloud or shown as text */
-  readWords: number;
-  /** Words left out on purpose, by reason */
-  leftOut: Record<string, number>;
-  /** Words that are in none of the groups above. Should be 0. */
-  unaccounted: number;
-}
-
 export interface ReadingDocument {
   title: string;
   authors: string;
   blocks: ReadingBlock[];
   /** The entries of the reference list: shown, not read */
   references: string[];
-  audit: ReadingAudit;
+  /** Words that no rule claimed, so a loss can't go unnoticed. Should be 0. */
+  audit: { unaccounted: number };
+}
+
+/** arXiv's HTML also tells how many words it has, and how many are left out on purpose, by reason. */
+export interface HtmlDocument extends ReadingDocument {
+  audit: { totalWords: number; leftOut: Record<string, number>; unaccounted: number };
 }

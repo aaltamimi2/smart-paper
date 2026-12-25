@@ -1,4 +1,4 @@
-import type { ReadingBlock, ReadingDocument } from './blocks.ts';
+import type { HtmlDocument, ReadingBlock, ReadingDocument } from './blocks.ts';
 import { tidyNames } from './authors.ts';
 import { attr, classes, ELEMENT, find, has, isInvisible, isMath, kids, leaves, tag, TEXT } from './dom.ts';
 import { pairFloats } from './floatPairs.ts';
@@ -120,7 +120,7 @@ export function cleanTex(raw: string): string {
 }
 
 /** The functions KaTeX already sets upright, so they keep their own command */
-const KNOWN_OPERATOR = /^(?:arc(?:cos|sin|tan)|arg|cosh?|cot|coth|csc|deg|det|dim|exp|gcd|hom|inf|ker|lg|lim|lim(?:inf|sup)|ln|log|max|min|Pr|sec|sinh?|sup|tanh?|mod|bmod|pmod|text|S|P)$/;
+const KNOWN_OPERATOR = /^(?:arc(?:cos|sin|tan)|arg|cosh?|cot|coth|csc|deg|det|dim|exp|gcd|hom|inf|ker|lim|lim(?:inf|sup)|log|max|min|sec|sinh?|sup|tanh?|mod|bmod|pmod|text)$/;
 
 function texOf(math: Node): string {
   const alt = attr(math, 'alttext');
@@ -522,7 +522,7 @@ class PageReader {
   private readAuthors(n: Node): void {
     const notes: ReadingBlock[] = [];
     const sentence = (text: string) => countWords(text) >= 2 && !(/@|https?:/.test(text) && countWords(text) < 8);
-    find(n, (k) => has(k, 'ltx_role_thanks', 'ltx_role_note') && (isNote(k) || has(k, 'ltx_contact')), false).forEach((k) => {
+    find(n, (k) => has(k, 'ltx_role_thanks', 'ltx_role_note') && (isNote(k) || has(k, 'ltx_contact'))).forEach((k) => {
       if (isNote(k)) return this.note(k, notes);
       const text = PageReader.tidy(kids(k).filter((c) => !has(c, 'ltx_contact_name')).map((c) => this.inline(c, notes)).join(''));
       if (sentence(text)) notes.push({ kind: 'footnote', page: 1, text });
@@ -685,7 +685,7 @@ class PageReader {
       }
       while (cells.length > 1 && !cells[cells.length - 1]) cells.pop();
       const previous = rows[rows.length - 1]?.cells.join(' ') ?? '';
-      const opens = /^(?:\{\s*\}|\\(?:quad|qquad|,|;|:|!|hskip[\d.]+\s*\w+|hspace\{[^}]*\})|\s)*(?:=|\+|-|<|>|\\(?:leq?|geq?|l?eqslant|geqslant|ll|gg|approx|sim|simeq|equiv|cong|propto|to|in|subset|subseteq|times|cdot|pm|mp|cup|cap|wedge|vee|lesssim|gtrsim|implies|iff|Longrightarrow|longrightarrow|Longleftrightarrow|therefore|Rightarrow|rightarrow|Leftrightarrow|coloneqq|stackrel|overset|underset|otimes|oplus|neq?|leqslant)(?![a-zA-Z]))/;
+      const opens = /^(?:\{\s*\}|\\(?:quad|qquad|,|;|:|!|hskip[\d.]+\s*\w+|hspace\{[^}]*\})|\s)*(?:=|\+|-|<|>|\\(?:leq?|geq?|l?eqslant|geqslant|ll|gg|approx|sim|simeq|equiv|cong|propto|to|in|subset|subseteq|times|cdot|pm|mp|cup|cap|wedge|vee|lesssim|gtrsim|implies|iff|Longrightarrow|longrightarrow|Longleftrightarrow|therefore|Rightarrow|rightarrow|Leftrightarrow|coloneqq|stackrel|overset|underset|otimes|oplus|neq?)(?![a-zA-Z]))/;
       const hangs = /(?:=|\+|-|\\(?:times|cdot|leq?|geq?|approx))\s*$/;
       const depth = (previous.match(/\\left(?![a-z])|[([]/g) || []).length - (previous.match(/\\right(?![a-z])|[)\]]/g) || []).length;
       rows.push({ cells, number: number(label), span, follows: rows.length > 0 && (first > 0 || opens.test(cells.join(' ')) || hangs.test(previous) || depth > 0) });
@@ -772,7 +772,7 @@ const setAside = new WeakMap<ReadingDocument, string>();
 const parentOf = (n: Node): Node => n.parentNode as Node;
 
 /** Reads arXiv's HTML. `parse` is only needed where the browser's DOMParser is missing. */
-export const parseArxivHtml = (html: string, parse?: (html: string) => Document): ReadingDocument => allAtOnce(arxivHtmlSteps(html, parse));
+export const parseArxivHtml = (html: string, parse?: (html: string) => Document): HtmlDocument => allAtOnce(arxivHtmlSteps(html, parse));
 
 /** An entry without the links that arXiv's page adds: "External Links: Document, Link Cited by: §1, §4.2." */
 const tidyReference = (text: string): string =>
@@ -783,13 +783,13 @@ const tidyReference = (text: string): string =>
     .replace(/,? (?:Vol|No|pp)\. ?(?=,)/g, '')
     .replace(/(?<!\.)\.\.(?=\s|$)/g, '.');
 
-export function* arxivHtmlSteps(html: string, parse?: (html: string) => Document): Steps<ReadingDocument> {
+export function* arxivHtmlSteps(html: string, parse?: (html: string) => Document): Steps<HtmlDocument> {
   const doc = parse ? parse(html) : new DOMParser().parseFromString(html, 'text/html');
   yield;
   const root = doc.documentElement as Node;
   const article = find(root, (n) => has(n, 'ltx_document'))[0];
   if (!article) {
-    return { title: '', authors: '', blocks: [], references: [], audit: { source: 'arxiv-html', totalWords: 0, readWords: 0, leftOut: {}, unaccounted: 0 } };
+    return { title: '', authors: '', blocks: [], references: [], audit: { totalWords: 0, leftOut: {}, unaccounted: 0 } };
   }
   const reader = new PageReader();
   const blocks = yield* reader.read(article);
@@ -800,7 +800,7 @@ export function* arxivHtmlSteps(html: string, parse?: (html: string) => Document
     if (start > 0 && blocks.slice(0, start).every((b) => b.kind === 'prose')) blocks.splice(0, start);
   }
   yield;
-  const audit: ReadingDocument['audit'] = { source: 'arxiv-html', totalWords: 0, readWords: 0, leftOut: {}, unaccounted: 0 };
+  const audit: HtmlDocument['audit'] = { totalWords: 0, leftOut: {}, unaccounted: 0 };
   const aside: string[] = [];
   leaves(article, (leaf) => {
     // A formula counts as one word
@@ -808,9 +808,8 @@ export function* arxivHtmlSteps(html: string, parse?: (html: string) => Document
     if (!words) return;
     const role = reader.roles.get(leaf);
     audit.totalWords += words;
-    if (role === READ) audit.readWords += words;
-    else if (role) audit.leftOut[role] = (audit.leftOut[role] || 0) + words;
-    else audit.unaccounted += words;
+    if (!role) audit.unaccounted += words;
+    else if (role !== READ) audit.leftOut[role] = (audit.leftOut[role] || 0) + words;
     if (role && role !== READ && role !== 'references' && !isMath(leaf)) aside.push(leaf.textContent || '');
   });
   yield;
@@ -825,7 +824,7 @@ export function* arxivHtmlSteps(html: string, parse?: (html: string) => Document
   const pageTitle = find(root, (n) => tag(n) === 'title')[0]?.textContent?.replace(/^\s*\[[^\]]*\]\s*/, '').replace(/\s+/g, ' ').trim() ?? '';
   // A page without a title element is named after its first section
   const isSection = (name: string) => blocks.some((b) => b.kind === 'heading' && b.text.replace(/[^\p{L}]/gu, '') === name.replace(/[^\p{L}]/gu, ''));
-  const result: ReadingDocument = { title: reader.title || (isSection(pageTitle) ? '' : pageTitle), authors: tidyNames(reader.authors.flatMap((a) => a.split(','))).join(', '), blocks, references, audit };
+  const result: HtmlDocument = { title: reader.title || (isSection(pageTitle) ? '' : pageTitle), authors: tidyNames(reader.authors.flatMap((a) => a.split(','))).join(', '), blocks, references, audit };
   setAside.set(result, aside.join(' '));
   return result;
 }
@@ -848,7 +847,7 @@ function plainWords(text: string): string[] {
 }
 
 /** Is the HTML the whole paper? LaTeXML can stop early or drop what a package made. */
-export function htmlLooksComplete(html: ReadingDocument, pdf: ReadingDocument): { ok: boolean; coverage: number } {
+export function htmlLooksComplete(html: HtmlDocument, pdf: ReadingDocument): { ok: boolean; coverage: number } {
   const have = new Map<string, number>();
   let htmlWords = 0;
   const runs = new Set<string>();
