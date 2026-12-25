@@ -1,4 +1,4 @@
-import { LABS, type LabId } from '../lib/readers/roster.ts';
+import type { LabId } from '../lib/readers/roster.ts';
 
 export type MathMode = 'professor' | 'guided' | 'strict';
 export type SegmentType = 'heading' | 'prose' | 'equation' | 'figure' | 'table';
@@ -209,8 +209,9 @@ export interface PaperNote {
   via?: 'voice' | 'call';
   /** Set when the AI wrote it, and not the reader */
   by?: 'ai';
-  /** The AI lab that wrote it, when it was one of those that read along */
+  /** The AI reader that wrote it, when it was one of those that read along, and its name */
   lab?: LabId;
+  labName?: string;
   /** The note this one answers. It stands with that one, at the same place. */
   replyTo?: string;
   /** The reader's exact words, when `note` is a tidied version of them */
@@ -336,9 +337,9 @@ export interface UserSettings {
   figureInterludes: boolean;
   skipBoilerplate: boolean;
   playbackRate: number;
-  /** Whether AI labs read along in every paper that is opened, and which */
+  /** Whether AI readers read along in every paper that is opened, and which of them don't take part */
   labsOn: boolean;
-  labs: LabId[];
+  labsOff: LabId[];
 }
 
 export interface CompileProgress {
@@ -389,5 +390,5 @@ export const DEFAULT_SETTINGS: UserSettings = {
   skipBoilerplate: true,
   playbackRate: 1.0,
   labsOn: false,
-  labs: LABS.map((lab) => lab.id),
+  labsOff: [],
 };
