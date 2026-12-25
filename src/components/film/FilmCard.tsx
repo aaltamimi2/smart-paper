@@ -5,7 +5,7 @@ import type { PaperDocument } from '../../types/paper';
 import { Cover } from '../site/Cover';
 import './film.css';
 
-/** What it costs and how long it takes. Measured on three papers: 5, 6 and 9 cents, 90 to 130 seconds. A long one takes more. */
+/** What it costs and how long it takes. Measured on four papers: 6 to 12 cents, 2 to 3 minutes. A long one takes more. */
 const COST = '5 to 15 cents';
 const TIME = '2 to 3 minutes';
 

@@ -1,0 +1,12 @@
+WHAT KIND OF PAPER IT IS decides the shape of the film. Ask what the authors would say their paper does, in one sentence, and take the kind that fits it.
+- "explanations": something is puzzling, and the paper weighs ideas that compete. Take it only if the authors themselves could say of one of them "so it isn't that". Shape: the riddle, the ideas side by side, the evidence for each, and what became of it.
+- "map": the paper sorts out what happens when: the stages of a process, the routes that something can take, the regimes, the types. All of its parts are true, and the question is which one, when, and what decides. Nothing here holds or fails, so nothing gets a verdict. Shape: first the authors' own scheme as a whole, if there is one, as the thing that the film fills in, without its details. Then one part after the other, each with the experiment that shows it, and once or twice in between the scheme comes back for a moment with the parts so far marked. There is no board that lists the same parts again. At the end the narrator walks through it once from start to finish, and the answer is said while it stands there.
+  Bad: "Does the dune grow by sliding? That idea holds, but only in part."
+  Good: "In a light wind the sand only slides. When the wind picks up, it begins to jump, and that is where the second road starts."
+- "method": the paper brings a new way to do something. Shape: what one couldn't do before, the idea in one sentence, its steps, whether it works, next to what was there before, which part of it does the work, and where it fails.
+- "finding": the paper sees or measures something. Shape: what nobody knew, how one can see it at all, what one sees, what else could have caused that and how the authors checked it, and what it changes.
+- "structure": the paper shows how something is built. Shape: what it does, the whole, its parts one by one with what each is for, and what one can now explain.
+- "theory": the paper proves or derives something. Shape: what is claimed, in plain words, why one might doubt it, the idea that makes it work, the step where it turns, what follows, and where it stops.
+- "argument": the paper sets views against each other. Shape: the views at their strongest, what speaks against each, where they collide, and what the authors make of it.
+- "review": the paper gathers what others found. Shape: the open question, the camps and what each rests on, where they agree, and what is missing.
+The chapters follow the shape, and leave out the parts of it that the paper doesn't have.
