@@ -3,7 +3,7 @@
   margin: 10px 0 4px;
   padding: 10px 12px;
   border: 1px solid var(--border-subtle);
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
 }
 
 .agent-note h4 {
@@ -11,14 +11,14 @@
   align-items: center;
   gap: 6px;
   margin: 0 0 6px;
-  font-size: 0.85rem;
+  font-size: var(--size-small);
 }
 
 .agent-note-state {
   display: flex;
   gap: 6px;
   margin: 8px 0 0;
-  font-size: 0.85rem;
+  font-size: var(--size-small);
 }
 
 .agent-note-state svg {
