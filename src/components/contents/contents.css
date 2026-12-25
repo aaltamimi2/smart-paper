@@ -10,12 +10,12 @@
   color: var(--text-primary);
 }
 /* Like the play bar, it has the colour of the page */
-.watch-workspace:has(.reader-layout > [data-theme='sepia']) .companion-panel {
+.watch-workspace:has(> .reader-layout > [data-theme='sepia']) .companion-panel {
   --bg-surface: #f7efdf;
   --bg-surface-2: #ece1ca;
   --bg-surface-hover: #e4d7bc;
 }
-.watch-workspace:has(.rd-frame[data-theme='dark']) .companion-panel {
+.watch-workspace:has(> * > .rd-frame[data-theme='dark']) .companion-panel {
   --bg-surface: #16171a;
   --bg-surface-2: #24262b;
   --bg-surface-hover: #2f3238;
@@ -60,7 +60,7 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
   color: var(--text-primary);
 }
-.watch-workspace:has(:is(.rd-frame, .vd, .fv)[data-theme='dark']) .cp-tabs [aria-selected='true'] {
+.watch-workspace:has(> * > :is(.rd-frame, .vd, .fv)[data-theme='dark']) .cp-tabs [aria-selected='true'] {
   background: var(--border-strong);
 }
 .cp-close {
@@ -148,7 +148,7 @@
 .cp-equations .cp-picture img {
   max-height: 72px;
 }
-.watch-workspace:has(:is(.rd-frame, .vd, .fv)[data-theme='dark']) .cp-picture:has(img) {
+.watch-workspace:has(> * > :is(.rd-frame, .vd, .fv)[data-theme='dark']) .cp-picture:has(img) {
   background: #fff;
 }
 @media (hover: hover) {

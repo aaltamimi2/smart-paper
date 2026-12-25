@@ -6,7 +6,7 @@ export function LabPens({ readers: { list, removed } }: { readers: Readers }) {
   const rules = [...list, ...removed].map(({ id, pen }) => {
     const [light, dark] = PENS[pen % PENS.length];
     const mark = `[data-lab='${id}']`;
-    return `${mark}{--rd-pen:${light}}.watch-workspace:has(.rd-frame[data-theme='dark']) ${mark}{--rd-pen:${dark}}`;
+    return `${mark}{--rd-pen:${light}}.watch-workspace:has(> * > .rd-frame[data-theme='dark']) ${mark}{--rd-pen:${dark}}`;
   });
   return <style>{rules.join('')}</style>;
 }
