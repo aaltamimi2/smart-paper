@@ -3,6 +3,7 @@
 // eliminating Firestore's 1 MiB document cap and 4 KiB read-unit metering.
 
 import { sourceRefOf } from '../src/lib/paperName.ts';
+import { readPosition } from '../src/lib/position.ts';
 import { isLab } from '../src/lib/readers/roster.ts';
 import { mover, through } from '../src/lib/again/moves.ts';
 import { movedCall, movedFilm, movedPlace, movedSources, movedText, picturesOfFilm } from './again.js';
@@ -86,26 +87,18 @@ const editionOf = (input) => (isLaterEdition(input?.edition) ? input.edition : 1
 
 /** The reader's place as sent by the app, or null when there is none. */
 function cleanPosition(input) {
-  const { segmentIndex, word, at, page, leftAt, edition } = input && typeof input === 'object' ? input : {};
-  if (![segmentIndex, word, at].every((n) => Number.isInteger(n) && n >= 0)) return null;
-  const position = {
-    segmentIndex: Math.min(10_000, segmentIndex),
-    word: Math.min(100_000, word),
+  const position = readPosition(input);
+  if (!position) return null;
+  const { page, leftAt, ...rest } = position;
+  const capped = ({ segmentIndex, word }) => ({ segmentIndex: Math.min(10_000, segmentIndex), word: Math.min(100_000, word) });
+  return {
+    ...rest,
+    ...capped(rest),
     // A device whose clock is ahead must not block the places that come after
-    at: Math.min(at, Date.now() + CLOCK_DRIFT_MS),
+    at: Math.min(rest.at, Date.now() + CLOCK_DRIFT_MS),
+    ...(page?.block.length <= 128 ? { page } : {}),
+    ...(leftAt ? { leftAt: { ...leftAt, ...capped(leftAt) } } : {}),
   };
-  if (page && typeof page.block === 'string' && page.block.length <= 128 && Number.isFinite(page.offset)) {
-    position.page = { block: page.block, offset: page.offset };
-  }
-  if ([leftAt?.segmentIndex, leftAt?.word].every((n) => Number.isInteger(n) && n >= 0)) {
-    position.leftAt = {
-      segmentIndex: Math.min(10_000, leftAt.segmentIndex),
-      word: Math.min(100_000, leftAt.word),
-      ...(leftAt.elsewhere === true ? { elsewhere: true } : {}),
-    };
-  }
-  if (isLaterEdition(edition)) position.edition = edition;
-  return position;
 }
 
 /** Columns of `papers` that older databases lack */
@@ -305,11 +298,10 @@ function cleanTable(table) {
 }
 
 /** What a paper says, in the form in which it is kept */
-function textFrom(input, rev) {
+function textFrom(input) {
   const list = (value) => (Array.isArray(value) ? value : []);
   const readBy = cleanReadBy(input.readBy);
   return {
-    rev,
     ...(readBy ? { readBy } : {}),
     chapters: list(input.chapters),
     symbolRegistry: list(input.symbolRegistry),
@@ -328,17 +320,18 @@ async function readBody(row, blobs) {
 
 async function hydratePaperRow(row, blobs) {
   const body = await readBody(row, blobs);
-  const list = (value) => (Array.isArray(value) ? value : []);
-  return {
-    // KV can answer with an older text for a minute, so what is said about it comes from the text itself
-    ...paperSummary(row, body),
-    chapters: list(body.chapters),
-    symbolRegistry: list(body.symbolRegistry),
-    pronunciationGlossary: list(body.pronunciationGlossary),
-    segments: list(body.segments),
-    ...(Array.isArray(body.unread) ? { unread: body.unread } : {}),
-  };
+  // KV can answer with an older text for a minute, so what is said about it comes from the text itself
+  return { ...paperSummary(row, body), ...textFrom(body) };
 }
+
+const isDay = (value) => typeof value === 'string' && DAY_RE.test(value);
+/** What a reader can set and clear: its column, what is allowed, and what they are told otherwise */
+const READING_FIELDS = {
+  shelf: ['shelf', (value) => VALID_SHELVES.has(value), 'Invalid shelf value.'],
+  rating: ['rating', (value) => VALID_RATINGS.has(value), 'Rating must be 0.5 to 5 in halves.'],
+  startedOn: ['started_on', isDay, 'Invalid startedOn date.'],
+  finishedOn: ['finished_on', isDay, 'Invalid finishedOn date.'],
+};
 
 export function createCloudflareStore(env) {
   const db = env.DB;
@@ -507,7 +500,7 @@ export function createCloudflareStore(env) {
         tagsJson = JSON.stringify(cleanTags);
       }
 
-      const body = textFrom(input, now);
+      const body = { rev: now, ...textFrom(input) };
       const { bodyInKv, bodyJson } = await keepBody(ownerId, id, body);
 
       const insert = db
@@ -623,7 +616,7 @@ export function createCloudflareStore(env) {
         if (isBusy) throw new StoreError(409, 'The film of this paper is being made right now. Read the paper again when it is ready.');
 
         const rev = Date.now();
-        const body = { ...textFrom(text, rev), edition: from + 1 };
+        const body = { rev, ...textFrom(text), edition: from + 1 };
         await blobs.put(movesKvKey(ownerId, paperId, from), movesText);
         const { bodyInKv, bodyJson } = await keepBody(ownerId, paperId, body);
 
@@ -803,45 +796,11 @@ export function createCloudflareStore(env) {
       const sets = [];
       const values = [];
 
-      if ('shelf' in patch) {
-        if (patch.shelf === null) {
-          sets.push('shelf = NULL');
-        } else if (typeof patch.shelf === 'string' && VALID_SHELVES.has(patch.shelf)) {
-          sets.push('shelf = ?');
-          values.push(patch.shelf);
-        } else {
-          throw new StoreError(400, 'Invalid shelf value.');
-        }
-      }
-      if ('rating' in patch) {
-        if (patch.rating === null) {
-          sets.push('rating = NULL');
-        } else if (typeof patch.rating === 'number' && VALID_RATINGS.has(patch.rating)) {
-          sets.push('rating = ?');
-          values.push(patch.rating);
-        } else {
-          throw new StoreError(400, 'Rating must be 0.5 to 5 in halves.');
-        }
-      }
-      if ('startedOn' in patch) {
-        if (patch.startedOn === null) {
-          sets.push('started_on = NULL');
-        } else if (typeof patch.startedOn === 'string' && DAY_RE.test(patch.startedOn)) {
-          sets.push('started_on = ?');
-          values.push(patch.startedOn);
-        } else {
-          throw new StoreError(400, 'Invalid startedOn date.');
-        }
-      }
-      if ('finishedOn' in patch) {
-        if (patch.finishedOn === null) {
-          sets.push('finished_on = NULL');
-        } else if (typeof patch.finishedOn === 'string' && DAY_RE.test(patch.finishedOn)) {
-          sets.push('finished_on = ?');
-          values.push(patch.finishedOn);
-        } else {
-          throw new StoreError(400, 'Invalid finishedOn date.');
-        }
+      for (const [field, [column, isValid, refusal]] of Object.entries(READING_FIELDS)) {
+        if (!(field in patch)) continue;
+        if (patch[field] !== null && !isValid(patch[field])) throw new StoreError(400, refusal);
+        sets.push(`${column} = ?`);
+        values.push(patch[field]);
       }
       if ('tags' in patch) {
         if (patch.tags === null) {

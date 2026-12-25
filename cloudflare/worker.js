@@ -16,6 +16,7 @@ import { handleCall } from './call.js';
 import { getFilm, takeFilmStep } from './film.js';
 import { readWithFish } from './fishVoice.js';
 import { applyPronunciationGlossary } from './glossary.js';
+import { json, readJsonBody } from './http.js';
 import { takeLabTurn } from './labs.js';
 import { afterRequest, describeFolders } from './notesSync.js';
 import { createCloudflareStore, StoreError } from './store.js';
@@ -25,17 +26,6 @@ const TOKEN_PATTERN = /^[A-Za-z0-9_-]{24,96}$/;
 const MAX_ARXIV_PDF_BYTES = 100 * 1024 * 1024;
 /** The most that Eleven v3 takes at once. The device voice reads what is longer. */
 const MAX_ELEVENLABS_TEXT = 5000;
-
-function json(body, status = 200, extraHeaders = {}) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-      ...extraHeaders,
-    },
-  });
-}
 
 function randomBase64UrlToken(byteCount = 24) {
   const bytes = new Uint8Array(byteCount);
@@ -263,16 +253,6 @@ const fileResponse = ({ bytes, mimeType, name }) =>
   new Response(bytes, {
     headers: { 'Content-Type': mimeType, 'Content-Disposition': `attachment; filename="${name}"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' },
   });
-
-async function readJsonBody(request) {
-  const text = await request.text();
-  if (!text.trim()) return {};
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new StoreError(400, 'Request body must be valid JSON.');
-  }
-}
 
 /* ------------------------------------------- Preview API (strictly read-only) */
 

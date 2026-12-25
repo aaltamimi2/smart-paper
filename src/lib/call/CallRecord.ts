@@ -1,11 +1,8 @@
 import type { PaperDocument } from '../../types/paper';
-import type { CallFinding, CallTurn, PaperCall } from '../../types/call';
+import { CALL_MODEL, type CallFinding, type CallTurn, type PaperCall } from '../../types/call';
 import { SUMMARY_INSTRUCTIONS } from './prompts';
 import { think } from './think';
 import { doWork } from './work';
-
-/** The language model, as answers and exports name it */
-export const MODEL = 'meta/muse-ember-1.1';
 
 const AT_ONCE = 2;
 const MAX_TRIES = 3;
@@ -77,7 +74,7 @@ export class CallRecord {
       headline: '',
       text: '',
       sources: [],
-      model: MODEL,
+      model: CALL_MODEL,
       at: Date.now(),
       tries: 0,
     };

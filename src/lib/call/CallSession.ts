@@ -1,10 +1,10 @@
 import type { ExchangeSource, PaperDocument } from '../../types/paper';
-import type { CallFinding, CallPlace, CallTurn, PaperCall } from '../../types/call';
+import { CALL_MODEL, type CallFinding, type CallPlace, type CallTurn, type PaperCall } from '../../types/call';
 import { isNoSignal } from '../noSignal';
 import type { Reading } from '../playback/PaperPlayer';
 import { splitWords } from '../playback/speechChunks';
 import { commandIn, sourcesIn, spokenPart } from './answers';
-import { CallRecord, MODEL, newCall, type RecordContext } from './CallRecord';
+import { CallRecord, newCall, type RecordContext } from './CallRecord';
 import { isEcho, keytermsOf, transcribe } from './hear';
 import { describeMicFailure, Microphone } from './mic';
 import { captionOf, isTable, tableForModel } from '../../../server/tableText.js';
@@ -546,7 +546,7 @@ export class CallSession {
         isKept = true;
         saidSomething = true;
         const sources = sourcesIn(written, paper);
-        answered = own.addTurn({ role: 'assistant', via: 'voice', text, model: MODEL, ...(sources.length ? { sources } : {}), ...(interrupted ? { interrupted } : {}) });
+        answered = own.addTurn({ role: 'assistant', via: 'voice', text, model: CALL_MODEL, ...(sources.length ? { sources } : {}), ...(interrupted ? { interrupted } : {}) });
       };
       this.keepWritten = () => keep(true);
       const message = await think({
@@ -666,7 +666,7 @@ export class CallSession {
     if (!finding) return;
     this.wait();
     const text = finding.status === 'done' ? `Your check is back. ${finding.headline}` : `One check could not be finished: ${finding.request}`;
-    this.record.addTurn({ role: 'assistant', via: 'voice', text, model: MODEL, findingId: finding.id });
+    this.record.addTurn({ role: 'assistant', via: 'voice', text, model: CALL_MODEL, findingId: finding.id });
     const { sentences } = takeSentences(text, true);
     sentences.forEach((s) => this.voice.say(s));
     void this.voice.finished().then(() => this.settle());

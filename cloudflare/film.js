@@ -5,7 +5,8 @@
 // in between loses nothing.
 
 import { captionOf, isTable, tableForModel } from '../server/tableText.js';
-import { captionScene, checkClaims, checkFilm, checkScenes, cleanBox, figuresToShow, isEquation, isPicture, withoutFailed } from '../src/lib/film/check.ts';
+import { asList, captionScene, checkClaims, checkFilm, checkScenes, cleanBox, cleanText, figuresToShow, isEquation, isPicture, SMALLEST_PANEL, withoutFailed } from '../src/lib/film/check.ts';
+import { within } from '../src/lib/film/state.ts';
 import { hasPages } from '../src/lib/paperView.ts';
 import { askModel, chooseModel, readJson, unreadable } from './ask.js';
 import { COVER, EDIT, FIND, GATHER, INSIDE, LOOK, MATCH, MEASURE, MEND, PLAN, REVIEW, STUDY, TELL, WEIGH, WRITE } from './filmPrompts.js';
@@ -51,8 +52,6 @@ const PAPERS = ['explanations', 'map', 'method', 'finding', 'structure', 'theory
 const WEIGHING = ['explanations', 'argument'];
 const VERDICTS = ['yes', 'no', 'partly', 'open'];
 
-const cleanText = (value) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
-const asList = (value) => (Array.isArray(value) ? value.filter((item) => item && typeof item === 'object') : []);
 /** A number as the model gives it: 75, "75" or "[75]" */
 const numberOf = (value) => (typeof value === 'number' ? value : Number(String(value ?? '').match(/^\W*(\d+)\W*$/)?.[1] ?? NaN));
 /** "A" of "A", "(A)" and "Panel A" */
@@ -136,8 +135,10 @@ async function plan(job) {
   const figures = figuresToShow(paper).map((i) => `${labelOf(paper, i)} is passage ${i}`);
   const text = `THE PAPER\n\n${numbered(paper, PLAN_LENGTH)}\n\nITS FIGURES\n${figures.join('\n') || '(none)'}`;
   work.plan = cleanPlan(await ask(job, PLAN, text, { effort: 'medium' }), paper, work.caught);
-  work.chapters = work.plan.chapters.map(() => ({ stage: 'write', draft: [], problems: [], failed: [], mends: 0 }));
+  work.chapters = freshChapters(work.plan);
 }
+
+const freshChapters = ({ chapters }) => chapters.map(() => ({ stage: 'write', draft: [], problems: [], failed: [], mends: 0 }));
 
 /** A plan that can be followed: with real quotes and passages, and a place for every figure */
 export function cleanPlan(raw, paper, caught = []) {
@@ -367,7 +368,7 @@ function scaleOf(boxes, { width, height }) {
   const bottom = Math.max(0, ...boxes.map((b) => Number(b.bottom) || 0));
   if (right <= 1.05 && bottom <= 1.05) return [1, 1];
   const fills = (most, size) => size > 0 && most <= size * 1.02 && most >= size * 0.8;
-  const isInPixels = fills(right, width) && fills(bottom, height) && Math.max(width, height) > 0 && !(right > 950 && right <= 1000 && bottom > 950 && bottom <= 1000);
+  const isInPixels = fills(right, width) && fills(bottom, height) && !(right > 950 && right <= 1000 && bottom > 950 && bottom <= 1000);
   return isInPixels || right > 1050 || bottom > 1050 ? [width || right, height || bottom] : [1000, 1000];
 }
 
@@ -420,7 +421,7 @@ export function cleanLook(raw, again, size, caption = '') {
   const panels = [];
   asList(raw.panels).forEach((p) => {
     const id = letterOf(p.id);
-    const first = boxOf(p, scale, 0.004);
+    const first = boxOf(p, scale, SMALLEST_PANEL);
     // A letter that the caption doesn't know is often a label within a panel
     if (!first || !id || panels.some((o) => o.id === id) || (letters.size > 1 && !letters.has(id.toLowerCase()))) return;
     const other = second(`panel ${id}`);
@@ -478,13 +479,12 @@ const SMALL_SPOT = 0.3;
 const AROUND_SPOT = 4;
 const SMALLEST_VIEW = 0.3;
 
-const aimed = (work) => [...new Set(work.plan.chapters.flatMap(figuresOf))].filter((at) => work.looks[at]?.aim);
+const aimed = (work) => figuresIn(work.plan).filter((at) => work.looks[at]?.aim);
 
 const cropOf = ([x, y, w, h]) => {
   const [left, top] = [Math.max(0, x - AROUND_PANEL), Math.max(0, y - AROUND_PANEL)];
   return [left, top, Math.min(1, x + w + AROUND_PANEL) - left, Math.min(1, y + h + AROUND_PANEL) - top];
 };
-const inPicture = ([x, y, w, h], [left, top, width, height]) => [left + x * width, top + y * height, w * width, h * height];
 
 const isSmall = ({ box: [, , w, h] }) => w < SMALL_SPOT && h < SMALL_SPOT;
 
@@ -498,7 +498,7 @@ function aroundSpot([x, y, w, h]) {
 /** The parts of a figure that a model measures in, each with the spots to look for there: whole panels first, then what is around each small spot */
 function viewsOf({ panels, marks, aim }) {
   if (aim === 'measure') return panels.map((p) => ({ name: `panel ${p.id}`, crop: cropOf(p.box), spots: marks.filter((m) => m.panel === p.id) })).filter((v) => v.spots.length);
-  return marks.filter(isSmall).map((m) => ({ name: `spot ${marks.indexOf(m) + 1}`, crop: inPicture(aroundSpot(m.box), panels.find((p) => p.id === m.panel).box), spots: [m] }));
+  return marks.filter(isSmall).map((m) => ({ name: `spot ${marks.indexOf(m) + 1}`, crop: within(panels.find((p) => p.id === m.panel).box, aroundSpot(m.box)), spots: [m] }));
 }
 
 /** What has to be drawn for a figure: what is measured in, and then every circle */
@@ -508,7 +508,7 @@ function drawingsFor(paper, work, at) {
   if (aim !== 'circle') return viewsOf(work.looks[at]).map(({ name, crop }) => ({ id: `${at} ${name}`, asset, crop, ring: null }));
   return marks.map((m, i) => {
     const { box } = panels.find((p) => p.id === m.panel);
-    return { id: `${at} circle ${i + 1}`, asset, crop: cropOf(box), ring: inPicture(m.box, box) };
+    return { id: `${at} circle ${i + 1}`, asset, crop: cropOf(box), ring: within(box, m.box) };
   });
 }
 
@@ -547,7 +547,7 @@ async function measure(job, at) {
     if (thing?.seen === false) return isFirst ? [] : [m];
     const { box: panel } = look.panels.find((p) => p.id === m.panel);
     const close = thing && boxOf(thing, scale);
-    const box = close && withinBox(inPicture(close, view.crop), panel);
+    const box = close && withinBox(within(view.crop, close), panel);
     return [box ? { ...m, box } : m];
   });
   if (!look.marks.length) delete look.aim;
@@ -576,6 +576,7 @@ async function circle(job, at) {
 /* -------------------------------------------------------- The chapters */
 
 const figuresOf = (chapter) => [...new Set(chapter.scenes.flatMap((s) => (s.kind === 'figure' ? [s.passage] : [])))];
+const figuresIn = ({ chapters }) => [...new Set(chapters.flatMap(figuresOf))];
 
 /** Where a panel is, as one says it: "top, on the left". Empty where there is only one. */
 export function placeOf(panels, id) {
@@ -590,7 +591,6 @@ export function placeOf(panels, id) {
       }, []);
   const rows = lines('y', 3);
   const row = rows.findIndex((r) => r.some((p) => p.id === id));
-  if (row < 0) return '';
   const inRow = rows[row].toSorted((a, b) => middle(a).x - middle(b).x);
   const at = inRow.findIndex((p) => p.id === id);
   const down = rows.length === 1 ? '' : row === 0 ? 'top' : row === rows.length - 1 ? 'bottom' : rows.length === 3 ? 'middle row' : `row ${row + 1} of ${rows.length}`;
@@ -600,7 +600,7 @@ export function placeOf(panels, id) {
 
 /** What was seen in a figure, for the writer */
 function describeLook(paper, look, at) {
-  const { panels, marks, doubts } = look ?? { panels: [], marks: [] };
+  const { panels, marks, doubts } = look;
   return [
     `${labelOf(paper, at)}, passage ${at}`,
     ...panels.map((p) => [`- panel ${p.id}${placeOf(panels, p.id) && ` (${placeOf(panels, p.id)})`}: ${p.name}`, p.of && `It shows: ${p.of}`, p.axes && `Axes: ${p.axes}`, p.colours && `Colours: ${p.colours}`].filter(Boolean).join('. ')),
@@ -611,6 +611,9 @@ function describeLook(paper, look, at) {
     .filter(Boolean)
     .join('\n');
 }
+
+const seenIn = (paper, work, figures) =>
+  figures.length && `WHAT IS SEEN IN THE FIGURES OF THIS CHAPTER\n${figures.map((at) => describeLook(paper, work.looks[at], at)).join('\n\n')}`;
 
 function describePlan({ kind, question, claims, chapters }, here) {
   const told = (c, i) => `${i + 1}. "${c.name}"${i === here ? ' (THIS ONE)' : ''}: ${c.tells}`;
@@ -679,7 +682,7 @@ const asConcluded = (scenes, verdicts) =>
   scenes.map((scene) => {
     const cues = scene.kind === 'board' ? scene.beats.flatMap((b) => asList(b.cues)) : [];
     if (!cues.some((c) => c.do === 'verdict')) return scene;
-    const change = (c) => (c.do === 'verdict' ? { ...c, is: verdicts?.[`${scene.board} ${numberOf(c.item)}`]?.is ?? c.is } : c);
+    const change = (c) => (c.do === 'verdict' ? { ...c, is: verdicts[`${scene.board} ${numberOf(c.item)}`]?.is ?? c.is } : c);
     return { ...scene, beats: scene.beats.map((b) => (b.cues ? { ...b, cues: asList(b.cues).map(change) } : b)) };
   });
 
@@ -764,7 +767,7 @@ function wordsFor(plan, { kind, board, passage: at, settles, role }, paper) {
 }
 
 /** A board that comes in has all its items there, and one that comes back what it settles */
-function describeScene({ plan, verdicts = {} }, scene, isBack) {
+function describeScene({ plan, verdicts }, scene, isBack) {
   const board = scene.board && plan.boards[scene.board];
   const settles = scene.settles
     ?.map(({ item, is }) => {
@@ -789,7 +792,7 @@ const describeFindings = (figures) => figures.map((f) => `- passage ${f.passage}
 /** What the narration rests on: the paper, the plan, and what was seen in the figures */
 function groundFor({ paper, work }) {
   const { plan } = work;
-  const figures = [...new Set(plan.chapters.flatMap(figuresOf))];
+  const figures = figuresIn(plan);
   return [
     `THE PAPER\n\n${paperFor(paper, [...figures, ...figures.flatMap((at) => mentionsOf(paper, at)), ...plan.claims.flatMap((c) => c.sources.map((s) => s.segment))], TELL_LENGTH)}`,
     plan.kind && `WHAT KIND OF PAPER IT IS\n${plan.kind}${WEIGHING.includes(plan.kind) ? '' : ', so nothing in it gets a verdict'}`,
@@ -799,7 +802,7 @@ function groundFor({ paper, work }) {
     figures.length && `WHAT IS SEEN IN THE FIGURES\n${figures.map((at) => describeLook(paper, work.looks[at], at)).join('\n\n')}`,
     plan.figures.length && `THEIR FINDINGS\n${describeFindings(plan.figures)}`,
     plan.awkward.length && `AWKWARD RESULTS, which have to be told\n${plan.awkward.map((a) => `- passage ${a.passage}: ${a.text}`).join('\n')}`,
-    work.needed && describeNeeded(work.needed),
+    describeNeeded(work.needed),
   ];
 }
 
@@ -829,15 +832,14 @@ async function study(job) {
   const { paper, work } = job;
   const { scenes } = describeScenes(paper, work);
   const notes = await ask(job, STUDY, joined([...groundFor(job), `THE SCENES OF THE PLAN\n${scenes}`]), { effort: 'medium' });
-  if (!notes || typeof notes !== 'object' || !cleanText(notes.opening?.what)) throw unreadable();
+  if (!cleanText(notes.opening?.what)) throw unreadable();
   work.notes = notes;
 }
 
 /** The notes as the narrator gets them: what was left empty is left out. With `only`, those on other figures are too. */
 function describeNotes(paper, notes, only = null) {
-  if (!notes) return '';
   const line = (label, value) => cleanText(value) && `- ${label}: ${cleanText(value)}`;
-  const { opening = {} } = notes;
+  const { opening } = notes;
   const figures = asList(notes.figures).flatMap((f) => {
     const at = numberOf(f.passage);
     if (!paper.segments[at] || (only && !only.includes(at))) return [];
@@ -847,15 +849,13 @@ function describeNotes(paper, notes, only = null) {
   });
   const names = asList(notes.names).flatMap(({ paper: long, say, is }) => (cleanText(say) ? [`- "${cleanText(say)}"${cleanText(long) && ` for "${cleanText(long)}"`}${cleanText(is) && `: ${cleanText(is)}`}`] : []));
   const ideas = asList(notes.ideas).flatMap(({ item, reason }) => (cleanText(reason) ? [`- idea ${numberOf(item) || '?'}: ${cleanText(reason)}`] : []));
-  return [
+  return joined([
     ['The opening', line('what it is', opening.what), line('why it matters', opening.why), line('the riddle', opening.riddle)].filter(Boolean).join('\n'),
     names.length && `What to call things\n${names.join('\n')}`,
     ideas.length && `Why each idea could be true\n${ideas.join('\n')}`,
     ...figures,
     [line('where it leads', notes.preview), line('the turn', notes.turn), line('not tested', notes.untested), line('the answer', notes.answer)].filter(Boolean).join('\n'),
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  ]);
 }
 
 function toldOf(raw, number) {
@@ -891,6 +891,7 @@ function isWithin(sentence, text) {
 }
 
 const wordsIn = (text) => text.split(/\s+/).filter(Boolean).length;
+const sentencesOf = (text) => text.split(/(?<=[.?!])\s+/);
 const LONGEST_SENTENCE = 20;
 const LONGEST_BEAT = 34;
 /** So many sentences of so few words in a row sound like a telegram */
@@ -910,7 +911,7 @@ export function stiffSpots(told, kinds) {
     const add = (what, k) => spots.push({ scenes: [i + 1], what: `scene ${i + 1}${k === undefined ? '' : `, beat ${k + 1}`}: ${what}` });
     if (heading && wordsIn(heading) > 8) add(`the heading has ${wordsIn(heading)} words`);
     beats.forEach((beat, k) => {
-      const sentences = beat.split(/(?<=[.?!])\s+/);
+      const sentences = sentencesOf(beat);
       if (sentences.length >= SHORT_IN_A_ROW && sentences.every((x) => wordsIn(x) <= SHORT_SENTENCE)) add(`${sentences.length} very short sentences and no longer one, "${sentences[0]} ..."`, k);
       for (const sentence of sentences) {
         if (wordsIn(sentence) > LONGEST_SENTENCE) add(`a sentence of ${wordsIn(sentence)} words, "${sentence.split(' ').slice(0, 6).join(' ')} ..."`, k);
@@ -945,7 +946,7 @@ async function edit(job, here) {
   const narration = work.told.map(({ heading, text, beats }, i) => [`${i + 1}. [${kinds[i]}]${heading ? ` heading: ${heading}` : ''}${text ? ` text: ${text}` : ''}`, ...beats.map((b) => `   - ${b}`)].join('\n'));
   const text = joined([
     `THE QUESTION\n${plan.question}`,
-    figures.length && `WHAT IS SEEN IN THE FIGURES OF THIS CHAPTER\n${figures.map((at) => describeLook(paper, work.looks[at], at)).join('\n\n')}`,
+    seenIn(paper, work, figures),
     figures.length && `THEIR FINDINGS\n${describeFindings(plan.figures.filter((f) => figures.includes(f.passage)))}`,
     `THE NOTES\n${describeNotes(paper, work.notes, figures)}`,
     `THE WHOLE NARRATION\n${narration.join('\n')}`,
@@ -997,7 +998,7 @@ async function cover(job) {
     const was = told[at.scene].beats[at.beat];
     const isAgain = likeness(was, say) > 0.6 && wordsIn(say) >= wordsIn(was);
     // Of a beat that stays, a sentence that the new one says again goes
-    const kept = isAgain ? [] : was.split(/(?<=[.?!])\s+/).filter((sentence) => !isWithin(sentence, say));
+    const kept = isAgain ? [] : sentencesOf(was).filter((sentence) => !isWithin(sentence, say));
     told[at.scene].beats.splice(at.beat, 1, ...(kept.length ? [kept.join(' ')] : []), say);
   }
   work.added = added.map(({ say, need }) => ({ say, sources: need.sources }));
@@ -1017,7 +1018,7 @@ async function write(job, here) {
   const told = work.told.slice(from, from + chapter.scenes.length);
   const known = new Set([...boardsBefore(work, here).keys(), ...work.plan.chapters.slice(0, here).flatMap(figuresOf)]);
   const proofOf = (beat) => {
-    const { sources } = (work.added ?? []).find((a) => a.say === beat) ?? { sources: [] };
+    const { sources } = work.added.find((a) => a.say === beat) ?? { sources: [] };
     return sources.length ? ` (its proof: ${sources.map((s) => `passage ${s.segment}, "${s.quote}"`).join('; ')})` : '';
   };
   const scenes = chapter.scenes.map((scene, i) => {
@@ -1033,16 +1034,14 @@ async function write(job, here) {
       .filter(Boolean)
       .join('\n');
   });
-  const text = [
+  const text = joined([
     `THE PAPER\n\n${paperFor(paper, about, WRITE_LENGTH)}`,
     `THE PLAN\n${describePlan(work.plan, here)}`,
-    figures.length && `WHAT IS SEEN IN THE FIGURES OF THIS CHAPTER\n${figures.map((at) => describeLook(paper, work.looks[at], at)).join('\n\n')}`,
+    seenIn(paper, work, figures),
     findings.length && `THEIR FINDINGS\n${describeFindings(findings)}`,
     from > 0 && `SAID JUST BEFORE\n${work.told[from - 1].beats.join('\n')}`,
     `WRITE CHAPTER ${here + 1}, "${chapter.name}", with these scenes and beats:\n${scenes.join('\n')}`,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  ]);
   const raw = await ask(job, WRITE, text);
   const draft = draftOf(raw.scenes, here, work).filter((s) => KINDS.includes(s.kind) && s.beats.length);
   if (!draft.length) throw unreadable();
@@ -1088,7 +1087,7 @@ function judged(work, here, scenes) {
     scene.beats.forEach((beat, i) => things.set(`${scene.id}.beat${i + 1}`, `The narrator says: "${beat.say}"\n${stageDuring(scene, beat, work.looks[scene.segment])}${quoted(beat.sources)}${closerLook(beat)}`));
     for (const cue of scene.beats.flatMap((b) => b.cues ?? [])) {
       // One that rests on the authors' conclusion was judged with care already
-      if (cue.do === 'verdict' && work.verdicts?.[`${scene.board} ${cue.item + 1}`]?.is !== cue.is) add(`verdict${cue.item + 1}`, `The board answers "${scene.items[cue.item].title}${scene.items[cue.item].text ? `: ${scene.items[cue.item].text}` : ''}" with "${cue.is}" (${MEANS[cue.is]})`);
+      if (cue.do === 'verdict' && work.verdicts[`${scene.board} ${cue.item + 1}`]?.is !== cue.is) add(`verdict${cue.item + 1}`, `The board answers "${scene.items[cue.item].title}${scene.items[cue.item].text ? `: ${scene.items[cue.item].text}` : ''}" with "${cue.is}" (${MEANS[cue.is]})`);
     }
   }
   return things;
@@ -1302,18 +1301,16 @@ async function mend(job, here) {
     ...(s.items ? { items: s.items.map((item, i) => ({ id: `${s.id}.item${i + 1}`, ...item })) } : {}),
   }));
   const claims = here === 0 ? work.plan.claims.map((c, i) => `claim${i + 1}: ${c.text} (${c.sources.map((x) => `passage ${x.segment}, "${x.quote}"`).join('; ')})`).join('\n') : '';
-  const text = [
+  const text = joined([
     `THE PAPER\n\n${paperFor(paper, [...figures, ...figures.flatMap((at) => mentionsOf(paper, at)), ...named], MEND_LENGTH)}`,
     `THE PLAN\n${describePlan(work.plan, here)}`,
-    figures.length && `WHAT IS SEEN IN THE FIGURES OF THIS CHAPTER\n${figures.map((at) => describeLook(paper, work.looks[at], at)).join('\n\n')}`,
+    seenIn(paper, work, figures),
     said && `SAID BEFORE THIS CHAPTER\n${said}`,
     boards && `BOARDS THAT CAN COME BACK, by their name and without "items"\n${boards}`,
     claims && `THE FILM'S QUESTION, its id is title: ${work.plan.question}\nTHE CLAIMS\n${claims}`,
     `THE CHAPTER "${planned.name}" AS IT IS\n${JSON.stringify({ scenes: listed })}`,
     `ITS FAULTS\n${chapter.problems.map((p) => `- ${p.where}: ${p.what}`).join('\n')}`,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  ]);
   const { changes } = await ask(job, MEND, text);
   if (!Array.isArray(changes)) throw unreadable();
   const { changed, dropped } = applyChanges(work, here, changes, asked, paper);
@@ -1390,9 +1387,9 @@ function withVerdictsAsSaid(film, work) {
       const ordinal = new RegExp(`\\b${ORDINALS[item]} (?:idea|explanation|hypothesis|possibility)\\b`, 'i');
       const own = [...stems[item]].filter((stem) => stems.every((others, i) => i === item || !others.has(stem)));
       for (const beat of scenes.slice(1).flatMap((s) => s.beats)) {
-        const sentence = beat.say.split(/(?<=[.?!])\s+/).find((x) => ordinal.test(x) || own.some((stem) => stemsOf(x).has(stem)));
+        const sentence = sentencesOf(beat.say).find((x) => ordinal.test(x) || own.some((stem) => stemsOf(x).has(stem)));
         const said = sentence && SAID.find(([, words]) => words.test(sentence))?.[0];
-        const is = said && (work.verdicts?.[`${name} ${item + 1}`]?.is ?? said);
+        const is = said && (work.verdicts[`${name} ${item + 1}`]?.is ?? said);
         if (is) return void added.set(beat, [...(added.get(beat) ?? []), { do: 'verdict', item, is, at: sentence.split(' ').slice(0, 3).join(' ') }]);
       }
     });
@@ -1443,15 +1440,15 @@ const DO = { plan, gather, weigh, look, study, tell, edit, cover, measure, close
 
 /** What can be done next, all at the same time. The circles need drawings from the app, and are looked at while the story is written. */
 function nextTasks(work) {
-  const aims = work.plan ? aimed(work).map((at) => ({ step: work.looks[at].aim, at, doing: `Pointing at ${work.labels[at] || 'a figure'}` })) : [];
+  const aims = work.plan ? aimed(work).map((at) => ({ step: work.looks[at].aim, at, doing: `Pointing at ${work.labels[at]}` })) : [];
   return [...storyTasks(work), ...aims];
 }
 
 function storyTasks(work) {
   const list = work.needed ? [] : [{ step: 'gather', doing: 'Reading the paper' }];
   if (!work.plan) return [{ step: 'plan', doing: 'Reading the paper' }, ...list];
-  const unseen = [...new Set(work.plan.chapters.flatMap(figuresOf))].filter((at) => !work.looks[at]);
-  const looks = unseen.map((at) => ({ step: 'look', at, doing: `Looking at ${work.labels[at] || 'a figure'}` }));
+  const unseen = figuresIn(work.plan).filter((at) => !work.looks[at]);
+  const looks = unseen.map((at) => ({ step: 'look', at, doing: `Looking at ${work.labels[at]}` }));
   if (!work.verdicts) looks.unshift({ step: 'weigh', doing: 'Reading what the authors conclude' });
   if (looks.length || list.length) return [...list, ...looks];
   if (!work.notes) return [{ step: 'study', doing: 'Working out how to explain it' }];
@@ -1471,7 +1468,7 @@ function progressOf(work) {
   const [first] = nextTasks(work).toSorted((a, b) => Number(b.step === 'write') - Number(a.step === 'write'));
   const doing = first?.doing ?? 'Checking the whole video';
   if (!work.plan) return { done: 0.02, doing };
-  const figures = [...new Set(work.plan.chapters.flatMap(figuresOf))];
+  const figures = figuresIn(work.plan);
   const seen = figures.length ? figures.filter((at) => work.looks[at]).length / figures.length : 1;
   const written = work.chapters.reduce((sum, c) => sum + STAGES[c.stage], 0) / work.chapters.length;
   return { done: Math.round((0.08 + 0.15 * seen + (work.notes ? 0.12 : 0) + (work.told ? 0.12 : 0) + (work.isEdited ? 0.12 : 0) + 0.39 * written) * 100) / 100, doing };
@@ -1573,7 +1570,7 @@ export async function takeFilmStep({ store, ownerId, paperId, headers, env, body
       film = finishFilm(paper, work);
     } catch (err) {
       work.told = null;
-      work.chapters = work.chapters.map(() => ({ stage: 'write', draft: [], problems: [], failed: [], mends: 0 }));
+      work.chapters = freshChapters(work.plan);
       await store.saveFilmWork(ownerId, paper.id, turn.turn, work);
       throw err;
     }
