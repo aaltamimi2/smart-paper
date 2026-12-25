@@ -45,79 +45,12 @@ a:hover {
   text-decoration: underline;
 }
 
-/* Shell & Header */
+/* Shell */
 .app-shell {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
   padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  padding: 9px 14px;
-  font-size: var(--size-text);
-  font-weight: 600;
-  line-height: 1;
-  min-height: 38px;
-  transition: background 150ms ease, border-color 150ms ease, transform 100ms ease;
-}
-
-.btn:hover:not(:disabled) {
-  background: var(--bg-surface-hover);
-  border-color: var(--border-strong);
-}
-
-.btn:active:not(:disabled) {
-  transform: translateY(1px);
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-  font-weight: 600;
-}
-
-.btn-primary:hover:not(:disabled) {
-  background: var(--accent-bright);
-  border-color: var(--accent-bright);
-}
-
-.btn-sm {
-  min-height: 32px;
-  padding: 6px 10px;
-  font-size: var(--size-small);
-}
-
-.btn-icon {
-  width: 38px;
-  height: 38px;
-  padding: 0;
-}
-
-.status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--text-muted);
-  display: inline-block;
-}
-
-.status-dot.active {
-  background: var(--accent-sage);
 }
 
 @keyframes spin {
@@ -139,9 +72,7 @@ a:hover {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   padding: 11px 14px;
-  font-size: var(--size-text);
   color: var(--text-primary);
-  outline: none;
   transition: border-color 150ms ease;
 }
 
@@ -153,51 +84,7 @@ a:hover {
   color: var(--text-muted);
 }
 
-.segmented {
-  display: inline-flex;
-  background: var(--bg-cinema);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  padding: 3px;
-  gap: 2px;
-}
-
-.segmented button {
-  background: transparent;
-  border: none;
-  padding: 6px 11px;
-  border-radius: var(--radius-sm);
-  font-size: var(--size-small);
-  font-weight: 600;
-  color: var(--text-secondary);
-  transition: background 140ms ease, color 140ms ease;
-}
-
-.segmented button.active {
-  background: var(--bg-surface-2);
-  color: var(--text-primary);
-}
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface-2);
-  border: 1px solid var(--border-subtle);
-  font-size: var(--size-small);
-  font-family: var(--font-mono);
-  color: var(--text-secondary);
-}
-
-.chip-sage {
-  background: var(--accent-sage-soft);
-  border-color: rgba(76, 156, 142, 0.3);
-  color: var(--accent-sage);
-}
-
-/* An open paper. How much of it lies behind the play bar is set by useCover. */
+/* An open paper. How much of it lies behind the play bar is set by useBarHeight. */
 .watch-workspace {
   flex: 1;
   background: var(--bg-cinema);
@@ -210,7 +97,6 @@ a:hover {
 }
 
 .field-group label {
-  font-size: var(--size-small);
   font-weight: 600;
   color: var(--text-primary);
   display: flex;
@@ -222,15 +108,11 @@ a:hover {
   font-size: var(--size-small);
   color: var(--text-muted);
   line-height: 1.45;
-  margin: 0;
 }
 
 .select-input {
   width: 100%;
-  background: var(--bg-cinema);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
   padding: 10px 12px;
-  font-size: var(--size-text);
   color: var(--text-primary);
 }

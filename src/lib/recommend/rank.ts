@@ -1,5 +1,5 @@
 import type { PaperDocument } from '../../types/paper';
-import { hasPages } from '../paperView.ts';
+import { hasPages, withoutVersion } from '../paperView.ts';
 import { shelfOf } from '../shelves.ts';
 
 /** A recent paper the server found, before it is compared with the library */
@@ -175,7 +175,7 @@ function similarity(a: Vector, b: Vector): number {
 export const titleKey = (title: string) => words(title).join(' ');
 
 export function inLibrary(papers: PaperDocument[]): (c: Candidate) => boolean {
-  const refs = new Set(papers.map((p) => p.sourceRef.replace(/v\d+$/, '')));
+  const refs = new Set(papers.map((p) => withoutVersion(p.sourceRef)));
   const titles = new Set(papers.map((p) => titleKey(p.title)));
   // A paper whose title could not be read is known by its abstract
   const runs = (text: string) => {

@@ -17,15 +17,15 @@ export interface CompileWordParams {
 /** Turns a Word document into a paper that can be read aloud. Everything happens in the browser. */
 export async function compileWordIntoPaper(params: CompileWordParams): Promise<{ paper: PaperDocument; assets: PaperAssetRecord[] }> {
   const paperId = `paper_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-  const report = (stage: CompileProgress['stage'], label: string, detail: string, percent: number) => params.onProgress?.({ stage, label, detail, percent });
+  const report = (label: string, detail: string, percent: number) => params.onProgress?.({ label, detail, percent });
 
-  report('reading', 'Opening the Word document', 'Reading its text, equations and tables…', 8);
+  report('Opening the Word document', 'Reading its text, equations and tables…', 8);
   const zip = openZip(new Uint8Array(params.bytes));
   if (!zip) throw new Error('This is an older .doc file, or it is protected by a password. In Word, choose Save As, pick Word Document (.docx), and add that file.');
   const parts = await openWordParts(zip, (xml) => new DOMParser().parseFromString(xml, 'application/xml'));
   if (!parts) throw new Error('This file is not a Word document that can be read.');
 
-  report('compiling', 'Building the script', 'Working out headings, paragraphs, equations and figures…', 35);
+  report('Building the script', 'Working out headings, paragraphs, equations and figures…', 35);
   const { doc, pictures } = readDocx(parts);
 
   // A long table becomes several pictures, each with its header row
@@ -53,7 +53,7 @@ export async function compileWordIntoPaper(params: CompileWordParams): Promise<{
   }
   const unshown = new Set<string>();
   for (const [i, [block, { assetKey, kind }]] of crops.entries()) {
-    report('rendering', `Preparing picture ${i + 1} of ${crops.length}`, 'Getting figures and tables ready…', 45 + Math.round((i / crops.length) * 50));
+    report(`Preparing picture ${i + 1} of ${crops.length}`, 'Getting figures and tables ready…', 45 + Math.round((i / crops.length) * 50));
     const picture = pictures.get(block);
     let canvas = tables.get(block);
     if (!canvas && picture?.kind === 'images') {

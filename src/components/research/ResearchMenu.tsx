@@ -71,7 +71,7 @@ export function ResearchMenu({ research, paper, isOpen, onOpen, hasButton, canAs
             hint={hasPages(paper) ? undefined : 'This is your own document, so only your question goes to the archives.'}
           />
           <ResearchList research={research} from={from} />
-          <p className="quiet rs-fine">It takes one to two minutes and less than 1 cent of your AI credit. You can read on meanwhile.</p>
+          <p className="quiet rs-fine">It takes two or three minutes and about 1 cent of your AI credit. You can read on meanwhile.</p>
         </div>
       )}
     </div>

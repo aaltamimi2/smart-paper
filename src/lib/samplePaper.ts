@@ -95,10 +95,10 @@ export const SAMPLE_PAPER: PaperDocument = {
   sourceRef: '1706.03762',
   pageCount: 15,
   chapters: [
-    { id: 'ch_1', title: 'Abstract', startSegmentIndex: 0, endSegmentIndex: 1 },
-    { id: 'ch_2', title: '3.2.1 Scaled Dot-Product Attention', startSegmentIndex: 2, endSegmentIndex: 4 },
-    { id: 'ch_3', title: '3.2.2 Multi-Head Attention', startSegmentIndex: 5, endSegmentIndex: 7 },
-    { id: 'ch_4', title: '3.5 Positional Encoding', startSegmentIndex: 8, endSegmentIndex: 9 },
+    { id: 'ch_1', title: 'Abstract', startSegmentIndex: 0 },
+    { id: 'ch_2', title: '3.2.1 Scaled Dot-Product Attention', startSegmentIndex: 2 },
+    { id: 'ch_3', title: '3.2.2 Multi-Head Attention', startSegmentIndex: 5 },
+    { id: 'ch_4', title: '3.5 Positional Encoding', startSegmentIndex: 8 },
   ],
   symbolRegistry: [
     { symbol: 'Q', spoken: 'Q', meaning: 'Matrix of query vectors packed together', firstChapter: '3.2.1 Scaled Dot-Product Attention' },
@@ -118,7 +118,6 @@ export const SAMPLE_PAPER: PaperDocument = {
     {
       id: 'seg_0',
       index: 0,
-      chapterId: 'ch_1',
       chapterTitle: 'Abstract',
       type: 'prose',
       pageNumber: 1,
@@ -131,7 +130,6 @@ export const SAMPLE_PAPER: PaperDocument = {
     {
       id: 'seg_1',
       index: 1,
-      chapterId: 'ch_1',
       chapterTitle: 'Abstract',
       type: 'prose',
       pageNumber: 1,
@@ -139,13 +137,11 @@ export const SAMPLE_PAPER: PaperDocument = {
         'We propose a new simple network architecture, the Transformer, based solely on attention mechanisms, dispensing with recurrence and convolutions entirely. Experiments on two machine translation tasks show these models to be superior in quality while being more parallelizable and requiring significantly less time to train.',
       spokenText:
         'We propose a new simple network architecture, the Transformer, based solely on attention mechanisms, dispensing with recurrence and convolutions entirely. Experiments on two machine translation tasks show these models to be superior in quality while being more parallelizable and requiring significantly less time to train.',
-      citations: ['[2]', '[19]'],
       estimatedDurationMs: 17500,
     },
     {
       id: 'seg_2',
       index: 2,
-      chapterId: 'ch_2',
       chapterTitle: '3.2.1 Scaled Dot-Product Attention',
       type: 'prose',
       pageNumber: 4,
@@ -162,7 +158,6 @@ export const SAMPLE_PAPER: PaperDocument = {
     {
       id: 'seg_3',
       index: 3,
-      chapterId: 'ch_2',
       chapterTitle: '3.2.1 Scaled Dot-Product Attention',
       type: 'equation',
       pageNumber: 4,
@@ -173,10 +168,10 @@ export const SAMPLE_PAPER: PaperDocument = {
       spokenText:
         'In Equation 1, attention over queries Q, keys K, and values V takes the dot product of queries and keys, scales those similarity scores down by the square root of the key dimension d sub k to keep gradients well-behaved, normalizes them with a softmax, and multiplies by the value matrix V.',
       equationTerms: [
-        { id: 't1', latex: 'Q K^T', label: 'Query–Key Similarity', spokenCue: 'dot product of queries and keys' },
-        { id: 't2', latex: '\\sqrt{d_k}', label: 'Variance Scaling Factor', spokenCue: 'square root of the key dimension' },
-        { id: 't3', latex: '\\text{softmax}', label: 'Attention Weights', spokenCue: 'normalizes them with a softmax' },
-        { id: 't4', latex: 'V', label: 'Weighted Value Sum', spokenCue: 'multiplies by the value matrix' },
+        { latex: 'Q K^T', label: 'Query–Key Similarity', spokenCue: 'dot product of queries and keys' },
+        { latex: '\\sqrt{d_k}', label: 'Variance Scaling Factor', spokenCue: 'square root of the key dimension' },
+        { latex: '\\text{softmax}', label: 'Attention Weights', spokenCue: 'normalizes them with a softmax' },
+        { latex: 'V', label: 'Weighted Value Sum', spokenCue: 'multiplies by the value matrix' },
       ],
       activeSymbols: ['Q', 'K', 'V', 'd_k'],
       estimatedDurationMs: 18500,
@@ -184,7 +179,6 @@ export const SAMPLE_PAPER: PaperDocument = {
     {
       id: 'seg_4',
       index: 4,
-      chapterId: 'ch_2',
       chapterTitle: '3.2.1 Scaled Dot-Product Attention',
       type: 'figure',
       pageNumber: 4,
@@ -206,7 +200,6 @@ export const SAMPLE_PAPER: PaperDocument = {
     {
       id: 'seg_5',
       index: 5,
-      chapterId: 'ch_3',
       chapterTitle: '3.2.2 Multi-Head Attention',
       type: 'prose',
       pageNumber: 4,
@@ -220,7 +213,6 @@ export const SAMPLE_PAPER: PaperDocument = {
     {
       id: 'seg_6',
       index: 6,
-      chapterId: 'ch_3',
       chapterTitle: '3.2.2 Multi-Head Attention',
       type: 'equation',
       pageNumber: 5,
@@ -231,9 +223,9 @@ export const SAMPLE_PAPER: PaperDocument = {
       spokenText:
         'In Equation 2, Multi-Head Attention runs each projected attention head independently, concatenates all h head outputs side by side, and mixes them back into model dimension using the learned output projection matrix W-O.',
       equationTerms: [
-        { id: 'm1', latex: '\\text{head}_1, \\dots, \\text{head}_h', label: 'Parallel Subspace Heads', spokenCue: 'each projected attention head' },
-        { id: 'm2', latex: '\\text{Concat}', label: 'Feature Concatenation', spokenCue: 'concatenates all h head outputs' },
-        { id: 'm3', latex: 'W^O', label: 'Output Projection', spokenCue: 'learned output projection matrix' },
+        { latex: '\\text{head}_1, \\dots, \\text{head}_h', label: 'Parallel Subspace Heads', spokenCue: 'each projected attention head' },
+        { latex: '\\text{Concat}', label: 'Feature Concatenation', spokenCue: 'concatenates all h head outputs' },
+        { latex: 'W^O', label: 'Output Projection', spokenCue: 'learned output projection matrix' },
       ],
       activeSymbols: ['h', 'W^O'],
       estimatedDurationMs: 15000,
@@ -241,7 +233,6 @@ export const SAMPLE_PAPER: PaperDocument = {
     {
       id: 'seg_7',
       index: 7,
-      chapterId: 'ch_3',
       chapterTitle: '3.2.2 Multi-Head Attention',
       type: 'prose',
       pageNumber: 5,
@@ -255,7 +246,6 @@ export const SAMPLE_PAPER: PaperDocument = {
     {
       id: 'seg_8',
       index: 8,
-      chapterId: 'ch_4',
       chapterTitle: '3.5 Positional Encoding',
       type: 'prose',
       pageNumber: 6,
@@ -268,7 +258,6 @@ export const SAMPLE_PAPER: PaperDocument = {
     {
       id: 'seg_9',
       index: 9,
-      chapterId: 'ch_4',
       chapterTitle: '3.5 Positional Encoding',
       type: 'equation',
       pageNumber: 6,
@@ -279,9 +268,9 @@ export const SAMPLE_PAPER: PaperDocument = {
       spokenText:
         'For positional encoding, each even channel 2i uses a sine wave of the token position pos, whose wavelength grows geometrically from 2 pi up to 10,000 times 2 pi across the model dimension d-model—so any fixed relative offset becomes a clean linear transformation.',
       equationTerms: [
-        { id: 'p1', latex: 'PE_{(pos, 2i)}', label: 'Even Dimension Encoding', spokenCue: 'each even channel' },
-        { id: 'p2', latex: '\\sin', label: 'Sinusoidal Basis', spokenCue: 'sine wave of the token position' },
-        { id: 'p3', latex: '10000^{2i / d_{\\text{model}}}', label: 'Geometric Wavelengths', spokenCue: 'wavelength grows geometrically' },
+        { latex: 'PE_{(pos, 2i)}', label: 'Even Dimension Encoding', spokenCue: 'each even channel' },
+        { latex: '\\sin', label: 'Sinusoidal Basis', spokenCue: 'sine wave of the token position' },
+        { latex: '10000^{2i / d_{\\text{model}}}', label: 'Geometric Wavelengths', spokenCue: 'wavelength grows geometrically' },
       ],
       activeSymbols: ['d_{\\text{model}}'],
       estimatedDurationMs: 17000,

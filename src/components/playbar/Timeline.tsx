@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import type { PaperDocument } from '../../types/paper';
-import { formatTimeMs } from '../../lib/mathSpeech';
+import { formatTimeMs } from '../../lib/speechTime';
 import { formatListenTime } from '../../lib/paperView';
 import { SKIP_MS } from '../../lib/playback/mediaSession';
 import type { PaperPlayer } from '../../lib/playback/PaperPlayer';

@@ -1,6 +1,10 @@
 import { build } from 'esbuild';
 import path from 'node:path';
 
+// Some modules listen for the page being left as soon as they are loaded
+globalThis.document ??= new EventTarget();
+globalThis.window ??= new EventTarget();
+
 /**
  * What modules of the app export, by their paths in src/. Node itself can't load most of them, because their imports
  * have no file endings and their classes use more than types.

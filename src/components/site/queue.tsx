@@ -87,7 +87,7 @@ export const useQueue = () => useContext(QueueContext);
 export function QueueToggle({ paper }: { paper: PaperDocument }) {
   const queue = useQueue();
   const { paperId } = useContext(NowPlayingContext);
-  if (!queue.enabled || paper.isSample || paperId === paper.id) return null;
+  if (!queue.enabled || paperId === paper.id) return null;
   const queued = queue.has(paper.id);
   const Icon = queued ? Check : ListPlus;
   return (
