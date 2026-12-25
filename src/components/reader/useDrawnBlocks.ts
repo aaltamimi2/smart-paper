@@ -78,8 +78,13 @@ export function useDrawnBlocks(blocks: ReaderBlock[], paperId: string, player: S
       for (let i = at + 1, room = view * BELOW; i < blocks.length && room > 0; i++) room -= add(blocks[i]);
     }
   }
-  const leave = useRef<(() => void) | null>(null);
-  useLayoutEffect(() => leave.current?.(), [goal]);
+  const hold = useRef<{ steady: () => void; keep: () => void } | null>(null);
+  useLayoutEffect(() => {
+    // The page may have gone elsewhere by now, and what was in view before is nothing to keep
+    hold.current?.keep();
+    // Runs when the blocks around the next goal are there, and before the page goes to it
+    return () => hold.current?.steady();
+  }, [goal]);
 
   const scroller = drawnIn?.scroller;
   useEffect(() => {
@@ -112,7 +117,8 @@ export function useDrawnBlocks(blocks: ReaderBlock[], paperId: string, player: S
     const keep = () => {
       const { first, last } = seen();
       const inView = all.slice(first, last + 1);
-      const block = inView.find((b) => !waits(b)) ?? inView[0];
+      // The one that is read aloud, and rather not one that begins above the view: all below a block moves when a picture arrives in it
+      const block = inView.find((b) => b.querySelector('.is-now')) ?? [...inView.slice(1), inView[0]].find((b) => !waits(b)) ?? inView[0];
       kept = block ? { block, at: placeOf(block) } : null;
     };
     const setSlack = (to: number) => {
@@ -137,8 +143,13 @@ export function useDrawnBlocks(blocks: ReaderBlock[], paperId: string, player: S
       if (Math.abs(slack) < 1 || !isStill()) return;
       if (slack < 0 || box.scrollTop < slack + box.clientHeight || !all.slice(0, seen().first).some(waits)) settle();
     };
-    const draw = (these: HTMLElement[]) => {
+    /** What changed since the last look counts before a new block is kept, or it would be lost */
+    const keepOn = () => {
+      steady();
       keep();
+    };
+    const draw = (these: HTMLElement[]) => {
+      keepOn();
       for (const block of these) state.current.drawn.add(block.dataset.block!);
       flushSync(drawAgain);
       steady();
@@ -182,7 +193,7 @@ export function useDrawnBlocks(blocks: ReaderBlock[], paperId: string, player: S
       const { first, last } = seen();
       const blank = all.slice(first, last + 1).filter(waits);
       if (blank.length) draw(blank);
-      else keep();
+      else keepOn();
       // At the top there would be nothing but the margin
       if (slack > box.scrollTop && !isTouched) settle();
     };
@@ -201,7 +212,7 @@ export function useDrawnBlocks(blocks: ReaderBlock[], paperId: string, player: S
       window.clearTimeout(timer);
       resized.disconnect();
       setSlack(0);
-      leave.current = null;
+      hold.current = null;
       box.style.overflowAnchor = '';
       box.removeEventListener('scroll', onScroll);
       box.removeEventListener('touchstart', onTouch);
@@ -219,11 +230,7 @@ export function useDrawnBlocks(blocks: ReaderBlock[], paperId: string, player: S
     window.addEventListener('beforeprint', drawAll);
     window.addEventListener('keydown', onKey);
     resized.observe(page);
-    // The page is about to go elsewhere, so it has nothing to keep here
-    leave.current = () => {
-      if (slack < 0 && isStill()) settle();
-      keep();
-    };
+    hold.current = { steady, keep };
     keep();
     // After the first part is on the screen
     timer = window.setTimeout(step, 50);

@@ -29,7 +29,7 @@ async function openHalfDrawn(reader, passage, options) {
     window.testLetGo = () => {
       const all = kept;
       kept = null;
-      all.forEach((run) => run());
+      all?.forEach((run) => run());
     };
   });
   const page = await device.visit(`paper/${id}/read`);
@@ -85,7 +85,10 @@ browserTests('Opening a paper', () => {
       let before = new Map();
       const look = () => {
         const box = document.querySelector('.rd-scroll');
-        if (!box || !sentences()) return requestAnimationFrame(look);
+        if (!box || !sentences()) {
+          before = new Map();
+          return requestAnimationFrame(look);
+        }
         const view = box.getBoundingClientRect();
         const now = new Map();
         for (const s of box.querySelectorAll('.rd-sentence')) {
@@ -103,7 +106,11 @@ browserTests('Opening a paper', () => {
       };
       requestAnimationFrame(look);
     });
-    const page = await device.visit();
+    // The paper's letters are there from the first time on, or lines would move when they come
+    const { page } = await device.open(id);
+    await page.evaluate(() => (location.hash = '#/'));
+    await page.waitForFunction(() => !document.querySelector('.rd-scroll'));
+    await page.evaluate(() => (window.testFrames = []));
     // Slow enough to watch
     const devtools = await device.context.newCDPSession(page);
     await devtools.send('Emulation.setCPUThrottlingRate', { rate: 6 });
@@ -173,6 +180,33 @@ browserTests('Opening a paper', () => {
     await letGo();
     assert(Math.abs((await line()) - put) < 3, `the line went from ${put} to ${await line()} by itself`);
   });
+
+  for (const [name, isInView] of [
+    ['a figure that begins above the view gets its picture', true],
+    ['something above changes its height right before the next step', false],
+  ]) {
+    browserTest(`stays where it is when ${name}`, async (reader) => {
+      const { page, letGo } = await openHalfDrawn(reader, 39);
+      const line = () => page.evaluate(() => document.querySelector('.is-now, .is-word').getBoundingClientRect().top);
+      const before = await page.evaluate(async (isInView) => {
+        const frames = async () => {
+          for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+        };
+        const { top } = document.querySelector('.rd-scroll').getBoundingClientRect();
+        const above = [...document.querySelectorAll('[data-block]:not([data-waits])')].filter((b) => b.getBoundingClientRect().top < top);
+        // The end of the last one shows
+        const block = above.at(isInView ? -1 : -2);
+        const before = document.querySelector('.is-now, .is-word').getBoundingClientRect().top;
+        block.style.paddingBottom = '120px';
+        if (!isInView) window.testLetGo();
+        await frames();
+        return before;
+      }, isInView);
+      assert(Math.abs((await line()) - before) < 3, `the line went from ${before} to ${await line()}`);
+      await letGo();
+      assert(Math.abs((await line()) - before) < 3, `the line went from ${before} to ${await line()} in the end`);
+    });
+  }
 
   browserTest('shows the title at once to a reader who goes to the top before it is all drawn', async (reader) => {
     const id = await reader.addPaper(longPaper, { progressSegmentIndex: 70 });
