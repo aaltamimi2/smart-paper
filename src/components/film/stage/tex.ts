@@ -1,22 +1,10 @@
-import katex from 'katex';
+import type { KatexOptions } from 'katex';
+import { katexHtml } from '../../../lib/reader/render';
 import 'katex/dist/katex.min.css';
 
-const cache = new Map<string, string>();
-
-function draw(tex: string, displayMode: boolean): string {
-  const key = `${displayMode}${tex}`;
-  let html = cache.get(key);
-  if (html === undefined) {
-    try {
-      // The parts of an equation are marked with classes, the only thing that is allowed beyond plain TeX
-      html = katex.renderToString(tex, { displayMode, throwOnError: true, strict: false, output: 'html', trust: ({ command }) => command === '\\htmlClass' });
-    } catch {
-      html = '';
-    }
-    cache.set(key, html);
-  }
-  return html;
-}
+/** The parts of an equation are marked with classes, the only thing that is allowed beyond plain TeX */
+const MARKED: KatexOptions = { output: 'html', trust: ({ command }) => command === '\\htmlClass' };
+const draw = (tex: string, displayMode: boolean) => katexHtml(tex, displayMode, MARKED) ?? '';
 
 /** Empty when KaTeX can't read it */
 export const formulaHtml = (tex: string) => draw(tex.trim(), false);

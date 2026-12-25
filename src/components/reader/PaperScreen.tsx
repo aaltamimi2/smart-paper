@@ -24,7 +24,7 @@ import { FilmView } from '../film/FilmView';
 import { ContentsIcon } from '../playbar/icons';
 import { FinishButton } from '../site/FinishButton';
 import { useQueue } from '../site/queue';
-import type { TheaterExtra } from '../video/TheaterControls';
+import type { BarExtra } from '../playbar/PlayBar';
 import { useDownloads } from '../video/useDownloads';
 import { useTheater } from '../video/useTheater';
 import { VideoView } from '../video/VideoView';
@@ -46,7 +46,7 @@ export interface PaperScreenProps {
   labs: Labs;
   onOpenSettings: () => void;
   /** What stays at hand in a phone's full screen, such as a call */
-  extras?: (TheaterExtra | undefined)[];
+  extras?: (BarExtra | undefined)[];
   /** A passage to show first, from a link to it */
   showAt?: string;
   chat: ChatDoor;
