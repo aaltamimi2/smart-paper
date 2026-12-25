@@ -120,17 +120,13 @@ test('only an email on the list gets in, and none when the list is empty', async
   }
 });
 
-test('the site refuses everybody while it lacks the address of Access', async () => {
-  const tokens = { mine: sign(), signedOut: '' };
-  assert.deepEqual(await answers(tokens, { ...site, CF_ACCESS_TEAM_DOMAIN: ' ' }), { mine: 503, signedOut: 503 });
-  assert.deepEqual(await answers(tokens, { ...site, CF_ACCESS_TEAM_DOMAIN: `https://${TEAM}/` }), { mine: 200, signedOut: 401 });
-});
-
-test('the name of this app at Access can be several, and without one the token of any app gets in', async () => {
+test('the site refuses everybody while it lacks the address of Access or its own name there', async () => {
   const tokens = { mine: sign(), anotherApp: sign({ aud: ['another'] }), signedOut: '' };
+  assert.deepEqual(await answers(tokens, { ...site, CF_ACCESS_TEAM_DOMAIN: ' ' }), { mine: 503, anotherApp: 503, signedOut: 503 });
+  assert.deepEqual(await answers(tokens, { ...site, CF_ACCESS_TEAM_DOMAIN: `https://${TEAM}/` }), { mine: 200, anotherApp: 401, signedOut: 401 });
   assert.deepEqual(await answers(tokens, { ...site, CF_ACCESS_AUD: 'old, app' }), { mine: 200, anotherApp: 401, signedOut: 401 });
   for (const aud of [undefined, '', ' , ']) {
-    assert.deepEqual(await answers(tokens, { ...site, CF_ACCESS_AUD: aud }), { mine: 200, anotherApp: 200, signedOut: 401 }, `the setting ${aud}`);
+    assert.deepEqual(await answers(tokens, { ...site, CF_ACCESS_AUD: aud }), { mine: 503, anotherApp: 503, signedOut: 503 }, `the setting ${aud}`);
   }
 });
 

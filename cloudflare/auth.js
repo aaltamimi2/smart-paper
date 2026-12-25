@@ -112,6 +112,11 @@ export async function verifyAccessRequest(request, env, options = {}) {
     };
   }
 
+  const expectedAuds = parseCsvList(env?.CF_ACCESS_AUD);
+  if (expectedAuds.length === 0) {
+    return { ok: false, status: 503, error: 'Cloudflare Access audience is not configured. Set CF_ACCESS_AUD on the server.' };
+  }
+
   const jwt = request.headers.get('cf-access-jwt-assertion')?.trim() || getCookie(request, 'CF_Authorization');
   if (!jwt) {
     return {
@@ -152,17 +157,13 @@ export async function verifyAccessRequest(request, env, options = {}) {
     return { ok: false, status: 401, error: 'Authentication token issuer mismatch.' };
   }
 
-  const expectedAuds = parseCsvList(env?.CF_ACCESS_AUD);
-  if (expectedAuds.length > 0) {
-    const tokenAuds = Array.isArray(payload?.aud)
-      ? payload.aud.map(String)
-      : payload?.aud
-        ? [String(payload.aud)]
-        : [];
-    const audMatches = tokenAuds.some((aud) => expectedAuds.includes(aud));
-    if (!audMatches) {
-      return { ok: false, status: 401, error: 'Authentication token audience mismatch.' };
-    }
+  const tokenAuds = Array.isArray(payload?.aud)
+    ? payload.aud.map(String)
+    : payload?.aud
+      ? [String(payload.aud)]
+      : [];
+  if (!tokenAuds.some((aud) => expectedAuds.includes(aud))) {
+    return { ok: false, status: 401, error: 'Authentication token audience mismatch.' };
   }
 
   const fetchImpl = options.fetchImpl || fetch;
