@@ -553,14 +553,8 @@ function EquationTex({ segment, index, isActive, player }: { segment: PaperSegme
   useLayoutEffect(() => {
     const math = ref.current;
     if (!math) return;
-    const fit = () => {
-      math.style.fontSize = '';
-      const ratio = math.clientWidth / math.scrollWidth;
-      if (ratio < 1) math.style.fontSize = `${Math.max(MIN_EQUATION_SCALE, ratio * 0.98)}em`;
-    };
-    const resized = new ResizeObserver(fit);
-    resized.observe(math);
-    return () => resized.disconnect();
+    equationsResized.observe(math);
+    return () => equationsResized.unobserve(math);
   }, []);
 
   return html ? (
@@ -574,6 +568,19 @@ function EquationTex({ segment, index, isActive, player }: { segment: PaperSegme
 }
 
 const MIN_EQUATION_SCALE = 0.7;
+const sizeOf = ({ width, height }: DOMRectReadOnly) => `${width} ${height}`;
+/** The size that the last fit gave an equation. Being told of that one is no reason to fit it again. */
+const fitted = new WeakMap<Element, string>();
+/** One for all equations, so that the page is laid out once for them together and not once for each */
+const equationsResized = new ResizeObserver((entries) => {
+  const all = entries.filter((e) => fitted.get(e.target) !== sizeOf(e.contentRect)).map((e) => e.target as HTMLElement);
+  for (const math of all) math.style.fontSize = '';
+  const ratios = all.map((math) => math.clientWidth / math.scrollWidth);
+  all.forEach((math, i) => {
+    if (ratios[i] < 1) math.style.fontSize = `${Math.max(MIN_EQUATION_SCALE, ratios[i] * 0.98)}em`;
+  });
+  for (const math of all) fitted.set(math, sizeOf(math.getBoundingClientRect()));
+});
 /** Letters in a picture of an equation are about 29 pixels high, and can still be read at 12 */
 const MIN_PICTURE_SCALE = 0.42;
 
