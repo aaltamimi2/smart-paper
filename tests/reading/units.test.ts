@@ -39,3 +39,12 @@ test('every one of several Greek letters is said', () =>
     ['The change Δψ is large.', 'The change delta psi is large.'],
     ['Loss of ΔΨm', 'Loss of delta psi m'],
   ]));
+
+test('units are said the same whether a formula, a hyphen or a power stands beside them', () =>
+  says([
+    ['a file of $5$ MB', 'a file of 5 megabytes'],
+    ['a 5-kW motor at 12V', 'a 5-kilowatt motor at 12 volts'],
+    ['about 1.5 × 10⁻¹⁹ J', 'about 1.5 times 10 to the negative 19 joules'],
+    ['60 frames/s and 3 molecules/nm²', '60 frames per second and 3 molecules per nanometer squared'],
+    ['It is shown in Figure 8h.', 'It is shown in Figure 8h.'],
+  ]));

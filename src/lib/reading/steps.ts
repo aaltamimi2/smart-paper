@@ -18,7 +18,7 @@ export function allAtOnce<T>(steps: Steps<T>): T {
 }
 
 /** Runs the steps a few at a time and calls `rest` in between */
-export async function inSteps<T>(steps: Steps<T>, rest: () => Promise<void> = breathe): Promise<T> {
+export async function inSteps<T>(steps: Steps<T>, rest: () => Promise<void>): Promise<T> {
   for (;;) {
     const until = performance.now() + AT_A_TIME_MS;
     do {

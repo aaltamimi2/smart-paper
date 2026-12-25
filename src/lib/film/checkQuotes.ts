@@ -1,17 +1,13 @@
 import type { PaperSegment } from '../../types/paper';
 import type { FilmSource } from '../../types/film.ts';
 import { tableLines } from '../../../server/tableText.js';
+import { GREEK_NAMES } from '../reading/greek.ts';
 import { shownText } from '../reader/notes.ts';
 import { tokenizeDisplay } from '../reader/wordMap.ts';
 
 // Finds the words that a model says it copied. Models change spaces, hyphens, quotation marks and TeX, so those
 // don't count, and what is kept in the end is always the paper's own wording.
 
-const GREEK: Record<string, string> = Object.fromEntries(
-  'α alpha β beta γ gamma δ delta ε epsilon ϵ epsilon ζ zeta η eta θ theta ϑ theta ι iota κ kappa λ lambda μ mu ν nu ξ xi π pi ρ rho σ sigma ς sigma τ tau υ upsilon φ phi ϕ phi χ chi ψ psi ω omega'
-    .split(' ')
-    .reduce<[string, string][]>((pairs, word, i, all) => (i % 2 ? pairs : [...pairs, [word, all[i + 1]]]), [])
-);
 /** TeX that says how something looks and not what it is */
 const LOOKS = /\\(?:text(?:bf|it|rm|sf|tt)?|math(?:rm|bf|it|sf|cal|bb|frak)|operatorname|boldsymbol|left|right|big+[lr]?|frac|dfrac|tfrac|hat|bar|tilde|vec|overline|underline|quad|qquad|displaystyle|limits)(?![a-zA-Z])/gi;
 
@@ -22,7 +18,7 @@ export const bare = (text: string): string =>
     .replace(/\\var(?=[a-z])/g, '')
     .toLowerCase()
     .normalize('NFKD')
-    .replace(/[\u0370-\u03ff]/g, (c) => GREEK[c] ?? c)
+    .replace(/[\u0370-\u03ff]/g, (c) => GREEK_NAMES[c] ?? c)
     .replace(/[^\p{L}\p{N}]/gu, '');
 
 interface Words {

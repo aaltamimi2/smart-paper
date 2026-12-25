@@ -69,7 +69,7 @@ export function buildScript(source: ReadingDocument, options: { skipBackMatter: 
  * Puts figures and tables near where the paper prints them: after the first paragraph that
  * mentions them on that page or the one before, and never before a lower-numbered one.
  */
-export function placeFigures(blocks: ReadingBlock[]): ReadingBlock[] {
+function placeFigures(blocks: ReadingBlock[]): ReadingBlock[] {
   const isFloat = (b: ReadingBlock) => b.kind === 'figure' || b.kind === 'table';
   const text = blocks.filter((b) => !isFloat(b));
   const lastPage = Math.max(...blocks.map((b) => b.page));
@@ -88,7 +88,11 @@ export function placeFigures(blocks: ReadingBlock[]): ReadingBlock[] {
     if (at < 0) {
       // Not mentioned nearby: the end of a paragraph on its own page
       at = text.findIndex((b) => b.page >= f.page && b.kind === 'prose' && /[.!?]["”)\]]*$/.test(b.text));
-      if (at < 0) at = before.get(f) ?? text.length - 1;
+      if (at < 0) {
+        at = before.get(f) ?? text.length - 1;
+        // A supplementary figure stays in the supplement, also when an early page names it
+        if (/^Supplementary |^\w+ S\d/.test(f.label ?? '')) at = Math.max(at, text.reduce((last, b, i) => (b.page < f.page || (b.page === f.page && b.kind === 'heading') ? i : last), -1));
+      }
     }
     at = Math.max(at, floor[f.kind + word] ?? -1);
     // A paragraph interrupted by an equation is finished first
@@ -196,7 +200,7 @@ const sentence = (s: string) => (!s || /[.!?:]$/.test(s) ? s : `${s.replace(/[,;
 const headingForSpeech = (s: string) => (/\p{Ll}/u.test(s) ? s : s.replace(/(?<=\s)(?:AND|OF|THE|IN|FOR|ON|TO|WITH|BY|A|AN|FROM)(?=\s)/g, (w) => w.toLowerCase())).replace(/\p{Lu}{5,}/gu, (w) => w[0] + w.slice(1).toLowerCase()).replace(/^((?:Appendix\s+)?(?:\d+|[A-Z])(?:\.\d+)*)\.?\s+(?=\S)/, '$1. ');
 
 /** Sentence ends, leaving abbreviations, initials and decimals alone. */
-export function splitSentences(text: string): string[] {
+function splitSentences(text: string): string[] {
   const out: string[] = [];
   let from = 0;
   let inMath = false;
@@ -207,7 +211,7 @@ export function splitSentences(text: string): string[] {
     const tail = text.slice(i + 1).match(/^["”’')\]]*(?:\^[\d*†‡,−–-]+)?\s+(?=["“‘'([]*[\p{Lu}\d$])/u);
     if (!tail) continue;
     const before = text.slice(from, i + 1);
-    if (ch === '.' && /(?:^|[\s(])(?:\p{Lu}|al|e\.g|i\.e|cf|vs|Figs?|Eqn?s?|Secs?|Tabs?|Algs?|Refs?|Ref|No|Nos|Dr|Prof|Mr|Mrs|Ms|St|resp|approx|Thm|Lem|Prop|Cor|Def|App|Ch|Vol|pp?)\.$/u.test(before)) continue;
+    if (ch === '.' && /(?:^|[\s(])(?:\p{Lu}|al|e\.g|i\.e|cf|vs|Figs?|Eqn?s?|Secs?|Tabs?|Algs?|Refs?|No|Nos|Dr|Prof|Mr|Mrs|Ms|St|resp|approx|Thm|Lem|Prop|Cor|Def|App|Ch|Vol|pp?)\.$/u.test(before)) continue;
     const end = i + 1 + tail[0].length;
     out.push(text.slice(from, end).trim());
     from = end;

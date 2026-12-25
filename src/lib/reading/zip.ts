@@ -1,6 +1,5 @@
 /** The files inside a zip archive, unpacked only when asked for. Word documents are zip archives. */
 export interface ZipFiles {
-  names: string[];
   read(name: string): Promise<Uint8Array | null>;
 }
 
@@ -27,7 +26,6 @@ export function openZip(bytes: Uint8Array): ZipFiles | null {
   }
 
   return {
-    names: [...entries.keys()],
     async read(name) {
       const entry = entries.get(name);
       if (!entry) return null;

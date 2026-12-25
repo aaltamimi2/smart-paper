@@ -1,7 +1,7 @@
 import { pairFloats } from './floatPairs.ts';
 import type { Box, ReadingBlock, ReadingDocument, TableCells } from './blocks.ts';
 import { attr, classes, ELEMENT, find, has, isMath, kids, tag } from './dom.ts';
-import type { PdfPageText, PdfTextItem } from './pdfLines.ts';
+import { median, type PdfPageText, type PdfTextItem } from './pdfLines.ts';
 import { withLaterHeadings } from './pdfTable.ts';
 import type { Steps } from './steps.ts';
 
@@ -27,7 +27,7 @@ interface PrintedCell {
 
 const isRow = (n: Node) => tag(n) === 'tr' || has(n, 'ltx_tr');
 const isCell = (n: Node) => ['td', 'th'].includes(tag(n)) || has(n, 'ltx_td', 'ltx_th');
-const isTabular = (n: Node) => has(n, 'ltx_tabular');
+export const isTabular = (n: Node) => has(n, 'ltx_tabular');
 
 /** LaTeX's tables also serve to stack a few words or to hold a rule */
 export const isGrid = (n: Node) => find(n, isCell).filter((c) => (c.textContent || '').trim()).length >= 2;
@@ -300,7 +300,6 @@ function columnsAgree(table: HtmlTable, own: PrintedCell[][], found: PrintedLine
   });
 }
 
-const median = (list: number[]) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
 /** For every line the row it belongs to, or -1. Rows and lines both run from the top. */
 function align(rows: string[][], lines: string[][]): number[] {
   const gain = lines.map((line) => rows.map((row) => shared(row, line)));

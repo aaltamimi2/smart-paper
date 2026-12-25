@@ -46,12 +46,11 @@ export function sayLeftSigns(text: string): string {
     .replace(/(^|[\s([,;])−\s?(?=[\d\uE000])/g, '$1minus ')
     .replace(/−/g, ' minus ')
     .replace(/(?<=\p{L})⋯(?=\p{L})/gu, ' ')
-    .replace(/[∑∫∏∀∃∈∉⊂⊆⊃⊇∪∩∅∞∂∇⊗⊕⊙∘≠≁≪≫≺≻⪯⋠⪰≲≳∝≡≜←↔↦⇒⇔⇌⟶⟷∧∨¬†‡∥‖⋅·]/g, (c) => ` ${SAID[c] ?? texToSpeech(c).replace(/^is (?=\p{L})/u, '')} `)
+    .replace(/[∑∀∃∉⊂⊆⊃⊇∪∩∅⊗⊕⊙∘≁≺≻⪯⋠⪰≜↦⇔⟷∧∨¬†‡∥‖⋅·]/g, (c) => ` ${SAID[c] ?? texToSpeech(c).replace(/^is (?=\p{L})/u, '')} `)
     .replace(/⊥/g, ' perpendicular ')
     .replace(/↑/g, ' up ')
     .replace(/↓/g, ' down ');
 }
 const SAID: Record<string, string> = {
-  '∑': 'the sum', '∫': 'the integral', '∏': 'the product', '≜': 'is defined as', '≡': 'is equivalent to', '≠': 'is not equal to', '≁': 'is not similar to', '≪': 'much less than', '≫': 'much greater than', '≲': 'roughly at most', '≳': 'roughly at least', '⪯': 'precedes or equals', '⪰': 'succeeds or equals',
-  '⇌': 'in equilibrium with', '⟷': 'to and from', '↔': 'to and from', '⟶': 'to', '∇': 'the gradient of', '∂': 'partial', '∥': ' ', '‖': ' ', '·': ' ', '⋅': 'times', '¬': 'not',
+  '∑': 'the sum', '≜': 'is defined as', '≁': 'is not similar to', '⪯': 'precedes or equals', '⪰': 'succeeds or equals', '⟷': 'to and from', '∥': ' ', '‖': ' ', '·': ' ', '⋅': 'times', '¬': 'not',
 };

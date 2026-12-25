@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assignPages, cleanTex, findArxivId, htmlLooksComplete, parseArxivHtml } from '../../src/lib/reading/arxivHtml.ts';
-import type { ReadingBlock, ReadingDocument } from '../../src/lib/reading/blocks.ts';
+import type { HtmlDocument, ReadingBlock, ReadingDocument } from '../../src/lib/reading/blocks.ts';
 import type { PdfPageText, PdfTextItem } from '../../src/lib/reading/pdfLines.ts';
 
 /* A DOM just large enough for the reader, so these tests need no package. Tags must be balanced. */
@@ -176,7 +176,7 @@ test('TeX is cleaned of what only LaTeX needs', () => {
   assert.equal(cleanTex('\\scalebox{0.8}{x+y}\\resizebox{1cm}{2cm}{z}\\mathversion{bold}w'), '{x+y}{z}w');
 });
 
-const doc = (blocks: ReadingBlock[]): ReadingDocument => ({ title: '', authors: '', blocks, audit: { source: 'pdf', totalWords: 0, readWords: 0, leftOut: {}, unaccounted: 0 } });
+const doc = (blocks: ReadingBlock[]): HtmlDocument => ({ title: '', authors: '', blocks, audit: { totalWords: 0, leftOut: {}, unaccounted: 0 } });
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 /** Sentences of made-up words, all different */
 const words = (from: number, n: number) => Array.from({ length: n }, (_, i) => `w${LETTERS[Math.floor((from + i) / 676) % 26]}${LETTERS[Math.floor((from + i) / 26) % 26]}${LETTERS[(from + i) % 26]}`).join(' ');
