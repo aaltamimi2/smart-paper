@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { Shelf } from '../types/paper';
+import type { ExchangeSource, Shelf } from '../types/paper';
 
 /** Screens live in the URL hash, so the phone's back gesture moves between them. */
 export type Route =
@@ -108,6 +108,12 @@ export function go(route: Route, options: { replace?: boolean } = {}): void {
 export function goBack(fallback: Route): void {
   if (depth() > 0) history.back();
   else go(fallback, { replace: true });
+}
+
+/** Opens what an answer rests on: a web page, or a place in a paper */
+export function openSource({ paperId, at, url }: ExchangeSource): void {
+  if (url && /^https?:/i.test(url)) window.open(url, '_blank', 'noopener');
+  else if (paperId) go({ screen: 'read', paperId, at });
 }
 
 export function onRouteChange(onChange: () => void): () => void {

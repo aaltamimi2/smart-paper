@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { PaperDocument } from '../types/paper';
-import { nextWithoutTables, readOldTables, type OldPaperFile } from './oldTables';
+import { nextWithoutTables, readOldTables, type PaperFile } from './oldTables';
 
 /** Between two pieces of the work, so that the page stays quick to scroll and tap */
 const REST_MS = 12;
@@ -17,7 +17,7 @@ interface Options {
   openPaperId?: string;
   isPlaying: () => boolean;
   getIdToken: () => Promise<string>;
-  download: (paper: PaperDocument) => Promise<OldPaperFile>;
+  download: (paper: PaperDocument) => Promise<PaperFile>;
 }
 
 /**

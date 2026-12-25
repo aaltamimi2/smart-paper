@@ -45,8 +45,8 @@ import {
   getActivePreviewToken,
 } from './lib/previewClient';
 import { ownedCopy, paperProgress, readArxivId, readArxivIds, withoutVersion } from './lib/paperView';
-import { go, goBack, useRoute } from './lib/route';
-import { NoFileError } from './lib/oldTables';
+import { go, goBack, openSource, useRoute } from './lib/route';
+import { NoFileError, type PaperFile } from './lib/oldTables';
 import { useOldTables } from './lib/useOldTables';
 import { isWordFile } from './lib/wordFile';
 import { fetchLaterParts, importTools, ProjectPage, ReadingScreen, ReadingWorkspace } from './parts';
@@ -143,20 +143,13 @@ function describeVoiceFailure(status: number, detail: string): AudioUnavailableE
   if (/^ElevenLabs error \(40[13]\)/.test(detail)) {
     return new AudioUnavailableError('ElevenLabs did not accept the voice key.', false);
   }
-  if (/^Daily safety cap/.test(detail)) return new AudioUnavailableError(detail, false);
   if (status === 429) return new AudioUnavailableError('The studio voice is busy.', true);
   if (status >= 500) return new AudioUnavailableError('The studio voice is not responding.', true);
   return new AudioUnavailableError('The studio voice could not read this passage.', false);
 }
 
-interface DownloadedPaper {
-  pdfBytes: ArrayBuffer;
-  sourceType: 'pdf' | 'arxiv';
-  sourceRef: string;
-}
-
 /** Fetches an open-access PDF by its arXiv link or ID, or its PubMed Central ID, such as PMC1234567. */
-async function downloadPaper(user: User, ref: string): Promise<DownloadedPaper> {
+async function downloadPaper(user: User, ref: string): Promise<PaperFile> {
   const isPmc = /^PMC\d+$/i.test(ref);
   const resp = await fetch(isPmc ? '/api/fetch-open-paper' : '/api/fetch-arxiv', {
     method: 'POST',
@@ -177,7 +170,7 @@ async function downloadPaper(user: User, ref: string): Promise<DownloadedPaper> 
 }
 
 /** The file of a paper in the library: from where it is published, or else as it was uploaded. */
-async function downloadAgain(user: User, paper: PaperDocument): Promise<DownloadedPaper> {
+async function downloadAgain(user: User, paper: PaperDocument): Promise<PaperFile> {
   const { sourceType, sourceRef } = paper;
   if (isPublished(paper)) return downloadPaper(user, sourceRef);
   const file = await uploadOf(user, paper);
@@ -255,12 +248,8 @@ export function App() {
     elevenlabs: false,
   });
 
-  const [compileProgress, setCompileProgress] = useState<CompileProgress>({
-    stage: 'idle',
-    label: '',
-    detail: '',
-    percent: 0,
-  });
+  /** How far the paper is that is being added */
+  const [compileProgress, setCompileProgress] = useState<CompileProgress | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const problem = useMemo(() => ({ message: errorMessage, tell: setErrorMessage }), [errorMessage]);
   const [authNotice, setAuthNotice] = useState<{
@@ -620,92 +609,67 @@ export function App() {
   const compilePaper = useCallback(
     async (
       signedUser: User,
-      source: DownloadedPaper,
+      source: PaperFile,
       onProgress: (progress: CompileProgress) => void,
-      morePages?: number[]
-    ) =>
-      (await importTools()).compilePdfIntoPaper({
-        ...source,
+      { file, morePages }: {
+        /** The PDF or Word file, when it was uploaded */
+        file?: File;
+        morePages?: number[];
+      } = {}
+    ) => {
+      const tools = await importTools();
+      const options = {
         ownerId: signedUser.uid,
-        idToken: await signedUser.getIdToken(),
         skipBoilerplate: settings.skipBoilerplate,
-        morePages,
         onProgress,
-      }),
+      };
+      if (file && isWordFile(file)) return tools.compileWordIntoPaper({ ...options, bytes: source.pdfBytes, filename: file.name });
+      return tools.compilePdfIntoPaper({ ...options, ...source, idToken: await signedUser.getIdToken(), morePages });
+    },
     [settings.skipBoilerplate]
   );
 
   /** Puts a paper that was added into the project it was added from, once it is in the library */
   const putInProject = useRef<(paperId: string, projectId: string | null) => void>(() => {});
-  const runCompilationPipeline = useCallback(
-    async (bytes: ArrayBuffer, sourceType: 'pdf' | 'arxiv', sourceRef: string, projectId: string | null, upload?: File) => {
-      const signedUser = await signInToAdd();
-      if (!signedUser) return;
+  const runCompilationPipeline = async (source: PaperFile, projectId: string | null, upload?: File) => {
+    const signedUser = await signInToAdd();
+    if (!signedUser) return;
 
-      try {
-        const { paper, assets } = upload && isWordFile(upload)
-          ? await (await importTools()).compileWordIntoPaper({
-              bytes,
-              filename: upload.name,
-              ownerId: signedUser.uid,
-              skipBoilerplate: settings.skipBoilerplate,
-              onProgress: setCompileProgress,
-            })
-          : await compilePaper(signedUser, { pdfBytes: bytes, sourceType, sourceRef }, setCompileProgress);
+    try {
+      const { paper, assets } = await compilePaper(signedUser, source, setCompileProgress, { file: upload });
 
-        // A file from arXiv says which paper it is, and a second copy would have its own reading spot and notes
-        const owned = paper.sourceType === 'arxiv' ? ownedCopy(papersRef.current, paper.sourceRef) : undefined;
-        if (owned) {
-          setCompileProgress({ stage: 'idle', label: '', detail: '', percent: 0 });
-          putInProject.current(owned.id, projectId);
-          go({ screen: 'paper', paperId: owned.id });
-          return;
-        }
-
-        setCompileProgress({
-          stage: 'done',
-          label: 'Paper ready',
-          detail: 'Saving it to your library in the background.',
-          percent: 100,
-        });
-
-        setFreshPictures(paper.id, assets);
-        setActivePaper(paper);
-        setActiveStart(START_OF_PAPER);
-        setActiveIndex(0);
-        go({ screen: 'paper', paperId: paper.id });
-        setTimeout(
-          () => setCompileProgress({ stage: 'idle', label: '', detail: '', percent: 0 }),
-          600
-        );
-
-        // The paper is already open; a failed save must never take it away
-        void saveCompiledPaper(paper, assets).then(
-          () => {
-            putInProject.current(paper.id, projectId);
-            return upload && paper.sourceType !== 'arxiv' ? saveOriginal(paper.id, upload) : undefined;
-          },
-          (err) => {
-            console.error('Saving the paper failed', err);
-            setErrorMessage(describeSaveFailure(err));
-          }
-        );
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'This file could not be read.';
-        setErrorMessage(msg);
-        setCompileProgress({ stage: 'error', label: 'This paper could not be opened', detail: msg, percent: 0 });
+      // A file from arXiv says which paper it is, and a second copy would have its own reading spot and notes
+      const owned = paper.sourceType === 'arxiv' ? ownedCopy(papersRef.current, paper.sourceRef) : undefined;
+      if (owned) {
+        setCompileProgress(null);
+        putInProject.current(owned.id, projectId);
+        go({ screen: 'paper', paperId: owned.id });
+        return;
       }
-    },
-    [compilePaper, settings.skipBoilerplate, signInToAdd]
-  );
 
-  const handleUploadFile = useCallback(
-    async (file: File, projectId: string | null) => {
-      const buffer = await file.arrayBuffer();
-      await runCompilationPipeline(buffer, 'pdf', file.name, projectId, file);
-    },
-    [runCompilationPipeline]
-  );
+      setFreshPictures(paper.id, assets);
+      setActivePaper(paper);
+      setActiveStart(START_OF_PAPER);
+      setActiveIndex(0);
+      go({ screen: 'paper', paperId: paper.id });
+      setCompileProgress(null);
+
+      // The paper is already open; a failed save must never take it away
+      void saveCompiledPaper(paper, assets).then(
+        () => {
+          putInProject.current(paper.id, projectId);
+          return upload && paper.sourceType !== 'arxiv' ? saveOriginal(paper.id, upload) : undefined;
+        },
+        (err) => {
+          console.error('Saving the paper failed', err);
+          setErrorMessage(describeSaveFailure(err));
+        }
+      );
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'This file could not be read.');
+      setCompileProgress(null);
+    }
+  };
 
   // Downloads one paper at a time, leaving the open paper and what is playing alone.
   const lastDownload = useRef<Promise<unknown>>(Promise.resolve());
@@ -770,37 +734,31 @@ export function App() {
     },
     [changeQueue, compilePaper, heldAs, hold, nextArrived, saveHeld]
   );
-  const handleSubmitArxiv = useCallback(
-    async (input: string, projectId: string | null) => {
-      const signedUser = await signInToAdd();
-      if (!signedUser) return;
-      try {
-        const arxivId = readArxivId(input) ?? input;
-        const id = withoutVersion(arxivId);
-        if (downloads.current.has(id) || heldAs(id)) {
-          setCompileProgress({ stage: 'reading', label: 'Adding this paper', detail: 'It is on its way to your queue already.', percent: 30 });
-          const { id: paperId } = await importPaper({ ref: arxivId, title: `arXiv ${arxivId}` });
-          setCompileProgress({ stage: 'idle', label: '', detail: '', percent: 0 });
-          putInProject.current(paperId, projectId);
-          go({ screen: 'paper', paperId });
-          return;
-        }
-        setCompileProgress({
-          stage: 'reading',
-          label: 'Downloading arXiv PDF',
-          detail: `Fetching ${input}…`,
-          percent: 6,
-        });
-        const file = await downloadPaper(signedUser, input);
-        await runCompilationPipeline(file.pdfBytes, file.sourceType, file.sourceRef, projectId);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Failed to import arXiv paper.';
-        setErrorMessage(msg);
-        setCompileProgress({ stage: 'error', label: 'Import failed', detail: msg, percent: 0 });
+  const handleSubmitArxiv = async (input: string, projectId: string | null) => {
+    const signedUser = await signInToAdd();
+    if (!signedUser) return;
+    try {
+      const arxivId = readArxivId(input) ?? input;
+      const id = withoutVersion(arxivId);
+      if (downloads.current.has(id) || heldAs(id)) {
+        setCompileProgress({ label: 'Adding this paper', detail: 'It is on its way to your queue already.', percent: 30 });
+        const { id: paperId } = await importPaper({ ref: arxivId, title: `arXiv ${arxivId}` });
+        setCompileProgress(null);
+        putInProject.current(paperId, projectId);
+        go({ screen: 'paper', paperId });
+        return;
       }
-    },
-    [heldAs, importPaper, runCompilationPipeline, signInToAdd]
-  );
+      setCompileProgress({
+        label: 'Downloading arXiv PDF',
+        detail: `Fetching ${input}…`,
+        percent: 6,
+      });
+      await runCompilationPipeline(await downloadPaper(signedUser, input), projectId);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to import arXiv paper.');
+      setCompileProgress(null);
+    }
+  };
 
   /** For papers the reader asked for. A recommendation that fails on its own is passed over quietly. */
   const importRequested = useCallback(
@@ -837,38 +795,34 @@ export function App() {
   }, []);
 
   const [added, setAdded] = useState<AddedPapers | null>(null);
-  const addSeveral = useCallback(
-    async (ids: string[], projectId: string | null) => {
-      setAdded(null);
-      if (!(await signInToAdd())) return;
-      const failed: string[] = [];
-      for (const [i, id] of ids.entries()) {
-        setCompileProgress({
-          stage: 'reading',
-          label: `Adding paper ${i + 1} of ${ids.length}`,
-          detail: `arXiv ${id}`,
-          percent: Math.round((i / ids.length) * 100),
-        });
-        try {
-          const paper = await importPaper({ ref: id, title: `arXiv ${id}` });
-          putInProject.current(paper.id, projectId);
-        } catch {
-          failed.push(id);
-        }
+  const addSeveral = async (ids: string[], projectId: string | null) => {
+    setAdded(null);
+    if (!(await signInToAdd())) return;
+    const failed: string[] = [];
+    for (const [i, id] of ids.entries()) {
+      setCompileProgress({
+        label: `Adding paper ${i + 1} of ${ids.length}`,
+        detail: `arXiv ${id}`,
+        percent: Math.round((i / ids.length) * 100),
+      });
+      try {
+        const paper = await importPaper({ ref: id, title: `arXiv ${id}` });
+        putInProject.current(paper.id, projectId);
+      } catch {
+        failed.push(id);
       }
-      setCompileProgress({ stage: 'idle', label: '', detail: '', percent: 0 });
-      if (failed.length < ids.length) {
-        setAdded({
-          count: ids.length - failed.length,
-          to: projectId ? { screen: 'project', projectId } : { screen: 'shelf', shelf: 'want' },
-        });
-      }
-      if (failed.length > 0) {
-        setErrorMessage(`${failed.join(', ')} could not be added. Check the ${failed.length > 1 ? 'numbers' : 'number'}, or try again in a moment.`);
-      }
-    },
-    [importPaper, signInToAdd]
-  );
+    }
+    setCompileProgress(null);
+    if (failed.length < ids.length) {
+      setAdded({
+        count: ids.length - failed.length,
+        to: projectId ? { screen: 'project', projectId } : { screen: 'shelf', shelf: 'want' },
+      });
+    }
+    if (failed.length > 0) {
+      setErrorMessage(`${failed.join(', ')} could not be added. Check the ${failed.length > 1 ? 'numbers' : 'number'}, or try again in a moment.`);
+    }
+  };
   const handleQueueByRef = useCallback(
     (wanted: { ref: string; title: string }) => {
       if (!auth.currentUser) return;
@@ -942,7 +896,6 @@ export function App() {
 
       const data = await resp.json();
       const record: PaperAudioRecord = {
-        ownerId: user.uid,
         paperId: paper.id,
         segmentId: seg.id,
         voiceId: voice.voiceId,
@@ -998,7 +951,7 @@ export function App() {
     async (paper: PaperDocument): Promise<PaperAssetRecord[]> => {
       const signedUser = auth.currentUser;
       if (!signedUser || !isPublished(paper)) return [];
-      const again = await compilePaper(signedUser, await downloadPaper(signedUser, paper.sourceRef), () => {}, pagesNeeded(paper));
+      const again = await compilePaper(signedUser, await downloadPaper(signedUser, paper.sourceRef), () => {}, { morePages: pagesNeeded(paper) });
       return picturesThatFit(paper, again.paper, again.assets);
     },
     [compilePaper]
@@ -1085,17 +1038,9 @@ export function App() {
       const signedUser = auth.currentUser;
       if (!signedUser) throw new Error('Sign in to read this paper again.');
       const file = chosen ?? (isPublished(paper) ? undefined : await uploadOf(signedUser, paper));
-      if (file && isWordFile(file)) {
-        return (await importTools()).compileWordIntoPaper({
-          bytes: await file.arrayBuffer(),
-          filename: file.name,
-          ownerId: signedUser.uid,
-          skipBoilerplate: settings.skipBoilerplate,
-          onProgress,
-        });
-      }
-      const source = file ? { pdfBytes: await file.arrayBuffer(), sourceType: 'pdf' as const, sourceRef: paper.sourceRef } : await downloadPaper(signedUser, paper.sourceRef);
-      return compilePaper(signedUser, source, onProgress);
+      const { sourceRef } = paper;
+      const source = file ? { pdfBytes: await file.arrayBuffer(), sourceType: 'pdf' as const, sourceRef } : await downloadPaper(signedUser, sourceRef);
+      return compilePaper(signedUser, source, onProgress, { file });
     },
     onSaving: () => void writeSpot(),
     onSaved: (paper, file) => {
@@ -1118,21 +1063,15 @@ export function App() {
 
   // Downloads the recommended paper that is next once its turn comes near. The others stay online.
   const toDownload = nextItem && !nextItem.paper && !nextItem.adding ? nextItem.pick : undefined;
-  useOldTables({
-    enabled: Boolean(user) && libraryReady,
-    papers,
-    openPaperId: activePaper?.id,
-    isPlaying: () => Boolean(player?.getSnapshot().isPlaying),
-    getIdToken: () => (auth.currentUser as User).getIdToken(),
-    download: (paper) => downloadAgain(auth.currentUser as User, paper),
-  });
-  usePublished({
+  const background = {
     enabled: Boolean(user) && libraryReady,
     papers,
     isPlaying: () => Boolean(player?.getSnapshot().isPlaying),
     getIdToken: () => (auth.currentUser as User).getIdToken(),
-    download: (paper) => downloadAgain(auth.currentUser as User, paper),
-  });
+    download: (paper: PaperDocument) => downloadAgain(auth.currentUser as User, paper),
+  };
+  useOldTables({ ...background, openPaperId: activePaper?.id });
+  usePublished(background);
 
   const latestDownload = useRef(toDownload);
   latestDownload.current = toDownload;
@@ -1270,10 +1209,9 @@ export function App() {
     saveNote: saveSpokenNote,
   });
   const [sentQuestions, setSentQuestions] = useState<Sent[]>([]);
-  const openSource = ({ paperId, at, url }: ExchangeSource) => {
-    if (url) window.open(url, '_blank', 'noopener');
-    else if (paperId) go({ screen: 'read', paperId, at });
-    if (!url) call.show(null);
+  const openCallSource = (source: ExchangeSource) => {
+    openSource(source);
+    if (!source.url) call.show(null);
   };
   const { removeExchange } = call;
   const conversation = useMemo(
@@ -1342,80 +1280,74 @@ export function App() {
       }
     : undefined;
 
-  const handleAskQuestion = useCallback(
-    async (questionText: string, askedAt: number): Promise<{ exchange: Exchange; note?: PaperNote }> => {
-      if (!activePaper) throw new Error('No paper is open.');
-      if (!navigator.onLine) throw new Error(NO_SIGNAL);
-      const signedUser = await ensureSignedInUser();
-      if (!signedUser) throw new Error(auth.currentUser ? NO_SIGNAL : 'Sign in to ask questions about this paper.');
-      const idToken = await signedUser.getIdToken();
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${idToken}`,
-      };
-      Object.assign(headers, askKeys);
+  const handleAskQuestion = async (questionText: string, askedAt: number): Promise<{ exchange: Exchange; note?: PaperNote }> => {
+    if (!activePaper) throw new Error('No paper is open.');
+    if (!navigator.onLine) throw new Error(NO_SIGNAL);
+    const signedUser = await ensureSignedInUser();
+    if (!signedUser) throw new Error(auth.currentUser ? NO_SIGNAL : 'Sign in to ask questions about this paper.');
+    const idToken = await signedUser.getIdToken();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    };
+    Object.assign(headers, askKeys);
 
-      const windowSegs = activePaper.segments.slice(
-        Math.max(0, askedAt - 2),
-        Math.min(activePaper.segments.length, askedAt + 3)
-      );
-      const passages = windowSegs.map((s) => `[${s.chapterTitle}] ${s.displayText}`).join('\n');
-      const surroundingContext = film ? `${film.describe()}\n\n${passages}` : passages;
+    const windowSegs = activePaper.segments.slice(
+      Math.max(0, askedAt - 2),
+      Math.min(activePaper.segments.length, askedAt + 3)
+    );
+    const passages = windowSegs.map((s) => `[${s.chapterTitle}] ${s.displayText}`).join('\n');
+    const surroundingContext = film ? `${film.describe()}\n\n${passages}` : passages;
 
-      const resp = await fetch('/api/ask', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          question: questionText,
-          paperId: activePaper.isSample ? undefined : activePaper.id,
-          segmentIndex: askedAt,
-          edition: activePaper.edition,
-          paperTitle: activePaper.title,
-          currentSegment: activePaper.segments[askedAt],
-          symbolRegistry: activePaper.symbolRegistry,
-          surroundingContext,
-          provider: settings.llmProvider,
-        }),
-      });
-
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) {
-        throw new Error(data.error || 'Could not answer your question.');
-      }
-      // Without a saved copy, as for the sample, the answer lasts until the paper is closed
-      const unsaved = (): Exchange => ({
-        id: crypto.randomUUID(),
-        model: '',
-        paperId: activePaper.id,
-        segmentIndex: askedAt,
+    const resp = await fetch('/api/ask', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
         question: questionText,
-        answer: data.answer,
-        createdAt: Date.now(),
-      });
-      return { exchange: data.exchange ?? unsaved(), note: data.note };
-    },
-    [activePaper, askKeys, ensureSignedInUser, film, settings.llmProvider]
-  );
+        paperId: activePaper.isSample ? undefined : activePaper.id,
+        segmentIndex: askedAt,
+        edition: activePaper.edition,
+        paperTitle: activePaper.title,
+        currentSegment: activePaper.segments[askedAt],
+        symbolRegistry: activePaper.symbolRegistry,
+        surroundingContext,
+        provider: settings.llmProvider,
+      }),
+    });
 
-  const handleDeletePaper = useCallback(
-    async (paper: PaperDocument) => {
-      if (!auth.currentUser) return;
-      const loss = paper.shelf === 'read' ? ' It will no longer count in your reading challenge.' : '';
-      if (!window.confirm(`Delete "${paper.title}" from your library? Your notes and questions on it are deleted too.${loss}`)) return;
-      try {
-        await deletePaperCascade(auth.currentUser.uid, paper.id);
-        changeQueue((q) => dequeue(q, paper.id));
-        startedNext(paper.id);
-        if (activePaper?.id === paper.id) {
-          setActivePaper(null);
-        }
-        go({ screen: 'library' }, { replace: true });
-      } catch (err) {
-        setErrorMessage(err instanceof Error ? err.message : 'Failed to delete paper.');
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      throw new Error(data.error || 'Could not answer your question.');
+    }
+    // Without a saved copy, as for the sample, the answer lasts until the paper is closed
+    const unsaved = (): Exchange => ({
+      id: crypto.randomUUID(),
+      model: '',
+      paperId: activePaper.id,
+      segmentIndex: askedAt,
+      question: questionText,
+      answer: data.answer,
+      createdAt: Date.now(),
+    });
+    return { exchange: data.exchange ?? unsaved(), note: data.note };
+  };
+
+  const handleDeletePaper = async (paper: PaperDocument) => {
+    if (!auth.currentUser) return;
+    const loss = paper.shelf === 'read' ? ' It will no longer count in your reading challenge.' : '';
+    if (!window.confirm(`Delete "${paper.title}" from your library? Your notes and questions on it are deleted too.${loss}`)) return;
+    try {
+      await deletePaperCascade(auth.currentUser.uid, paper.id);
+      changeQueue((q) => dequeue(q, paper.id));
+      startedNext(paper.id);
+      if (activePaper?.id === paper.id) {
+        setActivePaper(null);
       }
-    },
-    [activePaper?.id, changeQueue, startedNext]
-  );
+      go({ screen: 'library' }, { replace: true });
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to delete paper.');
+    }
+  };
 
   // The paper named in the address: one from the library, the open one while it is being saved, or the sample.
   const routePaperId = 'paperId' in route ? route.paperId : null;
@@ -1599,34 +1531,28 @@ export function App() {
     void Promise.all([forgetHeldPictures(), forgetKeptNotes(), forgetPaperTexts(), forgetCachedAudio()]).then(signOutUser);
   }, [waiting.clear]);
 
-  const importArxiv = useCallback(
-    (input: string, projectId: string | null = null) => {
-      const ids = readArxivIds(input);
-      if (ids.length > 1) {
-        goToProgress();
-        void addSeveral(ids, projectId);
-        return;
-      }
-      const owned = ownedCopy(papersRef.current, ids[0] ?? input);
-      if (owned) {
-        putInProject.current(owned.id, projectId);
-        go({ screen: 'paper', paperId: owned.id });
-        return;
-      }
+  const importArxiv = (input: string, projectId: string | null = null) => {
+    const ids = readArxivIds(input);
+    if (ids.length > 1) {
       goToProgress();
-      void handleSubmitArxiv(ids[0] ?? input, projectId);
-    },
-    [addSeveral, handleSubmitArxiv]
-  );
-  const uploadFile = useCallback(
-    (file: File, projectId: string | null = null) => {
-      goToProgress();
-      void handleUploadFile(file, projectId);
-    },
-    [handleUploadFile]
-  );
+      void addSeveral(ids, projectId);
+      return;
+    }
+    const owned = ownedCopy(papersRef.current, ids[0] ?? input);
+    if (owned) {
+      putInProject.current(owned.id, projectId);
+      go({ screen: 'paper', paperId: owned.id });
+      return;
+    }
+    goToProgress();
+    void handleSubmitArxiv(ids[0] ?? input, projectId);
+  };
+  const uploadFile = async (file: File, projectId: string | null = null) => {
+    goToProgress();
+    await runCompilationPipeline({ pdfBytes: await file.arrayBuffer(), sourceType: 'pdf', sourceRef: file.name }, projectId, file);
+  };
 
-  const isAdding = !['idle', 'done', 'error'].includes(compileProgress.stage);
+  const isAdding = compileProgress !== null;
   const isReading = route.screen === 'read';
   // Shelves and the challenge belong to a signed-in reader. Anyone else sees the plain pages.
   const canTrack = Boolean(user) || !libraryReady;
@@ -1713,10 +1639,7 @@ export function App() {
                 }}
                 audioMap={audioMap}
                 activeIndex={activeIndex}
-                onJump={(index) => {
-                  player.seekTo(index);
-                  player.play();
-                }}
+                onJump={(index) => handleListen(activePaper, index)}
                 bar={{
                   chat: {
                     door: chatDoor,
@@ -1735,7 +1658,7 @@ export function App() {
                       return exchange;
                     },
                     onOpenExchange: (e) => call.show(e.findingId ?? null),
-                    onOpenSource: openSource,
+                    onOpenSource: openCallSource,
                     onShow: (at) => go({ screen: 'read', paperId: activePaper.id, at }, { replace: true }),
                   },
                   call: callControls,
@@ -1752,7 +1675,6 @@ export function App() {
               ready={libraryReady}
               user={user}
               compileProgress={compileProgress}
-              isAdding={isAdding}
               added={added}
               onDismissAdded={() => setAdded(null)}
               onImportArxiv={importArxiv}
@@ -1778,8 +1700,7 @@ export function App() {
               key={route.screen === 'shelf' ? route.shelf : `tag ${route.tag}`}
               papers={papers}
               ready={libraryReady}
-              shelf={route.screen === 'shelf' ? route.shelf : undefined}
-              tag={route.screen === 'tag' ? route.tag : undefined}
+              route={route}
             />
           )}
           {!noLibrary && route.screen === 'projects' && canTrack && (
@@ -1834,7 +1755,7 @@ export function App() {
           )}
           <CallSheet
             calls={notebook.calls}
-            onOpenSource={openSource}
+            onOpenSource={openCallSource}
           />
           {finishedPaper && followedBy && !finishOpen && (
             <FinishStrip paper={finishedPaper} onOpen={() => setFinishOpen(true)} onClose={closeFinished} />
@@ -1894,4 +1815,3 @@ export function App() {
     </ReadingContext.Provider>
   );
 }
-export default App;

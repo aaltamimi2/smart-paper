@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { checkApp, hasUnfinishedInput, isHomeScreenApp, updateApp, type AppState } from '../../lib/homeScreen';
+import { checkApp, hasUnfinishedInput, isHomeScreenApp, type AppState } from '../../lib/homeScreen';
 
 /** An answer that comes later than this could reload the page under the reader's eyes. */
 const JUST_RETURNED_MS = 5000;
@@ -34,7 +34,7 @@ export function AppBanner({ isBusy }: AppBannerProps) {
       if (cancelled || found === 'unknown') return;
       const untouched = returnedAt > 0 && performance.now() - returnedAt < JUST_RETURNED_MS;
       if (found === 'outdated' && isHomeScreenApp && untouched && !busy.current() && !hasUnfinishedInput()) {
-        updateApp();
+        window.location.reload();
         return;
       }
       setState(found);
@@ -64,7 +64,7 @@ export function AppBanner({ isBusy }: AppBannerProps) {
   return (
     <div className="app-banner" role="status">
       <span>{isSignedOut ? 'Your sign-in has run out. Your spot is kept.' : 'A new version is ready.'}</span>
-      <button type="button" className="btn btn-sm btn-primary" onClick={updateApp}>
+      <button type="button" className="btn btn-sm btn-primary" onClick={() => window.location.reload()}>
         {isSignedOut ? 'Sign in' : 'Update'}
       </button>
       <button type="button" className="round-btn" onClick={() => setDismissed(state)} aria-label="Not now">

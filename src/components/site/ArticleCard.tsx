@@ -3,7 +3,7 @@ import { Check, ExternalLink, ListPlus, Loader2, Plus } from 'lucide-react';
 import { pageOf, publisherOf, type FeedArticle } from '../../lib/feed/articles';
 import { findFigure, replaceFigure } from '../../lib/feed/useFeed';
 import { Prose } from '../Prose';
-import { plural, shortAuthors } from '../../lib/paperView';
+import { plural, shortAuthors, withoutVersion } from '../../lib/paperView';
 import { go } from '../../lib/route';
 import { formatDay } from '../../lib/shelves';
 import { usePaperPlayback } from './nowPlaying';
@@ -61,7 +61,7 @@ export function ArticleCard({ article, onAdd }: { article: FeedArticle; onAdd: (
   const [visited, setVisited] = useState(false);
   const { papers } = useReading();
   const { open: openHere } = useQueue();
-  const owned = papers.find((p) => p.sourceRef.replace(/v\d+$/, '') === article.ref);
+  const owned = papers.find((p) => withoutVersion(p.sourceRef) === article.ref);
 
   return (
     <article ref={card} className={`card article ${figure ? 'has-figure' : ''}`}>

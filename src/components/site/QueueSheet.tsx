@@ -8,7 +8,7 @@ import { Prose } from '../Prose';
 import { useFigure } from './ArticleCard';
 import { Cover } from './Cover';
 import { usePaperPlayback } from './nowPlaying';
-import { PlayIcon } from './PaperCard';
+import { RoundPlay } from './PaperCard';
 import { useQueue, type QueueItem } from './queue';
 import { Sheet } from './Sheet';
 
@@ -95,14 +95,7 @@ function CurrentRow({ paper }: { paper: PaperDocument }) {
           {playback.isPlaying ? 'Playing' : 'Paused'}, {formatListenTime(playback.leftMs)} left
         </span>
       </span>
-      <button
-        type="button"
-        className="round-btn round-play"
-        onClick={() => playback.onListen(paper)}
-        aria-label={playback.isPlaying ? 'Pause' : 'Play'}
-      >
-        <PlayIcon playing={playback.isPlaying} size={20} />
-      </button>
+      <RoundPlay paper={paper} playback={playback} />
     </div>
   );
 }

@@ -3,7 +3,7 @@ import { Send, Trash2 } from 'lucide-react';
 import type { Exchange, ExchangeSource, PaperDocument, Project } from '../../types/paper';
 import { describeFailure } from '../../lib/noSignal';
 import { deleteExchange } from '../../lib/useNotebook';
-import { askProject, type useProjectNotebook } from '../../lib/useProjects';
+import { askProject, type ProjectNotebook } from '../../lib/useProjects';
 import { AgentNoteStatus } from '../AgentNoteStatus';
 import { AnswerText } from '../AnswerText';
 import { CopyAnswer } from '../CopyAnswer';
@@ -20,7 +20,7 @@ export interface AskSetup {
 interface ProjectAskProps {
   project: Project;
   papers: PaperDocument[];
-  notebook: ReturnType<typeof useProjectNotebook>;
+  notebook: ProjectNotebook;
   setup: AskSetup;
   onOpenSource: (source: ExchangeSource) => void;
   /** The conversation, which scrolls by itself on a wide screen */

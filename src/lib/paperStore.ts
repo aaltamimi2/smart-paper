@@ -59,8 +59,6 @@ async function dropOldAudio(papers: PaperDocument[]): Promise<void> {
   }
 }
 
-/* ----------------------------------------------------- REST helpers & reactive local state */
-
 export async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(url, {
     credentials: 'same-origin',
@@ -90,18 +88,6 @@ export async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
     throw Object.assign(new Error(message), { status: resp.status });
   }
   return data as T;
-}
-
-function withoutUndefined<T>(value: T): T {
-  if (Array.isArray(value)) return value.map(withoutUndefined) as T;
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.entries(value)
-        .filter(([, v]) => v !== undefined)
-        .map(([k, v]) => [k, withoutUndefined(v)])
-    ) as T;
-  }
-  return value;
 }
 
 function dataUrlToBinary(dataUrl: string): { mimeType: string; bytes: Uint8Array<ArrayBuffer> } | null {
@@ -164,8 +150,6 @@ function emitTopics(ownerId: string, next: string[] | null): void {
   cachedTopics = next ? [...next] : null;
   for (const fn of topicListeners) fn(cachedTopics);
 }
-
-/* ----------------------------------------------------- Papers */
 
 const PAPERS_PER_REQUEST = 20;
 
@@ -259,19 +243,15 @@ export function subscribeUserPapers(
       refresh();
     }
   };
-  if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('online', refresh);
-  }
+  document.addEventListener('visibilitychange', onVisible);
+  window.addEventListener('online', refresh);
 
   return () => {
     active = false;
     clearTimeout(retry);
     paperListeners.delete(onChange);
-    if (typeof document !== 'undefined') {
-      document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('online', refresh);
-    }
+    document.removeEventListener('visibilitychange', onVisible);
+    window.removeEventListener('online', refresh);
   };
 }
 
@@ -279,7 +259,7 @@ export async function saveCompiledPaper(
   paper: PaperDocument,
   assets: PaperAssetRecord[]
 ): Promise<void> {
-  const { isSample: _skip, ...docBody } = withoutUndefined(paper);
+  const { isSample: _skip, ...docBody } = paper;
   const { paper: saved } = await apiJson<{ paper: PaperSummary }>('/api/papers', {
     method: 'POST',
     body: JSON.stringify({ paper: docBody }),
@@ -333,7 +313,7 @@ export async function saveReadAgain({ paper, pictures, moves }: NextEdition): Pr
   let text = paper;
   await uploadPictures(pictures);
   try {
-    answer = await apiJson(url, { method: 'PUT', body: JSON.stringify({ from: moves.from, text: withoutUndefined(paper), moves }) });
+    answer = await apiJson(url, { method: 'PUT', body: JSON.stringify({ from: moves.from, text: paper, moves }) });
   } catch (err) {
     // The answer can get lost on its way, or another device can have been first. Then the library has a new text already.
     const now = await apiJson<{ papers: PaperDocument[] }>(`/api/papers?ids=${encodeURIComponent(paper.id)}`).catch(() => null);
@@ -369,28 +349,21 @@ export async function saveOriginal(paperId: string, file: File): Promise<void> {
 async function uploadPicture(asset: PaperAssetRecord): Promise<void> {
   const decoded = dataUrlToBinary(asset.dataUrl);
   if (!decoded) return;
-  const resp = await fetch(
-    `/api/papers/${encodeURIComponent(asset.paperId)}/assets/${encodeURIComponent(asset.assetKey)}`,
-    {
-      method: 'PUT',
-      credentials: 'same-origin',
-      headers: {
-        'Content-Type': decoded.mimeType,
-        'X-Asset-Kind': asset.kind,
-        'X-Asset-Page': String(asset.pageNumber || 1),
-        'X-Asset-Width': String(Math.min(8192, Math.max(1, Math.round(asset.width || 1)))),
-        'X-Asset-Height': String(Math.min(8192, Math.max(1, Math.round(asset.height || 1)))),
-        'X-Asset-Created': String(asset.createdAt || Date.now()),
-      },
-      body: decoded.bytes,
-    }
-  );
-  // The paper was deleted in the meantime, so its pictures aren't needed
-  if (resp.status === 404) return;
-  if (!resp.ok) {
-    const err = await resp.json().catch(() => ({}));
-    throw new Error(err.error || `Picture upload failed (${resp.status}).`);
-  }
+  await apiJson(`/api/papers/${encodeURIComponent(asset.paperId)}/assets/${encodeURIComponent(asset.assetKey)}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': decoded.mimeType,
+      'X-Asset-Kind': asset.kind,
+      'X-Asset-Page': String(asset.pageNumber),
+      'X-Asset-Width': String(asset.width),
+      'X-Asset-Height': String(asset.height),
+      'X-Asset-Created': String(asset.createdAt),
+    },
+    body: decoded.bytes,
+  }).catch((err) => {
+    // The paper was deleted in the meantime, so its pictures aren't needed
+    if (err.status !== 404) throw err;
+  });
 }
 
 /** Uploads five at a time and stops at the first failure. */
@@ -431,10 +404,7 @@ export async function saveHeldPictures(ownerId: string): Promise<void> {
   await uploadPictures((await heldPictures()).filter((p) => p.ownerId === ownerId));
 }
 
-export async function loadPaperAssets(
-  _ownerId: string,
-  paperId: string
-): Promise<Record<string, PaperAssetRecord>> {
+export async function loadPaperAssets(paperId: string): Promise<Record<string, PaperAssetRecord>> {
   const { assets } = await apiJson<{ assets: Record<string, PaperAssetRecord> }>(
     `/api/papers/${encodeURIComponent(paperId)}/assets`
   );
@@ -481,7 +451,7 @@ export async function withSound(record: PaperAudioRecord): Promise<PaperAudioRec
 }
 
 export async function savePaperAudioChunk(record: PaperAudioRecord): Promise<void> {
-  const { id: _id, ...payload } = withoutUndefined(record);
+  const { id: _id, ...payload } = record;
   const { id } = await apiJson<{ id: string }>(`/api/papers/${encodeURIComponent(record.paperId)}/audio`, {
     method: 'PUT',
     body: JSON.stringify(payload),
@@ -536,12 +506,10 @@ function sendAgainLater(): void {
   retryAfterMs = Math.min(MAX_RETRY_MS, retryAfterMs * 2);
 }
 
-if (typeof document !== 'undefined') {
-  // The last chance before a phone ends the page
-  document.addEventListener('visibilitychange', () => document.hidden && sendAgain());
-  window.addEventListener('pagehide', sendAgain);
-  window.addEventListener('online', sendAgain);
-}
+// The last chance before a phone ends the page
+document.addEventListener('visibilitychange', () => document.hidden && sendAgain());
+window.addEventListener('pagehide', sendAgain);
+window.addEventListener('online', sendAgain);
 
 /** The newest place in a paper, from the library itself */
 export async function loadPosition(paperId: string): Promise<unknown> {
@@ -700,8 +668,6 @@ export async function updatePaperReading(paperId: string, patch: ReadingPatch): 
   }
 }
 
-/* ----------------------------------------------------- Reading Goals */
-
 /** The number of papers the reader aims for, by year. */
 export function subscribeReadingGoals(
   ownerId: string,
@@ -743,8 +709,6 @@ export async function saveReadingGoal(ownerId: string, year: number, target: num
     throw err;
   }
 }
-
-/* ----------------------------------------------------- Queue */
 
 /** The papers waiting to be played, in order. Each reader has one queue. */
 export function subscribeQueue(
@@ -828,8 +792,6 @@ export async function saveQueue(ownerId: string, paperIds: string[]): Promise<bo
   }
 }
 
-/* ----------------------------------------------------- Followed Topics */
-
 /** The topics on the home page's Following tab. `null` means none were ever saved. */
 export function subscribeTopics(
   ownerId: string,
@@ -861,8 +823,6 @@ export async function saveTopics(ownerId: string, topics: string[]): Promise<voi
     body: JSON.stringify({ topics }),
   });
 }
-
-/* ----------------------------------------------------- Delete */
 
 export async function deletePaperCascade(ownerId: string, paperId: string): Promise<void> {
   await apiJson(`/api/papers/${encodeURIComponent(paperId)}`, {

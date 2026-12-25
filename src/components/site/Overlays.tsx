@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { FileUp, X } from 'lucide-react';
 import { getStandaloneBrowserUrl } from '../../lib/firebase';
-import { isWordFile } from '../../lib/wordFile';
+import { isPaperFile } from '../../lib/wordFile';
 
 interface AuthNoticeProps {
   notice: { message: string; showStandaloneLink?: boolean };
@@ -49,9 +49,7 @@ export function DropAnywhere({ disabled, onUploadFile, onRefuse }: { disabled: b
       e.preventDefault();
       depth = 0;
       setDragging(false);
-      const [file, ...more] = Array.from(e.dataTransfer?.files ?? []).filter(
-        (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf') || isWordFile(f)
-      );
+      const [file, ...more] = Array.from(e.dataTransfer?.files ?? []).filter(isPaperFile);
       const { disabled, onUploadFile, onRefuse } = handlers.current;
       if (!file) onRefuse('Smart Paper takes PDF and Word files. That file is neither.');
       else if (disabled) onRefuse('Another paper is still being added. Drop this one again when that is done.');

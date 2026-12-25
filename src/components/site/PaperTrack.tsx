@@ -6,13 +6,13 @@ interface PaperTrackProps {
   paper: PaperDocument;
   /** 0..1 of the listening time already heard */
   fraction: number;
-  bars?: number;
-  size?: 'small' | 'large';
+  bars: number;
+  isLarge?: boolean;
   onSeek?: (segmentIndex: number) => void;
 }
 
 /** A paper drawn as audio: where its text, equations and figures fall in time. */
-export function PaperTrack({ paper, fraction, bars = 72, size = 'small', onSeek }: PaperTrackProps) {
+export function PaperTrack({ paper, fraction, bars, isLarge, onSeek }: PaperTrackProps) {
   const track = useMemo(() => buildTrack(paper, bars), [paper, bars]);
   const [hovered, setHovered] = useState<number | null>(null);
   const counts = countKinds(paper);
@@ -29,7 +29,7 @@ export function PaperTrack({ paper, fraction, bars = 72, size = 'small', onSeek 
   const hoveredSegment = hovered === null ? null : paper.segments[track[hovered]?.segmentIndex];
 
   return (
-    <div className={`track track-${size} ${onSeek ? 'track-seek' : ''}`}>
+    <div className={`track ${isLarge ? 'track-large' : ''} ${onSeek ? 'track-seek' : ''}`}>
       <div
         className="track-bars"
         role="img"

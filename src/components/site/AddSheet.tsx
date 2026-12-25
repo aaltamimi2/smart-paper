@@ -3,7 +3,7 @@ import { ArrowRight, FileUp } from 'lucide-react';
 import type { Project, UserSettings } from '../../types/paper';
 import { plural, readArxivIds, readChemrxivLink } from '../../lib/paperView';
 import { ChemrxivHint } from './ChemrxivHint';
-import { WORD_ACCEPT } from '../../lib/wordFile';
+import { PAPER_ACCEPT } from '../../lib/wordFile';
 import { Sheet } from './Sheet';
 
 interface AddSheetProps {
@@ -82,7 +82,7 @@ export function AddSheet({ settings, project, onUpdateSettings, onUploadFile, on
         ref={fileInput}
         id="paper-file-input"
         type="file"
-        accept={`application/pdf,.pdf,${WORD_ACCEPT}`}
+        accept={PAPER_ACCEPT}
         hidden
         onChange={(e) => {
           const file = e.target.files?.[0];

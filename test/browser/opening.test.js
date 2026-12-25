@@ -33,7 +33,7 @@ async function phone(reader, answer = () => undefined) {
 
 const count = (asked, request) => asked.filter((r) => r === request).length;
 const paperTile = (page) => page.getByText(TITLE).first();
-const signInButton = (page) => page.locator('#sign-in-btn:visible');
+const signInButton = (page) => page.getByRole('button', { name: 'Sign in', exact: true });
 
 browserTests('Opening the app', () => {
   browserTest('asks once who is here, and for the library only after the answer', async (reader) => {
@@ -157,7 +157,8 @@ browserTests('Opening the app', () => {
       const paperId = await reader.addPaper(shortPaper, { title: TITLE });
       const { link } = await reader.api('preview-links', { method: 'POST', body: scope === 'paper' ? { scope, paperId } : { scope } });
       const { device, asked } = await phone(reader, (route, request) => (request === 'GET /api/health' ? undefined : refuse(401, EXPIRED)(route)));
-      const page = await device.visit(`preview/${link.token}`);
+      const page = await device.context.newPage();
+      await page.goto(link.url);
       await page.getByText('Read-only preview').waitFor();
       if (scope === 'library') await page.evaluate(() => (location.hash = '#/library'));
       await paperTile(page).waitFor();
