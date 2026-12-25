@@ -63,10 +63,18 @@ export class Microphone {
   private isMuted = false;
   private levelAt = 0;
   readonly turns = new TurnDetector();
-  /** Whether talking is noticed without a tap */
-  handsFree = true;
+  private isHandsFree = true;
 
   constructor(private readonly events: MicEvents) {}
+
+  /** Whether talking is noticed without a tap */
+  set handsFree(isHandsFree: boolean) {
+    this.isHandsFree = isHandsFree;
+    // What is being heard may be the room, and from now on nothing would end it
+    if (isHandsFree || this.byHand || !this.isRecording) return;
+    this.drop();
+    this.events.onNothing?.();
+  }
 
   /** Call this from a tap. Rejects when there is no microphone or the reader refuses. */
   async start(): Promise<void> {
@@ -136,11 +144,11 @@ export class Microphone {
 
   startTalking(): void {
     if (this.isMuted) return;
+    const { before } = this;
     this.drop();
     this.byHand = true;
     this.isRecording = true;
-    this.piece = this.before;
-    this.before = [];
+    this.piece = before;
     this.events.onStart?.();
   }
 
@@ -199,7 +207,7 @@ export class Microphone {
       this.before.push(frame);
       if (this.before.length * FRAME_MS > BEFORE_MS) this.before.shift();
     }
-    if (this.byHand || !this.handsFree) return;
+    if (this.byHand || !this.isHandsFree) return;
     const event = this.turns.next(db);
     if (event === 'start') {
       this.isRecording = true;

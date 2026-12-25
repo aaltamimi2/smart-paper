@@ -56,6 +56,8 @@ export class FilmMaker {
   private listeners = new Set<() => void>();
   private status: FilmStatus = { stage: 'loading', film: null, progress: null, problem: '', isWaiting: false };
   private isBusy = false;
+  /** The edition of the paper's text that the film's places are in */
+  private edition = 1;
   /** Goes with every request until one gets an answer */
   private first: FirstRequest = {};
   /** What the server wanted to see, for the next request. That it is there at all says that this app can draw. */
@@ -78,10 +80,13 @@ export class FilmMaker {
     this.listeners.forEach((fn) => fn());
   }
 
-  private ask(method: 'GET' | 'POST'): Promise<FilmState> {
+  private async ask(method: 'GET' | 'POST'): Promise<FilmState> {
+    const { edition } = this;
     const { provider, headers } = this.keys;
     const body = JSON.stringify({ provider, ...this.first, drawn: this.drawn });
-    return apiJson<FilmState>(`/api/papers/${encodeURIComponent(this.paperId)}/film`, method === 'POST' ? { method, headers, body } : undefined);
+    const answer = await apiJson<FilmState>(`/api/papers/${encodeURIComponent(this.paperId)}/film`, method === 'POST' ? { method, headers, body } : undefined);
+    // The paper was read again in the meantime, so the film may have moved
+    return edition === this.edition ? answer : this.ask('GET');
   }
 
   /** Resolves when the signal is back, the phone is unlocked, or `ms` have passed. A phone with one bar says it is online all the time. */
@@ -108,8 +113,12 @@ export class FilmMaker {
     else void this.load();
   };
 
-  /** Asks the library for the film. One that was begun is finished. */
-  load = async (): Promise<void> => {
+  /** Asks the library for the film of this edition of the paper. One that was begun is finished. */
+  load = async (edition = this.edition): Promise<void> => {
+    if (edition !== this.edition) {
+      this.edition = edition;
+      if (this.status.film) this.update({ stage: 'loading', film: null });
+    }
     if (this.isBusy || this.status.film) return;
     this.isBusy = true;
     if (this.status.stage === 'unreachable') this.update({ stage: 'loading' });

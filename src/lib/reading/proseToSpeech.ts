@@ -4,10 +4,8 @@ import { sayRanges } from './ranges.ts';
 import { sayLeftSigns, saySigns } from './signs.ts';
 import { joinSplitFormulas } from './splitMath.ts';
 import { texToSpeech } from './texToSpeech.ts';
-import { typedMathToSpeech } from './typedMath.ts';
+import { GREEK, typedMathToSpeech } from './typedMath.ts';
 import { markUnits, sayUnits } from './units.ts';
-
-const GREEK: Record<string, string> = { α: 'alpha', β: 'beta', γ: 'gamma', δ: 'delta', ε: 'epsilon', θ: 'theta', λ: 'lambda', μ: 'mu', π: 'pi', σ: 'sigma', τ: 'tau', φ: 'phi', χ: 'chi', ω: 'omega', Δ: 'delta', Σ: 'sigma', Ω: 'omega' };
 
 const LABELS: [RegExp, string][] = [
   [/\bFigs?\.?\s*(?=\d)|\bFigures?\s*\.\s*(?=\d)/g, 'Figure '],
@@ -30,7 +28,7 @@ function joinFormulas(text: string): string {
     .replace(/\\text\{(\d+)\}(?=\s*\^\s*\{?\s*\\circ)/g, '$1')
     .replace(/\$([^$]*\d)\s*\^\s*(?:\{\s*\\circ\s*\}|\\circ)\s*\$\s?([CF])(?![\p{L}\d])/gu, (_m, n: string, scale: string) => `$${n}$ degrees ${SCALES[scale]}`)
     .replace(/(\d)\s?\$\s*(?:\{\})?\s*\^\s*(?:\{\s*\\circ\s*\}|\\circ)\s*\$\s?([CF])?(?![\p{L}\d])/gu, (_m, n: string, scale?: string) => `${n} degrees${scale ? ` ${SCALES[scale]}` : ''}`)
-    .replace(/(\d|\^\{[-−]?\d+\})\s*\$\s*[–−-]\s*\$(?=[\d.])/g, '$1$ to $')
+    .replace(/(\d(?:\s*\\%)?|\^\{[-−]?\d+\})\s*\$\s*[–−-]\s*\$(?=[\d.])/g, '$1$ to $')
     .replace(/\s?[⊙☉]/g, (sign, at: number, all: string) => (/(?:^|[^\p{L}])[MRL]_?$/u.test(all.slice(0, at)) ? '☉' : sign))
     .replace(/([\d⁰¹²³⁴-⁹]|\$)\s?([MRL])_?☉/g, (_m, n: string, unit: string) => `${n} solar ${{ M: 'masses', R: 'radii', L: 'luminosities' }[unit]}`);
 }
@@ -128,8 +126,6 @@ export function proseToSpeech(text: string): string {
     .replace(/(\d)\s*×/g, '$1 times')
     .replace(/\s\+\s/g, ' plus ')
     .replace(/(^|[\s(,])−(?=\d)/g, '$1negative ')
-    // "10 percent − 20 percent" once the units are words
-    .replace(/(\p{Ll}{2})−(?=\d)/gu, '$1 to ')
     .replace(/±/g, ' plus or minus ')
     .replace(/≈|∼|(?<=\s)~(?=\d)/g, ' about ')
     .replace(/≥/g, ' at least ')
@@ -140,7 +136,7 @@ export function proseToSpeech(text: string): string {
     .replace(/＄\s?([\d.,]*\d)(\s?(?:million|billion|trillion))?/g, '$1$2 dollars')
     .replace(/\s&\s/g, ' and ')
     .replace(/[•◦▪●■]\s*/g, '')
-    .replace(/[α-ωΔΣΩ]/g, (c) => ` ${GREEK[c] ?? c} `)
+    .replace(/\p{Script=Greek}/gu, (c) => ` ${GREEK[c] ?? c} `)
     .replace(/\s*[—–]\s*/g, ', ')
     .replace(/_/g, ' ')
     .replace(/[*∗†‡^|\\{}]/g, ' ');

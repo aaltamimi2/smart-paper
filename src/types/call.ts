@@ -1,5 +1,8 @@
 import type { ExchangeSource } from './paper';
 
+/** The language model of calls, as answers and exports name it */
+export const CALL_MODEL = 'meta/muse-ember-1.1';
+
 /** The passage that was being read when something was said */
 export interface CallPlace {
   segmentId: string;

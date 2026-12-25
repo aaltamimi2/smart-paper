@@ -2,10 +2,11 @@
 // reader asks more about them.
 
 import { inTime, readWork } from '../server/scholar.js';
-import { findPassages, isQuoted, wordsOf } from '../src/lib/call/passages.ts';
+import { findPassages, isQuoted } from '../src/lib/call/passages.ts';
 import { hasPages } from '../src/lib/paperView.ts';
 import { linkOf } from '../src/lib/research/found.ts';
 import { findInLibrary } from '../src/lib/research/sameWork.ts';
+import { searchWords } from '../src/lib/searchWords.ts';
 
 const PASSAGE_LENGTH = 1100;
 /** Papers from outside that are opened for one question, and how long it waits for them */
@@ -76,7 +77,7 @@ export async function foundForModel({ store, ownerId, id, question, previous = '
   }));
   if (!papers.length) return null;
   const texts = await readFound({ store, ownerId, papers, most: MOST_OPENED, within: LONGEST_WAIT_MS });
-  const asked = new Set(wordsOf(question)).size < FEWEST_WORDS ? `${question} ${previous}` : question;
+  const asked = new Set(searchWords(question)).size < FEWEST_WORDS ? `${question} ${previous}` : question;
   const describe = (p) => {
     const text = texts.get(p) ?? [];
     const passages = passagesFor(text, asked, PASSAGES_EACH);

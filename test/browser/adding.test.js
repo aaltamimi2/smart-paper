@@ -51,7 +51,7 @@ async function assertListens(reader, page, ...texts) {
   }, 'the paper is in the library');
   await page.reload();
   await page.getByText(papers[0].title).first().waitFor();
-  return papers[0];
+  return (await reader.api(`papers?ids=${papers[0].id}`)).papers[0];
 }
 
 browserTests('Adding a paper', () => {

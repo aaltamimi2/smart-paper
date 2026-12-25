@@ -6,6 +6,8 @@ interface Reading {
   papers: PaperDocument[];
   /** Papers to read, by year */
   goals: Record<number, number>;
+  /** False until the library has said what the goals are */
+  hasGoals: boolean;
   onChange: (paper: PaperDocument, patch: ReadingPatch) => void;
   onSetGoal: (year: number, target: number) => void;
   /** Marks a paper as finished by hand, or shows how it was finished. Missing where nothing can be changed. */
@@ -16,6 +18,7 @@ interface Reading {
 export const ReadingContext = createContext<Reading>({
   papers: [],
   goals: {},
+  hasGoals: false,
   onChange: () => {},
   onSetGoal: () => {},
 });

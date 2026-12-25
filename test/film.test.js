@@ -4,14 +4,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, test } from 'node:test';
-import { cleanLook, cleanPlan, closerLook, lettersIn, namedIn, placeOf, readJson, stiffSpots, takeFilmStep } from '../cloudflare/film.js';
+import { readJson } from '../cloudflare/ask.js';
+import { cleanLook, cleanPlan, closerLook, lettersIn, placeOf, stiffSpots, takeFilmStep } from '../cloudflare/film.js';
 import { createWorkerHandler } from '../cloudflare/worker.js';
 import { guideAsCode } from '../scripts/film-guide.mjs';
+import { namedIn } from '../src/lib/film/check.ts';
 import { filmAi, gelAnswers, gelPaper } from './support/gel.js';
 
 const SCHEMA = fs.readFileSync(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8');
 const KEY = { 'x-openrouter-key': 'stand-in' };
-const PICTURE = 'data:image/png;base64,iVBORw0KGgo=';
+const PICTURE = Buffer.from('iVBORw0KGgo=', 'base64');
 
 const realFetch = globalThis.fetch;
 let env, ai, requests, hold;
@@ -54,11 +56,13 @@ async function api(path, method = 'GET', body = undefined, headers = KEY) {
   return { status: response.status, ...(await response.json()) };
 }
 const film = (method, body, headers) => api('papers/gel/film', method, body, headers);
+const deleteFilm = () => env.DB.prepare('DELETE FROM paper_films').run();
 const step = (body = {}) => film('POST', { provider: 'openrouter', ...body });
 
 async function addPaper(more) {
   await api('papers', 'POST', { paper: gelPaper('gel', more) });
-  for (const key of ['figure_1', 'figure_2']) await api(`papers/gel/assets/${key}`, 'PUT', { kind: 'figure', width: 900, height: 500, dataUrl: PICTURE });
+  const headers = { 'Content-Type': 'image/png', 'X-Asset-Width': '900', 'X-Asset-Height': '500' };
+  for (const key of ['figure_1', 'figure_2']) await handler(new Request(`http://localhost/api/papers/gel/assets/${key}`, { method: 'PUT', headers, body: PICTURE }), env);
 }
 
 /** Sends the request again until there is a film */
@@ -100,7 +104,7 @@ test('a film is made step by step, and stays with its paper until one of them is
   assert.equal(requests.length, asked);
   assert.equal((await film('GET', undefined, { 'x-who': 'other@x.y' })).status, 404);
 
-  assert.deepEqual(await film('DELETE'), { status: 200, deleted: true });
+  await deleteFilm();
   assert.equal((await film('GET')).film, null);
   await make();
   assert.equal((await api('papers/gel', 'DELETE')).deleted, true);
@@ -162,7 +166,7 @@ test('an answer that can’t be read is asked for again, and the reader hears of
   ai = filmAi({ before: ({ step: name }) => (name === 'plan' && failures-- > 0 ? 'Sure! Here is your film: {"question": "Why' : undefined) });
   await make();
   assert.equal(stepsOf('plan').length, 3);
-  await film('DELETE');
+  await deleteFilm();
   ai = filmAi({ before: () => 'I would rather chat.' });
   assert.deepEqual([(await step()).status, (await step()).status, (await step()).status], [200, 200, 502]);
   assert.equal((await film('GET')).progress.doing, 'Reading the paper');
@@ -187,7 +191,7 @@ test('a film deleted while it is made does not come back', async () => {
   hold = new Promise((resolve) => (release = resolve));
   const working = step();
   while (!requests.length) await new Promise((resolve) => setTimeout(resolve, 2));
-  await film('DELETE');
+  await deleteFilm();
   release();
   assert.deepEqual(await working, { status: 200, film: null, progress: null });
   assert.equal((await film('GET')).progress, null);
@@ -300,7 +304,7 @@ test('numbers in quotation marks, panels by their full names and counting from 0
   const { film: made } = await make();
   const clean = filmAi();
   ai = clean;
-  await film('DELETE');
+  await deleteFilm();
   const { film: usual } = await make();
   assert.deepEqual(made.scenes, usual.scenes);
 });
@@ -379,7 +383,7 @@ test('a film doesn’t wait for circles that nobody can draw', async () => {
   assert.deepEqual(pointsOf(made).map((p) => p.length), [2, 1]);
   assert.equal(stepsOf('measure').length + stepsOf('inside').length, 0);
 
-  await film('DELETE');
+  await deleteFilm();
   ai = filmAi({ before: (asked) => (asked.step === 'inside' ? 'no idea' : undefined) });
   assert.deepEqual(pointsOf((await makeDrawing()).film).map((p) => p.length), [0, 0], 'and one that can’t be judged isn’t shown');
 });
@@ -417,7 +421,7 @@ test('the narrator tells it from notes, and every chapter is read aloud and writ
   assert.match(stepsOf('write')[1].text, new RegExp(`beat: ${better}`));
 
   // An editor that lost count, or lost a scene, changes nothing there
-  await film('DELETE');
+  await deleteFilm();
   ai = filmAi({ before: edits(([, board]) => [{ ...board, scene: 3 }]) });
   await make();
   const [, second] = stepsOf('write').map((s) => s.text.split('WRITE CHAPTER')[1]);
@@ -588,7 +592,7 @@ test('a board without its verdict is sent back, and a verdict is judged and can 
   assert.match(stepsOf('mend')[0].faults[0].join(), /c3s3,item 2 of the board gets no verdict/);
   assert.equal(made.scenes.at(-2).beats[0].cues, undefined, 'a verdict that still fails goes');
 
-  await film('DELETE');
+  await deleteFilm();
   const strong = { ...gelAnswers(), weighed: { ideas: [] } };
   strong.chapters[2][2].beats[0].cues[0].is = 'yes';
   ai = filmAi({ answers: strong, verdicts: (id, what) => (id === 'c3s3.verdict2' && /with "yes"/.test(what) ? 'too strong: one part was not measured' : null) });
@@ -597,7 +601,7 @@ test('a board without its verdict is sent back, and a verdict is judged and can 
   assert.equal(stepsOf('mend').length, 0);
   assert.deepEqual(stepsOf('review').at(-1).ids, ['c3s3.verdict2']);
 
-  await film('DELETE');
+  await deleteFilm();
   const concluded = gelAnswers();
   concluded.chapters[2][2].beats[0].cues[0].is = 'yes';
   ai = filmAi({ answers: concluded });
@@ -618,7 +622,7 @@ test('a board says what a checked sentence says of an idea, unless that mark was
   const told = made.scenes.flatMap((s) => s.beats).find((b) => b.say === say);
   assert.deepEqual(told.cues, [{ do: 'verdict', item: 1, is: 'partly', at: 'The second idea' }]);
 
-  await film('DELETE');
+  await deleteFilm();
   beat.cues = [{ do: 'verdict', item: 2, is: 'partly' }];
   ai = filmAi({ answers, verdicts: (id) => (id === 'c3s3.verdict2' ? 'unsupported: nothing says so' : null) });
   const { film: next } = await make();
@@ -634,7 +638,7 @@ test('what still fails after a correction gets one more, and a picture that neve
   assert.equal(stepsOf('mend').length, 2);
   assert.match(JSON.stringify(made.scenes), /stay slightly heavier/);
 
-  await film('DELETE');
+  await deleteFilm();
   ai = filmAi({ changes: { 'c2s1.beat2': again }, verdicts: (id) => (id === 'c2s1.beat2' ? 'wrong picture: the circle is beside the curve' : null) });
   const { film: next } = await make();
   const beat = next.scenes.flatMap((s) => s.beats).find((b) => /stay slightly heavier/.test(b.say));
@@ -658,4 +662,89 @@ test('the passages about a figure are found by every way to name it', () => {
   assert.deepEqual(named('Fig. 4, A and B shows the distributions, and Fig. 4C the difference.'), ['f4']);
   assert.deepEqual(named('See Figs. 2, 4 and 6–8, Table 1 and Figure S3a.'), ['f2', 'f4', 'f6', 'f7', 'f8', 't1', 'fs3']);
   assert.deepEqual(named('Figure 12 shows 3 cells, a figure of speech.'), ['f12']);
+});
+
+test('for a paper that is too long, the writer of a chapter gets the passages that it is about', async () => {
+  const { segments } = gelPaper();
+  const long = 'The history of gels is told here at great length. '.repeat(2000);
+  await addPaper({ segments: segments.map((s, i) => (i === 1 ? { ...s, displayText: `${s.displayText} ${long}` } : s)) });
+  await make();
+  const { text } = stepsOf('write')[1];
+  assert.match(text, /\n\[10\] The two curves are indistinguishable/);
+  assert.match(text, /The paper is long\. These are its headings/);
+  assert.doesNotMatch(text, /history of gels/);
+});
+
+test('a figure whose caption says “our” is named instead of read out, and the film is made', async () => {
+  const { segments } = gelPaper();
+  const caption = 'Overview of our gels and their weight over time.';
+  await addPaper({ segments: segments.map((s, i) => (i === 11 ? { ...s, displayText: `FIGURE 1 ${caption}`, figureCaption: `FIGURE 1 ${caption}`, spokenText: caption } : s)) });
+  const sources = [{ passage: 11, quote: caption }];
+  const answers = gelAnswers();
+  answers.chapters[1][0].beats = [{ say: 'The gels get lighter over time.', sources }];
+  ai = filmAi({ answers, verdicts: (id) => (id.startsWith('c2s1.beat') ? 'unsupported: no' : null) });
+  const { film: made } = await make();
+  assert.equal(made.scenes.find((s) => s.segment === 11).beats[0].say, 'This is Figure 1.');
+});
+
+test('all letters in a bracket of a caption are panels', () => {
+  assert.equal([...lettersIn('(A, B, C) Maps. (D) Cells. (e–g) Time (blue).')].sort().join(''), 'abcdefg');
+  assert.equal([...lettersIn('(A, B and D) Maps. (F, and G) Cells.')].sort().join(''), 'abdfg');
+});
+
+test('a verdict stays when its scene is sent back in the chapter that brings in the board', async () => {
+  await addPaper();
+  const answers = gelAnswers();
+  // The board comes in and is settled in one chapter
+  const [first, second] = answers.plan.chapters;
+  second.scenes.unshift(first.scenes.pop());
+  answers.chapters[1].unshift(answers.chapters[0].pop());
+  const [, , settling] = answers.chapters[1];
+  const good = structuredClone(settling);
+  settling.beats[0].cues = [];
+  ai = filmAi({ answers, changes: { c2s3: { scene: good } } });
+  const { film: made } = await make();
+  assert.match(stepsOf('mend')[0].faults[0][1], /item 1 of the board gets no verdict/);
+  assert.deepEqual(made.scenes.find((s) => s.id === 'c2s3').beats[0].cues, [{ do: 'verdict', item: 0, is: 'no', at: 'at most' }]);
+});
+
+test('a verdict that is too strong is weakened for its own idea, also when the model counts from 0', async () => {
+  await addPaper();
+  const answers = gelAnswers();
+  answers.weighed.ideas = [];
+  const [settling] = answers.chapters[2].filter((s) => s.kind === 'board');
+  answers.chapters[1].pop();
+  answers.plan.chapters[1].scenes.pop();
+  answers.plan.chapters[2].scenes[2].settles = [{ item: 1, is: 'yes' }, { item: 2, is: 'yes' }];
+  settling.beats[0].cues = [{ do: 'verdict', item: 0, is: 'yes' }, { do: 'verdict', item: 1, is: 'yes' }];
+  ai = filmAi({ answers, verdicts: (id, what) => (id === 'c3s3.verdict1' && what.includes('"yes"') ? 'too strong: only a small part' : null) });
+  const { film: made } = await make();
+  const cues = made.scenes.find((s) => s.id === 'c3s3').beats.flatMap((b) => b.cues);
+  assert.deepEqual(cues.map((c) => [c.item, c.is]), [[0, 'partly'], [1, 'yes']]);
+});
+
+test('the names of panels are judged in a scene that a correction brings in', async () => {
+  await addPaper();
+  const answers = gelAnswers();
+  const [missing] = answers.chapters[1].splice(0, 1);
+  ai = filmAi({ answers, changes: { c2s2: { scene: missing } } });
+  await make();
+  const ids = stepsOf('review').flatMap((s) => s.ids);
+  assert.ok(ids.includes('c2s2.panelA') && ids.includes('c2s2.panelB'));
+});
+
+test('while a film is made again, a second request doesn’t take the old one for the new one', async () => {
+  await addPaper();
+  await make();
+  let release;
+  hold = new Promise((resolve) => (release = resolve));
+  requests = [];
+  const first = step({ again: true });
+  while (!requests.length) await new Promise((resolve) => setTimeout(resolve, 2));
+  for (const body of [{ again: true }, {}]) {
+    const { film: made, progress } = await step(body);
+    assert.deepEqual([made, progress.doing], [null, 'Reading the paper']);
+  }
+  release();
+  await first;
 });

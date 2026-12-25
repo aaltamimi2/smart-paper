@@ -38,13 +38,13 @@ const MOST_WORDS = 3200;
 const FEWEST_BEATS = 5;
 const MOST_QUOTE_WORDS = 80;
 /** Smaller than this, a panel or a circle can't be seen */
-const SMALLEST_PANEL = 0.004;
+export const SMALLEST_PANEL = 0.004;
 const SMALLEST_POINT = 0.0003;
 /** Models measure pictures roughly, so a box may stick out a little, and is cut */
 const OVERHANG = 0.05;
 
-const cleanText = (value: unknown): string => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
-const asList = (value: unknown): Record<string, unknown>[] =>
+export const cleanText = (value: unknown): string => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
+export const asList = (value: unknown): Record<string, unknown>[] =>
   Array.isArray(value) ? value.filter((item) => item && typeof item === 'object') : [];
 
 export const isPicture = (segment?: PaperSegment) =>
@@ -134,13 +134,29 @@ function copiedWords(say: string, sources: FilmSource[]): string {
 const CHATTER = /\b(?:let[’']s|dive in|deep dive|fascinating|crucially|game[- ]chang\w+|groundbreaking|revolutionary|remarkabl[ey]|stay tuned|buckle up|imagine|not just)\b/i;
 /** What the narrator would only say to somebody who makes the film */
 const BACKSTAGE = /\b(?:verdicts?|(?:the|this) board|in the (?:yes|no) direction|(?:\w+) item (?:now |is |gets|receives|finds)|this (?:film|scene|chapter)|awkward(?:ly)?)\b/i;
-/** The narrator is none of the authors */
-const WE = /\b(?:we|our|ours)\b/i;
+/** The narrator is none of the authors. In capitals, WE is short for something. */
+const WE = /\b(?:[Ww]e|[Oo]urs?|OURS?)\b/;
 /** So many words in a row that are the paper's own aren't told, but read out */
 const MOST_COPIED = 12;
 const LONGEST_STATEMENT = 18;
 const UNSPEAKABLE = /[$\\{}^_=<>|#*~≈≤≥±×√∑∫]/;
-const MENTION = /\b(figure|fig\.?|table)\s+((?:[A-Z]\.?)?\d+)/gi;
+/** "Figure 3", and lists where they are announced: "In Figure 2, 40 cells" names one */
+const MENTION = /\b(?:(?:figure|fig\.?|table)\s+(?:[A-Z]\.?)?\d+|(?:figures|figs\.?|tables)\s+(?:[A-Z]?\d+[a-z]?(?:\s*,\s*|\s*[–-]\s*))*[A-Z]?\d+[a-z]?(?:,?\s+(?:and|to)\s+[A-Z]?\d+)?)/gi;
+
+/** The figures or tables that a text names, as "f3" and "t1", with those in lists and ranges: "Figs. 2, 4 and 6-8" */
+export function namedIn(text: string): Set<string> {
+  const names = new Set<string>();
+  for (const { 1: kind, 2: list } of text.matchAll(/\b(fig|tab)(?:ure|le)?s?\b\.?((?:[\s\d.,()–-]|and\b|to\b|[A-Za-z](?![a-z]))*)/gi)) {
+    let before: { number: number; end: number } | null = null;
+    for (const { 0: number, index } of list.matchAll(/(?:[A-Z]\.?)?\d+(?:\.\d+)*/gi)) {
+      const isRange = before && /^[A-Z]?\s*(?:–|-|to)\s*$/.test(list.slice(before.end, index)) && Number(number) - before.number < 20;
+      if (isRange) for (let n = before!.number + 1; n < Number(number); n++) names.add(`${kind[0]}${n}`.toLowerCase());
+      names.add(`${kind[0]}${number}`.toLowerCase());
+      before = { number: Number(number), end: index + number.length };
+    }
+  }
+  return names;
+}
 
 class Checker implements Findings {
   problems: FilmProblem[] = [];
@@ -151,8 +167,7 @@ class Checker implements Findings {
 
   constructor(paper: Paper) {
     this.paper = paper;
-    const label = (text: string) => [...text.matchAll(MENTION)].map(([, kind, number]) => `${kind[0]}${number}`.toLowerCase());
-    this.labels = new Set(paper.segments.flatMap((s) => (s.type === 'figure' || s.type === 'table' ? label(`${s.figureLabel ?? ''} ${shownText(s).slice(0, 40)}`) : [])));
+    this.labels = new Set(paper.segments.flatMap((s) => (s.type === 'figure' || s.type === 'table' ? [...namedIn(`${s.figureLabel ?? ''} ${shownText(s).slice(0, 40)}`)] : [])));
   }
 
   fail(where: string, kind: FilmProblem['kind'], what: string) {
@@ -170,13 +185,12 @@ class Checker implements Findings {
   }
 
   numbers(where: string, said: string, sources: FilmSource[]) {
-    if (!/\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|teen|ty|hundred|half|halv|doubl|tripl|twice|third|quarter/i.test(said)) return;
     const texts = [...new Set(sources.map((s) => s.segment))].map((i) => textOf(this.paper.segments[i]));
     const checker = this;
     const missing = missingNumbers(said, texts, { includes: (name: string) => checker.whole().includes(name) });
     if (missing.length) this.fail(where, 'number', `"${missing.join('", "')}" is not in the passages that are named as sources`);
-    for (const [mention, kind, number] of said.matchAll(MENTION)) {
-      if (!this.labels.has(`${kind[0]}${number}`.toLowerCase())) this.fail(where, 'reference', `the paper has no ${mention}`);
+    for (const [mention] of said.matchAll(MENTION)) {
+      if ([...namedIn(mention)].some((name) => !this.labels.has(name))) this.fail(where, 'reference', `the paper has no ${mention}`);
     }
   }
 
@@ -321,8 +335,8 @@ class Checker implements Findings {
         return items.length ? { ...base, kind: 'numbers', heading, items } : over('there were no numbers');
       }
       case 'quote': {
-        const wanted = raw.source as FilmSource | undefined;
-        const source = wanted && findSource(this.paper.segments, wanted);
+        const [wanted] = asList([raw.source]);
+        const source = wanted && findSource(this.paper.segments, { segment: Number(wanted.segment), quote: cleanText(wanted.quote) });
         return source ? { ...base, kind: 'quote', source } : over('the quote is not in the paper');
       }
       default:
@@ -480,15 +494,19 @@ export function captionScene(paper: Paper, segment: number, base: { id: string; 
   const passage = paper.segments[segment];
   if (!isPicture(passage)) return null;
   const caption = spoken(firstSentence(passage.spokenText || ''));
-  const isSayable = caption && !UNSPEAKABLE.test(caption) && wordsOf(caption).length <= LONGEST_BEAT;
-  const say = isSayable ? caption : `This is ${labelOf(paper, segment) || 'a figure of the paper'}.`;
-  return {
+  const sources = [{ segment, quote: firstSentence(shownText(passage)) }];
+  const scene: FilmScene = {
     id: base.id,
     chapter: base.chapter,
     kind: 'figure',
     segment,
     heading: labelOf(paper, segment),
     panels: base.panels?.length ? base.panels : [{ id: '1', box: [0, 0, 1, 1], name: '' }],
-    beats: [{ say, sources: [{ segment, quote: firstSentence(shownText(passage)) }] }],
+    beats: [],
   };
+  const checker = new Checker(paper);
+  checker.beat(scene.id, scene, { say: caption, sources });
+  const isSayable = caption && checker.problems.every((p) => p.kind === 'style');
+  scene.beats = [{ say: isSayable ? caption : `This is ${scene.heading || 'a figure of the paper'}.`, sources }];
+  return scene;
 }

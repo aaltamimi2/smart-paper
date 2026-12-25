@@ -1,10 +1,10 @@
 import type { ExchangeSource, PaperDocument } from '../../types/paper';
-import type { CallFinding, CallPlace, CallTurn, PaperCall } from '../../types/call';
+import { CALL_MODEL, type CallFinding, type CallPlace, type CallTurn, type PaperCall } from '../../types/call';
 import { isNoSignal } from '../noSignal';
 import type { Reading } from '../playback/PaperPlayer';
 import { splitWords } from '../playback/speechChunks';
 import { commandIn, sourcesIn, spokenPart } from './answers';
-import { CallRecord, MODEL, newCall, type RecordContext } from './CallRecord';
+import { CallRecord, newCall, type RecordContext } from './CallRecord';
 import { isEcho, keytermsOf, transcribe } from './hear';
 import { describeMicFailure, Microphone } from './mic';
 import { captionOf, isTable, tableForModel } from '../../../server/tableText.js';
@@ -51,8 +51,8 @@ export interface CallPaper {
     /** The last words of the narrator, at most this many */
     heard: (most: number) => string;
   };
-  /** Calls about this paper from before */
-  earlier: PaperCall[];
+  /** Calls about this paper from before, once the library has sent them */
+  earlier: () => PaperCall[];
   /** The reader's notes in this paper as text */
   notes: () => string;
   /** Resolves to the note's id, or to null when notes can't be kept here */
@@ -98,7 +98,7 @@ export class CallSession {
   private goOnTimer = 0;
 
   /** Where the reading was when the reader started to talk */
-  private spot: Spot | null = null;
+  private spot: Spot;
   private saidBefore = '';
   private isHearing = false;
   /** Pieces of what is being said, on their way to becoming text */
@@ -116,13 +116,14 @@ export class CallSession {
   private isOver = false;
 
   /** What was said or asked without a signal. It goes out when there is one again. */
-  private unheard: { pieces: Blob[]; spot: Spot | null; saidBefore: string } | null = null;
+  private unheard: { pieces: Blob[]; spot: Spot; saidBefore: string } | null = null;
   private unanswered: { turn: CallTurn; spot: Spot } | null = null;
   private retryTimer = 0;
   private retryWait = FIRST_RETRY_MS;
 
   constructor(private open: CallPaper) {
     this.record = this.newRecord();
+    this.spot = this.here();
     this.keyterms = keytermsOf(open.paper);
     this.snapshot = {
       state: 'connecting',
@@ -143,6 +144,8 @@ export class CallSession {
       onSpeech: (wav, isLast) => this.heardSpeech(wav, isLast),
       onNothing: () => {
         this.isHearing = false;
+        this.pieces = [];
+        this.texts = [];
         this.wasNothing();
       },
       onLevel: (level) => this.update({ level }),
@@ -209,7 +212,10 @@ export class CallSession {
     void this.record.end();
     this.unheard = null;
     this.unanswered = null;
+    this.pieces = [];
+    this.texts = [];
     this.open = open;
+    this.spot = this.here();
     this.goesOn = false;
     this.goTo = null;
     this.news = [];
@@ -233,12 +239,14 @@ export class CallSession {
   private newRecord(): CallRecord {
     const { open } = this;
     const { paper, record } = open;
+    let isKept = false;
     const made: CallRecord = new CallRecord(newCall(paper), {
       ...record,
       paper,
       onChange: (call) => {
         // An empty call leaves no trace
-        if (call.turns.length) record.onChange(call);
+        isKept ||= call.turns.length > 0;
+        if (isKept) record.onChange(call);
         if (!this.isOver && this.record === made) this.update({ call });
       },
       onFound: (finding) => this.found(made, finding, open),
@@ -279,8 +287,6 @@ export class CallSession {
     this.wait();
     this.takeTurn(text.trim(), 'text', { segmentIndex: askedAt, wordIndex: askedAt === segmentIndex ? wordIndex : 0, stage: this.open.film?.describe() });
   };
-
-  retryWork = (findingId: string): void => this.record.retry(findingId);
 
   /* ------------------------------------------------------ the reading */
 
@@ -351,17 +357,22 @@ export class CallSession {
 
   private startedTalking(): void {
     const { player, film } = this.open;
-    const { segmentIndex, wordIndex, isPlaying } = player.getSnapshot();
     if (!this.isHearing && this.pieces.length === 0) {
-      this.spot = { segmentIndex, wordIndex, stage: film?.describe() };
+      this.spot = this.here();
+      const { segmentIndex, wordIndex } = this.spot;
       const reading = film ? film.heard(ECHO_WORDS) : this.readBefore(segmentIndex, wordIndex);
-      this.saidBefore = this.voice.isTalking ? this.voice.recent : isPlaying ? reading : '';
+      this.saidBefore = this.voice.isTalking ? this.voice.recent : player.getSnapshot().isPlaying ? reading : '';
     }
     this.isHearing = true;
     this.wait();
     // It may only be a cough, so the voice waits and an answer in the making goes on
     this.voice.pause();
     this.update({ state: 'hearing', notice: null });
+  }
+
+  private here(): Spot {
+    const { segmentIndex, wordIndex } = this.open.player.getSnapshot();
+    return { segmentIndex, wordIndex, stage: this.open.film?.describe() };
   }
 
   private readBefore(segmentIndex: number, wordIndex: number): string {
@@ -385,17 +396,21 @@ export class CallSession {
 
   private write = (wav: Blob): Promise<string> => transcribe(wav, this.keyterms, this.open.record.headers());
 
-  private understand(texts: Promise<string>[], said: { pieces: Blob[]; spot: Spot | null; saidBefore: string }): void {
+  private understand(texts: Promise<string>[], said: { pieces: Blob[]; spot: Spot; saidBefore: string }): void {
     this.update({ state: 'thinking' });
     this.understanding += 1;
+    const { paper } = this.open;
+    const go = (on: () => void) => {
+      this.understanding -= 1;
+      if (this.isOver) return;
+      if (this.open.paper.id === paper.id) return on();
+      // It was about a place in that paper
+      this.update({ notice: 'Another paper was opened before you were understood. Please say it again.' });
+      this.wasNothing();
+    };
     void Promise.all(texts).then(
-      (all) => {
-        this.understanding -= 1;
-        if (!this.isOver) this.understood(all.join(' ').trim(), said.spot, said.saidBefore);
-      },
-      (err) => {
-        this.understanding -= 1;
-        if (this.isOver) return;
+      (all) => go(() => this.understood(all.join(' ').trim(), said.spot, said.saidBefore)),
+      (err) => go(() => {
         if (isNoSignal(err)) {
           // Said in several goes, it is still one thing to answer
           const before = this.unheard;
@@ -403,7 +418,7 @@ export class CallSession {
           this.waitForSignal();
         } else this.update({ notice: err instanceof Error ? err.message : 'What you said could not be understood.' });
         this.wasNothing();
-      }
+      })
     );
   }
 
@@ -440,7 +455,7 @@ export class CallSession {
     this.settle();
   }
 
-  private understood(text: string, spot: Spot | null, saidBefore: string): void {
+  private understood(text: string, spot: Spot, saidBefore: string): void {
     this.retryWait = FIRST_RETRY_MS;
     if (!text) {
       this.mic.turns.distrust();
@@ -467,7 +482,7 @@ export class CallSession {
       void this.voice.finished().then(() => this.settle());
       return;
     }
-    this.takeTurn(text, 'voice', spot ?? { segmentIndex: 0, wordIndex: 0 });
+    this.takeTurn(text, 'voice', spot);
   }
 
   /* --------------------------------------------------------- answering */
@@ -522,7 +537,7 @@ export class CallSession {
     const own = this.record;
     const heard = splitWords(paper.segments[spot.segmentIndex]?.spokenText ?? '').slice(0, spot.wordIndex + 1).slice(-25).join(' ');
     const messages: Message[] = [
-      { role: 'system', content: talkInstructions(paper, notes(), earlier) },
+      { role: 'system', content: talkInstructions(paper, notes(), earlier()) },
       ...talkHistory(own.call.turns.slice(0, own.call.turns.findIndex((t) => t.id === turn.id))),
       { role: 'user', content: `${nowNote(paper, own.call, spot.segmentIndex, heard, spot.stage)}\n\n${turn.text}` },
     ];
@@ -546,7 +561,7 @@ export class CallSession {
         isKept = true;
         saidSomething = true;
         const sources = sourcesIn(written, paper);
-        answered = own.addTurn({ role: 'assistant', via: 'voice', text, model: MODEL, ...(sources.length ? { sources } : {}), ...(interrupted ? { interrupted } : {}) });
+        answered = own.addTurn({ role: 'assistant', via: 'voice', text, model: CALL_MODEL, ...(sources.length ? { sources } : {}), ...(interrupted ? { interrupted } : {}) });
       };
       this.keepWritten = () => keep(true);
       const message = await think({
@@ -666,7 +681,7 @@ export class CallSession {
     if (!finding) return;
     this.wait();
     const text = finding.status === 'done' ? `Your check is back. ${finding.headline}` : `One check could not be finished: ${finding.request}`;
-    this.record.addTurn({ role: 'assistant', via: 'voice', text, model: MODEL, findingId: finding.id });
+    this.record.addTurn({ role: 'assistant', via: 'voice', text, model: CALL_MODEL, findingId: finding.id });
     const { sentences } = takeSentences(text, true);
     sentences.forEach((s) => this.voice.say(s));
     void this.voice.finished().then(() => this.settle());

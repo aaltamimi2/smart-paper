@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { User } from '../../lib/firebase';
 import { ArrowRight, Search, X } from 'lucide-react';
@@ -103,11 +103,19 @@ export function PageHead({
   );
 }
 
-export function ErrorNote({ message, onDismiss }: { message: string; onDismiss: () => void }) {
+/** What went wrong last, for the screen that is open to say */
+export const ErrorContext = createContext<{ message: string | null; tell: (message: string | null) => void }>({
+  message: null,
+  tell: () => {},
+});
+
+export function ErrorNote() {
+  const { message, tell } = useContext(ErrorContext);
+  if (!message) return null;
   return (
     <div className="notice notice-error" role="alert">
       <span>{message}</span>
-      <button type="button" className="round-btn" onClick={onDismiss} aria-label="Dismiss">
+      <button type="button" className="round-btn" onClick={() => tell(null)} aria-label="Dismiss">
         <X size={18} />
       </button>
     </div>

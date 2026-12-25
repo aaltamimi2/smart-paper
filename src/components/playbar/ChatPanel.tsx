@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUp, Check, ChevronDown, NotebookPen, Trash2, X } from 'lucide-react';
 import type { Exchange, ExchangeSource, PaperDocument, PaperSegment } from '../../types/paper';
@@ -27,6 +27,9 @@ export interface ChatPanelProps {
   player: Reading;
   notebook: PaperNotebook;
   door: ChatDoor;
+  /** Kept above the screen, which can close before an answer or a failure comes. It holds those of every paper. */
+  sent: Sent[];
+  setSent: Dispatch<SetStateAction<Sent[]>>;
   literature: Literature;
   /** Null when the question went into a call, which adds it to the list itself. `foundIn` is a search it is about. */
   onAsk: (question: string, segmentIndex: number, foundIn?: string) => Promise<Exchange | null>;
@@ -36,6 +39,7 @@ export interface ChatPanelProps {
   onKeep?: (exchange: Exchange) => void;
   /** Opens the full text of an entry that has more than fits here */
   onOpenExchange?: (exchange: Exchange) => void;
+  onOpenSource: (source: ExchangeSource) => void;
   onOpenSettings: () => void;
   figureAt?: FigureAt;
   /** An answer arrived while the chat was closed, to a question about this */
@@ -44,8 +48,9 @@ export interface ChatPanelProps {
 }
 
 /** A question on its way, or one that got no answer */
-interface Sent {
+export interface Sent {
   id: string;
+  paperId: string;
   question: string;
   segmentIndex: number;
   /** The search of the literature that it is about */
@@ -69,16 +74,11 @@ const promptsFor = (s?: PaperSegment) => [
 
 const IDEAS = ['Newer work that builds on this paper', 'Papers that disagree with its claims', 'Reviews of its topic'];
 
-function openSource({ paperId, at, url }: ExchangeSource) {
-  if (paperId) go({ screen: 'read', paperId, at });
-  else if (url && /^https?:/i.test(url)) window.open(url, '_blank', 'noopener');
-}
-
 /**
  * Questions about the paper, and searches of the literature. The voice reads on while one is asked and answered. Beside or under the
  * paper's text it holds what was asked about one place. In the play bar it has every question.
  */
-export function ChatPanel({ paper, player, notebook, door, literature, figureAt, onAsk, onShow, onKeep, onOpenExchange, onOpenSettings, onNews, onClose }: ChatPanelProps) {
+export function ChatPanel({ paper, player, notebook, door, sent: allSent, setSent, literature, figureAt, onAsk, onShow, onKeep, onOpenExchange, onOpenSource, onOpenSettings, onNews, onClose }: ChatPanelProps) {
   const { isOpen, quote, dropQuote, isOnPage, place } = door;
   const passageInView = usePassageInView(player);
   const topic = isOnPage ? door.topic : null;
@@ -87,8 +87,7 @@ export function ChatPanel({ paper, player, notebook, door, literature, figureAt,
   const { enabled, status, retry, notes, addExchange, removeExchange } = notebook;
   const exchanges = notebook.exchanges.filter((e) => isHere(e.question, e.segmentIndex));
   const [draft, setDraft] = useState('');
-  const [allSent, setSent] = useState<Sent[]>([]);
-  const sent = allSent.filter((s) => isHere(s.question, s.segmentIndex));
+  const sent = allSent.filter((s) => s.paperId === paper.id && isHere(s.question, s.segmentIndex));
   const [removeFailed, setRemoveFailed] = useState(false);
   /** A question is about the passage the reader was at when its first letter was typed */
   const [aboutIndex, setAboutIndex] = useState<number | null>(null);
@@ -176,9 +175,15 @@ export function ChatPanel({ paper, player, notebook, door, literature, figureAt,
     if (isDeep && list.current && start) list.current.scrollTop = start.offsetTop - list.current.offsetTop - 8;
   }, [isDeep]);
 
+  // One that failed while the reader was elsewhere in the app
+  useEffect(() => {
+    const failed = allSent.find((s) => s.paperId === paper.id && s.problem);
+    if (failed && !isOpen) onNews(topicOf(failed));
+  }, []);
+
   const ask = async ({ question, segmentIndex: from, foundIn }: Pick<Sent, 'question' | 'segmentIndex' | 'foundIn'>) => {
     const id = crypto.randomUUID();
-    setSent((all) => [...all, { id, question, segmentIndex: from, foundIn }]);
+    setSent((all) => [...all, { id, paperId: paper.id, question, segmentIndex: from, foundIn }]);
     const tell = () => {
       const { isHere, isOpen, onNews } = latest.current;
       if (!isOpen || !isHere(question, from)) onNews(topicOf({ question, segmentIndex: from }));
@@ -266,7 +271,7 @@ export function ChatPanel({ paper, player, notebook, door, literature, figureAt,
               return (
                 <div key={id} className="exchange">
                   <Question text={question} isAlone={Boolean(topic)} place={place} onShow={at && (() => onShow(String(at.segmentIndex)))} />
-                  <ResearchAnswer run={run} exchange={e} literature={literature} isShown={isOpen} onOpenSource={openSource}>
+                  <ResearchAnswer run={run} exchange={e} literature={literature} isShown={isOpen} onOpenSource={onOpenSource}>
                     {run.isDone && aboutSearch?.id !== id && countFound({ id, run, exchange: e }) > 0 && (
                       <button
                         type="button"
@@ -294,8 +299,8 @@ export function ChatPanel({ paper, player, notebook, door, literature, figureAt,
               <div key={e.id} className="exchange">
                 <Question text={e.question} isAlone={Boolean(topic)} place={e.placeLabel} onShow={e.segmentIndex === undefined ? undefined : () => onShow(String(e.segmentIndex))} />
                 <div className="pb-answer">
-                  <AnswerText answer={e.answer} sources={e.sources} onOpenSource={openSource} foldSources figureAt={figureAt} />
-                  <AgentNoteStatus note={notes.find((n) => n.exchangeId === e.id)} />
+                  <AnswerText answer={e.answer} sources={e.sources} onOpenSource={onOpenSource} foldSources figureAt={figureAt} />
+                  <AgentNoteStatus note={notes.find((n) => n.exchangeId === e.id)} onOpenSource={onOpenSource} />
                   <div className="pb-answer-foot">
                     {onOpenExchange && e.findingId ? (
                       <button type="button" className="text-btn" onClick={() => onOpenExchange(e)}>

@@ -3,10 +3,13 @@
 // picked here. The reader's own notes and what they asked while reading go along with them.
 
 import { captionOf, isTable, tableForModel, tablePassages } from '../server/tableText.js';
+import { placeKey } from '../src/lib/reader/notes.ts';
 import { labName } from '../src/lib/readers/roster.ts';
-import { asAsked, inWords, PICTURES, withPictures } from './pictures.js';
+import { scoreByWords, searchWords } from '../src/lib/searchWords.ts';
+import { asAsked, figureKeys, inWords, PICTURES, withPictures } from './pictures.js';
 import { bracketed, foundForModel } from './found.js';
 import { agentNoteRules, saveAgentNote, sendingForModel, splitAnswer, withUnsavedNote } from './agentNotes.js';
+import { describeRefusal } from './openrouter.js';
 import { StoreError } from './store.js';
 
 /** In the order they are used when the reader's choice has no key */
@@ -35,16 +38,6 @@ export function requireModel(headers, env, wanted) {
   const model = chooseModel(headers, env, wanted);
   if (!model) throw new StoreError(400, 'Add an OpenRouter, Gemini or OpenAI key in Settings to ask questions.');
   return model;
-}
-
-function describeFailure(name, status, detail) {
-  if (status === 401 || status === 403 || /api[ _]key/i.test(detail)) {
-    return `${name} did not accept your key. Check it in Settings.`;
-  }
-  if (status === 402) return `Your ${name} account has no credit left. Add some with them, then ask again.`;
-  if (status === 429) return `Your ${name} key has reached its limit. Wait a minute, or check your plan with them.`;
-  if (status >= 500) return `${name} is not responding. Try again in a moment.`;
-  return `${name} could not answer (error ${status}).`;
 }
 
 /** A question with pictures, each after its name, as OpenAI and OpenRouter take it */
@@ -111,7 +104,7 @@ export async function askModel(model, instructions, turns, { asJson = false, mos
   if (!resp.ok) {
     const detail = (await resp.text()).slice(0, 500);
     console.error(`${maker} refused a question (${resp.status})`);
-    const message = describeFailure(maker, resp.status, detail);
+    const message = describeRefusal(maker, resp.status, detail);
     throw resp.status >= 500 ? chance(message) : new StoreError(502, message);
   }
   const data = await resp.json().catch((err) => {
@@ -120,14 +113,41 @@ export async function askModel(model, instructions, turns, { asJson = false, mos
   const answer = isGemini
     ? (data?.candidates?.[0]?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text || '').join('')
     : data?.choices?.[0]?.message?.content || '';
-  const reason = isGemini ? (data?.promptFeedback?.blockReason ?? data?.candidates?.[0]?.finishReason) : data?.choices?.[0]?.finish_reason;
-  if (!answer.trim() && /content_filter|safety|prohibited|blocklist/i.test(reason)) {
+  const end = isGemini ? (data?.promptFeedback?.blockReason ?? data?.candidates?.[0]?.finishReason) : data?.choices?.[0]?.finish_reason;
+  if (!answer.trim() && /content_filter|safety|prohibited|blocklist/i.test(end)) {
     // The same words would be refused again
     throw new StoreError(502, `The content filter of ${maker} refused this. Filters sometimes stop harmless research too. Ask in other words, or choose another AI in Settings.`);
   }
   if (!answer.trim()) throw chance(`${maker} sent back an empty answer. Try asking again.`);
+  if (end === 'length' || end === 'MAX_TOKENS') throw chance(`The answer of ${maker} broke off before its end. Try asking again.`);
   return answer.trim();
 }
+
+/** LaTeX that begins like an escape of JSON, as "\theta" does with its "\t" */
+const TEX_ESCAPES = /^(?:n(?:u|eq?|abla|ot|onumber|i|mid|leq|geq)|t(?:heta|au|ext\w*|imes|ilde|o|op|frac|riangle\w*)|r(?:ho|ight\w*|angle|m|ceil|floor)|b(?:eta|ar|ig\w*|f|inom|oldsymbol|egin|ullet|mod)|f(?:rac|orall|lat))(?![a-zA-Z])/;
+
+/** The JSON of an answer. Models put it in code blocks and forget to double the backslashes of LaTeX. */
+export function readJson(answer) {
+  // JSON has no line breaks within strings, and outside of them they mean nothing
+  const text = answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1).replace(/[\u0000-\u001f]+/g, ' ');
+  const mended = text.replace(/\\(?:\\|"|\/|u[0-9a-fA-F]{4}|([^]))/g, (whole, sign, at) => {
+    if (sign === undefined) return whole;
+    const isEscape = 'nrtbf'.includes(sign) && !TEX_ESCAPES.test(text.slice(at + 1, at + 20));
+    return isEscape ? whole : `\\\\${sign}`;
+  });
+  // The second try is without commas before a closing bracket
+  for (const json of [mended, mended.replace(/,\s*(?=[}\]])/g, '')]) {
+    try {
+      return JSON.parse(json);
+    } catch {
+      // Told below, as an answer without any JSON is
+    }
+  }
+  throw unreadable();
+}
+
+/** The next try may go better, so the reader isn't told of the first ones */
+export const unreadable = () => Object.assign(new StoreError(502, 'The AI answered in a way that could not be read. Try again.'), { isChance: true });
 
 function cleanQuestion(value) {
   const question = String(value ?? '').trim();
@@ -136,11 +156,11 @@ function cleanQuestion(value) {
   return question;
 }
 
-const withoutCites = (text) => text.replace(/\s*\[S\d+(?:\s*,\s*S\d+)*\]/g, '');
+const withoutCites = (text) => text.replace(/\s*\[S\d+(?:\s*[,;]\s*S\d+)*\]/g, '');
 
 /** The sources that a text names in square brackets */
 function citedIn(text, sources) {
-  const cited = new Set((text.match(/\[S\d+(?:\s*,\s*S\d+)*\]/g) ?? []).join().match(/S\d+/g));
+  const cited = new Set((text.match(/\[S\d+(?:\s*[,;]\s*S\d+)*\]/g) ?? []).join().match(/S\d+/g));
   return sources.filter((s) => cited.has(s.key));
 }
 
@@ -153,7 +173,7 @@ const earlierTurns = (exchanges) =>
 
 /**
  * A paper's notes in its order as text for a model, those on the open passage marked. The newest go along
- * if not all fit. Typed questions and calls both use it.
+ * if not all fit.
  */
 export function notesForModel(notes, openSegment) {
   const items = notes.map((n) => {
@@ -184,7 +204,7 @@ const FORMAT =
 /** Answers a question asked while reading, and keeps both when the paper is in the reader's library. */
 export async function askAboutPaper({ store, ownerId, headers, env, body, drawings }) {
   const question = cleanQuestion(body?.question);
-  const model = requireModel(headers, env, body?.provider);
+  const model = requireModel(headers, env, body.provider);
   const { paperTitle = '', currentSegment = null, symbolRegistry = [], surroundingContext = '' } = body;
   const paperId = body.paperId && (await store.ownsPaper(ownerId, String(body.paperId))) ? String(body.paperId) : null;
   const { paper, notes, calls, exchanges: earlier } = paperId
@@ -248,10 +268,8 @@ ${PICTURES}${
 
 /** The open table, the one the open passage mentions, and those named in the question. */
 export function tablesMeant(segments, open, question) {
-  const labels = new Set([open?.referencedFigureLabel]);
-  for (const [, number] of String(question).matchAll(/\btab(?:le|\.)?\s*((?:[a-z]\.?)?\d+(?:\.\d+)*|[ivxl]+)\b/gi)) labels.add(`Table ${number}`);
-  const wanted = new Set([...labels].filter(Boolean).map((l) => l.toLowerCase()));
-  const found = segments.filter((s) => isTable(s) && (s.id === open?.id || wanted.has(String(s.figureLabel).toLowerCase())));
+  const wanted = new Set([open?.referencedFigureLabel, question].flatMap(figureKeys));
+  const found = segments.filter((s) => isTable(s) && (s.id === open?.id || figureKeys(s.figureLabel).some((key) => wanted.has(key))));
   // A paper that isn't in the library comes with the open passage only
   return found.length || !open || !isTable(open) ? found.slice(0, 4) : [open];
 }
@@ -278,8 +296,6 @@ function callsFor(calls, question, previousQuestion = '') {
     .join('\n');
 }
 
-/* ----------------------------------------------------------- A project */
-
 // In characters, about four to a token: some 35,000 tokens for a full question
 const PASSAGES_BUDGET = 100_000;
 /** For a question about one paper */
@@ -294,17 +310,6 @@ const TABLE_LENGTH = 5000;
 const PAPERS_AT_ONCE = 5;
 /** How much of a cited source is kept with an answer */
 const SOURCE_QUOTE = 600;
-
-const COMMON = new Set(
-  'a about across all an and any are as at be been between both but by can could did do does each for from had has have how i if in into is it its me more most my of on or our paper papers project should so some than that the their them then there these they this those to use used using was we were what when where which while who why will with would you your'.split(' ')
-);
-
-/** Words to compare by, with plurals and capitals evened out. */
-export function searchWords(text) {
-  return (String(text).toLowerCase().normalize('NFKD').match(/[\p{L}\p{N}]+/gu) ?? [])
-    .filter((w) => !COMMON.has(w) && (w.length > 1 || /\d/.test(w)))
-    .map((w) => (w.length > 3 ? w.replace(/(?<=[^su])s$/, '') : w));
-}
 
 /** The words to look for, with how much each counts. A short follow-up leans on the question before it. */
 function wordsAsked(question, previousQuestion) {
@@ -354,32 +359,8 @@ export function passagesOf(paper) {
   return passages;
 }
 
-/** Gives every item a score for how well it answers the words asked about (BM25). */
-export function scoreByWords(items, asked) {
-  const words = items.map((item) => searchWords(item.text));
-  const average = words.reduce((sum, w) => sum + w.length, 0) / Math.max(1, items.length) || 1;
-  const counts = words.map((list) => {
-    const count = new Map();
-    for (const w of list) if (asked.has(w)) count.set(w, (count.get(w) ?? 0) + 1);
-    return count;
-  });
-  const rarity = new Map(
-    [...asked.keys()].map((w) => {
-      const holding = counts.filter((c) => c.has(w)).length;
-      return [w, Math.log(1 + (items.length - holding + 0.5) / (holding + 0.5))];
-    })
-  );
-  return items.map((_, i) => {
-    let score = 0;
-    for (const [w, n] of counts[i]) {
-      score += asked.get(w) * rarity.get(w) * ((n * 2.2) / (n + 1.2 * (0.25 + (0.75 * words[i].length) / average)));
-    }
-    return score;
-  });
-}
-
 /** Takes items in the given order while they fit. */
-function fitting(items, budget, taken = new Set()) {
+function fitting(items, budget, taken) {
   let left = budget;
   for (const item of items) {
     if (taken.has(item) || item.text.length > left) continue;
@@ -470,9 +451,6 @@ export function layOutSources(papers, question, previousQuestion = '') {
   return { text, sources };
 }
 
-/** The place of a note as the reading page knows it: a passage's number, or the key of a block. */
-const placeOf = (place) => place?.from?.[0] ?? place?.block;
-
 function describeNote({ quote, note, via, by, lab, labName: name, forAgents }) {
   if (forAgents) return `the reader left this for their coding agents: "${note}"${quote ? ` on "${quote}"` : ''}`;
   if (by === 'ai') return `${lab ? `an AI in the role of the ${labName({ lab, labName: name })}` : 'the AI'} noted "${asAsked(note)}"${quote ? ` on "${quote}"` : ''}`;
@@ -480,7 +458,7 @@ function describeNote({ quote, note, via, by, lab, labName: name, forAgents }) {
 }
 
 function noteSource(note, segments) {
-  const at = placeOf(note.place);
+  const at = placeKey(note.place);
   return { at, label: segments[at]?.chapterTitle || '', text: describeNote(note), isByAi: note.by === 'ai' };
 }
 
@@ -528,7 +506,7 @@ export async function askAcrossProject({ store, ownerId, projectId, headers, env
   const question = cleanQuestion(body?.question);
   const notebook = await store.getProjectNotebook(ownerId, projectId);
   if (notebook.paperIds.length === 0 && !body?.foundIn) throw new StoreError(400, 'Add papers to this project first.');
-  const model = requireModel(headers, env, body?.provider);
+  const model = requireModel(headers, env, body.provider);
 
   // A few at a time, because whole papers are large and only their passages are kept
   const papers = [];

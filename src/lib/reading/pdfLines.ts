@@ -293,5 +293,5 @@ export const extent = (ls: Line[]): Rect => ({ x0: Math.min(...ls.map((l) => l.x
 export function toBox(page: { width: number; height: number }, x0: number, top: number, x1: number, bottom: number): Box {
   const l = Math.max(0, x0 / page.width);
   const t = Math.max(0, 1 - top / page.height);
-  return [l, t, Math.min(1 - l, (x1 - x0) / page.width), Math.min(1 - t, (top - bottom) / page.height)];
+  return [l, t, Math.min(1, x1 / page.width) - l, Math.min(1, 1 - bottom / page.height) - t];
 }

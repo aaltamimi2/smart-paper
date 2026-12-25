@@ -1,4 +1,5 @@
 import type { ReadingBlock, ReadingDocument } from './blocks.ts';
+import { mentionOf } from './mentions.ts';
 import { assignColumns, type Column, findColumns, lineLeading } from './pdfColumns.ts';
 import { mergeEquations } from './pdfEquations.ts';
 import { findFloats } from './pdfFloats.ts';
@@ -483,10 +484,8 @@ function placeFloats(blocks: ReadingBlock[], floats: Float[], append: (a: string
     seen.set(f.label, f.page);
     const caption = f.caption.reduce((s, l) => append(s, lineText(l).display), '');
     const block: ReadingBlock = { kind: f.kind, page: f.page, text: caption, label: f.label, box: f.box };
-    const [word, num] = f.label.split(' ');
-    const names = word === 'Figure' ? 'Fig(?:ure|s|ures)?\\.?' : word === 'Table' ? 'Tab(?:le|les|s)?\\.?' : word;
-    const mention = new RegExp(`\\b${names}\\s*(?:\\d+\\w?\\s*(?:,|and|–|-)\\s*)*${num?.replace(/\./g, '\\.')}(?![\\d.]*\\d)`, 'i');
-    let at = !num ? -1 : blocks.findIndex((b) => (b.kind === 'prose' || b.kind === 'footnote') && mention.test(b.text));
+    const mention = mentionOf(f.label);
+    let at = !mention ? -1 : blocks.findIndex((b) => (b.kind === 'prose' || b.kind === 'footnote') && mention.test(b.text));
     if (at < 0) for (let i = 0; i < blocks.length; i++) if (blocks[i].page <= f.page && !['figure', 'table'].includes(blocks[i].kind)) at = i;
     // An equation that finishes the sentence stays attached to it
     while (blocks[at + 1] && (blocks[at + 1].kind === 'figure' || blocks[at + 1].kind === 'table')) at++;

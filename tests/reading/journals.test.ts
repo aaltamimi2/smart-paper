@@ -4,7 +4,7 @@ import { joinAccents } from '../../src/lib/reading/accents.ts';
 import { outline, signOfShape } from '../../src/lib/reading/glyphShapes.ts';
 import { readPageItems } from '../../src/lib/reading/pdfItems.ts';
 import { readPdfLayout } from '../../src/lib/reading/pdfLayout.ts';
-import type { PdfGraphic, PdfPageText, PdfTextItem } from '../../src/lib/reading/pdfLines.ts';
+import { type PdfGraphic, type PdfPageText, type PdfTextItem, toBox } from '../../src/lib/reading/pdfLines.ts';
 
 /* Pages laid out the way journals do, made up here: no text of a real paper is stored. */
 
@@ -178,6 +178,23 @@ test('a figure continued on the next page keeps one caption', () => {
   ], 3)]);
   assert.equal(of(doc, 'figure').length, 1);
   assert.match(of(doc, 'figure')[0].text, /when it was taken from the table and put away\.$/);
+});
+
+test('a caption goes on overleaf past a picture that has none', () => {
+  const doc = readPdfLayout([page(body(40)), page([
+    ...column([long, long, long], 60, 740),
+    item('Figure 1.', 60, 90, 8, 'Body-Bold'), item('Slow drops on glass, as seen from above, in the light of a lamp that was set beside it and', 100, 90, 8), item('was left there for a day, so that the glass was as warm as the room when it was taken from the', 60, 80, 8),
+  ], 2, [image(60, 110, 460, 380), image(60, 440, 460, 690)]), page([
+    item('Figure 1. continued', 60, 730, 8, 'Body-Bold'), item('table and put away.', 60, 720, 8),
+    ...body(40, 60, 680),
+  ], 3)]);
+  assert.match(of(doc, 'figure').find((f) => f.label === 'Figure 1')!.text, /when it was taken from the table and put away\.$/);
+});
+
+test('what is cut off at an edge of the page has no size left over', () => {
+  const paper = { width: 100, height: 200 };
+  assert.deepEqual(toBox(paper, -20, 220, 50, 100), [0, 0, 0.5, 0.5]);
+  assert.deepEqual(toBox(paper, 50, 100, 120, -40), [0.5, 0.5, 0.5, 0.5]);
 });
 
 test('a sentence that begins with the name of a figure stays in the text', () => {
@@ -470,4 +487,24 @@ test('a letter stays when hidden text begins almost where it does', async () => 
   };
   const read = await readPageItems(sheet as unknown as Parameters<typeof readPageItems>[0], OPS);
   assert.deepEqual(read.items.map((it) => it.str), ['V']);
+});
+
+test('the leading and the font set inside a drawing end with it', async () => {
+  const OPS = { save: 1, restore: 2, constructPath: 3, clip: 4, endPath: 5, beginText: 6, setFont: 7, setTextMatrix: 8, showText: 9, setLeading: 10, nextLine: 11, rectangle: 19 };
+  const list: [number, unknown[]][] = [
+    [OPS.constructPath, [[OPS.rectangle], [0, 350, 612, 442], [0, 350, 612, 792]]], [OPS.clip, []], [OPS.endPath, []],
+    [OPS.setFont, ['F1', 10]], [OPS.setLeading, [100]],
+    [OPS.save, []], [OPS.setLeading, [10]], [OPS.restore, []],
+    [OPS.beginText, []], [OPS.setTextMatrix, [1, 0, 0, 1, 60, 400]], [OPS.showText, [[{ unicode: 'A', width: 600 }]]], [OPS.nextLine, []], [OPS.showText, [[{ unicode: 'B', width: 600 }]]],
+  ];
+  const sheet = {
+    pageNumber: 1,
+    getViewport: () => ({ width: 612, height: 792 }),
+    getTextContent: async () => ({ items: [['A', 400], ['B', 300]].map(([str, y]) => ({ str, transform: [10, 0, 0, 10, 60, y], width: 6, height: 10, fontName: 'F1', hasEOL: false })), styles: {} }),
+    getOperatorList: async () => ({ fnArray: list.map(([fn]) => fn), argsArray: list.map(([, args]) => args) }),
+    commonObjs: { get: () => ({ name: 'ABCDEF+Body-Regular' }), has: () => true },
+    objs: { get: () => null, has: () => false },
+  };
+  const read = await readPageItems(sheet as unknown as Parameters<typeof readPageItems>[0], OPS);
+  assert.deepEqual(read.items.map((it) => it.str), ['A']);
 });

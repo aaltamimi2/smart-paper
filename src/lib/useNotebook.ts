@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Exchange, LabState, NotePlace, PaperNote } from '../types/paper';
 import type { PaperCall } from '../types/call';
-import { deleteCall, exchangesOf, keepCall, withHeldCalls, withoutExchange } from './call/callStore';
+import { deleteCall, exchangesOf, withHeldCalls } from './call/callStore';
 import { editionOf } from './again/version';
 import { apiJson, reloadLibrary } from './paperStore';
 
@@ -19,6 +19,7 @@ export interface NoteDraft extends Pick<PaperNote, 'via' | 'by' | 'lab' | 'labNa
 
 /** The highlights, notes and questions of one paper. */
 export interface PaperNotebook {
+  paperId: string;
   /** False where nothing can be saved: signed out, in a preview, or before the paper is in the library */
   enabled: boolean;
   status: NotebookStatus;
@@ -44,6 +45,7 @@ export interface PaperNotebook {
   addExchange: (exchange: Exchange) => void;
   /** A note that the server has saved already */
   addNote: (note: PaperNote) => void;
+  /** For typed questions. Those of a call go through `useCallHost`. */
   removeExchange: (exchange: Exchange) => Promise<void>;
   /** Shows a call as it now is. The call saves itself. */
   putCall: (call: PaperCall) => void;
@@ -66,7 +68,7 @@ interface SavedNotebook {
 
 const pathOf = (paperId: string) => `/api/papers/${encodeURIComponent(paperId)}`;
 
-const loadNotebook = (paperId: string) => apiJson<SavedNotebook>(`${pathOf(paperId)}/notebook`);
+export const loadNotebook = (paperId: string) => apiJson<SavedNotebook>(`${pathOf(paperId)}/notebook`);
 
 export const deleteExchange = (id: string) => apiJson(`/api/exchanges/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
@@ -81,12 +83,17 @@ export function useNotebook(paperId: string, edition: number, enabled: boolean):
   const current = useRef(paperId);
   current.current = paperId;
 
-  useEffect(() => {
+  // Cleared before anything is shown or started with the lists of the paper that was open before
+  const text = `${paperId} ${edition}`;
+  const [listsOf, setListsOf] = useState(text);
+  if (listsOf !== text) {
+    setListsOf(text);
+    setStatus('loading');
     setNotes([]);
     setExchanges([]);
     setCalls([]);
     setLabs([]);
-  }, [edition, paperId]);
+  }
 
   useEffect(() => {
     if (!enabled) return;
@@ -195,17 +202,6 @@ export function useNotebook(paperId: string, edition: number, enabled: boolean):
     [addNotes]
   );
   const removeExchange = useCallback(async (exchange: Exchange) => {
-    if (exchange.callId) {
-      setCalls((list) =>
-        list.map((call) => {
-          if (call.id !== exchange.callId) return call;
-          const left = withoutExchange(call, exchange.id);
-          keepCall(left);
-          return left;
-        })
-      );
-      return;
-    }
     await deleteExchange(exchange.id);
     setExchanges((list) => list.filter((e) => e.id !== exchange.id));
   }, []);
@@ -225,7 +221,7 @@ export function useNotebook(paperId: string, edition: number, enabled: boolean):
   );
 
   return useMemo(
-    () => ({ enabled, status, notes, exchanges, conversation, calls, labs, retry, refreshLabs, addLabTurn, save, remove, addExchange, addNote, removeExchange, putCall, removeCall }),
-    [addExchange, addLabTurn, addNote, calls, conversation, enabled, exchanges, labs, notes, putCall, refreshLabs, remove, removeCall, removeExchange, retry, save, status]
+    () => ({ paperId, enabled, status, notes, exchanges, conversation, calls, labs, retry, refreshLabs, addLabTurn, save, remove, addExchange, addNote, removeExchange, putCall, removeCall }),
+    [addExchange, addLabTurn, addNote, calls, conversation, enabled, exchanges, labs, notes, paperId, putCall, refreshLabs, remove, removeCall, removeExchange, retry, save, status]
   );
 }

@@ -1,0 +1,16 @@
+/** Word keeps the characters of its Symbol font at U+F020 to U+F0FE, where no other font has a letter */
+const SYMBOL_LETTERS = 'αβχδεφγηιϕκλμνοπθρστυϖωξψζ';
+const SYMBOL_CAPITALS = 'ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ';
+const SYMBOL_SIGNS: Record<number, string> = {
+  0x22: '∀', 0x24: '∃', 0x27: '∋', 0x2a: '∗', 0x2d: '−', 0x40: '≅', 0x5c: '∴', 0x5e: '⊥', 0x7e: '∼', 0xa2: '′', 0xa3: '≤', 0xa4: '/', 0xa5: '∞', 0xab: '↔', 0xac: '←', 0xad: '↑', 0xae: '→', 0xaf: '↓',
+  0xb0: '°', 0xb1: '±', 0xb2: '″', 0xb3: '≥', 0xb4: '×', 0xb5: '∝', 0xb6: '∂', 0xb7: '•', 0xb8: '÷', 0xb9: '≠', 0xba: '≡', 0xbb: '≈', 0xbc: '…', 0xc4: '⊗', 0xc5: '⊕', 0xc6: '∅', 0xc7: '∩', 0xc8: '∪',
+  0xcc: '⊂', 0xcd: '⊆', 0xce: '∈', 0xcf: '∉', 0xd0: '∠', 0xd1: '∇', 0xd5: '∏', 0xd6: '√', 0xd7: '⋅', 0xd8: '¬', 0xd9: '∧', 0xda: '∨', 0xdb: '⇔', 0xdc: '⇐', 0xde: '⇒', 0xe1: '⟨', 0xe5: '∑', 0xf1: '⟩', 0xf2: '∫',
+};
+export function readSymbolFont(str: string): string {
+  return str.replace(/[\uf020-\uf0fe]/g, (c) => {
+    const code = c.charCodeAt(0) - 0xf000;
+    if (code >= 0x61 && code <= 0x7a) return SYMBOL_LETTERS[code - 0x61];
+    if (code >= 0x41 && code <= 0x5a) return SYMBOL_CAPITALS[code - 0x41];
+    return SYMBOL_SIGNS[code] ?? (code < 0x7f ? String.fromCharCode(code) : c);
+  });
+}

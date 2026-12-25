@@ -21,6 +21,10 @@ const LIKELY_SECRETS = [
   /\b(?:api[ _-]?key|password|passcode|passphrase|secret|access[ _-]?token|auth[ _-]?token)\b["']?\s*(?:is|=|:)\s*["']?(?=\S*\d)\S{6,}/i,
 ];
 
+/** Papers and code whose own addresses hold a long number. What follows a ? or # is still looked at. */
+const PUBLIC_LINKS =
+  /\bhttps?:\/\/(?:(?:proceedings|papers)\.(?:neurips|nips)\.cc|(?:www\.)?semanticscholar\.org|github\.com\/[\w.-]+\/[\w.-]+\/(?:commit|tree|blob))\/[\w./%-]*/gi;
+
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
 
 const HELD_BACK = '[Not sent: this looked like a key or a private link]';
@@ -29,7 +33,8 @@ const NO_EMAIL = '[email address removed]';
 export const hasSecret = (text: string) => SECRETS.some((s) => s.test(text));
 
 export function cleanText(text: string): string {
-  if (hasSecret(text) || LIKELY_SECRETS.some((s) => s.test(text))) return HELD_BACK;
+  const rest = text.replace(PUBLIC_LINKS, ' ');
+  if (hasSecret(text) || LIKELY_SECRETS.some((s) => s.test(rest))) return HELD_BACK;
   return text.replace(EMAIL, NO_EMAIL);
 }
 

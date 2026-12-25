@@ -16,7 +16,7 @@ function paper(parts: Part[], more: Partial<PaperDocument> = {}): PaperDocument 
   const segments = parts.map((p, index) => ({
     id: `seg_${index}`, index, chapterId: '', chapterTitle: 'Results', pageNumber: 1, pageAssetKey: 'page_1', type: 'prose', spokenText: p.displayText, estimatedDurationMs: 1000, ...p,
   })) as PaperSegment[];
-  return { id: 'p', ownerId: 'o', title: 'Salted gels', authors: '', venue: '', abstract: '', sourceType: 'pdf', sourceRef: 'a.pdf', pageCount: 2, status: 'ready', mathMode: 'professor', figureInterludes: false,
+  return { id: 'p', ownerId: 'o', title: 'Salted gels', authors: '', venue: '', abstract: '', sourceType: 'pdf', sourceRef: 'a.pdf', pageCount: 2,
     chapters: [], symbolRegistry: [], pronunciationGlossary: [], segments, estimatedDurationMs: 1, progressSegmentIndex: 0, createdAt: 1, updatedAt: 1, ...more };
 }
 

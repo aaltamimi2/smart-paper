@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
-import { addTag, allTags, MAX_TAG_LENGTH, moveToShelf, SHELVES, shelfOf, toDay } from '../../lib/shelves';
+import { addTag, allTags, MAX_TAG_LENGTH, MAX_TAGS, moveToShelf, SHELVES, shelfOf, toDay } from '../../lib/shelves';
 import { ProjectChoice } from './projects';
 import { useReading } from './reading';
 import { Sheet } from './Sheet';
@@ -13,6 +13,7 @@ export function ReadingSheet({ paper, onClose }: { paper: PaperDocument; onClose
   const shelf = shelfOf(paper);
   const tags = paper.tags ?? [];
   const known = allTags(papers).map((t) => t.tag);
+  const isFull = tags.length >= MAX_TAGS;
   const choices = [...new Set([...known, ...tags])];
 
   return (
@@ -55,6 +56,7 @@ export function ReadingSheet({ paper, onClose }: { paper: PaperDocument; onClose
             ))}
           </div>
         )}
+        {isFull && <p className="quiet">A paper can have {MAX_TAGS} tags. Take one off to add another.</p>}
         <form
           className="link-field"
           onSubmit={(e) => {
@@ -72,7 +74,7 @@ export function ReadingSheet({ paper, onClose }: { paper: PaperDocument; onClose
             value={typedTag}
             onChange={(e) => setTypedTag(e.target.value)}
           />
-          <button type="submit" className="round-btn round-accent" disabled={!typedTag.trim()} aria-label="Add tag">
+          <button type="submit" className="round-btn round-accent" disabled={isFull || !typedTag.trim()} aria-label="Add tag">
             <Plus size={20} />
           </button>
         </form>

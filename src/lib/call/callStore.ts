@@ -9,12 +9,17 @@ const HELD_KEY = 'smart_paper_unsaved_calls';
 const SAVE_AFTER_MS = 700;
 const RETRY_MS = 15_000;
 
+/** What this page has changed, for a device that is full or keeps nothing, as in some private windows */
+const unsaved = new Map<string, PaperCall>();
+
 function heldCalls(): Record<string, PaperCall> {
+  let held = {};
   try {
-    return JSON.parse(localStorage.getItem(HELD_KEY) ?? '{}');
+    held = JSON.parse(localStorage.getItem(HELD_KEY) ?? '{}');
   } catch {
-    return {};
+    // Then there are only those of this page
   }
+  return { ...held, ...Object.fromEntries(unsaved) };
 }
 
 function hold(change: (held: Record<string, PaperCall>) => void): void {
@@ -23,8 +28,13 @@ function hold(change: (held: Record<string, PaperCall>) => void): void {
     change(held);
     localStorage.setItem(HELD_KEY, JSON.stringify(held));
   } catch {
-    // The device keeps nothing, as in some private windows
+    // They are still in `unsaved`
   }
+}
+
+function letGo(id: string): void {
+  unsaved.delete(id);
+  hold((held) => delete held[id]);
 }
 
 const timers = new Map<string, number>();
@@ -40,14 +50,12 @@ async function send(id: string): Promise<void> {
   let again = 0;
   try {
     await apiJson(pathOf(call), { method: 'PUT', body: JSON.stringify(call) });
-    hold((held) => {
-      if (held[id]?.updatedAt === call.updatedAt) delete held[id];
-      else again = SAVE_AFTER_MS;
-    });
+    if (heldCalls()[id]?.updatedAt === call.updatedAt) letGo(id);
+    else again = SAVE_AFTER_MS;
   } catch (err) {
     console.warn('A call is not saved yet', err);
     // The paper was deleted
-    if ((err as { status?: number }).status === 404) hold((held) => delete held[id]);
+    if ((err as { status?: number }).status === 404) letGo(id);
     else again = RETRY_MS;
   } finally {
     sending.delete(id);
@@ -61,6 +69,7 @@ function plan(id: string, delay: number): void {
 }
 
 export function keepCall(call: PaperCall): void {
+  unsaved.set(call.id, call);
   hold((held) => (held[call.id] = call));
   plan(call.id, SAVE_AFTER_MS);
 }
@@ -72,12 +81,13 @@ export function sendHeldCalls(): void {
 
 export function forgetHeldCalls(): void {
   timers.forEach((t) => window.clearTimeout(t));
+  unsaved.clear();
   localStorage.removeItem(HELD_KEY);
 }
 
 export async function deleteCall(call: PaperCall): Promise<void> {
   window.clearTimeout(timers.get(call.id));
-  hold((held) => delete held[call.id]);
+  letGo(call.id);
   await apiJson(pathOf(call), { method: 'DELETE' });
 }
 
@@ -148,5 +158,5 @@ export function withoutExchange(call: PaperCall, id: string): PaperCall {
     if (turn.role === 'user') isGone = turn.id === id;
     return turn.findingId ? turn.findingId !== id : !isGone;
   });
-  return { ...call, turns, findings: call.findings.filter((f) => f.id !== id), updatedAt: Math.max(Date.now(), call.updatedAt + 1) };
+  return { ...call, turns, findings: call.findings.filter((f) => f.id !== id) };
 }

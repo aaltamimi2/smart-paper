@@ -13,7 +13,7 @@ import { LevelBars } from './LevelBars';
 export interface NotesOnPage extends Pick<Annotations, 'jot' | 'finish' | 'remove' | 'retry' | 'write' | 'speak' | 'recording'> {
   /** Plays the paper from a note's place */
   onListen: (note: PageNote) => void;
-  onOpenSource?: (source: ExchangeSource) => void;
+  onOpenSource: (source: ExchangeSource) => void;
   /** A note that was asked for, with its answers. A new object opens it again. */
   opened?: { id: string } | null;
   figureAt?: FigureAt;
@@ -253,7 +253,7 @@ function Writing({ note, page }: { note: PageNote; page: NotesOnPage }) {
         <button type="button" aria-label="Speak a note" title="Speak a note" onClick={() => page.speak({ ...note, note: text.trim() })}>
           <Mic size={15} />
         </button>
-        {note.note && (
+        {note.note && note.place && 'from' in note.place && (
           <button type="button" aria-label="Listen from here" title="Listen from here" onClick={() => (finish(note.id, text), page.onListen(note))}>
             <Play size={15} />
           </button>
