@@ -5,6 +5,7 @@ import { MAX_QUOTE, quoteBetween, shownText, wordsBetween } from '../../lib/read
 import { wordEnds } from '../../lib/reader/wordRange';
 import type { Annotations, PageNote } from '../../lib/annotate/useAnnotations';
 import type { NoteDraft } from '../../lib/useNotebook';
+import { useDismiss } from '../useDismiss';
 
 /** How much text lies between the start of a passage and a point in it */
 function offsetIn(run: HTMLElement, node: Node, offset: number): number {
@@ -17,7 +18,7 @@ function offsetIn(run: HTMLElement, node: Node, offset: number): number {
 const elementAt = (node: Node) => (node instanceof Element ? node : node.parentElement);
 
 /** What is selected on the page, as whole words. Null when it is nothing that a note can be about. */
-export function readSelection(page: HTMLElement, paper: PaperDocument): NoteDraft | null {
+function readSelection(page: HTMLElement, paper: PaperDocument): NoteDraft | null {
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed || !selection.rangeCount) return null;
   const range = selection.getRangeAt(0);
@@ -120,25 +121,15 @@ export function SelectionBar({ page, paper, annotations, chosen, onAsk, onLeave 
     };
   }, [page, paper]);
 
-  const root = useRef<HTMLDivElement | null>(null);
   const chosenId = chosen?.id;
+  const root = useDismiss<HTMLDivElement>(Boolean(chosenId), onLeave);
   useLayoutEffect(() => {
     const box = page.current;
     if (!chosenId || !box) return;
     const mark = box.querySelector(`[data-note="${CSS.escape(chosenId)}"]`)?.getClientRects()[0];
     setChosenSpot(mark && spotFor(box.getBoundingClientRect(), mark));
-    const leave = (e: Event) => {
-      if (!root.current?.contains(e.target as Node)) onLeave();
-    };
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onLeave();
-    document.addEventListener('pointerdown', leave);
-    document.addEventListener('keydown', onKey);
     box.addEventListener('scroll', onLeave, { passive: true });
-    return () => {
-      document.removeEventListener('pointerdown', leave);
-      document.removeEventListener('keydown', onKey);
-      box.removeEventListener('scroll', onLeave);
-    };
+    return () => box.removeEventListener('scroll', onLeave);
   }, [chosenId, onLeave, page]);
 
   const draft = selected?.draft ?? chosen;

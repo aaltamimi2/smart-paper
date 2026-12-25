@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import type { PlacedSegment } from '../../lib/reader/document';
+import { figureName, type PlacedSegment } from '../../lib/reader/document';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 
 /** A drag this long up or down means the reader wants the text, not the figure */
@@ -24,7 +24,7 @@ export function FigureScene({ figure, pictures, onZoom, onLeave }: FigureScenePr
   if (!segment || !image) return null;
   // Pictures of older papers have no size of their own
   const { width = 0, height = 0 } = image.width && image.height ? image : { width: 1200, height: 800 };
-  const label = segment.figureLabel || (segment.type === 'table' ? 'Table' : 'Figure');
+  const label = figureName(segment);
   return (
     <div
       className="vd-scene"

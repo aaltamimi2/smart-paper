@@ -1,6 +1,6 @@
 import type { NotePlace, PaperSegment } from '../../types/paper';
 import { quoteBetween, shownSentenceAt, shownText } from '../reader/notes.ts';
-import { tokenizeDisplay } from '../reader/wordMap.ts';
+import { tokenizeDisplay, wordsHolding } from '../reader/wordMap.ts';
 
 const plain = (text: string) => text.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '');
 
@@ -11,12 +11,7 @@ const FEWEST_LETTERS = 6;
 function wordsOf(segment: PaperSegment, quote: string): [number, number] | null {
   const wanted = plain(quote);
   if (wanted.length < FEWEST_LETTERS) return null;
-  const words = tokenizeDisplay(shownText(segment)).map((t) => plain(t.parts.map((p) => p.text).join('')));
-  const at = words.join('').indexOf(wanted);
-  if (at < 0) return null;
-  let end = 0;
-  const ends = words.map((w) => (end += w.length));
-  return [ends.findIndex((e) => e > at), ends.findIndex((e) => e >= at + wanted.length)];
+  return wordsHolding(tokenizeDisplay(shownText(segment)).map((t) => plain(t.parts.map((p) => p.text).join(''))), wanted);
 }
 
 /**

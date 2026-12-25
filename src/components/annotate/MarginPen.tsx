@@ -1,7 +1,7 @@
 import { useEffect, useState, type RefObject } from 'react';
 import { NotebookPen } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
-import { quoteBetween, shownSentenceAt } from '../../lib/reader/notes';
+import { MAX_QUOTE, quoteBetween, shownSentenceAt } from '../../lib/reader/notes';
 import type { NoteDraft } from '../../lib/useNotebook';
 
 /** Lines are looked for so far above and below the pointer, in steps smaller than a line. */
@@ -32,7 +32,7 @@ function lineAt(page: HTMLElement, paper: PaperDocument, y: number): NoteDraft |
     }
     const block = found.map((el) => el.closest<HTMLElement>('p[data-block]')).find((el) => el && page.contains(el));
     if (block?.dataset.block?.startsWith('unread_')) {
-      return { quote: (block.textContent ?? '').slice(0, 4000), note: '', place: { block: block.dataset.block } };
+      return { quote: (block.textContent ?? '').slice(0, MAX_QUOTE), note: '', place: { block: block.dataset.block } };
     }
   }
   return null;
@@ -58,7 +58,7 @@ export function MarginPen({ scroller, paper, onWrite }: MarginPenProps) {
       const margin = article?.querySelector('.rd-margin')?.getBoundingClientRect();
       if (!article || !margin?.width || e.clientX < margin.left || e.clientX > margin.right) return null;
       // The path holds what was pressed, also when the press has taken it off the page already
-      if (e.composedPath().some((el) => el instanceof Element && el.matches('.rd-note, .rd-select, .rd-chat'))) return null;
+      if (e.composedPath().some((el) => el instanceof Element && el.matches('.rd-note, .rd-chat'))) return null;
       return e.clientY - article.getBoundingClientRect().top;
     };
     const move = (e: PointerEvent) => setTop(e.buttons ? null : heightIn(e));

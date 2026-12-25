@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { ShownPlayer } from '../../lib/playback/PaperPlayer';
 import type { PagePlace } from '../../types/paper';
 import { BAR_RESIZED } from '../playbar/useBarHeight';
@@ -92,6 +92,8 @@ function showPlace(box: HTMLElement, { block, offset }: PagePlace): boolean {
 export function useFollowScroll(
   scroller: RefObject<HTMLDivElement | null>,
   player: ShownPlayer,
+  /** The passage being read */
+  segmentIndex: number,
   { camera = pageTurner, isVisit = false }: { camera?: Camera; /** The page only looks something up, so where it is put is not kept */ isVisit?: boolean } = {}
 ) {
   const following = useRef(true);
@@ -170,6 +172,23 @@ export function useFollowScroll(
     arrivedAt.current = -1;
     if (!cameWithPlace) returnToVoice();
   }, [player, returnToVoice]);
+
+  const playFrom = useCallback(
+    (index: number, word: number, end: number) => {
+      // Must stay inside the tap: phones only let sound start from one
+      player.playFrom(index, word, end);
+      resume();
+    },
+    [player, resume]
+  );
+
+  // A jump made on the playback bar or in the contents brings the page along
+  const lastIndex = useRef(segmentIndex);
+  useLayoutEffect(() => {
+    const jumped = segmentIndex !== lastIndex.current && segmentIndex !== lastIndex.current + 1;
+    lastIndex.current = segmentIndex;
+    if (jumped) voiceJumped();
+  }, [segmentIndex, voiceJumped]);
 
   /** Shows a passage the reader asked to see. The voice keeps its place, and so does what is saved of it. */
   const visit = useCallback(
@@ -318,5 +337,5 @@ export function useFollowScroll(
     };
   }, [camera, isVoiceInView, place, player, resume, scroller, updateAway]);
 
-  return { away, returnToVoice, voiceJumped, resume, follow, visit, hold };
+  return { away, returnToVoice, playFrom, follow, visit, hold };
 }

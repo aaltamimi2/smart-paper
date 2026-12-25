@@ -1,4 +1,5 @@
 import type { PaperDocument, ReadingPatch } from '../types/paper.ts';
+import { dropKept, readKept, writeKept } from './kept.ts';
 import type { Queue } from './queue.ts';
 
 /**
@@ -21,32 +22,20 @@ let held: Unsent | null = null;
 
 export function unsentOf(ownerId: string): Unsent {
   if (held?.ownerId === ownerId) return held;
-  try {
-    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Unsent | null;
-    held = stored?.ownerId === ownerId && stored.reading ? stored : none(ownerId);
-  } catch {
-    held = none(ownerId);
-  }
+  const stored = readKept<Unsent | null>(STORAGE_KEY, null);
+  held = stored?.ownerId === ownerId && stored.reading ? stored : none(ownerId);
   return held;
 }
 
 export function keepUnsent(ownerId: string, change: Partial<Unsent>): void {
   held = { ...unsentOf(ownerId), ...change };
-  try {
-    if (Object.keys(held.reading).length || held.queue) localStorage.setItem(STORAGE_KEY, JSON.stringify(held));
-    else localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Storage is full or turned off, so they last as long as the page
-  }
+  if (Object.keys(held.reading).length || held.queue) writeKept(STORAGE_KEY, held);
+  else dropKept(STORAGE_KEY);
 }
 
 export function forgetUnsent(): void {
   held = null;
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Nothing was stored
-  }
+  dropKept(STORAGE_KEY);
 }
 
 /** The paper with a change made to it. `null` takes something away. */

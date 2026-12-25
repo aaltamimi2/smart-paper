@@ -205,7 +205,7 @@ async function loadLibrary(ownerId: string): Promise<PaperDocument[]> {
 export let reloadLibrary: () => void = () => {};
 
 const FIRST_RETRY_MS = 3000;
-const MAX_RETRY_MS = 60_000;
+export const MAX_RETRY_MS = 60_000;
 
 export function subscribeUserPapers(
   ownerId: string,
@@ -634,7 +634,7 @@ async function sendUnsavedPositions(fromLibrary: PaperDocument[]): Promise<void>
 }
 
 /** The library will never take it, so there is no use in sending it again. */
-const isRefusal = (err: unknown) => [400, 403, 404, 413].includes((err as { status?: number }).status ?? 0);
+export const isRefusal = (err: unknown) => [400, 403, 404, 413].includes((err as { status?: number }).status ?? 0);
 
 /** One request at a time for each paper, so that an earlier change can't arrive after a later one */
 const sendingReading = new Map<string, Promise<void>>();

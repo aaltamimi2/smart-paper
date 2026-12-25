@@ -1,6 +1,7 @@
 import type { Exchange } from '../../types/paper';
 import type { PaperCall } from '../../types/call';
 import { editionOf } from '../again/version';
+import { dropKept, readKept, writeKept } from '../kept';
 import { apiJson } from '../paperStore';
 
 // A call is kept on the device until the library has it, so that a lost signal or a closed page loses nothing.
@@ -12,24 +13,12 @@ const RETRY_MS = 15_000;
 /** What this page has changed, for a device that is full or keeps nothing, as in some private windows */
 const unsaved = new Map<string, PaperCall>();
 
-function heldCalls(): Record<string, PaperCall> {
-  let held = {};
-  try {
-    held = JSON.parse(localStorage.getItem(HELD_KEY) ?? '{}');
-  } catch {
-    // Then there are only those of this page
-  }
-  return { ...held, ...Object.fromEntries(unsaved) };
-}
+const heldCalls = (): Record<string, PaperCall> => ({ ...readKept(HELD_KEY, {}), ...Object.fromEntries(unsaved) });
 
 function hold(change: (held: Record<string, PaperCall>) => void): void {
-  try {
-    const held = heldCalls();
-    change(held);
-    localStorage.setItem(HELD_KEY, JSON.stringify(held));
-  } catch {
-    // They are still in `unsaved`
-  }
+  const held = heldCalls();
+  change(held);
+  writeKept(HELD_KEY, held);
 }
 
 function letGo(id: string): void {
@@ -82,7 +71,7 @@ export function sendHeldCalls(): void {
 export function forgetHeldCalls(): void {
   timers.forEach((t) => window.clearTimeout(t));
   unsaved.clear();
-  localStorage.removeItem(HELD_KEY);
+  dropKept(HELD_KEY);
 }
 
 /**

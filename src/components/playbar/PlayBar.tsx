@@ -5,6 +5,7 @@ import { SKIP_MS } from '../../lib/playback/mediaSession';
 import type { PaperPlayer, Reading } from '../../lib/playback/PaperPlayer';
 import { passageInView, usePlaybackPosition } from '../../lib/playback/usePaperPlayer';
 import type { AskedTopic } from '../../lib/reader/asked';
+import { useKeptChoice } from '../../lib/useKeptChoice';
 import { Cover } from '../site/Cover';
 import { QueueButton } from '../site/queue';
 import { ChatPanel, type ChatPanelProps } from './ChatPanel';
@@ -186,7 +187,7 @@ function Notices({
   isPlaying: boolean;
   onOpenSettings: () => void;
 }) {
-  const [tipDismissed, setTipDismissed] = useState(() => localStorage.getItem(LOCK_TIP_KEY) === '1');
+  const [tipDismissed, setTipDismissed] = useKeptChoice(LOCK_TIP_KEY, false);
   const isTouch = useMemo(() => window.matchMedia('(pointer: coarse)').matches, []);
   const close = (label: string, onClick: () => void) => (
     <button type="button" className="pb-tool" onClick={onClick} aria-label={label}>
@@ -227,10 +228,7 @@ function Notices({
       <button type="button" className="btn btn-sm" onClick={onOpenSettings}>
         Add key
       </button>
-      {close('Dismiss message', () => {
-        setTipDismissed(true);
-        localStorage.setItem(LOCK_TIP_KEY, '1');
-      })}
+      {close('Dismiss message', () => setTipDismissed(true))}
     </div>
   );
 }

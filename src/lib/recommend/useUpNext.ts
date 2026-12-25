@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { PaperDocument } from '../../types/paper';
+import { dropKept, readKept, writeKept } from '../kept';
 import { refEntry, type Queue } from '../queue';
 import { inLibrary, type Recommendation } from './rank';
 import { arrange, dismiss, EMPTY_LIST, refill, type UpNextList, type UpNextPick } from './upNext';
@@ -12,21 +13,13 @@ interface Stored extends UpNextList {
 }
 
 function readStored(ownerId: string): UpNextList {
-  try {
-    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Stored | null;
-    return stored?.ownerId === ownerId ? stored : EMPTY_LIST;
-  } catch {
-    return EMPTY_LIST;
-  }
+  const stored = readKept<Stored | null>(STORAGE_KEY, null);
+  return stored?.ownerId === ownerId ? stored : EMPTY_LIST;
 }
 
 /** The list comes from the library, so it must not outlive the sign-in. */
 export function forgetUpNext(): void {
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Storage is switched off, so nothing was kept
-  }
+  dropKept(STORAGE_KEY);
 }
 
 interface UpNextOptions {
@@ -82,12 +75,7 @@ export function useUpNext({ ownerId, papers, queue, activeId, enabled, frozen }:
   }, [activeId, change, frozen, list, ownerId, papers, queue, ranked, status]);
 
   useEffect(() => {
-    if (!ownerId || list === EMPTY_LIST) return;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...list, ownerId } satisfies Stored));
-    } catch {
-      // A full or switched-off storage only means the order is not kept
-    }
+    if (ownerId && list !== EMPTY_LIST) writeKept(STORAGE_KEY, { ...list, ownerId } satisfies Stored);
   }, [list, ownerId]);
 
   return useMemo(
