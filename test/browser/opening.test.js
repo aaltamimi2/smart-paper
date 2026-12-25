@@ -252,6 +252,27 @@ browserTests('Opening the app', () => {
     });
   }
 
+  browserTest('a load that fails while a newer one is on its way asks for nothing more', async (reader) => {
+    await reader.addPaper(shortPaper, { title: TITLE });
+    const device = await reader.device();
+    const lists = [];
+    await device.context.route((url) => url.pathname === '/api/papers' && !url.searchParams.has('ids'), (route) => void lists.push(route));
+    await device.context.clock.install();
+    const page = await device.visit('library');
+    await until(() => lists.length === 1, 'the list is asked for');
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await until(() => lists.length === 2, 'it is asked for again when the signal is back');
+    const failed = page.waitForEvent('requestfailed');
+    await lists[0].abort();
+    await failed;
+    await page.clock.runFor(5000);
+    await page.waitForTimeout(300);
+    assert.equal(lists.length, 2, 'it is asked for a third time');
+    assert.equal(await page.getByText('Your papers couldn’t be loaded').count(), 0);
+    await lists[1].fallback();
+    await paperTile(page).waitFor();
+  });
+
   browserTest('a text that arrives slowly is waited for, and one that stops halfway is asked for again', async (reader) => {
     await reader.addPaper(shortPaper, { title: TITLE });
     const device = await reader.device();
