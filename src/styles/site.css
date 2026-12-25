@@ -108,15 +108,6 @@
   text-decoration: none;
 }
 
-.round-btn.account {
-  overflow: hidden;
-}
-
-.round-btn.account img {
-  width: 100%;
-  height: 100%;
-}
-
 .round-accent {
   border-color: transparent;
   background: var(--accent);

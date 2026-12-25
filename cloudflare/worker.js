@@ -11,7 +11,7 @@ import { createDrawings } from '../server/structures.js';
 import { suggestionRoutes } from '../server/suggestions.js';
 import { sendingOf } from './agentNotes.js';
 import { askAboutPaper, askAcrossProject } from './ask.js';
-import { parseCsvSet, verifyAccessRequest } from './auth.js';
+import { admit, allowedEmailsOf, getCookie, NO_OWNER, verifyAccessRequest } from './auth.js';
 import { handleCall } from './call.js';
 import { getFilm, takeFilmStep } from './film.js';
 import { getResearch, startResearch, takeResearchStep } from './research.js';
@@ -42,29 +42,19 @@ function getPreviewOrigin(request, env) {
   return configured || new URL(request.url).origin;
 }
 
-function getCookie(request, name) {
-  const header = request.headers.get('cookie') || '';
-  for (const part of header.split(';')) {
-    const idx = part.indexOf('=');
-    if (idx < 0) continue;
-    if (part.slice(0, idx).trim() === name) {
-      const value = part.slice(idx + 1).trim();
-      try {
-        return decodeURIComponent(value);
-      } catch {
-        return value;
-      }
-    }
-  }
-  return '';
-}
-
 function buildCookie(name, value, maxAgeSeconds) {
   return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
 }
 
-function lockPageHtml(title, message) {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f7f5f0;color:#1d1b18;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:24px}main{max-width:420px;background:#fff;border:1px solid #e5dfd3;border-radius:16px;padding:28px;box-shadow:0 6px 24px rgba(0,0,0,.05)}h1{margin:0 0 8px;font-size:18px}p{margin:0;color:#5c564c}</style></head><body><main><h1>${title}</h1><p>${message}</p></main></body></html>`;
+/** A page in place of the preview site. It takes away the cookies of the link. */
+function lockPage(status, title, message) {
+  const headers = new Headers({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  headers.append('Set-Cookie', buildCookie('sp_agent_token', '', 0));
+  headers.append('Set-Cookie', buildCookie('sp_preview_gate', '', 0));
+  return new Response(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f7f5f0;color:#1d1b18;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:24px}main{max-width:420px;background:#fff;border:1px solid #e5dfd3;border-radius:16px;padding:28px;box-shadow:0 6px 24px rgba(0,0,0,.05)}h1{margin:0 0 8px;font-size:18px}p{margin:0;color:#5c564c}</style></head><body><main><h1>${title}</h1><p>${message}</p></main></body></html>`,
+    { status, headers }
+  );
 }
 
 function formatLinkResponse(request, record, env) {
@@ -79,7 +69,6 @@ function formatLinkResponse(request, record, env) {
     record.scope === 'paper' && record.paperId
       ? `${previewOrigin}/?preview=${enc}#/paper/${encodeURIComponent(record.paperId)}/read`
       : url;
-  const apiBase = `${apiOrigin}/preview-api/${enc}`;
   return {
     token: record.token,
     scope: record.scope,
@@ -87,9 +76,7 @@ function formatLinkResponse(request, record, env) {
     createdAt: record.createdAt,
     url,
     readUrl,
-    apiBase,
-    latestApiUrl: `${apiBase}/latest`,
-    papersApiUrl: `${apiBase}/papers`,
+    latestApiUrl: `${apiOrigin}/preview-api/${enc}/latest`,
   };
 }
 
@@ -224,10 +211,8 @@ async function handlePreviewRoute(request, url, store, env) {
 
   if (sub.length === 1 && sub[0] === 'papers') {
     if (tok.scope === 'paper' && tok.paperId) {
-      const paper = await store.getPaper(tok.paperId);
-      if (!paper || paper.ownerId !== tok.ownerId) {
-        return json({ error: 'Shared paper no longer exists.' }, 404);
-      }
+      const [paper] = await store.getPapersById(tok.ownerId, [tok.paperId]);
+      if (!paper) return json({ error: 'Shared paper no longer exists.' }, 404);
       return json({
         scope: 'paper',
         paperId: paper.id,
@@ -243,13 +228,10 @@ async function handlePreviewRoute(request, url, store, env) {
   }
 
   if (sub.length === 1 && sub[0] === 'latest') {
-    let paper = null;
-    if (tok.scope === 'paper' && tok.paperId) {
-      const p = await store.getPaper(tok.paperId);
-      if (p && p.ownerId === tok.ownerId) paper = p;
-    } else {
-      paper = await store.getLatestPaper(tok.ownerId);
-    }
+    const paper =
+      tok.scope === 'paper' && tok.paperId
+        ? (await store.getPapersById(tok.ownerId, [tok.paperId]))[0]
+        : await store.getLatestPaper(tok.ownerId);
     if (!paper) return json({ error: 'No uploaded papers found yet.' }, 404);
     const assets = await store.listAssetsForPaper(
       tok.ownerId,
@@ -291,8 +273,8 @@ async function handlePreviewRoute(request, url, store, env) {
     }
 
     if (sub.length === 2) {
-      const paper = await store.getPaper(paperId);
-      if (!paper || paper.ownerId !== tok.ownerId) return json({ error: 'Paper not found.' }, 404);
+      const [paper] = await store.getPapersById(tok.ownerId, [paperId]);
+      if (!paper) return json({ error: 'Paper not found.' }, 404);
       return json({ paper: sanitizePaperForPreview(paper, tok.scope) });
     }
     if (!(await store.ownsPaper(tok.ownerId, paperId))) return json({ error: 'Paper not found.' }, 404);
@@ -322,15 +304,8 @@ async function handlePreviewRoute(request, url, store, env) {
 }
 
 async function verifyAgentPreviewToken(request, env, store) {
-  const allowedEmails = parseCsvSet(env?.ALLOWED_EMAILS);
-  if (allowedEmails.size === 0) {
-    return {
-      ok: false,
-      status: 503,
-      code: 'OWNER_NOT_CONFIGURED',
-      error: 'This Smart Paper server has no owner account configured. Set ALLOWED_EMAILS on the server.',
-    };
-  }
+  const allowedEmails = allowedEmailsOf(env);
+  if (allowedEmails.size === 0) return NO_OWNER;
   const url = new URL(request.url);
   const rawToken = (
     request.headers.get('x-preview-token') ||
@@ -353,25 +328,7 @@ async function verifyAgentPreviewToken(request, env, store) {
       error: 'Preview link is invalid, scoped to a single paper, or has been revoked.',
     };
   }
-  const email = String(tok.ownerId || '').trim().toLowerCase();
-  if (!email || !allowedEmails.has(email)) {
-    return {
-      ok: false,
-      status: 403,
-      code: 'OWNER_ONLY',
-      error: 'This preview link does not belong to an allowed owner account.',
-    };
-  }
-  return {
-    ok: true,
-    authMode: 'agent-preview',
-    user: {
-      uid: email,
-      email,
-      displayName: email.split('@')[0],
-      photoURL: null,
-    },
-  };
+  return { ...admit(tok.ownerId, allowedEmails, 'This preview link does not belong to an allowed owner account.'), authMode: 'agent-preview' };
 }
 
 export function createWorkerHandler(options = {}) {
@@ -388,8 +345,6 @@ export function createWorkerHandler(options = {}) {
         return json({
           ok: true,
           backend: 'cloudflare',
-          previewHost: isAgentPreviewHost,
-          ownerRestricted: true,
           serverKeys: {
             openrouter: Boolean(env.OPENROUTER_API_KEY),
             gemini: Boolean(env.GEMINI_API_KEY),
@@ -401,13 +356,7 @@ export function createWorkerHandler(options = {}) {
 
       // Allow clearing agent preview cookies cleanly on the preview host
       if (isAgentPreviewHost && pathname === '/cdn-cgi/access/logout') {
-        const headers = new Headers({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-        headers.append('Set-Cookie', buildCookie('sp_agent_token', '', 0));
-        headers.append('Set-Cookie', buildCookie('sp_preview_gate', '', 0));
-        return new Response(
-          lockPageHtml('Preview session ended', 'Your preview session has been cleared. Open an active preview link to continue.'),
-          { status: 200, headers }
-        );
+        return lockPage(200, 'Preview session ended', 'Your preview session has been cleared. Open an active preview link to continue.');
       }
 
       // Strictly read-only preview routes
@@ -433,13 +382,7 @@ export function createWorkerHandler(options = {}) {
           ? await verifyAgentPreviewToken(request, env, store)
           : await verifyAuth(request, env);
         if (!authResult.ok) {
-          return json(
-            {
-              error: authResult.error,
-              ...(authResult.code ? { code: authResult.code } : {}),
-            },
-            authResult.status
-          );
+          return json({ error: authResult.error }, authResult.status);
         }
         const { user } = authResult;
         const authMode = authResult.authMode || 'cloudflare';
@@ -450,7 +393,6 @@ export function createWorkerHandler(options = {}) {
             uid: user.uid,
             email: user.email,
             displayName: user.displayName,
-            photoURL: user.photoURL,
             authMode,
           });
         }
@@ -875,10 +817,7 @@ export function createWorkerHandler(options = {}) {
 
             if (scope === 'paper') {
               if (!paperId) return json({ error: 'paperId is required for paper preview links.' }, 400);
-              const paper = await store.getPaper(paperId);
-              if (!paper || paper.ownerId !== user.uid) {
-                return json({ error: 'Paper not found in your library.' }, 404);
-              }
+              if (!(await store.ownsPaper(user.uid, paperId))) return json({ error: 'Paper not found in your library.' }, 404);
             }
 
             const existing = await store.listTokensForOwner(user.uid);
@@ -928,34 +867,24 @@ export function createWorkerHandler(options = {}) {
         const cookieToken = getCookie(request, 'sp_preview_gate') || getCookie(request, 'sp_agent_token');
         const candidate = queryToken || cookieToken;
 
-        const deny = (status, title, message) => {
-          const headers = new Headers({
-            'Content-Type': 'text/html; charset=utf-8',
-            'Cache-Control': 'no-store',
-          });
-          headers.append('Set-Cookie', buildCookie('sp_agent_token', '', 0));
-          headers.append('Set-Cookie', buildCookie('sp_preview_gate', '', 0));
-          return new Response(lockPageHtml(title, message), { status, headers });
-        };
-
         if (!candidate) {
-          return deny(
+          return lockPage(
             401,
             'Preview link required',
             'Open this site using an active preview link from Settings -> Agent & live preview on smart-paper.pages.dev.'
           );
         }
         if (!TOKEN_PATTERN.test(candidate)) {
-          return deny(
+          return lockPage(
             404,
             'Preview link invalid or revoked',
             'This preview link is not valid. Generate a fresh link in Settings -> Agent & live preview on smart-paper.pages.dev.'
           );
         }
         const tok = await store.getToken(candidate);
-        const allowedEmails = parseCsvSet(env?.ALLOWED_EMAILS);
+        const allowedEmails = allowedEmailsOf(env);
         if (!tok || (allowedEmails.size > 0 && !allowedEmails.has(String(tok.ownerId || '').toLowerCase()))) {
-          return deny(
+          return lockPage(
             404,
             'Preview link invalid or revoked',
             'This preview link is no longer active. Generate a fresh link in Settings -> Agent & live preview on smart-paper.pages.dev.'

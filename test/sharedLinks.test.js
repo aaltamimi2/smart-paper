@@ -9,7 +9,7 @@ test('a link to one paper doesn’t tell where and when its owner last read, and
   const seen = async (scope, path) => {
     const store = {
       getToken: async (token) => ({ token, ownerId: 'me', scope, paperId: 'p', active: true }),
-      getPaper: async () => paper,
+      getPapersById: async () => [paper],
       ownsPaper: async () => true,
       listPapersForOwner: async () => [paper],
       getLatestPaper: async () => paper,
