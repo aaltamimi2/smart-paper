@@ -95,12 +95,15 @@ export function readShapes(store: FontStore, operators: { fnArray: number[]; arg
   known.set(store, signs);
   let font = '';
   let name = '';
+  const stack: [string, string][] = [];
   operators.fnArray.forEach((fn, i) => {
     const args = operators.argsArray[i];
     if (fn === OPS.setFont) {
       font = args[0];
       name = nameOf(font);
-    } else if (fn === OPS.showText && (SIGNS.test(name) || MATHTYPE_FONT.test(name))) {
+    } else if (fn === OPS.save || fn === OPS.paintFormXObjectBegin) stack.push([font, name]);
+    else if (fn === OPS.restore || fn === OPS.paintFormXObjectEnd) [font, name] = stack.pop() ?? [font, name];
+    else if (fn === OPS.showText && (SIGNS.test(name) || MATHTYPE_FONT.test(name))) {
       for (const glyph of args[0]) {
         const char = glyph?.unicode;
         if (typeof char !== 'string' || (char >= ' ' && !SIGNS_ONLY.test(name)) || signs.has(`${font} ${char}`)) continue;
