@@ -21,7 +21,7 @@ browserTests('Notes', () => {
       await screen.tapSentence(2);
       await screen.wait(2500);
       await screen.select(3, 10, 60);
-      await screen.button('Say it').click();
+      await screen.button('Speak a note').click();
       await screen.talk();
       await until(async () => !(await screen.isPlaying()), 'the paper waits');
       const spot = await screen.spot();
@@ -63,7 +63,7 @@ browserTests('Notes', () => {
     const screen = await (await reader.device({ desktop: true })).open(paper);
     const { page } = screen;
     await screen.select(3, 10, 60);
-    await screen.button('Say it').click();
+    await screen.button('Speak a note').click();
     await screen.talk();
     await screen.wait(1800);
     assert.equal(await screen.button('Done').count(), 1, 'one button ends it');
@@ -87,7 +87,7 @@ browserTests('Notes', () => {
       };
     });
     await screen.select(3, 10, 60);
-    await screen.button('Say it').click();
+    await screen.button('Speak a note').click();
     assert.match(await screen.page.locator('.rd-notice').innerText(), /microphone/);
     assert.equal(await screen.page.locator('.rd-note').count(), 0);
   });
@@ -275,14 +275,14 @@ browserTests('Notes', () => {
     const strip = page.locator('.rd-notice.is-news');
     // One that is in sight needs no message
     await screen.select(4, 10, 60);
-    await screen.button('Say it').click();
+    await screen.button('Speak a note').click();
     await screen.talk();
     await waitForNotes(reader, paper, 1);
     await screen.wait(500);
     assert.equal(await strip.count(), 0, 'the message repeats what is on the page');
 
     await screen.select(3, 10, 60);
-    await screen.button('Say it').click();
+    await screen.button('Speak a note').click();
     await screen.talk();
     await screen.scrollTo(0.7);
     await strip.getByText(SPOKEN).waitFor();

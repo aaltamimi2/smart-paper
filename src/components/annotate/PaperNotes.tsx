@@ -250,7 +250,7 @@ function Writing({ note, page }: { note: PageNote; page: NotesOnPage }) {
         <button type="button" className="is-main" onClick={() => finish(note.id, text)}>
           <Check size={15} /> Done
         </button>
-        <button type="button" aria-label="Say it" title="Say it" onClick={() => page.speak({ ...note, note: text.trim() })}>
+        <button type="button" aria-label="Speak a note" title="Speak a note" onClick={() => page.speak({ ...note, note: text.trim() })}>
           <Mic size={15} />
         </button>
         {note.note && (

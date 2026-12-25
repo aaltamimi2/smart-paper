@@ -203,7 +203,7 @@ function Notices({
     const [text, go] = leftAt.elsewhere
       ? ['You were somewhere else in this paper on another device.', 'Go there']
       : isStart
-        ? ['Reading from where you scrolled to.', 'Start from the beginning']
+        ? ['Started here.', 'Start from the beginning']
         : ['You jumped away.', 'Back to where I was'];
     return (
       <div className="pb-notices">

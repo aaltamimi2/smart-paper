@@ -161,7 +161,7 @@ export function SelectionBar({ page, paper, annotations, chosen, onAsk, onLeave 
       </button>
       <button type="button" onClick={use(annotations.speak)}>
         <Mic size={17} />
-        Say it
+        Speak a note
       </button>
       {selected ? (
         <button type="button" onClick={use(annotations.highlight)}>

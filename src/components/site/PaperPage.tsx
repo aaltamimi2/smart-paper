@@ -288,7 +288,7 @@ function PaperOverview({
                     <span className="eq-said">{s.spokenText}</span>
                     <span className="strip-foot">
                       <PlayIcon playing={false} size={14} />
-                      {s.equationLabel || 'Equation'}
+                      Hear equation{s.equationLabel && ` ${/\(([^)]+)\)\s*$/.exec(s.equationLabel)?.[1] ?? ''}`}
                     </span>
                   </button>
                 ))}

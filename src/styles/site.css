@@ -1193,6 +1193,18 @@
   letter-spacing: -0.02em;
 }
 
+/* On a phone the two buttons say enough, and their row has no room for more */
+@media (max-width: 480px) {
+  .sort-row label > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 .sort-row {
   display: flex;
   align-items: center;
@@ -1214,11 +1226,6 @@
   color: var(--text-primary);
   font: inherit;
   font-weight: 600;
-}
-
-.sort-row .btn[aria-pressed='true'] {
-  background: var(--chosen);
-  color: var(--text-primary);
 }
 
 .shelf-list {
