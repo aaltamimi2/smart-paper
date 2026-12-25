@@ -221,7 +221,7 @@ browserTests('When something fails', () => {
     const device = await reader.device();
     const late = gate();
     let lists = 0;
-    await device.context.route(/\/api\/papers\?fields=summary/, async (route) => {
+    await device.context.route(/\/api\/papers$/, async (route) => {
       if (route.request().method() !== 'GET' || ++lists !== 2) return route.fallback();
       const answer = await route.fetch();
       await late.open;
