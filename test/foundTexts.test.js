@@ -154,8 +154,8 @@ test('anything but a list of texts counts as not kept, and is replaced', async (
 
 test('a paper without a text is not kept, so it is asked for again', async () => {
   searched([{ open: 'PMC7' }]);
-  for (const answer of [new Response('', { status: 503 }), new Response('<p>Short.</p>')]) {
-    archive = async () => answer.clone();
+  for (const answer of [() => new Response('', { status: 503 }), () => new Response('<p>Short.</p>')]) {
+    archive = async () => answer();
     assert.match(await askAbout(), UNREAD);
     await Promise.all(handedOver);
     assert.equal(env.BLOBS.kept.size, 0);
