@@ -225,13 +225,12 @@ browserTests('The pages', () => {
     const before = await places();
     await page.locator('.article-abstract').first().click();
     await until(async () => (await places())[0].bottom > before[0].bottom + 100, 'the abstract opens');
+    // The articles under it make room a moment later
+    const isAnyCovered = (list) => list.some((p) => list.some((q) => q !== p && q.x === p.x && q.y >= p.y && q.y < p.bottom + 10));
+    await until(async () => !isAnyCovered(await places()), 'no article covers another');
     const after = await places();
     assert.deepEqual(after.map((p) => p.x), before.map((p) => p.x));
     after.forEach((p, i) => p.x !== after[0].x && assert.equal(p.y, before[i].y));
-    for (const x of new Set(after.map((p) => p.x))) {
-      const column = after.filter((p) => p.x === x).sort((a, b) => a.y - b.y);
-      column.slice(1).forEach((p, i) => assert(p.y >= column[i].bottom + 10, 'no article covers another'));
-    }
   });
 
   browserTest('the link to a paper shows next to its button', async (reader) => {
