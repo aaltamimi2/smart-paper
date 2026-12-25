@@ -842,8 +842,16 @@ export function App() {
     setOpening(null);
     go({ screen: 'paper', paperId });
   }, []);
+  /** The project that papers being imported go into, by arXiv number */
+  const joining = useRef(new Map<string, string>());
+  const joinProject = (ref: string, paperId: string) => {
+    const id = withoutVersion(ref);
+    putInProject.current(paperId, joining.current.get(id) ?? null);
+    joining.current.delete(id);
+  };
   onImported.current = (ref, paper) => {
     openIfAwaited(ref, paper.id);
+    joinProject(ref, paper.id);
     if (wantedRef.current === ref) switchTo(paper);
   };
   const openArticle = useCallback(
@@ -877,10 +885,13 @@ export function App() {
           detail: `arXiv ${id}`,
           percent: Math.round((i / ids.length) * 100),
         });
+        if (projectId) joining.current.set(withoutVersion(id), projectId);
         try {
           const paper = await importPaper({ ref: id, title: `arXiv ${id}` });
-          putInProject.current(paper.id, projectId);
+          // One that was in the library already
+          joinProject(id, paper.id);
         } catch {
+          joining.current.delete(withoutVersion(id));
           failed.push(id);
         }
       }
