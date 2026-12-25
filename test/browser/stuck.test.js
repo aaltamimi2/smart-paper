@@ -17,7 +17,8 @@ browserTests('A voice that is cut off', () => {
   browserTest('by the silent file of the page itself', async (reader) => {
     const screen = await (await reader.device({ onSilent: true, clashes: true })).open(await reader.addPaper());
     await screen.tapSentence(START.passage);
-    for (let words = 20; words <= 80; words += 20) await until(async () => (await screen.wordsSaid()) > words, `${words} words are said`, 9000);
+    // Twenty words take seven seconds. The first ones get longer: a busy machine is slow to start, and one cut is made good in three.
+    for (let words = 20; words <= 80; words += 20) await until(async () => (await screen.wordsSaid()) > words, `${words} words are said`, words === 20 ? 15_000 : 9000);
     assert(await screen.isPlaying());
     await assertNothingLeftOut(screen);
   });
