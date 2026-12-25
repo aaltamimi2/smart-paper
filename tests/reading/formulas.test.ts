@@ -248,3 +248,13 @@ test('a wide hat stays with its letter within a sentence', () => {
   const { blocks } = readPdfLayout([sheet([...line, ...column(Array.from({ length: 12 }, () => long.slice(0, 50)), 60, 688)])]);
   assert.match(blocks[0].text, /^while \$\\hat\{B\}\$ ranges from low/);
 });
+
+test('an equation keeps its number when that stands in square brackets', () => {
+  const math = (str: string, x: number, y = 480) => item(str, x, y, 10, 'CMMI10');
+  const equation = [math('v', 130), item('=', 140, 480, 10, 'CMR10'), math('a', 152), math('t', 158), item('+', 168, 480, 10, 'CMR10'), math('w', 180), item('[3]', 285, 480)];
+  const text = (y: number, n: number) => column(Array.from({ length: n }, () => long.slice(0, 54)), 60, y);
+  const { blocks } = readPdfLayout([sheet([...text(720, 18), ...equation, ...text(450, 18)])]);
+  const [block] = blocks.filter((b) => b.kind === 'equation');
+  assert.equal(block.label, 'Equation (3)');
+  assert.equal(block.tex, 'v=at+w');
+});

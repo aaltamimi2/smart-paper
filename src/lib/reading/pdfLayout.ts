@@ -437,12 +437,23 @@ function leavesOut(l: Line, page: PdfPageText): boolean {
   });
 }
 
+/** PNAS sets the numbers of its equations in square brackets, at the right edge: "[1]", here as "(1)" */
+function squareNumber(l: Line): string | undefined {
+  const items = (l.parts ?? [l]).flatMap((p) => p.items).filter((it) => it.str.trim()).sort((a, b) => b.x - a.x);
+  for (let n = 1; n <= 3 && n < items.length; n++) {
+    const tail = items.slice(0, n);
+    const number = [...tail].reverse().map((it) => it.str.trim()).join('').match(/^\[([1-9]\d{0,2}[a-z]?)\]$/)?.[1];
+    if (number && tail[n - 1].x - Math.max(...items.slice(n).map((it) => it.x + it.width)) > l.size) return `(${number})`;
+  }
+  return undefined;
+}
+
 function equationBlock(l: Line, page: PdfPageText, isBackMatter: boolean): ReadingBlock {
   const drawn = drawnSymbols(l);
   // The number is shown next to the picture, so it stays out of it
   const formula = l.parts?.filter((q) => !(q.x1 > l.x1 - 1 && q.text.replace(/\s/g, '') === q.text.match(EQ_NUMBER)?.[0].replace(/\s/g, ''))) ?? [];
   const art = drawn.reduce((a: Rect, g) => union(a, g), extent(formula.length ? formula : [l]));
-  const number = l.text.match(EQ_NUMBER)?.[0].replace(/\s/g, '');
+  const number = l.text.match(EQ_NUMBER)?.[0].replace(/\s/g, '') ?? squareNumber(l);
   const pad = l.size * 0.45;
   return {
     kind: 'equation',
