@@ -51,7 +51,8 @@ const current = new AsyncLocalStorage();
  * - `refuses(request, pathname)`: true, or a promise of it, makes the app's own server fail that request
  *
  * - `film`: the explainer film that the AI writes, which is not checked. It is made in as many steps as there are
- *   `FILM_STEPS`, plus one, each taking `filmDelay`. Without it the worker writes a film with the `answers` of the AI. `filmRefuses`: why it fails, if it does
+ *   `FILM_STEPS`, plus one, each taking `filmDelay`, and until
+ *   the promise `filmHeld` is kept, if there is one. Without it the worker writes a film with the `answers` of the AI. `filmRefuses`: why it fails, if it does
  *
  * And what reached the server: `savedSpots`, how often a reading spot was sent, `asked`, the messages to the AI, and
  * `recorded`, the passages that a recorded voice was asked to read, as pairs of the service and the text, and
@@ -72,6 +73,7 @@ function createServices() {
     refuses: () => false,
     film: null,
     filmDelay: 200,
+    filmHeld: null,
     filmRefuses: '',
     savedSpots: 0,
     asked: [],
@@ -111,6 +113,7 @@ export async function startServer() {
     const { ownerId, paperId } = order;
     if (!services.film) return takeFilmStep(order);
     await wait(services.filmDelay);
+    await services.filmHeld;
     services.filmSteps++;
     if (services.filmRefuses) throw new StoreError(502, services.filmRefuses);
     const done = (filmsBegun.get(paperId) ?? 0) + 1;

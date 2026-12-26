@@ -107,12 +107,17 @@ browserTests('An explainer film', () => {
     assert.equal(reader.services.filmSteps, 0, 'it was made without asking');
     await screen.press('Make the video');
     await screen.card('Looking at Figure 1').waitFor();
+    // Ready before Watch is opened again, it would take over from the voice
+    let finish;
+    reader.services.filmHeld = new Promise((done) => (finish = done));
 
     await screen.toRead();
     await screen.tapSentence(6);
     await screen.wait(1200);
     assert(await screen.isPlaying());
     await screen.toVideo();
+    await screen.card('Making the video').waitFor();
+    finish();
     // It doesn't cut the voice off when it is ready
     await screen.card('The video is ready').waitFor();
     assert(await screen.isPlaying(), 'the reading was cut off');
