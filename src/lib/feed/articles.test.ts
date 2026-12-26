@@ -26,6 +26,30 @@ test('an article close to the shelves moves up and says why', () => {
   assert.match(first.reason ?? '', /^Because you’re reading/);
 });
 
+const letters = 'abcdefghijkl';
+const onLipids = (i: number, extra: Partial<Article> = {}) =>
+  article(`Lipid membrane simulations ${letters[i]}x`, { abstract: 'Coarse-grained simulations of lipid membrane curvature.', ...extra });
+const lipids = paper('Simulations of lipid membranes', 'Lipid membrane simulations with a coarse-grained model.');
+
+test('two of three articles are close to the library, and the third is what everyone reads', () => {
+  const near = Array.from({ length: 6 }, (_, i) => onLipids(i));
+  const hot = Array.from({ length: 6 }, (_, i) => article(`Galaxy cluster ${letters[i]}x`, { abstract: 'We observe galaxy clusters.', source: 'arxiv', venue: 'arXiv', votes: 900 }));
+  const isNear = atOnce(rankForYou([...hot, ...near], [lipids], NOW)).map((a) => a.title.startsWith('Lipid'));
+  assert.deepEqual(isNear, [true, true, false, true, true, false, true, true, false, false, false, false]);
+});
+
+test('the papers of the library take turns', () => {
+  const near = Array.from({ length: 6 }, (_, i) => onLipids(i));
+  const other = article('Bronze age pottery kilns', { abstract: 'Bronze age kilns for pottery.', publishedOn: '2026-05-10' });
+  const first = atOnce(rankForYou([...near, other], [lipids, paper('Kilns for bronze age pottery', 'How pottery kilns of the bronze age were fired.')], NOW)).slice(0, 3);
+  assert.ok(first.some((a) => a.title === other.title), first.map((a) => a.title).join(', '));
+});
+
+test('of two equally close articles the newer one comes first', () => {
+  const listed = atOnce(rankForYou([onLipids(0, { publishedOn: '2026-03-20' }), onLipids(1)], [lipids], NOW));
+  assert.deepEqual(listed.map((a) => a.publishedOn), ['2026-05-30', '2026-03-20']);
+});
+
 test('the copy that opens here is the one listed', () => {
   const listed = atOnce(rankForYou([article('Same work'), article('Same work.', { ref: 'PMC1', source: 'pmc' })], [], NOW));
   assert.deepEqual(listed.map((a) => a.ref), ['PMC1']);

@@ -86,7 +86,8 @@ async function markOpen(articles) {
   );
 }
 
-async function journals(query, options, now) {
+/** `query` answered with articles from journals and preprint servers, those that open here marked as such */
+export async function journals(query, options, now) {
   return markOpen(readArticles(await searchEuropePmc(`${query} AND HAS_ABSTRACT:Y`, options, now)));
 }
 
@@ -117,7 +118,7 @@ export function readChemrxiv(data) {
 /** Crossref takes one request a second, and answers 429 to more */
 const CROSSREF_RETRY_MS = 5000;
 
-async function searchChemrxiv({ words, days, max, sort }, now) {
+export async function searchChemrxiv({ words, days, max, sort }, now) {
   const params = new URLSearchParams({
     filter: `prefix:${CHEMRXIV_PREFIX},from-posted-date:${day(now - days * DAY_MS)}`,
     rows: String(max),

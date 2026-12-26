@@ -5,7 +5,7 @@ Hear any academic paper (PDF upload or arXiv link) read **word for word**, with 
 ## Features
 
 - **Drag & drop a PDF or Word file, or paste an arXiv URL** — column-aware PDF parsing and high-DPI figure cropping right from the source pages.
-- **A home page of new articles** — For you lists the hottest new work from Nature, Science, ACS and other journals, arXiv, bioRxiv and ChemRxiv, moved up when it is close to your library. Following lists the latest on topics you tag yourself.
+- **A home page of new articles** — For you searches journals, arXiv, bioRxiv and ChemRxiv for what is new on the subjects of your library, and says which paper each article is there for. Every third article is one of the hottest new ones of all. Following lists the latest on topics you tag yourself.
 - **Professor-style equation narration** — translates LaTeX formulas into natural spoken research language, and lights up the formula while it is said.
 - **Synchronized figures & tables** — pulls figures into focus when referenced in prose.
 - **Studio narration with word-by-word sync** — read by Fish Audio S3 Pro through an OpenRouter key, or by ElevenLabs. Each passage is made once, saved with the paper and replayed on every device. The browser's built-in voice takes over when there is no key or the service refuses, and always reads Word files unless ElevenLabs is chosen, because Fish may train on what it is sent.

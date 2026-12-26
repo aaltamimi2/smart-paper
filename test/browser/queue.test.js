@@ -256,8 +256,8 @@ browserTests('The queue', () => {
     await page.waitForFunction((id) => !location.hash.includes(id), first, { timeout: 30_000 });
   });
 
-  browserTest('reading papers in turn searches the archives once, and a paper new among the last four searches again', async (reader) => {
-    const subjects = ['lipid membranes', 'crystal growth', 'protein folding', 'machine translation', 'galaxy clusters'];
+  browserTest('reading papers in turn searches the archives once, and a paper new among the last six searches again', async (reader) => {
+    const subjects = ['lipid membranes', 'crystal growth', 'protein folding', 'machine translation', 'solar cells', 'bird migration', 'galaxy clusters'];
     const papers = [];
     for (const [i, title] of subjects.entries()) papers.push(await reader.addPaper(longPaper, { title, abstract: `On ${title}.`, shelf: 'reading', createdAt: 10 - i, updatedAt: 10 - i }));
     const page = await (await reader.device({ desktop: true })).visit('library');
@@ -281,14 +281,14 @@ browserTests('The queue', () => {
     await until(() => searches.length > 0, 'the papers are searched for');
     await devtools.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     assert(searches[0].includes(subjects[1]), 'searched before the library was known');
-    for (const [index, passage] of [[1, 2], [0, 2], [1, 3], [0, 3], [4, 2]]) await read(index, passage);
-    assert.equal(searches.length, 1, 'the same four papers were searched for again');
-    assert(!searches[0].includes(subjects[4]));
+    for (const [index, passage] of [[1, 2], [0, 2], [1, 3], [0, 3], [6, 2]]) await read(index, passage);
+    assert.equal(searches.length, 1, 'the same six papers were searched for again');
+    assert(!searches[0].includes(subjects[6]));
 
     await read(0, 2);
-    await until(() => searches.length > 1, 'the paper that joined the last four is searched for');
+    await until(() => searches.length > 1, 'the paper that joined the last six is searched for');
     assert.equal(searches.length, 2);
-    assert(searches[1].includes(subjects[4]));
-    assert(!searches[1].includes(subjects[3]), 'more than four papers were searched for');
+    assert(searches[1].includes(subjects[6]));
+    assert(!searches[1].includes(subjects[5]), 'more than six papers were searched for');
   });
 });

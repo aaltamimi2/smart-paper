@@ -73,6 +73,24 @@ test('search phrases name the subject, not the filler', () => {
   for (const phrase of phrases) assert.match(phrase, /^[a-z0-9][a-z0-9 -]*[a-z0-9]$/);
 });
 
+test('single words come after the phrases, for papers that use other phrases', () => {
+  const terms = atOnce(searchPhrases(folding));
+  const isPhrase = terms.map((t) => t.includes(' '));
+  assert.ok(terms.includes('folding') && terms.includes('diffusion'));
+  assert.deepEqual(isPhrase, [...isPhrase].sort((a, b) => Number(b) - Number(a)));
+});
+
+test('many papers on one subject leave room for the reader’s other subjects', () => {
+  const same = Array.from({ length: 9 }, (_, i) => ({ ...folding, id: `folding ${i}`, shelf: 'reading' as const }));
+  const groups = atOnce(searchGroups([...same, { ...transformer, shelf: 'want' }], NOW));
+  assert.equal(groups.length, 6);
+  assert.ok(groups[1].includes('machine translation'), JSON.stringify(groups[1]));
+});
+
+test('what can only be opened at its publisher is not put into the queue', () => {
+  assert.deepEqual(refs([folding], [{ ...foldingNew, source: 'doi' }, translationNew]), []);
+});
+
 test('nothing from a Word file is searched for, but it still counts in the ranking', () => {
   const draft = { ...folding, sourceRef: 'my draft.docx' };
   assert.deepEqual(atOnce(searchGroups([{ ...folding, sourceRef: 'My notes.DOCM' }], NOW)), []);
