@@ -1,54 +1,43 @@
-// Collects recent open-access papers that might suit the reader. The browser ranks them, because
+// Collects recent papers that might suit the reader, for Home and the queue. The browser ranks them, because
 // only it knows the library. What leaves the server is a few search phrases, never the library.
 import { json } from '../cloudflare/http.js';
-import { createAnswers, europeRecord, gather, plainText, popularPapers, searchArxiv, searchEuropePmc } from './archives.js';
-import { locatePmcPdf } from './openPaper.js';
+import { createAnswers, gather, popularPapers, searchArxiv } from './archives.js';
+import { journals, searchChemrxiv } from './feed.js';
 
 const CACHE_MS = 12 * 3600_000;
 const CACHE_ENTRIES = 40;
-const PER_ARXIV_SEARCH = 100;
-/** Fewer, because each one's PDF is looked up */
+const PER_ARXIV_SEARCH = 30;
 const PER_JOURNAL_SEARCH = 40;
+const FROM_CHEMRXIV = 40;
 /** arXiv has no citation counts, so only the newest work is wanted; journals need time to be cited */
-const ARXIV_DAYS = 60;
-const JOURNAL_DAYS = 180;
+const PREPRINT_DAYS = 60;
+const JOURNAL_DAYS = 120;
 
-const MAX_GROUPS = 4;
-const MAX_PHRASES = 5;
+const MAX_GROUPS = 6;
+const MAX_PHRASES = 10;
 const PHRASE = /^[a-z0-9][a-z0-9 -]{1,58}[a-z0-9]$/;
 
-function searchPreprints(phrases, now) {
-  const words = phrases.flatMap((p) => [`ti:"${p}"`, `abs:"${p}"`]).join(' OR ');
-  return searchArxiv(words, { days: ARXIV_DAYS, max: PER_ARXIV_SEARCH, sortBy: 'relevance' }, now);
-}
-
-export function readEuropePmc(data) {
-  return (data?.resultList?.result ?? []).flatMap((r) => {
-    if (!/^PMC\d+$/.test(r.pmcid ?? '') || !r.title) return [];
-    return {
-      ref: r.pmcid,
-      source: 'pmc',
-      ...europeRecord(r),
-      publishedOn: r.firstPublicationDate ?? '',
-      venue: plainText(r.journalInfo?.journal?.title ?? r.bookOrReportDetails?.publisher ?? 'PubMed Central'),
-    };
-  });
-}
-
-/** Open-access journal articles, and preprints that PubMed Central holds in full */
-async function searchJournals(phrases, now) {
-  const words = phrases.map((p) => `TITLE_ABS:"${p}"`).join(' OR ');
-  const found = readEuropePmc(
-    await searchEuropePmc(`(${words}) AND OPEN_ACCESS:Y AND IN_PMC:Y`, { days: JOURNAL_DAYS, max: PER_JOURNAL_SEARCH }, now)
-  );
-  // Only papers whose PDF really is there, so that one tap always opens them
-  const opens = await Promise.all(found.map((p) => locatePmcPdf(p.ref).catch(() => null)));
-  return found.filter((_p, i) => opens[i]);
+/** Any of the phrases, or any two of the single words. A word alone matches far too much, so it only counts when it is all there is. */
+export function anyOf(terms, field) {
+  const phrases = terms.filter((t) => t.includes(' '));
+  const words = terms.filter((t) => !t.includes(' '));
+  const pairs = words.flatMap((a, i) => words.slice(i + 1).map((b) => `(${field(a)} AND ${field(b)})`));
+  return [...phrases.map(field), ...(terms.length === 1 ? words.map(field) : pairs)].join(' OR ');
 }
 
 function collect(groups) {
   const now = Date.now();
-  return gather([popularPapers(ARXIV_DAYS, now), ...groups.flatMap((g) => [searchPreprints(g, now), searchJournals(g, now)])]);
+  const words = [...new Set(groups.flat().filter((t) => !t.includes(' ')))].join(' ');
+  return gather([
+    popularPapers(PREPRINT_DAYS, now),
+    // One search for all, because its list takes one request at a time
+    ...(words ? [searchChemrxiv({ words, days: PREPRINT_DAYS, max: FROM_CHEMRXIV, sort: 'relevance' }, now)] : []),
+    ...groups.flatMap((g) => [
+      searchArxiv(anyOf(g, (t) => `(ti:"${t}" OR abs:"${t}")`), { days: PREPRINT_DAYS, max: PER_ARXIV_SEARCH, sortBy: 'relevance' }, now),
+      // Without a sort, the archive puts what fits best first
+      journals(`(${anyOf(g, (t) => `TITLE_ABS:"${t}"`)})`, { days: JOURNAL_DAYS, max: PER_JOURNAL_SEARCH }, now),
+    ]),
+  ]);
 }
 
 export function readGroups(body) {
@@ -63,10 +52,13 @@ export function readGroups(body) {
 const answer = createAnswers(CACHE_MS, CACHE_ENTRIES);
 
 export const suggestionRoutes = {
-  /** { groups: [['protein folding', 'diffusion']] } answers { papers, complete } */
+  /**
+   * { groups: [['protein folding', 'folding', 'diffusion']] } answers { papers, complete }. Papers with the source
+   * 'doi' can only be opened at their publisher.
+   */
   'POST /api/suggestions': async ({ body }) => {
     const groups = readGroups(body);
-    if (!groups) return json({ error: 'Send up to four groups of search phrases.' }, 400);
+    if (!groups) return json({ error: 'Send up to six groups of search phrases.' }, 400);
     const found = await answer(JSON.stringify(groups), () => collect(groups));
     if (!found.papers.length && !found.complete) return json({ error: 'Could not reach the paper archives.' }, 502);
     return json(found);

@@ -26,14 +26,20 @@ export interface Recommendation extends Candidate {
 }
 
 const MAX_PICKS = 10;
-const MAX_SEEDS = 4;
+const MAX_SEEDS = 6;
+/** Papers that are looked at for the subjects to search for, the strongest first */
+const MAX_LOOKED_AT = 60;
 const MAX_PHRASES = 4;
+/** Searched for two at a time, since one alone matches far too much */
+const MAX_SEARCH_WORDS = 5;
 /** Popularity lists also bring back old papers */
 const MAX_AGE_DAYS = 190;
 const BODY_WEIGHT = 0.1;
 /** Similarity of two papers on one subject, and the least that two related papers share (0 to 1) */
 const GOOD_MATCH = 0.12;
 const MIN_MATCH = 0.04;
+/** From here on, two papers of the library are on one subject */
+const SAME_SUBJECT = 0.2;
 
 const STOPWORDS = new Set(
   `a an the and or but nor not no if then than that this these those there here of in on at by to from for with without within into onto over
@@ -122,58 +128,87 @@ function interestIn(paper: PaperDocument, now = Date.now()): number {
   return interest * (0.5 + 0.5 * Math.exp(-ageDays / 180));
 }
 
-/** The papers that steer the search, the strongest first. */
-function seedPapers(papers: PaperDocument[], now = Date.now()): PaperDocument[] {
-  return papers
+/**
+ * The papers that steer the search. The strongest comes first, and each further one counts less the closer it is to
+ * those before it, so that five papers on one subject don't keep the reader's other subjects out.
+ */
+function* seedPapers(papers: PaperDocument[], now = Date.now()): Steps<PaperDocument[]> {
+  const liked = papers
     .map((paper) => ({ paper, interest: interestIn(paper, now) }))
     .filter((s) => s.interest > 0)
     .sort((a, b) => b.interest - a.interest)
-    .slice(0, MAX_SEEDS)
-    .map((s) => s.paper);
+    .slice(0, MAX_LOOKED_AT);
+  if (liked.length <= MAX_SEEDS) return liked.map((s) => s.paper);
+  const summaries: Terms[] = [];
+  for (const { paper } of liked) {
+    summaries.push(counted.summaries.get(paper) ?? counted.summaries.keep(paper, yield* countTerms(paper.title, summaryOf(paper))));
+  }
+  const alike = yield* compare(summaries, summaries);
+  const worth = liked.map((s) => s.interest);
+  const nearest = liked.map(() => 0);
+  const seeds: PaperDocument[] = [];
+  while (seeds.length < MAX_SEEDS) {
+    const next = worth.indexOf(Math.max(...worth));
+    seeds.push(liked[next].paper);
+    liked.forEach(({ interest }, i) => {
+      nearest[i] = Math.max(nearest[i], alike[next][i]);
+      worth[i] = i === next || worth[i] < 0 ? -1 : interest * (1 - 0.8 * Math.min(1, nearest[i] / SAME_SUBJECT));
+    });
+    yield;
+  }
+  return seeds;
 }
 
-/** The few phrases that say best what a paper is about. */
+/** Scores by term. Singular and plural are one term, which is written as it came first. */
+type Scores = Map<string, { term: string; score: number }>;
+
+// "attention mechanism" and "attention mechanisms" are one phrase
+const keyOf = (term: string) => term.split(' ').map(stem).join(' ');
+
+function addTo(scores: Scores, term: string, score: number): void {
+  const known = scores.get(keyOf(term));
+  if (known) known.score += score;
+  else scores.set(keyOf(term), { term, score });
+}
+
+const bestFirst = (scores: Scores) => [...scores.values()].sort((a, b) => b.score - a.score).map((s) => s.term);
+
+/** The few phrases that say best what a paper is about, and after them the few single words that do. */
 export function* searchPhrases(paper: PaperDocument): Steps<string[]> {
   const known = counted.phrases.get(paper);
   if (known) return known;
-  const title = words(paper.title);
-  const summary = words(summaryOf(paper));
-  // "attention mechanism" and "attention mechanisms" are one phrase, searched as first written
-  const key = (phrase: string) => phrase.split(' ').map(stem).join(' ');
-  const scores = new Map<string, { phrase: string; score: number }>();
-  const add = (phrase: string, score: number) => {
-    const known = scores.get(key(phrase));
-    if (known) known.score += score;
-    else scores.set(key(phrase), { phrase, score });
-  };
-  for (const pair of pairs(title)) add(pair, 3);
-  for (const pair of pairs(summary)) add(pair, 1);
-  // A phrase the whole paper keeps using says more than one it uses once
+  const phrases: Scores = new Map();
+  const single: Scores = new Map();
+  for (const [text, weight] of [[paper.title, 3], [summaryOf(paper), 1]] as const) {
+    const list = words(text);
+    for (const pair of pairs(list)) addTo(phrases, pair, weight);
+    for (const word of list) if (isSubject(word) && word.length > 3) addTo(single, word, weight);
+  }
+  // A term the whole paper keeps using says more than one it uses once
   const uses = new Map<string, number>();
   let before: string[] = [];
   for (const part of wordsInParts(bodyOf(paper))) {
-    for (const pair of pairs([...before, ...part])) uses.set(key(pair), (uses.get(key(pair)) ?? 0) + 1);
+    for (const term of [...pairs([...before, ...part]), ...part]) uses.set(keyOf(term), (uses.get(keyOf(term)) ?? 0) + 1);
     before = part.slice(-1);
     yield;
   }
-  for (const [k, entry] of scores) entry.score += Math.log2(1 + (uses.get(k) ?? 0));
-  // Single words match far too much, so they are only used when there is little else
-  if (scores.size < 2) for (const word of title) if (isSubject(word) && word.length > 3) add(word, 0.5);
-  const chosen: string[] = [];
-  for (const { phrase } of [...scores.values()].sort((a, b) => b.score - a.score)) {
-    if (chosen.length === MAX_PHRASES) break;
-    if (phrase.length <= 60 && !chosen.some((c) => c.split(' ').includes(phrase))) chosen.push(phrase);
+  for (const scores of [phrases, single]) {
+    for (const [key, entry] of scores) entry.score += Math.log2(1 + (uses.get(key) ?? 0));
   }
-  return counted.phrases.keep(paper, chosen);
+  const short = (term: string) => term.length <= 60;
+  return counted.phrases.keep(paper, [
+    ...bestFirst(phrases).filter(short).slice(0, MAX_PHRASES),
+    ...bestFirst(single).filter(short).slice(0, MAX_SEARCH_WORDS),
+  ]);
 }
 
 /**
- * What the archives are searched for, one group of phrases per paper. Word files are the reader's own
+ * What the archives are searched for, one group of phrases and words per paper. Word files are the reader's own
  * writing, so nothing from them is sent anywhere. They still count when the results are ranked.
  */
 export function* searchGroups(papers: PaperDocument[], now = Date.now()): Steps<string[][]> {
   const groups: string[][] = [];
-  for (const paper of seedPapers(papers.filter(hasPages), now)) groups.push(yield* searchPhrases(paper));
+  for (const paper of yield* seedPapers(papers.filter(hasPages), now)) groups.push(yield* searchPhrases(paper));
   return groups.filter((phrases) => phrases.length > 0);
 }
 
@@ -187,6 +222,8 @@ interface Terms {
 const nothingCounted = () => ({
   phrases: perText<string[]>(),
   terms: perText<Terms>(),
+  /** The same of the title and abstract alone */
+  summaries: perText<Terms>(),
   /** Numbers instead of texts, so that a library of hundreds of papers can stay counted in a phone's memory */
   stemNumbers: new Map<string, number>(),
   /** The number of a word's stem as it was written, or -1 for one that names no subject */
@@ -424,7 +461,8 @@ export function* matchLibrary(candidates: Candidate[], papers: PaperDocument[], 
 /**
  * The best suggestions first. Most of a paper's score is how close its title and abstract are to the
  * papers on the reader's shelves; votes or citations and how new it is decide between close matches.
- * With an empty library, votes and freshness decide alone.
+ * With an empty library, votes and freshness decide alone. Articles that can't be opened from here can't be
+ * played either, so they are left out.
  */
 export function* rankPapers(candidates: Candidate[], papers: PaperDocument[], now = Date.now()): Steps<Recommendation[]> {
   const owned = yield* findInLibrary(papers);
@@ -434,7 +472,7 @@ export function* rankPapers(candidates: Candidate[], papers: PaperDocument[], no
     yield;
     const key = titleKey(c.title);
     const ageDays = (now - Date.parse(c.publishedOn)) / 86_400_000;
-    if (!(ageDays <= MAX_AGE_DAYS) || owned(c) || seen.has(key)) continue;
+    if (c.source === 'doi' || !(ageDays <= MAX_AGE_DAYS) || owned(c) || seen.has(key)) continue;
     seen.add(key);
     fresh.push(c);
   }

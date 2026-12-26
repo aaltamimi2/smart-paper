@@ -16,11 +16,15 @@ export interface FeedArticle extends Article {
 
 const MAX_FOR_YOU = 80;
 /** Below this, two papers only share everyday words of science, and naming one as the reason would be wrong */
-const CLOSE = 0.09;
+const CLOSE = 0.06;
 /** How far a journal, and a group of sources, step back for each of their articles among the last few listed */
 const REPEAT_JOURNAL = 0.05;
 const REPEAT_GROUP = 0.09;
 const LOOK_BACK = 6;
+/** The same for articles that are there because of one paper in the library */
+const REPEAT_PAPER = 0.2;
+/** Of three articles in a row, so many are chosen for the library. The third is what everyone is reading. */
+const FOR_LIBRARY = 2;
 
 const FLAGSHIPS = new Set(['Nature', 'Science']);
 const LEADING = new Set([
@@ -67,41 +71,64 @@ function heatReason(a: Article): string | undefined {
   return undefined;
 }
 
+interface Waiting {
+  article: FeedArticle;
+  score: number;
+  /** What it steps back for when the articles just before it have it too, and how far */
+  repeats: [string, number][];
+}
+
+/** The best one, once those that repeat what was `listed` last have stepped back. It is taken out of `waiting`. */
+function takeNext(waiting: Waiting[], listed: Waiting[]): Waiting | undefined {
+  const recent = listed.slice(-LOOK_BACK).flatMap((w) => w.repeats.map(([what]) => what));
+  let pick = 0;
+  let best = -Infinity;
+  waiting.forEach(({ score, repeats }, i) => {
+    const back = repeats.reduce((sum, [what, by]) => sum + by * recent.filter((r) => r === what).length, 0);
+    if (score - back > best) [pick, best] = [i, score - back];
+  });
+  return waiting.splice(pick, 1)[0];
+}
+
 /**
- * The hottest new articles first, moved up when they are close to what is on the reader's shelves.
- * Journals and archives take turns, so that no single one fills the page.
+ * New articles close to what is on the reader's shelves, and between them the hottest ones of all. The shelves' papers
+ * take turns, and so do journals and archives, so that no single one fills the page. An empty library gets the hottest.
  */
 export function* rankForYou(articles: Article[], papers: PaperDocument[], now = Date.now()): Steps<FeedArticle[]> {
   const fresh = yield* unseen(openFirst(articles), papers);
   const { matches } = yield* matchLibrary(fresh, papers, now);
-  const waiting = fresh.map((article, i) => {
+  const close: Waiting[] = [];
+  const hot: Waiting[] = [];
+  fresh.forEach((article, i) => {
     const { because, raw, match } = matches[i];
-    const suits = raw >= CLOSE && because;
-    return {
-      article: { ...article, reason: suits ? reasonFor(because) : heatReason(article) },
-      score: 0.5 * heat(article) + 0.3 * (suits ? Math.min(1, match) : 0) + 0.2 * freshness(article, now, 21),
-    };
+    const suits = Math.min(1, match);
+    if (because && raw >= CLOSE) {
+      close.push({
+        article: { ...article, reason: reasonFor(because) },
+        // A close one goes down with every week, so that newer ones get their turn
+        score: suits * (0.3 + 0.7 * freshness(article, now, 30)) + 0.15 * heat(article),
+        repeats: [[`paper ${because.id}`, REPEAT_PAPER], [`in ${article.venue}`, REPEAT_JOURNAL]],
+      });
+    } else {
+      hot.push({
+        article: { ...article, reason: heatReason(article) },
+        score: 0.5 * heat(article) + 0.2 * suits + 0.2 * freshness(article, now, 21),
+        repeats: [[groupOf(article), REPEAT_GROUP], [`in ${article.venue}`, REPEAT_JOURNAL]],
+      });
+    }
   });
-  waiting.sort((a, b) => b.score - a.score);
 
-  const listed: FeedArticle[] = [];
-  while (waiting.length > 0 && listed.length < MAX_FOR_YOU) {
-    const recent = listed.slice(-LOOK_BACK).map((a) => ({ venue: a.venue, group: groupOf(a) }));
-    let pick = 0;
-    let best = -Infinity;
-    waiting.forEach(({ article, score }, i) => {
-      const group = groupOf(article);
-      const repeats = recent.reduce(
-        (sum, r) => sum + (r.group === group ? REPEAT_GROUP : 0) + (r.venue === article.venue ? REPEAT_JOURNAL : 0),
-        0
-      );
-      const worth = score - repeats;
-      if (worth > best) [pick, best] = [i, worth];
-    });
-    listed.push(waiting.splice(pick, 1)[0].article);
+  const listed: { close: Waiting[]; hot: Waiting[] } = { close: [], hot: [] };
+  const list: FeedArticle[] = [];
+  while (list.length < MAX_FOR_YOU && close.length + hot.length > 0) {
+    const forLibrary = close.length > 0 && (hot.length === 0 || list.length % (FOR_LIBRARY + 1) < FOR_LIBRARY);
+    const next = forLibrary ? takeNext(close, listed.close) : takeNext(hot, listed.hot);
+    if (!next) break;
+    listed[forLibrary ? 'close' : 'hot'].push(next);
+    list.push(next.article);
     yield;
   }
-  return listed;
+  return list;
 }
 
 /** Everything new on the followed topics, the newest first, each with the topics it belongs to. */

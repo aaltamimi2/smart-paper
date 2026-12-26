@@ -264,8 +264,43 @@ browserTests('The pages', () => {
     await add('Vesicles in a box');
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await page.getByText('Vesicles in a box').first().waitFor();
-    assert.equal((await readOnReturn()).texts, 1, 'only the new paper');
+    assert.equal((await readOnReturn()).texts, 2, 'only the new paper, for what to search for and for what to compare');
     assert.equal(await articles.count(), 3);
+  });
+
+  browserTest('Home opens with new articles on the subjects of the library, also when they can’t be asked for', async (reader) => {
+    await reader.addPaper(shortPaper, { title: 'Lipid membranes under stress', abstract: 'Lipid membranes bend under stress.', shelf: 'reading' });
+    const device = await reader.device();
+    const made = (title, more) => ({ title, authors: 'A. Author', abstract: `${title}, measured with care.`, publishedOn: new Date().toISOString().slice(0, 10), ...more });
+    const hot = Array.from({ length: 12 }, (_, n) => made(`Galaxy ${'abcdefghijkl'[n]}x`, { ref: `10.1038/${n}`, source: 'doi', venue: 'Nature' }));
+    const found = [made('How lipid membranes tear', { ref: '10.1021/tear', source: 'doi', venue: 'Langmuir' })];
+    const asked = [];
+    let answer;
+    const answered = new Promise((resolve) => (answer = resolve));
+    await device.context.route('**/api/feed/hot', (route) => route.fulfill({ json: { papers: hot, complete: true } }));
+    await device.context.route('**/api/suggestions', async (route) => {
+      asked.push(route.request().postDataJSON().groups);
+      await answered;
+      await route.fulfill({ json: { papers: found, complete: true } }).catch(() => {});
+    });
+    const first = (page) => page.locator('.article:not(.skeleton) h3').first();
+
+    // The slower search changes nothing for a reader who has scrolled into the list
+    const early = await device.visit();
+    await first(early).waitFor();
+    await until(() => asked.length > 0, 'the subjects are searched for');
+    assert(asked[0][0].includes('lipid membranes'), JSON.stringify(asked[0]));
+    await early.evaluate(() => window.scrollTo(0, 900));
+    answer();
+    await early.waitForFunction(() => Object.values(localStorage).some((kept) => kept.includes('10.1021/tear')));
+    await early.waitForTimeout(300);
+    assert.equal(await early.getByText('How lipid membranes tear').count(), 0);
+
+    await device.context.route('**/api/suggestions', (route) => route.abort());
+    const later = await device.visit();
+    await until(async () => (await first(later).innerText()) === 'How lipid membranes tear', 'it comes first on the next visit');
+    assert.equal(asked.length, 1);
+    await later.getByText('Because you’re reading Lipid membranes under stress').waitFor();
   });
 
   browserTest('opening an abstract on Home moves only the articles under it', async (reader) => {
