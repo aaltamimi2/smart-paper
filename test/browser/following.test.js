@@ -137,6 +137,14 @@ browserTests('Following', () => {
     assert.ok(factors.length > 150 && factors.every((f, i) => i === 0 || f <= factors[i - 1]), 'the highest impact factor comes first');
     assert.ok(!asked.has('1520-5126') && !asked.has('1437-2096'), 'those further down are not asked for yet');
 
+    // The name leads to the journal's own website, beside the app
+    const site = 'https://www.nature.com/natrevmats/';
+    await page.context().route(site, (route) => route.fulfill({ contentType: 'text/html', body: '<title>The journal</title>' }));
+    const [journal] = await Promise.all([page.context().waitForEvent('page'), section('Nature Reviews Materials').getByText('Nature Reviews Materials').click()]);
+    await journal.waitForURL(site);
+    await journal.close();
+    assert.ok(await section('Nature Reviews Materials').isVisible());
+
     // Its first look is empty, and what comes after it still shows, however far down the page the reader is
     const jacs = section(JACS);
     await jacs.scrollIntoViewIfNeeded();
