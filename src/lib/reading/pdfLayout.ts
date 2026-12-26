@@ -328,6 +328,8 @@ function* toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageC
           prev.text = append(prev.text, l.text);
           continue;
         }
+        // Some authors write it at the start of their text too
+        if (!para && prev?.kind === 'heading' && /^abstract$/i.test(prev.text) && /^abstract$/i.test(l.text)) continue;
         flush();
         headingLine = l;
         const number = l.text.match(/^([A-Z]|\d+)((?:\.\d+)*)(?=[.\s])/);

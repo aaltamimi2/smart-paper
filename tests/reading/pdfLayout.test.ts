@@ -66,3 +66,8 @@ test('a list without numbers whose entries begin set in is cut where they begin'
   const doc = readPdfLayout([page([item('A Study of Drops', 60, 740, 16), ...column([long, long, long], 60, 710), item('References', 60, 660, 12, 'Body-Bold'), ...lines])]);
   assert.deepEqual(doc.references, entries.map((e) => e.join(' ')));
 });
+
+test('"Abstract" that is printed twice is there once', () => {
+  const doc = readPdfLayout([page([item('A Study of Drops', 60, 740, 16), item('Abstract', 280, 700, 11, 'Body-Bold'), item('Abstract', 60, 672, 11, 'Body-Bold'), ...column(Array.from({ length: 30 }, () => long.slice(0, 98)), 60, 650)])]);
+  assert.deepEqual(doc.blocks.filter((b) => b.kind === 'heading').map((b) => b.text), ['Abstract']);
+});
