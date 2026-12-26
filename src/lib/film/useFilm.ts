@@ -70,7 +70,6 @@ export function useFilm(paper: PaperDocument, { isPossible, isSaved, provider, k
     start,
     ...sound,
     loadAudio: (index, isAwaited) => (text ? load(text, index, isAwaited) : Promise.reject(new Error('There is no film.'))),
-    onSegmentChange: nothing,
     // The end of a film is not the end of the paper, so nothing follows by itself
     onFinish: () => false,
     isCurrent: isOnStage,

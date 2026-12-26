@@ -1,5 +1,5 @@
 import { useMemo, useState, type Ref } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Volume2 } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
 import { outlineOf, type Section } from '../../lib/outline';
 import { formatListenTime } from '../../lib/paperView';
@@ -13,6 +13,8 @@ interface SectionListProps {
   paper: PaperDocument;
   /** The passage the reader is at, or -1 before they have started. Its section has aria-current. */
   activeIndex: number;
+  /** The passage that is read aloud, where that can be another one */
+  voiceIndex?: number;
   /** How long a passage takes, in milliseconds */
   lengthOf: (index: number) => number;
   onOpen: (index: number) => void;
@@ -20,7 +22,7 @@ interface SectionListProps {
 }
 
 /** The paper's sections and their parts, with how long each takes to listen to. */
-export function SectionList({ paper, activeIndex, lengthOf, onOpen, ref }: SectionListProps) {
+export function SectionList({ paper, activeIndex, voiceIndex = activeIndex, lengthOf, onOpen, ref }: SectionListProps) {
   const outline = useMemo(() => outlineOf(paper), [paper]);
   const [opened, setOpened] = useState<Record<number, boolean>>({});
   const canFold = outline.reduce((sum, s) => sum + 1 + s.parts.length, 0) > MAX_ALL_OPEN;
@@ -31,7 +33,9 @@ export function SectionList({ paper, activeIndex, lengthOf, onOpen, ref }: Secti
     const fold = canFold && section.parts.length > 0 ? { isOpen, toggle: () => setOpened((now) => ({ ...now, [section.index]: !isOpen })) } : undefined;
     return [{ section: section as Section, fold }, ...(isOpen ? section.parts.map((part) => ({ section: part, fold: undefined })) : [])];
   });
-  const current = rows.filter(({ section }) => section.index <= activeIndex).pop()?.section.index;
+  const rowOf = (passage: number) => rows.filter(({ section }) => section.index <= passage).pop()?.section.index;
+  const current = rowOf(activeIndex);
+  const spoken = rowOf(voiceIndex);
 
   const lengthOfSection = ({ index, end }: Section) => {
     let ms = 0;
@@ -42,10 +46,11 @@ export function SectionList({ paper, activeIndex, lengthOf, onOpen, ref }: Secti
   return (
     <ol ref={ref} className={`sections${canFold ? ' can-fold' : ''}`}>
       {rows.map(({ section, fold }) => (
-        <li key={section.index} data-depth={Math.min(section.depth, 2)} aria-current={section.index === current ? 'true' : undefined}>
+        <li key={section.index} data-depth={Math.min(section.depth, 2)} aria-current={section.index === current ? 'true' : undefined} data-voice={section.index === spoken || undefined}>
           <button type="button" className="section-open" onClick={() => onOpen(section.index)}>
             {section.number && <span className="section-number">{section.number}</span>}
             <Prose className="section-title" text={section.title} />
+            {section.index === spoken && spoken !== current && <Volume2 className="section-voice" size={16} aria-label="The voice is here" />}
             <span className="section-time">{lengthOfSection(section)}</span>
           </button>
           {fold && (
