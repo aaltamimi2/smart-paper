@@ -390,9 +390,9 @@ browserTests('The pages', () => {
   browserTest('a search of the library that finds nothing goes on to new articles', async (reader) => {
     await reader.addPaper();
     const page = await (await reader.device()).visit('library');
-    await page.getByRole('textbox', { name: /search/i }).or(page.getByRole('searchbox')).first().fill('zzqx wibble');
-    await page.getByRole('button', { name: 'Find new articles on “zzqx wibble”' }).click();
-    await page.getByRole('heading', { name: 'New articles on “zzqx wibble”' }).waitFor();
+    await page.getByRole('textbox', { name: /search/i }).or(page.getByRole('searchbox')).first().fill('zzqa wabble');
+    await page.getByRole('button', { name: 'Find new articles on “zzqa wabble”' }).click();
+    await page.getByRole('heading', { name: 'New articles on “zzqa wabble”' }).waitFor();
   });
 
   browserTest('Home leaves the open paper to the small player', async (reader) => {
