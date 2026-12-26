@@ -492,3 +492,14 @@ test('a heading that ends in a dash is shown without it', () => {
   const doc = readPdfLayout([page(body(40)), page([...body(12), ...section('1. Glass and water', 530), ...section('2. Results', 370)], 2)]);
   assert.deepEqual(of(doc, 'heading').map((b) => b.text), ['1. Glass and water', '2. Results']);
 });
+
+test('the name of an algorithm goes on to the line under it, and its picture begins below', () => {
+  const steps = ['Take a drop from the glass', 'repeat', 'Weigh the drop', 'until noon'].map((t, i) => item(t, 72, 660 - i * 12));
+  const doc = readPdfLayout([page([
+    item('Algorithm 1 Weighing drops of honey by hand. Either of the two scales in the', 60, 700, 10), item('first room can be used for this.', 60, 688, 10),
+    ...steps, ...body(36, 60, 590),
+  ], 1, [rule(710), rule(682), rule(612)])]);
+  const [figure] = of(doc, 'figure');
+  assert.match(figure.text, /in the first room can be used for this\.$/);
+  assert.ok(figure.box && figure.box[1] * 792 > 792 - 686, 'the caption is not in the picture');
+});

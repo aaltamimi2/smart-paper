@@ -111,7 +111,8 @@ export function findCaptions(lines: Line[], page: PdfPageText, columns: Column[]
       f.caption.push(beside);
       isAlone = false;
     }
-    if (!isAlgorithm) {
+    if (isAlgorithm) f.caption.push(...restOfHead(start));
+    else {
       continueCaption(f, isAlone);
       f.caption.push(...nextColumn(f));
     }
@@ -161,6 +162,15 @@ export function findCaptions(lines: Line[], page: PdfPageText, columns: Column[]
       previous = l;
       last = l;
     }
+  }
+
+  /** The name of an algorithm stands between the first two of its three rules, and can take several lines. */
+  function restOfHead(start: Line): Line[] {
+    const rules = page.graphics.filter((g) => !g.image && g.y1 - g.y0 < 2 && g.x1 - g.x0 > 150 && g.x0 < start.x0 + 3 && g.x1 > start.x1 - 3);
+    const isOverhead = rules.some((g) => g.y0 > start.y && g.y0 - start.y < start.size * 2.5);
+    const below = [...new Set(rules.filter((g) => g.y0 < start.y).map((g) => Math.round(g.y0)))].sort((a, b) => b - a);
+    if (!isOverhead || below.length < 2 || start.y - below[0] > start.size * 6) return [];
+    return byTop.filter((l) => l !== start && !taken.has(l) && l.y < start.y && l.y > below[0] && l.x0 > start.x0 - 3 && l.x1 < rules[0].x1 + 3);
   }
 
   /** Some journals set a long caption in two columns under a wide figure. */
