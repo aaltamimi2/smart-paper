@@ -1,0 +1,73 @@
+.follow {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  /* Another list doesn't move the sheet's upper edge */
+  min-height: min(66dvh, 620px);
+}
+
+.follow > .pill-switch {
+  display: flex;
+  flex: none;
+}
+
+.follow h3 {
+  margin: 0 0 4px;
+  color: var(--text-secondary);
+  font-size: var(--size-text);
+  font-weight: 600;
+}
+
+.follow p {
+  margin: 0;
+}
+
+.follow-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.follow-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.follow-row:last-child {
+  border-bottom: 0;
+}
+
+.follow-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.follow-row strong {
+  font-size: var(--size-lead);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.follow-row > .btn {
+  flex: none;
+  min-width: 112px;
+}
+
+.follow-row > .follow-add {
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.follow-latest {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}

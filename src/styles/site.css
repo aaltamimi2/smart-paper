@@ -2962,6 +2962,22 @@
   text-decoration: none;
 }
 
+/* "Open at ACS" and "Add the PDF" beside each other on a phone */
+@media (max-width: 480px) {
+  .article-foot {
+    gap: 8px;
+  }
+
+  .article-foot .btn {
+    gap: 6px;
+    padding: 0 2.5vw;
+  }
+
+  .article-foot .article-source {
+    margin-left: 8px;
+  }
+}
+
 .article-foot .listen-pill:disabled {
   background: var(--bg-surface-2);
   color: var(--text-secondary);
@@ -2995,10 +3011,42 @@
   .follow-first > .quiet {
     order: 2;
   }
+  .follow-first > .follow-kinds {
+    order: 3;
+  }
 }
 
 .topic-form .field-problem {
   margin: 10px 0 0;
+}
+
+.follow-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* An article takes its own PDF, dropped on its card */
+.article.takes-file {
+  position: relative;
+}
+
+.article-drop {
+  position: absolute;
+  inset: 0;
+  /* Above the sign for the rest of the page */
+  z-index: 81;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 3px dashed var(--accent);
+  border-radius: inherit;
+  background: var(--bg-glass);
+  color: var(--accent-bright);
+  font-size: var(--size-lead);
+  font-weight: 600;
+  pointer-events: none;
 }
 
 .tag-add {

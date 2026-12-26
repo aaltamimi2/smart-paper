@@ -2,14 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { auth } from '../session';
 import { dropKept, readKept, writeKept } from '../kept';
 import { MAX_TOPICS, type Article } from './articles';
+import { authorOf, issnOf, kindOf, MOST_FOLLOWED } from './following';
 import { dropFigure, forgetFigures, keepFigure, keptFigure } from './figures';
 
 const STORAGE_KEY = 'smart_paper_feed_v1';
 const FRESH_MS = 2 * 3600_000;
 /** Older articles than this are not worth showing while new ones load */
 const KEEP_MS = 3 * 86_400_000;
-/** The hot ones and every topic */
-const MAX_KEPT = MAX_TOPICS + 1;
+/** The hot ones, every topic, every journal and every author */
+const MAX_KEPT = 1 + MAX_TOPICS + 2 * MOST_FOLLOWED;
+/** A device has room for about five megabytes, so of a journal it keeps the newest until the server is asked again */
+const STORED_PER_JOURNAL = 12;
 
 interface Answer {
   at: number;
@@ -22,21 +25,27 @@ interface Answer {
 
 type Kept = Record<string, Answer>;
 
-/** 'hot', or 'topic …' for a followed topic */
+/** 'hot', or the key of something that is followed (following.ts) */
 type Key = string;
 
 let kept: Kept | null = null;
 
 const earlier = (): Kept => (kept ??= readKept<Kept>(STORAGE_KEY, {}));
 
-function keep(key: Key, answer: Answer): void {
-  const all = Object.entries({ ...earlier(), [key]: answer })
+/** On the next visit the rest of a journal is asked for */
+const shortened = ([key, a]: [Key, Answer]): [Key, Answer] =>
+  key.startsWith('journal ') && a.articles.length > STORED_PER_JOURNAL
+    ? [key, { ...a, at: a.at - FRESH_MS, articles: a.articles.slice(0, STORED_PER_JOURNAL) }]
+    : [key, a];
+
+function keep(answers: Kept): void {
+  const all = Object.entries({ ...earlier(), ...answers })
     .filter(([, a]) => Date.now() - a.at < KEEP_MS)
     .sort(([, a], [, b]) => b.at - a.at)
     .slice(0, MAX_KEPT);
   kept = Object.fromEntries(all);
   // Where there is no room for them, this page keeps them until it closes
-  if (!writeKept(STORAGE_KEY, kept)) dropKept(STORAGE_KEY);
+  if (!writeKept(STORAGE_KEY, Object.fromEntries(all.map(shortened)))) dropKept(STORAGE_KEY);
 }
 
 /** What was fetched follows from the reader's topics, so it leaves this device with the sign-out. */
@@ -68,16 +77,13 @@ interface Found {
   missed?: string[];
 }
 
-/**
- * Without `wait` the server answers at once with what it has, and says whether newer articles are due.
- * With it, the answer has the newest articles, which can take several seconds.
- */
-async function ask(key: Key, wait: boolean): Promise<{ answer: Answer; due: boolean }> {
-  const resp = await (key === 'hot'
-    ? postAsReader('/api/feed/hot', { wait })
-    : postAsReader('/api/feed/topic', { topic: key.slice('topic '.length), wait }));
-  const found = (await resp.json()) as Found;
-  const due = resp.headers.get('X-Feed-Due') === '1';
+interface Asked {
+  answer: Answer;
+  /** Newer articles should follow */
+  due: boolean;
+}
+
+function readAnswer(key: Key, found: Found, due: boolean): Asked {
   // When an archive was down, what it gave last time still counts
   const before = found.complete ? [] : (earlier()[key]?.articles ?? []);
   const refs = new Set(found.papers.map((p) => p.ref));
@@ -88,16 +94,81 @@ async function ask(key: Key, wait: boolean): Promise<{ answer: Answer; due: bool
     searchedAs: found.searchedAs,
     ...(found.missed?.length && { missed: found.missed }),
   };
-  keep(key, answer);
   return { answer, due };
 }
 
-/** ChemRxiv's list takes one request at a time, and nobody is waiting for these with an empty page */
-let lastWait: Promise<unknown> = Promise.resolve();
-function askNewest(key: Key): Promise<Answer> {
-  const asked = lastWait.then(() => ask(key, true)).then(({ answer }) => answer);
-  lastWait = asked.catch(() => {});
+/**
+ * Without `wait` the server answers at once with what it has, and says whether newer articles are due.
+ * With it, the answer has the newest articles, which can take several seconds.
+ */
+async function ask(key: Key, wait: boolean): Promise<Asked> {
+  const resp = await (key === 'hot'
+    ? postAsReader('/api/feed/hot', { wait })
+    : postAsReader('/api/feed/topic', { topic: key.slice('topic '.length), wait }));
+  const asked = readAnswer(key, (await resp.json()) as Found, resp.headers.get('X-Feed-Due') === '1');
+  keep({ [key]: asked.answer });
   return asked;
+}
+
+/** Crossref takes one request at a time, and nobody is waiting for these with an empty page */
+let lastWait: Promise<unknown> = Promise.resolve();
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const done = lastWait.then(work);
+  lastWait = done.catch(() => {});
+  return done;
+}
+
+/** What one request may ask for */
+const PER_REQUEST = { journal: 12, author: 8 };
+const groupsOf = <T>(list: T[], size: number) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+
+async function askTogether(journals: Key[], authors: Key[], wait: boolean): Promise<Record<Key, Asked>> {
+  const resp = await postAsReader('/api/feed/followed', { journals: journals.map(issnOf), authors: authors.map(authorOf), wait });
+  const found = (await resp.json()) as Record<'journals' | 'authors', (Found & { due: boolean })[]>;
+  const asked = Object.fromEntries([
+    ...journals.map((key, i) => [key, readAnswer(key, found.journals[i], found.journals[i].due)]),
+    ...authors.map((key, i) => [key, readAnswer(key, found.authors[i], found.authors[i].due)]),
+  ]) as Record<Key, Asked>;
+  keep(Object.fromEntries(Object.entries(asked).map(([key, { answer }]) => [key, answer])));
+  return asked;
+}
+
+interface Waiting {
+  key: Key;
+  resolve: (asked: Asked) => void;
+  reject: (err: unknown) => void;
+}
+
+/** Journals and authors that are asked for at the same moment go out in few requests */
+function createBatch(wait: boolean): (key: Key) => Promise<Asked> {
+  let waiting: Waiting[] = [];
+  const send = () => {
+    const now = waiting;
+    waiting = [];
+    const [journals, authors] = (['journal', 'author'] as const).map((kind) => groupsOf(now.filter((w) => kindOf(w.key) === kind), PER_REQUEST[kind]));
+    for (let i = 0; i < Math.max(journals.length, authors.length); i += 1) {
+      const [some, others] = [journals[i] ?? [], authors[i] ?? []];
+      const work = () => askTogether(some.map((w) => w.key), others.map((w) => w.key), wait);
+      const group = [...some, ...others];
+      (wait ? inTurn(work) : work()).then(
+        (asked) => group.forEach((w) => w.resolve(asked[w.key])),
+        (err) => group.forEach((w) => w.reject(err))
+      );
+    }
+  };
+  return (key) =>
+    new Promise((resolve, reject) => {
+      if (!waiting.length) setTimeout(send);
+      waiting.push({ key, resolve, reject });
+    });
+}
+const askFirst = createBatch(false);
+const askLatest = createBatch(true);
+
+const isTogether = (key: Key) => key !== 'hot' && kindOf(key) !== 'topic';
+
+function askNewest(key: Key): Promise<Answer> {
+  return (isTogether(key) ? askLatest(key) : inTurn(() => ask(key, true))).then(({ answer }) => answer);
 }
 
 interface Load {
@@ -111,11 +182,12 @@ function load(key: Key): Load {
   const running = loading.get(key);
   if (running) return running;
   let started: Load;
-  if (earlier()[key]) {
+  // Of a journal, the server has more than this device
+  if (earlier()[key] && !isTogether(key)) {
     const newest = askNewest(key);
     started = { first: newest, newest };
   } else {
-    const asked = ask(key, false);
+    const asked = isTogether(key) ? askFirst(key) : ask(key, false);
     started = {
       first: asked.then(({ answer }) => answer),
       newest: asked.then(({ answer, due }) => (due ? askNewest(key) : answer)),
@@ -136,6 +208,8 @@ export interface Feed {
   searching: Key[];
   failed: Key[];
   retry: () => void;
+  /** Shows what has arrived since, for when the reader starts another list and has no place in it to lose */
+  refresh: () => void;
 }
 
 /**
@@ -195,6 +269,7 @@ export function useFeed(keys: Key[]): Feed {
   }, [attempt, wanted]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  const refresh = useCallback(() => setAnswers((now) => ({ ...now, ...earlier() })), []);
   // Apart from the rest, because a new `found` has the articles ranked again
   const found = useMemo(
     () => (wanted ? wanted.split('\n') : []).flatMap((key) => (answers[key] ? [{ key, ...answers[key] }] : [])),
@@ -208,8 +283,9 @@ export function useFeed(keys: Key[]): Feed {
       searching,
       failed,
       retry,
+      refresh,
     };
-  }, [answers, failed, found, retry, searching, wanted]);
+  }, [answers, failed, found, refresh, retry, searching, wanted]);
 }
 
 const figures = new Map<string, Promise<string | null>>();

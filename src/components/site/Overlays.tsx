@@ -35,9 +35,12 @@ export function DropAnywhere({ disabled, onUploadFile, onUploadFiles, onRefuse }
     const over = (e: DragEvent) => hasFile(e) && e.preventDefault();
     const drop = (e: DragEvent) => {
       if (!hasFile(e)) return;
+      // The card of an article takes its own PDF
+      const isTaken = e.defaultPrevented;
       e.preventDefault();
       depth = 0;
       setDragging(false);
+      if (isTaken) return;
       const files = Array.from(e.dataTransfer?.files ?? []).filter(isPaperFile);
       const { disabled, onUploadFile, onUploadFiles, onRefuse } = handlers.current;
       if (!files.length) onRefuse('Smart Paper takes PDF and Word files. That file is neither.');

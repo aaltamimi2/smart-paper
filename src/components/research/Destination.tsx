@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { Project } from '../../types/paper';
 import { ProjectNameForm, useAllProjects } from '../site/projects';
+import './found.css';
 
 const LIBRARY = '';
 const NEW = 'new';

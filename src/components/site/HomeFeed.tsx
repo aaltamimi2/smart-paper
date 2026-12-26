@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Loader2, Plus, Search, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2, Plus, Search } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
-import { addTopics, MAX_TOPICS, mergeTopics, rankForYou, type Article, type FeedArticle } from '../../lib/feed/articles';
+import { addTopics, mergeFollowed, newestFirst, rankForYou, type Article, type FeedArticle } from '../../lib/feed/articles';
+import { authorKey, journalKey, kindOf, topicKey, type FollowedKind } from '../../lib/feed/following';
 import { useFeed } from '../../lib/feed/useFeed';
 import { useLibraryFinds } from '../../lib/recommend/useRecommendations';
-import { useTopics, type FollowedTopics } from '../../lib/feed/useTopics';
+import { useFollowing, useTopics } from '../../lib/feed/useFollowing';
 import type { Steps } from '../../lib/steps';
 import { useInSteps } from '../../lib/useInSteps';
+import { FollowSheet } from '../../parts';
 import { ArticleCard } from './ArticleCard';
 import { ChallengeBar } from './Challenge';
 import { useReading } from './reading';
+import { TopicForm } from './TopicForm';
 import { useColumns } from './useColumns';
 
 type Tab = 'forYou' | 'following';
@@ -23,15 +26,14 @@ const HOT = ['hot'];
 /** Coming back from a paper opens the same tab again */
 let lastTab: Tab = 'forYou';
 
-/** New articles from journals and archives: the hottest ones, and those on the topics the reader follows. */
-export function HomeFeed({ ownerId, onAdd }: { ownerId: string; onAdd: () => void }) {
+/** New articles from journals and archives: the hottest ones, and those from what the reader follows. */
+export function HomeFeed({ ownerId }: { ownerId: string }) {
   const [tab, setTab] = useState<Tab>(lastTab);
   const { papers } = useReading();
   // Articles are chosen for the library as it was when the page opened. Otherwise each one added would
   // reorder the list under the reader's finger.
   const [library, setLibrary] = useState(papers);
   if (library.length === 0 && papers.length > 0) setLibrary(papers);
-  const followed = useTopics(ownerId);
   const choose = (next: Tab) => {
     lastTab = next;
     setTab(next);
@@ -51,9 +53,9 @@ export function HomeFeed({ ownerId, onAdd }: { ownerId: string; onAdd: () => voi
         <ChallengeBar />
       </div>
       {tab === 'forYou' ? (
-        <ForYou library={library} onAdd={onAdd} />
+        <ForYou library={library} />
       ) : (
-        <Following library={library} followed={followed} onAdd={onAdd} />
+        <Following library={library} ownerId={ownerId} />
       )}
     </section>
   );
@@ -83,7 +85,7 @@ function useFinds(library: PaperDocument[]): Article[] | undefined {
   return library.length > 0 ? finds : undefined;
 }
 
-function ForYou({ library, onAdd }: { library: PaperDocument[]; onAdd: () => void }) {
+function ForYou({ library }: { library: PaperDocument[] }) {
   const { found, failed, retry } = useFeed(HOT);
   const hot = found[0]?.articles;
   const finds = useFinds(library);
@@ -104,71 +106,119 @@ function ForYou({ library, onAdd }: { library: PaperDocument[]; onAdd: () => voi
     <>
       {hasFailed && <LoadFailed onRetry={retry} />}
       {!hasFailed && !articles && <Waiting />}
-      {articles && <ArticleList articles={articles} onAdd={onAdd} />}
+      {articles && <ArticleList articles={articles} />}
     </>
   );
 }
 
-function Following({ library, followed, onAdd }: { library: PaperDocument[]; followed: FollowedTopics; onAdd: () => void }) {
-  const { topics, change, onlyHere } = followed;
-  const [only, setOnly] = useState<string | null>(null);
-  const [typing, setTyping] = useState(false);
-  const chosen = only && topics.includes(only) ? only : null;
+/** Something that is followed, as the tag that shows only its articles */
+interface Followed {
+  key: string;
+  tag: string;
+  /** What the line above its articles says */
+  about: string;
+  unfollow: () => void;
+}
 
-  const keys = useMemo(() => (topics.length ? topics.map((t) => `topic ${t}`) : NO_KEYS), [topics]);
-  const { found, loading, searching, failed, retry } = useFeed(keys);
-  const articles = useMemo(
-    () => mergeTopics(found.map((f) => ({ topic: f.key.slice('topic '.length), articles: f.articles })), library),
-    [found, library]
+const EMPTY: Record<FollowedKind, string> = {
+  topic: 'Nothing new here in the last three months. Fewer or broader words find more.',
+  journal: 'Nothing new in this journal in the last month.',
+  author: 'Nothing new by this author in the last year.',
+};
+
+function useFollowed(ownerId: string) {
+  const { topics, change: changeTopics, onlyHere: topicsHere } = useTopics(ownerId);
+  const { journals, authors, change: changeSources, onlyHere: sourcesHere } = useFollowing(ownerId);
+  const followed = useMemo(
+    (): Followed[] => [
+      ...topics.map((topic) => ({ key: topicKey(topic), tag: topic, about: 'Latest articles on this topic.', unfollow: () => changeTopics(topics.filter((t) => t !== topic)) })),
+      ...authors.map((author) => ({
+        key: authorKey(author),
+        tag: author.name,
+        about: [`Latest work of ${author.name}`, author.place].filter(Boolean).join(', '),
+        unfollow: () => changeSources({ journals, authors: authors.filter((a) => a !== author) }),
+      })),
+      ...journals.map((journal) => ({
+        key: journalKey(journal),
+        tag: journal.short ?? journal.name,
+        about: `Latest articles in ${journal.name}.`,
+        unfollow: () => changeSources({ journals: journals.filter((j) => j !== journal), authors }),
+      })),
+    ],
+    [authors, changeSources, changeTopics, journals, topics]
   );
-  const shown = chosen ? articles.filter((a) => a.topics.includes(chosen)) : articles;
-  const isLoading = chosen ? loading.includes(`topic ${chosen}`) : loading.length > 0;
-  const isSearching = chosen ? searching.includes(`topic ${chosen}`) : searching.length > 0;
-  const hasFailed = chosen ? failed.includes(`topic ${chosen}`) : failed.length > 0;
-  const searchedAs = found.find((f) => f.key === `topic ${chosen}`)?.searchedAs;
-  const missed = missedBy(chosen ? found.filter((f) => f.key === `topic ${chosen}`) : found);
+  return { followed, topics, changeTopics, onlyHere: topicsHere || sourcesHere };
+}
 
-  if (topics.length === 0) {
+function Following({ library, ownerId }: { library: PaperDocument[]; ownerId: string }) {
+  const { followed, topics, changeTopics, onlyHere } = useFollowed(ownerId);
+  const [only, setOnly] = useState<string | null>(null);
+  const [adding, setAdding] = useState<FollowedKind | null>(null);
+  const chosen = followed.find((f) => f.key === only);
+
+  const keys = useMemo(() => (followed.length ? followed.map((f) => f.key) : NO_KEYS), [followed]);
+  const { found, loading, searching, failed, retry, refresh } = useFeed(keys);
+  const articles = useMemo(() => mergeFollowed(found, library), [found, library]);
+  const isMeant = (key: string) => !chosen || key === chosen.key;
+  const shown = chosen ? newestFirst(articles.filter((a) => a.from.includes(chosen.key))) : articles;
+  const searchedAs = found.find((f) => f.key === chosen?.key)?.searchedAs;
+  const sheet = adding && <FollowSheet ownerId={ownerId} kind={adding} onKind={setAdding} onClose={() => setAdding(null)} />;
+  const choose = (key: string | null) => {
+    setOnly(key);
+    refresh();
+  };
+
+  if (followed.length === 0) {
     return (
       <div className="card follow-first">
-        <h2>Follow the topics you work on</h2>
-        <p className="quiet">New articles on them from journals and preprint archives appear here, the latest first.</p>
-        <TopicForm topics={topics} onChange={change} />
+        <h2>Follow what you work on</h2>
+        <p className="quiet">New articles on a topic, in a journal or by an author appear here.</p>
+        <TopicForm topics={topics} onChange={changeTopics} />
+        <div className="follow-kinds">
+          <button type="button" className="btn" onClick={() => setAdding('journal')}>
+            Choose journals
+          </button>
+          <button type="button" className="btn" onClick={() => setAdding('author')}>
+            Find authors
+          </button>
+        </div>
+        {sheet}
       </div>
     );
   }
   return (
     <>
-      <div className="tag-list" role="group" aria-label="Topics you follow">
-        <button type="button" className="tag" aria-pressed={!chosen} onClick={() => setOnly(null)}>
+      <div className="tag-list" role="group" aria-label="What you follow">
+        <button type="button" className="tag" aria-pressed={!chosen} onClick={() => choose(null)}>
           All
         </button>
-        {topics.map((topic) => (
-          <button key={topic} type="button" className="tag" aria-pressed={chosen === topic} onClick={() => setOnly(topic)}>
-            {topic}
+        {followed.map(({ key, tag }) => (
+          <button key={key} type="button" className="tag" aria-pressed={key === chosen?.key} onClick={() => choose(key)}>
+            {tag}
           </button>
         ))}
-        {topics.length < MAX_TOPICS && (
-          <button type="button" className="tag tag-add" aria-expanded={typing} aria-label={typing ? 'Close' : 'Add topic'} onClick={() => setTyping(!typing)}>
-            {typing ? <X size={16} /> : <Plus size={16} />}
-            <span className="only-wide">{typing ? 'Close' : 'Add topic'}</span>
-          </button>
-        )}
+        <button
+          type="button"
+          className="tag tag-add"
+          aria-haspopup="dialog"
+          aria-label="Follow more"
+          // Someone with topics alone may not know of the other two
+          onClick={() => setAdding(followed.every((f) => kindOf(f.key) === 'topic') ? 'journal' : 'topic')}
+        >
+          <Plus size={16} />
+          <span className="only-wide">Follow more</span>
+        </button>
       </div>
-      {typing && <TopicForm topics={topics} onChange={change} onDone={() => setTyping(false)} />}
-      {onlyHere && <p className="quiet">These topics could not be saved to your account, so they are on this device only.</p>}
+      {sheet}
+      {onlyHere && <p className="quiet">What you follow could not be saved to your account, so it is on this device only.</p>}
       {chosen && (
         <div className="topic-line">
-          <p className="quiet">
-            {searchedAs && searchedAs.toLowerCase() !== chosen.toLowerCase()
-              ? `Searched as “${searchedAs}”.`
-              : 'Latest articles on this topic.'}
-          </p>
+          <p className="quiet">{searchedAs && searchedAs.toLowerCase() !== chosen.tag.toLowerCase() ? `Searched as “${searchedAs}”.` : chosen.about}</p>
           <button
             type="button"
             className="text-btn"
             onClick={() => {
-              change(topics.filter((t) => t !== chosen));
+              chosen.unfollow();
               setOnly(null);
             }}
           >
@@ -177,20 +227,20 @@ function Following({ library, followed, onAdd }: { library: PaperDocument[]; fol
         </div>
       )}
       <TopicArticles
-        key={chosen ?? ''}
+        key={chosen?.key ?? ''}
         articles={shown}
-        isLoading={isLoading}
-        isSearching={isSearching}
-        missed={missed}
-        hasFailed={hasFailed}
+        isLoading={loading.some(isMeant)}
+        isSearching={searching.some(isMeant)}
+        missed={missedBy(found.filter((f) => isMeant(f.key)))}
+        hasFailed={failed.some(isMeant)}
+        whenEmpty={chosen ? EMPTY[kindOf(chosen.key)] : 'Nothing new here so far.'}
         onRetry={retry}
-        onAdd={onAdd}
       />
     </>
   );
 }
 
-/** The archives that did not answer for one of the topics */
+/** The archives that did not answer for one of them */
 const missedBy = (found: { missed?: string[] }[]) => [...new Set(found.flatMap((f) => f.missed ?? []))];
 
 interface TopicArticlesProps {
@@ -199,12 +249,12 @@ interface TopicArticlesProps {
   isSearching: boolean;
   missed: string[];
   hasFailed: boolean;
+  whenEmpty: string;
   onRetry: () => void;
-  onAdd: () => void;
 }
 
-/** The articles on a topic, and how far the search for them is */
-function TopicArticles({ articles, isLoading, isSearching, missed, hasFailed, onRetry, onAdd }: TopicArticlesProps) {
+/** The articles from what is followed, and how far the search for them is */
+function TopicArticles({ articles, isLoading, isSearching, missed, hasFailed, whenEmpty, onRetry }: TopicArticlesProps) {
   const isEmpty = articles.length === 0;
   const isOver = !isLoading && !hasFailed && !isSearching;
   const silent = `${missed.join(' and ')} did not answer`;
@@ -232,9 +282,9 @@ function TopicArticles({ articles, isLoading, isSearching, missed, hasFailed, on
         </div>
       )}
       {isOver && missed.length === 0 && isEmpty && (
-        <p className="empty-line quiet">Nothing new here in the last three months. Fewer or broader words find more.</p>
+        <p className="empty-line quiet">{whenEmpty}</p>
       )}
-      {!isEmpty && <ArticleList articles={articles} onAdd={onAdd} />}
+      {!isEmpty && <ArticleList articles={articles} />}
     </>
   );
 }
@@ -246,11 +296,10 @@ interface TopicSearchProps {
   asked: string | null;
   onAsk: () => void;
   ownerId: string;
-  onAdd: () => void;
 }
 
 /** What to do with a search that the library can't answer: look for new articles, or follow the topic. */
-export function TopicSearch({ words, asked, onAsk, ownerId, onAdd }: TopicSearchProps) {
+export function TopicSearch({ words, asked, onAsk, ownerId }: TopicSearchProps) {
   const { topics, change } = useTopics(ownerId);
   const [topic] = addTopics([], words) ?? [];
   // A link or a DOI is no topic either
@@ -278,17 +327,17 @@ export function TopicSearch({ words, asked, onAsk, ownerId, onAdd }: TopicSearch
           )
         )}
       </div>
-      {asked === words && <TopicFound key={topic} topic={topic} onAdd={onAdd} />}
+      {asked === words && <TopicFound key={topic} topic={topic} />}
     </section>
   );
 }
 
-function TopicFound({ topic, onAdd }: { topic: string; onAdd: () => void }) {
+function TopicFound({ topic }: { topic: string }) {
   const { papers } = useReading();
   const [library] = useState(papers);
-  const keys = useMemo(() => [`topic ${topic}`], [topic]);
+  const keys = useMemo(() => [topicKey(topic)], [topic]);
   const { found, loading, searching, failed, retry } = useFeed(keys);
-  const articles = useMemo(() => mergeTopics(found.map((f) => ({ topic, articles: f.articles })), library), [found, library, topic]);
+  const articles = useMemo(() => mergeFollowed(found, library), [found, library]);
   return (
     <TopicArticles
       articles={articles}
@@ -296,55 +345,13 @@ function TopicFound({ topic, onAdd }: { topic: string; onAdd: () => void }) {
       isSearching={searching.length > 0}
       missed={missedBy(found)}
       hasFailed={failed.length > 0}
+      whenEmpty={EMPTY.topic}
       onRetry={retry}
-      onAdd={onAdd}
     />
   );
 }
 
-function TopicForm({ topics, onChange, onDone }: { topics: string[]; onChange: (topics: string[]) => void; onDone?: () => void }) {
-  const [text, setText] = useState('');
-  const [refused, setRefused] = useState(false);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const next = addTopics(topics, text);
-    setRefused(!next);
-    if (!next) return;
-    onChange(next);
-    setText('');
-    onDone?.();
-  };
-  return (
-    <form className="topic-form" onSubmit={submit}>
-      <div className="search-row">
-        <label className="search-field">
-          <input
-            type="text"
-            autoCapitalize="off"
-            autoFocus={Boolean(onDone)}
-            placeholder="martini, MD"
-            aria-label="Topics to follow, separated by commas"
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-              setRefused(false);
-            }}
-          />
-        </label>
-        <button type="submit" className="btn btn-primary" disabled={!text.trim()}>
-          Follow
-        </button>
-      </div>
-      {refused && (
-        <p className="field-problem" role="alert">
-          Use letters, numbers and spaces, 2 to 60 of them in each topic, and up to {MAX_TOPICS} topics.
-        </p>
-      )}
-    </form>
-  );
-}
-
-function ArticleList({ articles, onAdd }: { articles: FeedArticle[]; onAdd: () => void }) {
+function ArticleList({ articles }: { articles: FeedArticle[] }) {
   const [count, setCount] = useState(PAGE);
   const list = useRef<HTMLUListElement | null>(null);
   const shown = articles.slice(0, count);
@@ -354,7 +361,7 @@ function ArticleList({ articles, onAdd }: { articles: FeedArticle[]; onAdd: () =
       <ul className="articles" ref={list}>
         {shown.map((article, i) => (
           <li key={article.ref} className={i === 0 && canLead(article) ? 'is-lead' : undefined}>
-            <ArticleCard article={article} onAdd={onAdd} />
+            <ArticleCard article={article} />
           </li>
         ))}
       </ul>

@@ -55,7 +55,7 @@ export function LibraryPage(props: LibraryPageProps) {
       {!ready && <div className="card featured skeleton" aria-label="Loading your papers" />}
 
       {ready && found && papers.length > 0 && inOrder(found, `No papers match “${query.trim()}”.`)}
-      {found?.length === 0 && user && <TopicSearch words={query} asked={asked} onAsk={search} ownerId={user.uid} onAdd={onAdd} />}
+      {found?.length === 0 && user && <TopicSearch words={query} asked={asked} onAsk={search} ownerId={user.uid} />}
 
       {ready && !found && papers.length > 0 && (
         <>

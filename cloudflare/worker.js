@@ -5,6 +5,7 @@
 
 import { arxivRoutes } from '../server/arxivSource.js';
 import { feedRoutes } from '../server/feed.js';
+import { followedRoutes } from '../server/followed.js';
 import { openPaperRoutes } from '../server/openPaper.js';
 import { publishedRoutes } from '../server/published.js';
 import { createDrawings } from '../server/structures.js';
@@ -103,7 +104,7 @@ function sanitizeAssetForPreview(asset) {
 }
 
 /** By method and path, each a function of `{ params, body, store }` that gives a Response */
-const ARCHIVE_ROUTES = { ...arxivRoutes, ...openPaperRoutes, ...publishedRoutes, ...suggestionRoutes, ...feedRoutes };
+const ARCHIVE_ROUTES = { ...arxivRoutes, ...openPaperRoutes, ...publishedRoutes, ...suggestionRoutes, ...feedRoutes, ...followedRoutes };
 
 const KEEP_FEED_SECONDS = 30 * 86_400;
 
@@ -816,6 +817,16 @@ export function createWorkerHandler(options = {}) {
           if (request.method === 'PUT') {
             const body = await readJsonBody(request);
             return json(await store.saveTopics(user.uid, body?.topics));
+          }
+        }
+
+        if (segs.length === 2 && segs[1] === 'following') {
+          if (request.method === 'GET') {
+            return json({ following: await store.getFollowing(user.uid) });
+          }
+          if (request.method === 'PUT') {
+            const body = await readJsonBody(request);
+            return json(await store.saveFollowing(user.uid, body?.following));
           }
         }
 

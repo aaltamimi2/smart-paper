@@ -14,6 +14,9 @@ const MAX_ASSET_BYTES = 20 * 1024 * 1024;
 const MAX_ORIGINAL_BYTES = 24 * 1024 * 1024;
 const MAX_AUDIO_BASE64_CHARS = 16 * 1024 * 1024;
 const MAX_PAPERS_PER_REQUEST = 20;
+/** Journals that a reader follows, and authors, each with the names of some co-authors */
+const MOST_FOLLOWED = 40;
+const MOST_FOLLOWED_BYTES = 80_000;
 const MAX_PROJECT_NAME = 80;
 const MAX_PROJECT_PAPERS = 200;
 const MAX_QUOTE = 4000;
@@ -1170,6 +1173,39 @@ export function createCloudflareStore(env, ctx) {
         .bind(ownerId, JSON.stringify(clean), Date.now())
         .run();
       return { topics: clean };
+    },
+
+    /* ----------------------------------------------- Followed Journals and Authors */
+
+    async getFollowing(ownerId) {
+      const row = await db
+        .prepare('SELECT journals_json, authors_json FROM followed_sources WHERE owner_id = ?')
+        .bind(ownerId)
+        .first();
+      if (!row) return null;
+      return { journals: safeJsonParse(row.journals_json, []), authors: safeJsonParse(row.authors_json, []) };
+    },
+
+    async saveFollowing(ownerId, following) {
+      const { journals, authors } = following ?? {};
+      for (const list of [journals, authors]) {
+        if (!Array.isArray(list) || list.length > MOST_FOLLOWED || list.some((item) => typeof item?.name !== 'string')) {
+          throw new StoreError(400, `Send up to ${MOST_FOLLOWED} journals and ${MOST_FOLLOWED} authors, each with a name.`);
+        }
+      }
+      const [journalsJson, authorsJson] = [journals, authors].map((list) => JSON.stringify(list));
+      if (journalsJson.length + authorsJson.length > MOST_FOLLOWED_BYTES) {
+        throw new StoreError(400, 'Followed journals and authors exceed maximum length.');
+      }
+      await db
+        .prepare(
+          `INSERT INTO followed_sources (owner_id, journals_json, authors_json, updated_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(owner_id) DO UPDATE SET journals_json = excluded.journals_json, authors_json = excluded.authors_json, updated_at = excluded.updated_at`
+        )
+        .bind(ownerId, journalsJson, authorsJson, Date.now())
+        .run();
+      return { following: { journals, authors } };
     },
 
     /* ----------------------------------------------------------- Projects */

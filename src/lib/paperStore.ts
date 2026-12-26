@@ -12,6 +12,7 @@ import type { NextEdition } from './again/edition';
 import { editionOf } from './again/version';
 import { forgetPaperTexts, keepPaperTexts, keptPaperTexts, textOf, type PaperSummary, type PaperText } from './paperTexts';
 import { deviceStore } from './deviceStore';
+import type { FollowedSources } from './feed/following';
 import { figuresFirst } from './pictureKeys';
 import { MAX_QUEUE } from './queue';
 import { devicePosition, forgetOnDevice, keepOnDevice, markSent, readPosition, withLatestPosition } from './position';
@@ -146,10 +147,6 @@ let cachedQueueOwner: string | null = null;
 let cachedQueue: string[] = [];
 const queueListeners = new Set<(paperIds: string[]) => void>();
 
-let cachedTopicsOwner: string | null = null;
-let cachedTopics: string[] | null = null;
-const topicListeners = new Set<(topics: string[] | null) => void>();
-
 /** How many changes of this device the library has taken. A list that was asked for before the last one may lack it. */
 let changesTaken = 0;
 
@@ -170,12 +167,6 @@ function emitQueue(ownerId: string, next: string[]): void {
   cachedQueueOwner = ownerId;
   cachedQueue = [...next];
   for (const fn of queueListeners) fn(cachedQueue);
-}
-
-function emitTopics(ownerId: string, next: string[] | null): void {
-  cachedTopicsOwner = ownerId;
-  cachedTopics = next ? [...next] : null;
-  for (const fn of topicListeners) fn(cachedTopics);
 }
 
 const PAPERS_PER_REQUEST = 20;
@@ -890,37 +881,59 @@ export async function saveQueue(ownerId: string, paperIds: string[]): Promise<bo
   }
 }
 
-/** The topics on the home page's Following tab. `null` means none were ever saved. */
-export function subscribeTopics(
-  ownerId: string,
-  onChange: (topics: string[] | null) => void,
-  onError: () => void
-): Unsubscribe {
-  topicListeners.add(onChange);
-  let active = true;
-  if (cachedTopicsOwner === ownerId) onChange(cachedTopics);
-  apiJson<{ topics: string[] | null }>('/api/topics').then(
-    ({ topics }) => {
-      if (active) emitTopics(ownerId, Array.isArray(topics) ? topics : null);
+/** One thing that the account keeps for the reader, the same on every device. `null` means none was ever saved. */
+export interface AccountValue<T> {
+  subscribe: (ownerId: string, onChange: (value: T | null) => void, onError: () => void) => Unsubscribe;
+  save: (ownerId: string, value: T) => Promise<void>;
+}
+
+/** `field` names the value in what the server sends and takes */
+function accountValue<T>(path: string, field: string, isValid: (value: unknown) => boolean): AccountValue<T> {
+  let cached: { ownerId: string; value: T | null } | null = null;
+  /** A value that was asked for before the last change is older than that */
+  let changes = 0;
+  const listeners = new Set<(value: T | null) => void>();
+  const emit = (ownerId: string, value: T | null) => {
+    cached = { ownerId, value };
+    for (const fn of listeners) fn(value);
+  };
+  return {
+    subscribe(ownerId, onChange, onError) {
+      listeners.add(onChange);
+      let active = true;
+      const before = changes;
+      if (cached?.ownerId === ownerId) onChange(cached.value);
+      apiJson<Record<string, unknown>>(path).then(
+        ({ [field]: value }) => {
+          if (active && before === changes) emit(ownerId, isValid(value) ? (value as T) : null);
+        },
+        (err) => {
+          console.error(`What the reader follows could not be loaded from ${path}`, err);
+          if (active) onError();
+        }
+      );
+      return () => {
+        active = false;
+        listeners.delete(onChange);
+      };
     },
-    (err) => {
-      console.error('Followed topics could not be loaded', err);
-      if (active) onError();
-    }
-  );
-  return () => {
-    active = false;
-    topicListeners.delete(onChange);
+    async save(ownerId, value) {
+      changes += 1;
+      emit(ownerId, value);
+      await apiJson(path, { method: 'PUT', body: JSON.stringify({ [field]: value }) });
+    },
   };
 }
 
-export async function saveTopics(ownerId: string, topics: string[]): Promise<void> {
-  emitTopics(ownerId, topics);
-  await apiJson('/api/topics', {
-    method: 'PUT',
-    body: JSON.stringify({ topics }),
-  });
-}
+/** The topics on the home page's Following tab */
+export const accountTopics = accountValue<string[]>('/api/topics', 'topics', Array.isArray);
+
+/** The journals and authors there */
+export const accountFollowing = accountValue<FollowedSources>(
+  '/api/following',
+  'following',
+  (value) => Array.isArray((value as FollowedSources | null)?.journals) && Array.isArray((value as FollowedSources).authors)
+);
 
 export async function deletePaperCascade(ownerId: string, paperId: string): Promise<void> {
   await apiJson(`/api/papers/${encodeURIComponent(paperId)}`, {

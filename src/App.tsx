@@ -32,7 +32,8 @@ import {
 import { arrived, dequeue, enqueue, rearrange, refEntry, refOf, resumeIndex } from './lib/queue';
 import { checkApp } from './lib/homeScreen';
 import { forgetFeed } from './lib/feed/useFeed';
-import { forgetTopics } from './lib/feed/useTopics';
+import { ArticleAddingContext, FEED, type ArticleAdding } from './lib/feed/adding';
+import { forgetFollowing } from './lib/feed/useFollowing';
 import { forgetCloseness } from './lib/recommend/rank';
 import { forgetSuggestions } from './lib/recommend/useRecommendations';
 import { forgetUpNext, useUpNext } from './lib/recommend/useUpNext';
@@ -1275,13 +1276,23 @@ export function App() {
     },
     putInProject: (paperId, projectId) => putInProject.current(paperId, projectId),
     // Of a paper's references the server keeps no such thing. Their papers are known by their titles.
-    link: (id, key, paperId) => !isReferenceList(id) && research.link(id, key, paperId),
+    link: (id, key, paperId) => {
+      if (id === FEED.id) setAddedArticles((added) => ({ ...added, [key]: paperId }));
+      else if (!isReferenceList(id)) research.link(id, key, paperId);
+    },
   });
+  /** Papers that came from an article on the home page */
+  const [addedArticles, setAddedArticles] = useState<Record<string, string>>({});
   const openResearch = route.screen === 'research' ? research.runs.find((r) => r.id === route.researchId) : undefined;
   /** Where the papers of a search go, once the reader chose. Before that it is the project that the search came from. */
   const [foundInto, setFoundInto] = useState<Record<string, string | null>>({});
   const projectFor = ({ id, paperId, projectId }: Research) =>
     projects.projects.find((p) => (id in foundInto ? p.id === foundInto[id] : p.id === projectId || (paperId && p.paperIds.includes(paperId)))) ?? null;
+  const feedInto = projectFor(FEED);
+  const articleAdding = useMemo<ArticleAdding>(
+    () => ({ found, project: feedInto, onChangeInto: (projectId) => setFoundInto((into) => ({ ...into, [FEED.id]: projectId })), added: addedArticles }),
+    [addedArticles, feedInto, found]
+  );
   const intoOfSearch = (openResearch && projectFor(openResearch)?.id) ?? null;
 
   // Kept here, above the reading screen, because the play bar, the page and calls all use it
@@ -1642,7 +1653,7 @@ export function App() {
     forgetCloseness();
     forgetUpNext();
     forgetFeed();
-    forgetTopics();
+    forgetFollowing();
     forgetHeldCalls();
     forgetUnsent();
     forgetLeftInVideo();
@@ -1692,6 +1703,7 @@ export function App() {
       <ErrorContext.Provider value={problem}>
       <ProjectsContext.Provider value={projects}>
       <NowPlayingContext.Provider value={nowPlaying}>
+        <ArticleAddingContext.Provider value={articleAdding}>
         <QueueContext.Provider value={queueValue}>
         <CallProvider value={callAfterNote}>
         <div className="app-shell">
@@ -1951,6 +1963,7 @@ export function App() {
         </div>
         </CallProvider>
         </QueueContext.Provider>
+        </ArticleAddingContext.Provider>
       </NowPlayingContext.Provider>
       </ProjectsContext.Provider>
       </ErrorContext.Provider>

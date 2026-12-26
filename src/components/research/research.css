@@ -84,17 +84,6 @@
 .rs-where + .rs-briefs {
   margin-top: 8px;
 }
-.rs-placed {
-  display: flex;
-  flex-basis: 100%;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-}
-.rs-placed svg {
-  flex: none;
-  color: var(--accent);
-}
 .rs-briefs {
   display: grid;
   gap: 10px;
@@ -150,11 +139,6 @@
 }
 .rs-earlier .rs-list button {
   padding-inline: 2px;
-}
-.rs-problem {
-  margin: 0;
-  color: var(--danger);
-  font-size: var(--size-text);
 }
 .rs-list {
   display: grid;
@@ -303,34 +287,6 @@
   font-size: var(--size-lead);
   line-height: 1.6;
 }
-.rs-into {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 18px;
-}
-.rs-into label {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  min-width: 0;
-  font-weight: 600;
-}
-.rs-into select {
-  min-width: 0;
-  max-width: 100%;
-  min-height: 44px;
-  padding: 0 14px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-pill);
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font: 500 max(16px, var(--size-text)) var(--font-sans);
-}
-.rs-into .link-field {
-  flex: 1 1 260px;
-}
 .rs-loose {
   display: flex;
   align-items: center;
@@ -414,9 +370,6 @@
   max-width: 100%;
   white-space: normal;
 }
-.rs-owned {
-  color: var(--accent);
-}
 .rs-link {
   display: inline-flex;
   align-items: center;
@@ -425,21 +378,6 @@
   color: var(--text-secondary);
   font-size: var(--size-text);
   font-weight: 600;
-}
-.rs-arriving {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  color: var(--text-secondary);
-}
-.rs-other {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.rs-other p {
-  flex-basis: 100%;
 }
 @media (max-width: 480px) {
   .rs-paper {
