@@ -313,10 +313,10 @@ export function PaperScreen({ paper, pictures, audioMap, player, onJump, noteboo
                 <ContentsIcon size={18} />
                 Contents and notes
               </button>
-              {drawn === 'text' && downloads.rows()}
             </>
           )
         }
+        fileRows={drawn === 'text' && downloads.rows()}
         wordRows={
           !isTheater && (
             <>
