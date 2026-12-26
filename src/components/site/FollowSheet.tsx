@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { Check, Loader2, Plus, Search } from 'lucide-react';
+import { Loader2, Search } from 'lucide-react';
 import { MAX_TOPICS } from '../../lib/feed/articles';
 import { isSameAuthor, MOST_FOLLOWED, type FollowedAuthor, type FollowedJournal, type FollowedKind } from '../../lib/feed/following';
 import { JOURNALS } from '../../lib/feed/journals';
@@ -9,6 +9,7 @@ import { plural } from '../../lib/paperView';
 import { formatDay } from '../../lib/shelves';
 import type { PaperDocument } from '../../types/paper';
 import { Prose } from '../Prose';
+import { FollowButton, Full, type FollowButtonProps } from './FollowButton';
 import { useReading } from './reading';
 import { Sheet } from './Sheet';
 import { TopicForm } from './TopicForm';
@@ -47,11 +48,7 @@ export function FollowSheet({ ownerId, kind, onKind, onClose }: FollowSheetProps
   );
 }
 
-interface FollowRowProps {
-  name: string;
-  isFollowed: boolean;
-  isFull?: boolean;
-  onChange: () => void;
+interface FollowRowProps extends FollowButtonProps {
   children?: ReactNode;
 }
 
@@ -62,19 +59,10 @@ function FollowRow({ name, isFollowed, isFull, onChange, children }: FollowRowPr
         <strong>{name}</strong>
         {children}
       </div>
-      <button type="button" className={`btn btn-sm ${isFollowed ? '' : 'follow-add'}`} aria-pressed={isFollowed} aria-label={`Follow ${name}`} disabled={!isFollowed && isFull} onClick={onChange}>
-        {isFollowed ? <Check size={16} /> : <Plus size={16} />}
-        {isFollowed ? 'Following' : 'Follow'}
-      </button>
+      <FollowButton name={name} isFollowed={isFollowed} isFull={isFull} onChange={onChange} />
     </li>
   );
 }
-
-const Full = ({ what }: { what: string }) => (
-  <p className="quiet" role="status">
-    You follow {MOST_FOLLOWED} {what}, which is as many as fit. Unfollow one to add another.
-  </p>
-);
 
 /* --------------------------------------------------------------- topics */
 

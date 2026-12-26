@@ -234,6 +234,10 @@ const PUBLISHERS: [RegExp, string][] = [
   [/^10\.1088\//, 'IOP'],
   [/^10\.1371\//, 'PLOS'],
   [/^10\.3390\//, 'MDPI'],
+  [/^10\.7554\//, 'eLife'],
+  [/^10\.1128\//, 'ASM'],
+  [/^10\.3762\//, 'Beilstein'],
+  [/^10\.31635\//, 'CCS'],
 ];
 
 /** Where an article's own page is, by name, for "Open at ACS". */

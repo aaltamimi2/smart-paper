@@ -163,6 +163,11 @@ browserTests('An explainer film', () => {
     await screen.press('Make the video');
     await screen.card('Looking at Figure 1').waitFor();
     await screen.device.context.setOffline(true);
+    const steps = reader.services.filmSteps;
+    await until(() => reader.services.filmSteps > steps, 'it goes on without the app');
+    // Ready before the page is back, it would show at once
+    let finish;
+    reader.services.filmHeld = new Promise((done) => (finish = done));
     await screen.card('There is no connection. The video is being made all the same').waitFor();
     await screen.device.context.setOffline(false);
     // The library says that it was begun
@@ -171,6 +176,7 @@ browserTests('An explainer film', () => {
     );
     await screen.reload();
     await screen.card('Writing').waitFor();
+    finish();
     await screen.page.getByRole('button', { name: 'Play the video' }).waitFor();
     assert.equal(reader.services.filmSteps, 4);
   });

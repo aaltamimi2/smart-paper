@@ -8,14 +8,19 @@ import { useLibraryFinds } from '../../lib/recommend/useRecommendations';
 import { useFollowing, useTopics } from '../../lib/feed/useFollowing';
 import type { Steps } from '../../lib/steps';
 import { useInSteps } from '../../lib/useInSteps';
-import { FollowSheet } from '../../parts';
+import { FollowSheet, JournalsTab } from '../../parts';
 import { ArticleCard } from './ArticleCard';
 import { ChallengeBar } from './Challenge';
 import { useReading } from './reading';
 import { TopicForm } from './TopicForm';
 import { useColumns } from './useColumns';
 
-type Tab = 'forYou' | 'following';
+type Tab = 'forYou' | 'following' | 'journals';
+const TABS: [Tab, string][] = [
+  ['forYou', 'For you'],
+  ['following', 'Following'],
+  ['journals', 'Journals'],
+];
 
 const PAGE = 12;
 /** How far down the list For you looks for an article with a figure to open with */
@@ -27,7 +32,7 @@ const NONE: FoundFor[] = [];
 /** Coming back from a paper opens the same tab again */
 let lastTab: Tab = 'forYou';
 
-/** New articles from journals and archives: the hottest ones, and those from what the reader follows. */
+/** New articles from journals and archives: the hottest ones, those from what the reader follows, and journal by journal. */
 export function HomeFeed({ ownerId }: { ownerId: string }) {
   const [tab, setTab] = useState<Tab>(lastTab);
   const { papers } = useReading();
@@ -44,20 +49,17 @@ export function HomeFeed({ ownerId }: { ownerId: string }) {
     <section className="feed" aria-label="New articles">
       <div className="feed-head">
         <div className="pill-switch feed-tabs">
-          <button type="button" aria-pressed={tab === 'forYou'} onClick={() => choose('forYou')}>
-            For you
-          </button>
-          <button type="button" aria-pressed={tab === 'following'} onClick={() => choose('following')}>
-            Following
-          </button>
+          {TABS.map(([name, label]) => (
+            <button key={name} type="button" aria-pressed={tab === name} onClick={() => choose(name)}>
+              {label}
+            </button>
+          ))}
         </div>
         <ChallengeBar />
       </div>
-      {tab === 'forYou' ? (
-        <ForYou library={library} ownerId={ownerId} />
-      ) : (
-        <Following library={library} ownerId={ownerId} />
-      )}
+      {tab === 'forYou' && <ForYou library={library} ownerId={ownerId} />}
+      {tab === 'following' && <Following library={library} ownerId={ownerId} />}
+      {tab === 'journals' && <JournalsTab ownerId={ownerId} />}
     </section>
   );
 }
