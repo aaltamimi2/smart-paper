@@ -71,6 +71,23 @@
   }
 }
 
+/* An open chat reaches over the column of the contents. The text keeps its room, so it doesn't move. */
+@media (min-width: 1081px) {
+  .has-wide-chat > .rd-frame {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+  .has-wide-chat .rd-scroll {
+    padding-right: var(--rd-panel);
+  }
+  .has-wide-chat > .companion-panel {
+    grid-area: 1 / 2;
+    visibility: hidden;
+  }
+  .has-wide-chat .rd-chat-rail > .rd-chat {
+    width: calc(var(--rd-note) + 14px + var(--rd-panel));
+  }
+}
+
 .mc {
   display: flex;
   flex: 0 1 auto;
