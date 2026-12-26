@@ -41,7 +41,10 @@
   inset: var(--film-head, 0px) var(--film-side, env(safe-area-inset-right, 0px)) var(--film-foot, 0px) var(--film-side, env(safe-area-inset-left, 0px));
 }
 
-/* The dark, and the paper's mathematics drifting in it */
+/*
+ * The dark, and the paper's mathematics drifting in it. What moves all the time does so in steps too small to see,
+ * since anything that is on its way has the graphics card draw the whole stage again 60 times a second.
+ */
 .fs-backdrop {
   position: absolute;
   inset: 0;
@@ -62,7 +65,8 @@
   color: #dcefeb;
   opacity: 0.075;
   white-space: nowrap;
-  animation: fs-float 60s linear infinite alternate;
+  /* How long it takes and in how many steps is with each of them */
+  animation: fs-float 60s steps(300) infinite alternate;
 }
 .fs-float .katex {
   font-size: 1em;
@@ -169,7 +173,7 @@
   background: var(--fs-teal);
   opacity: 0.75;
   transform-origin: 0 0;
-  transition: transform 350ms linear;
+  /* Goes on a pixel or two with every word. A transition would keep the stage moving, and take a graphics layer each time. */
 }
 .fs-rail li > span {
   display: block;
@@ -398,14 +402,42 @@
 .fs-drift {
   position: absolute;
   inset: 1em 4em 1em 2em;
-  animation: fs-drift 16s ease-in-out infinite alternate;
+  animation: fs-drift 16s steps(16) infinite alternate;
 }
 .fs-clip-x.is-docked .fs-drift {
   animation-play-state: paused;
 }
+/* Slow at both ends. A tenth of the way takes 16 steps, so ten a second. */
 @keyframes fs-drift {
   from {
     transform: scale(0.988);
+  }
+  10% {
+    transform: scale(0.98847);
+  }
+  20% {
+    transform: scale(0.98996);
+  }
+  30% {
+    transform: scale(0.9925);
+  }
+  40% {
+    transform: scale(0.99597);
+  }
+  50% {
+    transform: scale(1);
+  }
+  60% {
+    transform: scale(1.00403);
+  }
+  70% {
+    transform: scale(1.0075);
+  }
+  80% {
+    transform: scale(1.01004);
+  }
+  90% {
+    transform: scale(1.01153);
   }
   to {
     transform: scale(1.012);
@@ -1253,6 +1285,9 @@
   }
   .fs-ring i {
     display: none;
+  }
+  .fs-quote i {
+    transition: none;
   }
   .fs-wait {
     animation-duration: 1ms;
