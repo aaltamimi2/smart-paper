@@ -5,9 +5,13 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { takeFilmStep } from '../../../cloudflare/film.js';
+import { drawParts } from '../../../cloudflare/filmDrawings.js';
+import { StoreError } from '../../../cloudflare/store.js';
 import { createWorkerHandler } from '../../../cloudflare/worker.js';
 import { pauses } from '../../../server/archives.js';
 import { isBuildCurrent } from '../../../scripts/sources.mjs';
+import { createFilms } from '../../support/films.js';
 import { createBlobs, createDatabase } from '../../support/storage.js';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
@@ -46,12 +50,13 @@ const current = new AsyncLocalStorage();
  * - `settings`: more settings of the worker, such as where notes go
  * - `refuses(request, pathname)`: true, or a promise of it, makes the app's own server fail that request
  *
- * - `film`: the explainer film that the AI writes, which is not checked. It comes in as many requests as there are
- *   `FILM_STEPS`, plus one, each taking `filmDelay`. Without it the worker writes a film with the `answers` of the AI. `filmRefuses`: why it fails, if it does
+ * - `film`: the explainer film that the AI writes, which is not checked. It is made in as many steps as there are
+ *   `FILM_STEPS`, plus one, each taking `filmDelay`, and until
+ *   the promise `filmHeld` is kept, if there is one. Without it the worker writes a film with the `answers` of the AI. `filmRefuses`: why it fails, if it does
  *
  * And what reached the server: `savedSpots`, how often a reading spot was sent, `asked`, the messages to the AI, and
  * `recorded`, the passages that a recorded voice was asked to read, as pairs of the service and the text, and
- * `spoken`, the models that said a sentence of the AI, and `filmRequests`, what came with each request for a film
+ * `spoken`, the models that said a sentence of the AI, and `filmSteps`, how many steps of a film were taken
  */
 function createServices() {
   return {
@@ -68,12 +73,13 @@ function createServices() {
     refuses: () => false,
     film: null,
     filmDelay: 200,
+    filmHeld: null,
     filmRefuses: '',
     savedSpots: 0,
     asked: [],
     recorded: [],
     spoken: [],
-    filmRequests: [],
+    filmSteps: 0,
   };
 }
 
@@ -101,19 +107,24 @@ export async function startServer() {
     sqlite
       .prepare('INSERT OR REPLACE INTO paper_films (paper_id, owner_id, film_json, updated_at) VALUES (?, ?, ?, ?)')
       .run(paperId, `${reader}@example.com`, JSON.stringify({ ...film, paperId, madeAt: Date.now() }), Date.now());
-  /** Does the next step of a film that a test has written */
-  async function nextFilmStep(reader, services, paperId, body) {
-    services.filmRequests.push(body);
+  /** Does the next step of a film that a test has written, or of one that the stand-in AI writes */
+  async function takeStep(order) {
+    const services = current.getStore();
+    const { ownerId, paperId } = order;
+    if (!services.film) return takeFilmStep(order);
     await wait(services.filmDelay);
-    if (services.filmRefuses) return Response.json({ error: services.filmRefuses }, { status: 502 });
+    await services.filmHeld;
+    services.filmSteps++;
+    if (services.filmRefuses) throw new StoreError(502, services.filmRefuses);
     const done = (filmsBegun.get(paperId) ?? 0) + 1;
     filmsBegun.set(paperId, done);
-    if (done <= FILM_STEPS.length) return Response.json({ film: null, progress: { done: done / (FILM_STEPS.length + 1), doing: FILM_STEPS[Math.min(done, FILM_STEPS.length - 1)] } });
+    if (done <= FILM_STEPS.length) return { film: null, progress: { done: done / (FILM_STEPS.length + 1), doing: FILM_STEPS[Math.min(done, FILM_STEPS.length - 1)] } };
     filmsBegun.delete(paperId);
-    putFilm(reader, paperId, services.film);
+    putFilm(ownerId.split('@')[0], paperId, services.film);
     const { film_json } = sqlite.prepare('SELECT film_json FROM paper_films WHERE paper_id = ?').get(paperId);
-    return Response.json({ film: JSON.parse(film_json), progress: null });
+    return { film: JSON.parse(film_json), progress: null };
   }
+  const FILMS = createFilms(storage, { draw: drawParts, takeStep });
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -128,15 +139,13 @@ export async function startServer() {
       if (req.method === 'PATCH' && url.pathname.endsWith('/progress')) services.savedSpots++;
       const env = {
         ...storage,
+        FILMS,
         ELEVENLABS_API_KEY: services.studio === 'elevenlabs' ? 'stand-in' : '',
         OPENROUTER_API_KEY: 'stand-in',
         ...services.settings,
       };
-      const filmOf = req.method === 'POST' && services.film && url.pathname.match(/^\/api\/papers\/([^/]+)\/film$/)?.[1];
       const request = new Request(url, { method: req.method, headers: req.headers, body: body.length ? Buffer.concat(body) : undefined });
-      const response = filmOf
-        ? await nextFilmStep(readerOf(req.headers.cookie), services, decodeURIComponent(filmOf), await request.json())
-        : await current.run(services, () => handle(request, env, { waitUntil() {} }));
+      const response = await current.run(services, () => handle(request, env, { waitUntil() {} }));
       res.writeHead(response.status, Object.fromEntries(response.headers));
       if (response.body) for await (const chunk of response.body) res.write(chunk);
       res.end();

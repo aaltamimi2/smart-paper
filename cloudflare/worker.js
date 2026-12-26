@@ -14,7 +14,7 @@ import { sendingOf } from './agentNotes.js';
 import { askAboutPaper, askAcrossProject } from './ask.js';
 import { admit, allowedEmailsOf, getCookie, NO_OWNER, verifyAccessRequest } from './auth.js';
 import { handleCall } from './call.js';
-import { getFilm, takeFilmStep } from './film.js';
+import { getFilm, askForFilm } from './film.js';
 import { listReferences, lookAtReferences, takeStarsStep } from './references.js';
 import { getResearch, startResearch, takeResearchStep } from './research.js';
 import { readWithFish } from './fishVoice.js';
@@ -587,10 +587,7 @@ export function createWorkerHandler(options = {}) {
           if (segs.length === 4 && segs[3] === 'film') {
             if (request.method === 'GET') return json(await getFilm({ store, ownerId: user.uid, paperId }));
             if (request.method === 'POST') {
-              const body = await readJsonBody(request);
-              const step = takeFilmStep({ store, ownerId: user.uid, paperId, headers: request.headers, env, body, wait: options.filmWait });
-              ctx?.waitUntil?.(step.catch(() => {}));
-              return json(await step);
+              return json(await askForFilm({ store, ownerId: user.uid, paperId, headers: request.headers, env, body: await readJsonBody(request) }));
             }
           }
 

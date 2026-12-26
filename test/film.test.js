@@ -1,10 +1,11 @@
-// Films made through the worker, with an AI that writes well, badly, or lies
+// Films made step by step, with an AI that writes well, badly, or lies. How the app has one made is in filmRoom.test.js.
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { afterEach, beforeEach, test } from 'node:test';
 import { readJson } from '../cloudflare/ask.js';
 import { cleanLook, cleanPlan, closerLook, lettersIn, placeOf, stiffSpots, takeFilmStep } from '../cloudflare/film.js';
+import { createCloudflareStore } from '../cloudflare/store.js';
 import { createWorkerHandler } from '../cloudflare/worker.js';
 import { guideAsCode } from '../scripts/film-guide.mjs';
 import { namedIn } from '../src/lib/film/check.ts';
@@ -36,7 +37,6 @@ afterEach(() => {
 
 const handler = createWorkerHandler({
   verifyAuth: async (request) => ({ ok: true, user: { uid: request.headers.get('x-who') ?? 'me@x.y' } }),
-  filmWait: { most: 300, every: 10 },
 });
 async function api(path, method = 'GET', body = undefined, headers = KEY) {
   const response = await handler(new Request(`http://localhost/api/${path}`, { method, headers, body: body && JSON.stringify(body) }), env);
@@ -44,7 +44,12 @@ async function api(path, method = 'GET', body = undefined, headers = KEY) {
 }
 const film = (method, body, headers) => api('papers/gel/film', method, body, headers);
 const deleteFilm = () => env.DB.prepare('DELETE FROM paper_films').run();
-const step = (body = {}) => film('POST', { provider: 'openrouter', ...body });
+/** The next step, as the film's room takes it, and as the answer that the app gets */
+const step = (options = {}) =>
+  takeFilmStep({ store: createCloudflareStore(env), ownerId: 'me@x.y', paperId: 'gel', model: { provider: 'openrouter', maker: 'OpenRouter', name: 'meta/muse-ember-1.1', key: 'stand-in' }, wait: { most: 300, every: 10 }, ...options }).then(
+    (state) => ({ status: 200, ...state }),
+    ({ status, message }) => ({ status, error: message })
+  );
 
 async function addPaper(more) {
   await api('papers', 'POST', { paper: gelPaper(more) });
@@ -96,16 +101,6 @@ test('a film is made step by step, and stays with its paper until one of them is
   await make();
   assert.equal((await api('papers/gel', 'DELETE')).deleted, true);
   assert.equal(Number((await env.DB.prepare('SELECT COUNT(*) AS n FROM paper_films').first()).n), 0);
-});
-
-test('without a key nothing is asked, and the preview says why it has none', async () => {
-  await addPaper();
-  const refused = await film('POST', {}, {});
-  assert.equal(refused.status, 400);
-  assert.match(refused.error, /needs an AI key/);
-  const store = { getFilm: async () => ({ film: null, work: null }) };
-  await assert.rejects(takeFilmStep({ store, headers: new Headers(), env: { AGENT_PREVIEW_HOST: 'true' } }), { status: 400, message: /none on purpose/ });
-  assert.equal(requests.length, 0);
 });
 
 test('the reader’s own document goes to an AI only when they said so', async () => {
@@ -329,16 +324,14 @@ test('a spot that isn’t found again is not pointed at, and the second look say
   assert.deepEqual([...lettersIn('(A and B) Maps. (D)–(F) Cells (blue).')].sort(), ['a', 'b', 'd', 'e', 'f']);
 });
 
-/** Makes a film as the app does, which draws what it is asked for */
+/** Makes a film with a stand-in for its drawings, and notes what was to be drawn at which step */
 async function makeDrawing(data = () => 'QUJD') {
   const asked = [];
-  let drawn = {};
+  const draw = (picture, parts) => (asked.push({ width: picture.meta.width, parts }), data() && parts.map(data));
   for (let i = 0; i < 30; i++) {
-    const answer = await step({ drawn });
+    const answer = await step({ draw });
     assert.equal(answer.status, 200, answer.error);
     if (answer.film) return { film: answer.film, asked };
-    asked.push(...(answer.draw ?? []));
-    drawn = Object.fromEntries((answer.draw ?? []).map((d) => [d.id, data(d)]));
   }
   throw new Error('No film after 30 steps');
 }
@@ -348,14 +341,14 @@ test('every circle is measured from close by, and one that misses goes', async (
   await addPaper();
   ai = filmAi({ answers: { ...gelAnswers(), hits: { 2: 'no' } } });
   const { film: made, asked } = await makeDrawing();
-  const [panel, ring] = [asked.find((d) => d.id === '11 panel A'), asked.find((d) => d.id === '11 circle 1')];
-  assert.deepEqual([panel.asset, panel.ring, panel.crop.map((n) => Math.round(n * 100))], ['figure_1', null, [0, 0, 62, 100]], 'with a little of what is around it');
-  assert.ok(ring.ring[0] > 0.06 && ring.ring[0] < 0.063, 'the box is one of the whole picture');
-  const spots = asked.filter((d) => d.id.includes('spot'));
-  assert.deepEqual(spots.map((d) => d.id), ['11 spot 2'], 'only a small one is measured twice');
+  const [[panel], spots, circles] = asked.map((d) => d.parts).filter((parts) => parts[0].crop[2] < 0.7);
+  assert.equal(asked[0].width, 900, 'the stored picture');
+  assert.deepEqual([panel.ring, panel.crop.map((n) => Math.round(n * 100))], [null, [0, 0, 62, 100]], 'with a little of what is around it');
+  assert.ok(circles[0].ring[0] > 0.06 && circles[0].ring[0] < 0.063, 'the box is one of the whole picture');
+  assert.equal(spots.length, 1, 'only a small one is measured twice');
   assert.match(stepsOf('measure').find((s) => s.pictures === 1 && !s.text.includes('1. in')).text, /^THE THINGS\n2\. in picture 1: /);
   const [x, y, w] = spots[0].crop;
-  const { ring: found } = asked.find((d) => d.id === '11 circle 2');
+  const { ring: found } = circles[1];
   assert.ok(Math.abs(found[0] - (x + 0.7 * w)) < 0.001 && w < 0.5 && y > 0, 'its place in there is one in the picture');
   const [first, second] = pointsOf(made);
   assert.deepEqual(first.map((c) => [c.label, c.box.map((n) => Math.round(n * 100))]), [['together', [10, 10, 31, 40]]]);
@@ -366,7 +359,7 @@ test('every circle is measured from close by, and one that misses goes', async (
 
 test('a film doesn’t wait for circles that nobody can draw', async () => {
   await addPaper();
-  const { film: made } = await makeDrawing(() => '');
+  const { film: made } = await makeDrawing(() => null);
   assert.deepEqual(pointsOf(made).map((p) => p.length), [2, 1]);
   assert.equal(stepsOf('measure').length + stepsOf('inside').length, 0);
 

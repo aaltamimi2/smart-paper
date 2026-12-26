@@ -278,7 +278,8 @@ browserTests('The queue', () => {
     const devtools = await page.context().newCDPSession(page);
     await devtools.send('Emulation.setCPUThrottlingRate', { rate: 20 });
     await page.evaluate((id) => (location.hash = `#/paper/${id}/read`), papers[1]);
-    await until(() => searches.length > 0, 'the papers are searched for');
+    // At a twentieth of its speed, that takes GitHub's machines about as long as `until` waits by itself
+    await until(() => searches.length > 0, 'the papers are searched for', 45_000);
     await devtools.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     assert(searches[0].includes(subjects[1]), 'searched before the library was known');
     for (const [index, passage] of [[1, 2], [0, 2], [1, 3], [0, 3], [6, 2]]) await read(index, passage);
