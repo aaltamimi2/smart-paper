@@ -142,7 +142,8 @@
   display: inline-flex;
   padding: 4px;
   border-radius: var(--radius-pill);
-  background: var(--bg-surface-2);
+  background: var(--bg-surface);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
 }
 
 .pill-switch button {
@@ -160,8 +161,7 @@
 
 .pill-switch button[aria-current='page'],
 .pill-switch button[aria-pressed='true'] {
-  background: var(--bg-surface);
-  box-shadow: 0 1px 3px rgba(20, 40, 36, 0.14);
+  background: var(--chosen);
 }
 
 /* Navigation */
@@ -1410,7 +1410,6 @@
 
 .shelf-choice button[aria-pressed='true'] {
   background: var(--chosen);
-  box-shadow: inset 0 0 0 2px var(--text-primary);
 }
 
 .date-pair label {
@@ -3547,7 +3546,7 @@
 
 .pick-list button:hover,
 .pick-list button[aria-checked='true'] {
-  background: var(--bg-surface-2);
+  background: var(--chosen);
 }
 
 .pick-text {
