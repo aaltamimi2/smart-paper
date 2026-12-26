@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from '../lib/session';
 import { Check, Copy, Link2, RefreshCw, Trash2 } from 'lucide-react';
+import type { LabId } from '../lib/readers/roster';
+import type { Labs } from '../lib/readers/useLabs';
 import type { Readers } from '../lib/readers/useReaders';
 import { ReadersTab } from './labs/ReadersTab';
 import { Sheet } from './site/Sheet';
@@ -28,6 +30,7 @@ interface SettingsModalProps {
   tab: SettingsTab;
   onChangeTab: (tab: SettingsTab) => void;
   readers: Readers;
+  labs: Labs;
   /** Whether there is a key for a language model, typed here or on the server */
   hasKey: boolean;
   /** An AI reader has a new name, and with it the notes it wrote */
@@ -63,6 +66,7 @@ export function SettingsModal({
   tab,
   onChangeTab,
   readers,
+  labs,
   hasKey,
   onRenamed,
   user,
@@ -136,6 +140,8 @@ export function SettingsModal({
   const saveKeys = () => {
     if (KEYS.some(({ field }) => keys[field] !== settings[field])) change(keys);
   };
+  const [editing, setEditing] = useState<LabId | null>(null);
+  const edited = readers.list.find((r) => r.id === editing);
   const isUnsaved = useRef(false);
   const setUnsaved = useCallback((is: boolean) => void (isUnsaved.current = is), []);
   const mayLeave = () => !isUnsaved.current || window.confirm('Leave without saving what you typed?');
@@ -150,9 +156,9 @@ export function SettingsModal({
   );
 
   return (
-    <Sheet title="Settings" onClose={close} action={<span className="quiet" role="status">{isSaved && 'Saved'}</span>}>
+    <Sheet title={edited ? `Edit ${edited.name}` : 'Settings'} onClose={close} action={<span className="quiet" role="status">{isSaved && !edited && 'Saved'}</span>}>
       {/* A visitor has no library to keep readers in */}
-      {user && (
+      {user && !edited && (
         <div className="settings-tabs" role="tablist">
           {TABS.map(({ id, name }) => (
             <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => tab !== id && mayLeave() && onChangeTab(id)}>
@@ -164,8 +170,14 @@ export function SettingsModal({
       {user && tab === 'readers' ? (
         <ReadersTab
           readers={readers}
-          isOn={settings.labsOn}
-          onSwitchOn={() => change({ labsOn: true })}
+          labs={{
+            on: labs.on,
+            chosen: labs.chosen,
+            setOn: (isOn) => (labs.setOn(isOn), setSaved(true)),
+            choose: (id, isChosen) => (labs.choose(id, isChosen), setSaved(true)),
+          }}
+          editing={editing}
+          onEdit={setEditing}
           hasKey={hasKey}
           onUnsaved={setUnsaved}
           onRenamed={onRenamed}

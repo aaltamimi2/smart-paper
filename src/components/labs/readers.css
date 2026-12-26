@@ -3,7 +3,8 @@
   display: flex;
   padding: 3px;
   border-radius: var(--radius-pill);
-  background: var(--bg-surface-2);
+  background: var(--bg-surface);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
 }
 .settings-tabs button {
   flex: 1;
@@ -16,9 +17,18 @@
   font-weight: 600;
 }
 .settings-tabs [aria-selected='true'] {
-  background: var(--bg-surface);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+  background: var(--chosen);
   color: var(--text-primary);
+}
+
+.labs-beta {
+  margin-left: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-surface-2);
+  color: var(--text-secondary);
+  font-size: var(--size-small);
+  font-weight: 700;
 }
 
 .readers .text-btn {
@@ -60,11 +70,28 @@
 .readers-list li + li {
   border-top: 1px solid var(--border-subtle);
 }
-.readers-list [data-lab] {
+.readers-list > li:not(.readers-gone) {
   display: flex;
+}
+/* Around the tick is room for a finger */
+.readers-tick {
+  display: grid;
+  flex: none;
+  place-items: center start;
+  width: 40px;
+}
+.readers-tick input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--rd-pen);
+}
+.readers-list button[data-lab] {
+  display: flex;
+  flex: 1;
   align-items: center;
   gap: 12px;
-  width: 100%;
+  min-width: 0;
   min-height: 64px;
   padding: 10px 0;
   border: 0;
@@ -72,7 +99,7 @@
   color: var(--text-secondary);
   text-align: left;
 }
-.readers-list [data-lab] > span {
+.readers-list button[data-lab] > span {
   display: grid;
   flex: 1;
   gap: 2px;
@@ -86,7 +113,7 @@
   flex: none;
 }
 @media (hover: hover) {
-  .readers-list [data-lab]:hover strong {
+  .readers-list button[data-lab]:hover strong {
     text-decoration: underline;
   }
 }
@@ -125,6 +152,33 @@
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+}
+/* The form has the sheet to itself: the persona takes the height there is, and the buttons are always in reach */
+.sheet:has(.readers-edit) {
+  height: 100dvh;
+  padding-bottom: 0;
+}
+.sheet:has(.readers-edit) .sheet-body {
+  min-height: 100%;
+  padding-bottom: 0;
+}
+.readers-edit,
+.readers-edit .field-group:has(.readers-markdown) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.settings-form textarea.text-input.readers-markdown {
+  flex: 1;
+  resize: none;
+}
+.readers-edit .readers-actions {
+  position: sticky;
+  bottom: 0;
+  margin: 0 -24px;
+  padding: 12px 24px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
 }
 .readers .readers-problem {
   margin: 0;

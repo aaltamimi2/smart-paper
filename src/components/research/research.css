@@ -4,7 +4,6 @@
   min-width: 0;
   padding: 3px;
   border-radius: var(--radius-pill);
-  background: var(--bg-surface-2);
 }
 .ask-mode button {
   display: inline-flex;
@@ -23,9 +22,8 @@
   flex: none;
 }
 .ask-mode button[aria-pressed='true'] {
-  background: var(--bg-surface);
-  box-shadow: 0 1px 3px rgba(20, 40, 36, 0.14);
-  color: var(--accent);
+  background: var(--chosen);
+  color: var(--text-primary);
 }
 @media (pointer: coarse) {
   .ask-mode button {

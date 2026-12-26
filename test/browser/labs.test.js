@@ -352,7 +352,7 @@ browserTests('AI labs', () => {
       const device = await reader.device({ desktop, settings: { labsOn: true, labs: [] } });
       const screen = await device.open(paper);
       const { page } = screen;
-      const dialog = page.getByRole('dialog', { name: 'Settings' });
+      const dialog = page.getByRole('dialog', { name: /^(Settings|Edit )/ });
       const button = (name) => dialog.getByRole('button', { name });
 
       await openLabs(screen);
@@ -406,4 +406,47 @@ browserTests('AI labs', () => {
       assert.equal(asked.length, before);
     });
   }
+
+  for (const [name, desktop, size] of [['a computer', true], ['a phone', false], ['a phone on its side', false, { width: 667, height: 375 }]]) {
+    browserTest(`are switched on, picked and edited in Settings on ${name}`, async (reader) => {
+      const paper = await reader.addPaper();
+      const { page } = await (await reader.device({ desktop })).open(paper);
+      if (size) await page.setViewportSize(size);
+      await openLabs({ page, button: (label) => page.getByRole('button', { name: label }) });
+      await page.getByRole('button', { name: 'Add or edit readers' }).click();
+      const dialog = page.getByRole('dialog');
+      const tick = dialog.getByLabel('DFT lab takes part');
+      const isOn = dialog.getByRole('switch', { name: /^AI readers/ });
+      assert.equal(await isOn.isChecked(), false);
+      assert.equal(await tick.isDisabled(), true);
+      await isOn.check();
+      await tick.uncheck();
+
+      // The way out of the form is on the screen from the start, below a persona of any length
+      await dialog.getByRole('button', { name: /^DFT lab/ }).click();
+      await dialog.getByRole('button', { name: 'Edit' }).click();
+      await dialog.getByRole('heading', { name: 'Edit DFT lab' }).waitFor();
+      assert.equal(await dialog.getByRole('tab').count(), 0);
+      const [save, sheet] = [await dialog.getByRole('button', { name: 'Save' }).boundingBox(), await dialog.boundingBox()];
+      assert.ok(save.y + save.height <= Math.min(sheet.y + sheet.height, page.viewportSize().height), 'Save is in sight');
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await dialog.getByRole('button', { name: 'All readers' }).click();
+      assert.equal(await tick.isChecked(), false);
+
+      // The menu in a paper says the same
+      await dialog.getByRole('button', { name: 'Close' }).click();
+      await openLabs({ page, button: (label) => page.getByRole('button', { name: label }) });
+      assert.equal(await page.locator('.labs-row input:checked').count(), 2);
+    });
+  }
+
+  browserTest('say why there can be no thirteenth', async (reader) => {
+    reader.services.answers = () => JSON.stringify({ name: 'NMR lab', about: 'Tubes', persona: '## Who they are\nThey run NMR.' });
+    for (let i = 0; i < 9; i++) await reader.api('readers', { method: 'POST', body: { description: `Number ${i}`, provider: 'openrouter' } });
+    const page = await (await reader.device()).visit('library');
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('tab', { name: 'AI readers' }).click();
+    await page.getByText('You have 12 readers, which is the most there can be.').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Describe a new reader' }).count(), 0);
+  });
 });

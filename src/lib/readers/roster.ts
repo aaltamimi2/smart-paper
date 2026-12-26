@@ -32,6 +32,11 @@ export interface AiReader {
 }
 
 export const MOST_READERS = 12;
+/** What a paper costs about when this many read it */
+export function costOf(readers: number): string {
+  const cents = Math.max(1, Math.round(readers / 3));
+  return cents === 1 ? '1 cent' : `${cents} cents`;
+}
 /** The longest a name, a line about a reader, a persona, and the words one is made from may be */
 export const READER_LIMITS = { name: 40, about: 120, persona: 6000, description: 3000 };
 

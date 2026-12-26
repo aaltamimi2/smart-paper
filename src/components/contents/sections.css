@@ -63,7 +63,7 @@
 }
 
 .sections li[aria-current] {
-  background: var(--bg-surface-2);
+  background: var(--chosen);
 }
 .sections li[aria-current] .section-open {
   color: var(--text-primary);
