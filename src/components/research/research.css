@@ -287,19 +287,6 @@
   font-size: var(--size-lead);
   line-height: 1.6;
 }
-.rs-loose {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-block: 0;
-  overflow-wrap: anywhere;
-}
-.rs-loose.has-failed span {
-  color: var(--danger);
-}
-.rs-loose span {
-  flex: 1;
-}
 .rs-papers {
   display: grid;
   gap: 14px;
@@ -358,26 +345,6 @@
   display: block;
   color: var(--text-muted);
   font: 400 var(--size-small) / 1.5 var(--font-sans);
-}
-.rs-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 16px;
-  margin-top: 6px;
-}
-.rs-foot .btn {
-  max-width: 100%;
-  white-space: normal;
-}
-.rs-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  color: var(--text-secondary);
-  font-size: var(--size-text);
-  font-weight: 600;
 }
 @media (max-width: 480px) {
   .rs-paper {

@@ -1,0 +1,395 @@
+/* Roadmaps: papers to read in order. The paper that comes next, and the whole way with what was read. */
+.rm-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+  gap: 16px;
+}
+.rm-tile {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 22px 24px;
+  overflow-wrap: anywhere;
+}
+.rm-tile:hover {
+  border-color: var(--border-strong);
+}
+.rm-tile h2 {
+  margin: 0;
+  font-size: var(--size-lead);
+  line-height: 1.35;
+}
+
+/* How far the reader is, with a bar for each part */
+.rm-track {
+  display: grid;
+  gap: 8px;
+}
+.rm-track p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+.rm-track strong {
+  color: var(--text-primary);
+}
+.rm-bars {
+  display: flex;
+  gap: 4px;
+}
+.rm-bars span {
+  flex: 1 1 0;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--chosen);
+}
+.rm-bars i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+.rm-paths {
+  display: grid;
+  gap: 10px;
+}
+/* The names of lists are long, and a phone is for the papers */
+@media (max-width: 760px) {
+  .rm-page .back-title h1 {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: var(--size-lead);
+    line-height: 1.3;
+    letter-spacing: 0;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+  .rm-paths .tag-list {
+    flex-wrap: nowrap;
+    margin-inline: calc(-1 * var(--gutter));
+    padding-inline: var(--gutter);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .rm-paths .tag {
+    flex: none;
+  }
+}
+
+/* The page. A computer keeps the paper beside the list. */
+.rm-columns,
+.rm-now,
+.rm-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 24px;
+  min-width: 0;
+}
+@media (min-width: 1081px) {
+  .rm-columns {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    align-items: start;
+    gap: 48px;
+  }
+  .rm-now {
+    position: sticky;
+    top: 88px;
+    max-height: calc(100dvh - 88px);
+    /* The room is for the shadow of the card, which scrolling would cut */
+    margin: -8px -20px;
+    padding: 8px 20px 24px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  :root:has(.mini-player) .rm-now {
+    max-height: calc(100dvh - 88px - 90px);
+  }
+  .rm-opened {
+    display: none;
+  }
+}
+.rm-card {
+  display: grid;
+  /* A long line of authors is cut, and doesn't widen the card */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 22px 24px 24px;
+  /* Names of lipids and other chemicals are wider than a phone */
+  overflow-wrap: anywhere;
+}
+.rm-card p,
+.rm-card h2 {
+  margin: 0;
+}
+.rm-card h2 {
+  font-size: var(--size-title);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.rm-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.rm-eyebrow:empty {
+  display: none;
+}
+.rm-eyebrow > span {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+}
+.rm-eyebrow > span > strong {
+  color: var(--accent);
+}
+.rm-eyebrow > .text-btn {
+  margin-right: 8px;
+}
+.rm-eyebrow .round-btn:disabled {
+  opacity: 0.35;
+}
+.rm-headline {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+.rm-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+.rm-card .answer {
+  line-height: 1.55;
+}
+.rm-said {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+.rm-said .is-done {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.rm-finished {
+  justify-items: center;
+  padding-block: 48px;
+  text-align: center;
+}
+.rm-finished > svg {
+  color: var(--accent);
+}
+.rm-about summary {
+  min-height: 44px;
+  color: var(--text-secondary);
+  font-weight: 600;
+  line-height: 44px;
+  cursor: pointer;
+}
+
+/* The way itself: a line that runs through the numbers */
+.rm-list ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rm-part h2 {
+  margin: 0;
+  font-size: var(--size-lead);
+}
+.rm-part h2 button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.35;
+  text-align: left;
+}
+.rm-part h2 button > span {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rm-part h2 .quiet {
+  font-weight: 400;
+}
+.rm-part h2 svg {
+  flex: none;
+  color: var(--text-secondary);
+  transition: transform 0.2s;
+}
+.rm-part h2 [aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+.rm-goal {
+  margin-bottom: 10px;
+  color: var(--text-secondary);
+}
+.rm-goal .answer {
+  font-size: var(--size-text);
+  line-height: 1.5;
+}
+.rm-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 2px;
+  scroll-margin-block: 90px;
+}
+.rm-step::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 21px;
+  width: 2px;
+  background: var(--border-subtle);
+  content: '';
+}
+.rm-step:first-child::before {
+  top: 28px;
+}
+.rm-step:last-child::before {
+  bottom: calc(100% - 28px);
+}
+.rm-tick {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 56px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 600 var(--size-small) / 1 var(--font-sans);
+}
+.rm-tick span {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 2px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+}
+.rm-tick:hover span,
+.rm-step.is-next .rm-tick span {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.rm-step.is-done .rm-tick span {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.rm-title {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-primary);
+  font: 500 var(--size-text) / 1.4 var(--font-sans);
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.rm-title:hover {
+  background: var(--bg-surface-2);
+}
+.rm-title > .quiet {
+  font-size: var(--size-small);
+  font-weight: 400;
+}
+.rm-title > .quiet strong {
+  margin-right: 8px;
+  color: var(--accent);
+}
+.rm-step.is-next .rm-title {
+  font-weight: 600;
+}
+.rm-step.is-done .rm-title,
+.rm-step.is-skipped .rm-title {
+  color: var(--text-secondary);
+}
+@media (min-width: 1081px) {
+  .rm-step.is-shown .rm-title {
+    background: var(--bg-surface-2);
+  }
+}
+.rm-opened {
+  position: relative;
+  grid-column: 1 / -1;
+  padding-block: 4px 16px;
+}
+@media (max-width: 480px) {
+  .rm-card {
+    padding: 16px 16px 18px;
+  }
+  .rm-card .rs-foot {
+    gap: 8px;
+  }
+  .rm-card .btn {
+    padding-inline: 14px;
+  }
+  .rm-tile {
+    padding: 18px;
+  }
+}
+
+/* A new roadmap */
+.rm-new,
+.rm-field {
+  display: grid;
+  gap: 16px;
+}
+.rm-field {
+  gap: 8px;
+  font-weight: 600;
+}
+.rm-field :is(textarea, input) {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: 400 max(16px, var(--size-text)) / 1.45 var(--font-sans);
+}
+.rm-field textarea {
+  resize: vertical;
+}
+.rm-pick {
+  justify-self: start;
+}
+.rm-preview {
+  display: grid;
+  gap: 6px;
+  padding: 14px 18px;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  overflow-wrap: anywhere;
+}
+.rm-preview p,
+.rm-preview ol {
+  margin: 0;
+}
+.rm-preview ol {
+  padding-left: 1.4em;
+}

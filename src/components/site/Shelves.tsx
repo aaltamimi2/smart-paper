@@ -1,9 +1,12 @@
+import { useMemo } from 'react';
 import type { PaperDocument } from '../../types/paper';
 import { plural } from '../../lib/paperView';
+import { viewSteps } from '../../lib/roadmap/steps';
 import { go, type Route } from '../../lib/route';
 import { allTags, SHELVES, shelfOf } from '../../lib/shelves';
 import { Cover } from './Cover';
 import { useAllProjects } from './projects';
+import { useAllRoadmaps } from './roadmaps';
 
 /** The first covers of a shelf or project, the later ones showing behind the first */
 function CoverStack({ papers }: { papers: PaperDocument[] }) {
@@ -29,17 +32,20 @@ export function ShelfTile({ papers, name, count, to }: { papers: PaperDocument[]
   );
 }
 
-/** The four shelves, each with its newest covers stacked, and the projects. */
+/** The four shelves, each with its newest covers stacked, the projects and the roadmaps. */
 export function Shelves({ papers }: { papers: PaperDocument[] }) {
   const { status, projects } = useAllProjects();
+  const { status: roadmapStatus, roadmaps } = useAllRoadmaps();
+  const onRoadmaps = useMemo(() => new Set(roadmaps.flatMap((r) => viewSteps(r, papers)).map((v) => v.owned)), [papers, roadmaps]);
   const inProjects = papers.filter((p) => projects.some((project) => project.paperIds.includes(p.id)));
   return (
-    <div className="shelf-tiles five">
+    <div className="shelf-tiles all">
       {SHELVES.map(({ id, label }) => {
         const inside = papers.filter((p) => shelfOf(p) === id);
         return <ShelfTile key={id} papers={inside} name={label} count={plural(inside.length, 'paper')} to={{ screen: 'shelf', shelf: id }} />;
       })}
       <ShelfTile papers={inProjects} name="Projects" count={status === 'ready' ? plural(projects.length, 'project') : '\u00a0'} to={{ screen: 'projects' }} />
+      <ShelfTile papers={papers.filter((p) => onRoadmaps.has(p))} name="Roadmaps" count={roadmapStatus === 'ready' ? plural(roadmaps.length, 'roadmap') : '\u00a0'} to={{ screen: 'roadmaps' }} />
     </div>
   );
 }

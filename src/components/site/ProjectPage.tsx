@@ -18,6 +18,7 @@ import { BackTitle, ErrorContext, ErrorNote } from './PageHead';
 import { PaperRow } from './PaperRow';
 import { ProjectAsk, type AskSetup } from './ProjectAsk';
 import { LoadFailed, ProjectNameForm, useAllProjects } from './projects';
+import { ProjectRoadmaps } from './roadmaps';
 import { Sheet } from './Sheet';
 import { SortRow } from './SortRow';
 
@@ -122,6 +123,7 @@ function OpenProject({
       <ErrorNote />
 
       <GitFolderLine projectId={project.id} hasWordFile={inside.some((p) => !hasPages(p))} />
+      <ProjectRoadmaps projectId={project.id} />
 
       <div className="pill-switch project-tabs" role="group" aria-label="Part of the project">
         {(['papers', 'notes', 'ask'] as const).map((id) => (

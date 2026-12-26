@@ -39,6 +39,8 @@ import { forgetSuggestions } from './lib/recommend/useRecommendations';
 import { forgetUpNext, useUpNext } from './lib/recommend/useUpNext';
 import { moveToShelf, shelfOf, toDay } from './lib/shelves';
 import { useProjects } from './lib/useProjects';
+import { asRun, roadmapIn } from './lib/roadmap/steps';
+import { useRoadmaps } from './lib/roadmap/useRoadmaps';
 import { pause, useHeldPapers, type HeldPaper } from './lib/useHeldPapers';
 import { claimPaper, forgetUnfinished, keepUnfinished, STILL_ADDED, takeOutPictures, unfinishedPapers, unlessItCrashes, type UnfinishedPaper } from './lib/unfinishedPapers';
 import type { CompileParams } from './lib/pdfProcessor';
@@ -54,7 +56,7 @@ import { go, goBack, openSource, useRoute } from './lib/route';
 import { NoFileError, type PaperFile } from './lib/oldTables';
 import { useOldTables } from './lib/useOldTables';
 import { isWordFile } from './lib/wordFile';
-import { fetchLaterParts, importTools, ProjectPage, ReadingScreen, ResearchPage, ReadingWorkspace } from './parts';
+import { fetchLaterParts, importTools, ProjectPage, ReadingScreen, ResearchPage, ReadingWorkspace, RoadmapScreen } from './parts';
 import { forgetKeptNotes } from './lib/annotate/keptNotes';
 import { useAnnotations } from './lib/annotate/useAnnotations';
 import { forgetPaperTexts } from './lib/paperTexts';
@@ -107,6 +109,7 @@ import { ErrorContext } from './components/site/PageHead';
 import { PaperPage } from './components/site/PaperPage';
 import { ProjectsPage } from './components/site/ProjectsPage';
 import { ProjectsContext } from './components/site/projects';
+import { RoadmapsContext } from './components/site/roadmaps';
 import { QueueContext, type AddingPaper, type QueueItem } from './components/site/queue';
 import { QueueSheet } from './components/site/QueueSheet';
 import { ReadingContext } from './components/site/reading';
@@ -1255,6 +1258,13 @@ export function App() {
     if (project && !project.paperIds.includes(paperId)) projects.setPaper(project, paperId, true);
   };
 
+  const roadmaps = useRoadmaps({
+    ownerId: isPreview ? null : (user?.uid ?? null),
+    isNeeded: !['home', 'challenge'].includes(route.screen),
+    onSaveFailed: () => alsoSay('That change to your roadmap could not be saved. Check your connection and try again.'),
+  });
+  const openRoadmap = route.screen === 'roadmap' ? roadmaps.roadmaps.find((r) => r.id === route.roadmapId) : undefined;
+
   const research = useResearch({
     ownerId: isPreview ? null : (user?.uid ?? null),
     isNeeded: ['read', 'project', 'research'].includes(route.screen),
@@ -1277,7 +1287,9 @@ export function App() {
     putInProject: (paperId, projectId) => putInProject.current(paperId, projectId),
     // Of a paper's references the server keeps no such thing. Their papers are known by their titles.
     link: (id, key, paperId) => {
-      if (id === FEED.id) setAddedArticles((added) => ({ ...added, [key]: paperId }));
+      const roadmapId = roadmapIn(id);
+      if (roadmapId) roadmaps.setStep(roadmapId, Number(key), { paperId });
+      else if (id === FEED.id) setAddedArticles((added) => ({ ...added, [key]: paperId }));
       else if (!isReferenceList(id)) research.link(id, key, paperId);
     },
   });
@@ -1688,7 +1700,7 @@ export function App() {
   const canTrack = Boolean(user) || !libraryReady;
   // Without the library there is nothing to show, but it must not look as if the papers are gone.
   const noLibrary = !libraryReady && !routePaper && (user ? libraryFailed : sessionUnknown && !previewToken);
-  const isShelf = ['shelf', 'tag', 'projects', 'project', 'research'].includes(route.screen);
+  const isShelf = ['shelf', 'tag', 'projects', 'project', 'roadmaps', 'roadmap', 'research'].includes(route.screen);
 
   const exitPreview = useCallback(() => {
     clearPreviewToken();
@@ -1702,6 +1714,7 @@ export function App() {
     <ReadingContext.Provider value={reading}>
       <ErrorContext.Provider value={problem}>
       <ProjectsContext.Provider value={projects}>
+      <RoadmapsContext.Provider value={roadmaps}>
       <NowPlayingContext.Provider value={nowPlaying}>
         <ArticleAddingContext.Provider value={articleAdding}>
         <QueueContext.Provider value={queueValue}>
@@ -1854,6 +1867,14 @@ export function App() {
               literature={literature}
             />
           )}
+          {!noLibrary && (route.screen === 'roadmaps' || route.screen === 'roadmap') && canTrack && (
+            <RoadmapScreen
+              key={route.screen === 'roadmap' ? route.roadmapId : ''}
+              roadmapId={route.screen === 'roadmap' ? route.roadmapId : null}
+              ready={libraryReady}
+              found={found}
+            />
+          )}
           {!noLibrary && route.screen === 'research' && canTrack && (
             <ResearchPage
               key={route.researchId}
@@ -1896,7 +1917,13 @@ export function App() {
             <DropAnywhere
               disabled={isAdding}
               onUploadFile={(file) => uploadFile(file, openProject?.id)}
-              onUploadFiles={openResearch?.result?.papers.length ? (files) => found.addFiles(openResearch, files, null, intoOfSearch) : undefined}
+              onUploadFiles={
+                openRoadmap
+                  ? (files) => found.addFiles(asRun(openRoadmap), files, null, openRoadmap.projectId ?? null)
+                  : openResearch?.result?.papers.length
+                    ? (files) => found.addFiles(openResearch, files, null, intoOfSearch)
+                    : undefined
+              }
               onRefuse={setErrorMessage}
             />
           )}
@@ -1965,6 +1992,7 @@ export function App() {
         </QueueContext.Provider>
         </ArticleAddingContext.Provider>
       </NowPlayingContext.Provider>
+      </RoadmapsContext.Provider>
       </ProjectsContext.Provider>
       </ErrorContext.Provider>
     </ReadingContext.Provider>

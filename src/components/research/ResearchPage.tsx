@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
-import { Check, ExternalLink, Loader2, Trash2, X } from 'lucide-react';
+import { Check, ExternalLink, Loader2, Trash2 } from 'lucide-react';
 import type { ExchangeSource, PaperDocument, Project } from '../../types/paper';
 import type { FoundPaper, Research, ResearchStage } from '../../types/research';
 import { plural } from '../../lib/paperView';
@@ -15,6 +15,7 @@ import { BackTitle, ErrorContext, ErrorNote } from '../site/PageHead';
 import { LoadFailed, useAllProjects } from '../site/projects';
 import { Destination } from './Destination';
 import { AddFoot, OwnedFoot } from './FoundActions';
+import { LooseArrivals } from './LooseArrivals';
 import './research.css';
 
 interface ResearchPageProps {
@@ -151,7 +152,6 @@ function Results({ run, result, found, papers, into, onChangeInto }: ResultsProp
     setShown(key);
     document.getElementById(`found-${key}`)?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   };
-  const loose = found.arrivals.filter((a) => a.file && a.id.startsWith(`${run.id} `));
   const owned = result.papers.map((p) => ownedAs(papers, run, p));
   const count = owned.filter(Boolean).length;
   return (
@@ -169,24 +169,7 @@ function Results({ run, result, found, papers, into, onChangeInto }: ResultsProp
           <Destination project={project} onChange={onChangeInto}>
             <p className="quiet only-wide">You can drop PDFs anywhere on this page. Each finds its place in the list.</p>
           </Destination>
-          {loose.map((a) => (
-            <p key={a.id} className={`rs-loose${a.failed ? ' has-failed' : ''}`} role="status">
-              {!a.failed && a.label.endsWith('.') === false && <Loader2 size={16} className="spin" />}
-              <span>
-                <strong>{a.file}</strong> {a.label}
-              </span>
-              {a.paperId && (
-                <button type="button" className="text-btn" onClick={() => go({ screen: 'paper', paperId: a.paperId! })}>
-                  Open it
-                </button>
-              )}
-              {a.label.endsWith('.') && (
-                <button type="button" className="round-btn" onClick={() => found.dismiss(a.id)} aria-label="Dismiss">
-                  <X size={16} />
-                </button>
-              )}
-            </p>
-          ))}
+          <LooseArrivals run={run} found={found} />
           <ul className="rs-papers" aria-label="Papers found">
             {result.papers.map((paper, i) => (
               <FoundCard key={paper.key} {...{ run, paper, project, found }} number={i + 1} owned={owned[i]} isShown={shown === paper.key} />

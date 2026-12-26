@@ -95,7 +95,7 @@ export function useFoundPapers(options: Options): FoundPapers {
             const paperId = (owned ?? paper).id;
             if (found) dismiss(id);
             else if (owned) tell({ label: 'This one was in your library already.', paperId });
-            else tell({ label: wanted ? 'Added to your library.' : 'Added to your library. It is not one of the papers found here.', paperId });
+            else tell({ label: wanted ? 'Added to your library.' : 'Added to your library. It is not one of the papers in this list.', paperId });
           } catch (err) {
             tell({ label: err instanceof Error ? err.message : 'It could not be saved. Try again in a moment.', failed: true });
           }

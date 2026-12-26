@@ -61,3 +61,36 @@
 .rs-other p {
   flex-basis: 100%;
 }
+.rs-loose {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-block: 0;
+  overflow-wrap: anywhere;
+}
+.rs-loose.has-failed span {
+  color: var(--danger);
+}
+.rs-loose span {
+  flex: 1;
+}
+.rs-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-top: 6px;
+}
+.rs-foot .btn {
+  max-width: 100%;
+  white-space: normal;
+}
+.rs-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--text-secondary);
+  font-size: var(--size-text);
+  font-weight: 600;
+}
