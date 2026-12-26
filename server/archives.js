@@ -4,7 +4,8 @@ import { readPmcFiles } from './openPaper.js';
 export const DAY_MS = 86_400_000;
 const TIMEOUT_MS = 20_000;
 const POPULAR_PAGES = 3;
-const MAX_ABSTRACT = 1200;
+/** Those of arXiv, which takes 1,920 characters, are never cut */
+const MAX_ABSTRACT = 2000;
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 /** Tags inside a word or formula, which leave no space behind: Sr<sub>2</sub>Ru. Some archives escape them. */
@@ -42,16 +43,22 @@ export function plainTex(markup) {
     .join('');
 }
 
-/** Cut between words, with a sign that there was more. */
+/** Cut after a sentence, or between words where there is none, with a sign that there was more. */
 export function shorten(text) {
-  return text.length <= MAX_ABSTRACT ? text : `${text.slice(0, MAX_ABSTRACT).replace(/\s+\S*$/, '')}…`;
+  if (text.length <= MAX_ABSTRACT) return text;
+  const start = text.slice(0, MAX_ABSTRACT);
+  const sentences = start.match(/^.*[.!?](?=\s)/s)?.[0] ?? '';
+  return sentences.length > MAX_ABSTRACT / 2 ? `${sentences} …` : `${start.replace(/\s+\S*$/, '')}…`;
 }
+
+/** An abstract without its own title, which some archives print in front of the first sentence */
+export const abstractText = (text) => shorten(text.replace(/^(?:Abstract|ABSTRACT)(?:\s*[:.—–-]+\s*|\s+(?=[\p{Lu}\d“"($]))/u, ''));
 
 /** The fields that Europe PMC gives in the same way for every search */
 export const europeRecord = (r) => ({
   title: plainText(r.title).replace(/\.$/, ''),
   authors: plainText(r.authorString).replace(/\.$/, ''),
-  abstract: shorten(plainText(r.abstractText)),
+  abstract: abstractText(plainText(r.abstractText)),
   citations: Number(r.citedByCount) || 0,
 });
 
@@ -101,14 +108,15 @@ export function createAnswers(keepMs, entries) {
   };
 }
 
-/** Runs the searches side by side. One archive being down only leaves its papers out. */
-export async function gather(searches) {
+/** Runs the searches side by side. One archive being down only leaves its papers out, and `names` tell which one it was. */
+export async function gather(searches, names = []) {
   const settled = await Promise.allSettled(searches);
   const failures = settled.filter((s) => s.status === 'rejected');
   for (const f of failures) console.warn('A search of the archives failed:', f.reason?.message);
   return {
     papers: mergeByRef(settled.flatMap((s) => (s.status === 'fulfilled' ? s.value : []))),
     complete: failures.length === 0,
+    missed: names.filter((_name, i) => settled[i].status === 'rejected'),
   };
 }
 
@@ -169,7 +177,7 @@ export function readArxivFeed(xml) {
       source: 'arxiv',
       title: plainTex(field('title')),
       authors: [...entry.matchAll(/<name>([\s\S]*?)<\/name>/g)].map((m) => plainText(m[1])).join(', '),
-      abstract: shorten(plainTex(field('summary'))),
+      abstract: abstractText(plainTex(field('summary'))),
       publishedOn: field('published').slice(0, 10),
       venue: 'arXiv',
     };
@@ -196,7 +204,7 @@ export function readDailyPapers(list) {
       source: 'arxiv',
       title: plainTex(paper.title),
       authors: (paper.authors ?? []).map((a) => plainText(a?.name)).filter(Boolean).join(', '),
-      abstract: shorten(plainTex(paper.summary)),
+      abstract: abstractText(plainTex(paper.summary)),
       publishedOn: String(paper.publishedAt ?? '').slice(0, 10),
       venue: 'arXiv',
       votes: Number(paper.upvotes) || 0,

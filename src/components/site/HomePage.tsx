@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import type { User } from '../../lib/session';
 import { Plus, X } from 'lucide-react';
 import type { CompileProgress, PaperDocument, Shelf } from '../../types/paper';
@@ -8,6 +8,7 @@ import { shelfOf } from '../../lib/shelves';
 import { SAMPLE_PAPER } from '../../lib/samplePaper';
 import { ChallengeRing } from './Challenge';
 import { HomeFeed, TopicSearch } from './HomeFeed';
+import { NowPlayingContext } from './nowPlaying';
 import { ErrorNote, PageHead } from './PageHead';
 import { FeaturedPaper, PaperGrid, RailCard } from './PaperCard';
 import { useQueue } from './queue';
@@ -49,7 +50,9 @@ export function HomePage(props: HomePageProps) {
   const found = searchPapers(papers, query);
   const search = () => setAsked(query);
   const { papers: queued } = useQueue();
-  const upNext = listenNext(papers, queued);
+  // The small player has that one already
+  const { paperId, player } = useContext(NowPlayingContext);
+  const upNext = listenNext(papers, queued, player && paperId);
 
   return (
     <main className="page">
@@ -91,10 +94,10 @@ export function HomePage(props: HomePageProps) {
   );
 }
 
-/** What to go on with: papers under way, then the queue, then the newest ones not yet heard. */
-function listenNext(papers: PaperDocument[], queued: PaperDocument[]): PaperDocument[] {
+/** What to go on with, apart from the paper that is open: papers under way, then the queue, then the newest ones not yet heard. */
+function listenNext(papers: PaperDocument[], queued: PaperDocument[], openId: string | null): PaperDocument[] {
   const on = (shelf: Shelf) => papers.filter((p) => shelfOf(p) === shelf);
-  return [...new Set([...on('reading'), ...queued, ...on('want')])].slice(0, RAIL);
+  return [...new Set([...on('reading'), ...queued, ...on('want')])].filter((p) => p.id !== openId).slice(0, RAIL);
 }
 
 function ListenRail({ papers }: { papers: PaperDocument[] }) {

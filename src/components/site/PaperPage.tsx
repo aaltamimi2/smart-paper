@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bookmark, Check, FolderPlus, ChevronLeft, Ellipsis, ExternalLink, Share2, Trash2, X } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Bookmark, Check, ChevronLeft, CircleCheck, ExternalLink, FolderPlus, Share2, Trash2, X } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
 import { auth } from '../../lib/session';
+import { abstractOf } from '../../lib/abstract';
 import { pickCover } from '../../lib/covers';
 import { createOrRotatePreviewLink } from '../../lib/previewClient';
 import { sourceLine } from '../../lib/paperName';
@@ -9,13 +10,13 @@ import { formatPublished, publishedOf } from '../../lib/published';
 import { countKinds, hasPages, plural } from '../../lib/paperView';
 import { equationNumber } from '../../lib/reader/document';
 import { go, goBack } from '../../lib/route';
-import { datesLine, shelfLabel, shelfOf } from '../../lib/shelves';
+import { datesLine, formatDay, shelfLabel, shelfOf } from '../../lib/shelves';
 import type { ReadAgain } from '../../lib/again/useReadAgain';
 import { usePaperPictures, type PaperPictures } from '../../lib/usePaperPictures';
 import { SectionList } from '../contents/SectionList';
 import { Prose } from '../Prose';
-import { useDismiss } from '../useDismiss';
 import { CoverImage, FitMath } from './Cover';
+import { MoreMenu, type MoreAction } from './MoreMenu';
 import { usePaperPlayback } from './nowPlaying';
 import { FinishButton } from './FinishButton';
 import { ErrorNote } from './PageHead';
@@ -101,7 +102,9 @@ function PaperOverview({
   const isOwn = !paper.isSample && !isPreview;
   const published = publishedOf(paper);
   const own = usePaperPictures(pictures ? null : paper, { userId, previewToken });
-  const assets = (pictures ?? own).pictures;
+  const { pictures: assets, status } = pictures ?? own;
+  const cover = pickCover(paper, assets);
+  const abstract = useMemo(() => abstractOf(paper), [paper]);
   const [fullAbstract, setFullAbstract] = useState(false);
   const [shareState, setShareState] = useState<'idle' | 'working' | 'copied' | 'made' | 'error'>('idle');
   const [shareUrl, setShareUrl] = useState<string | null>(null);
@@ -119,6 +122,10 @@ function PaperOverview({
     const here = list?.querySelector<HTMLElement>('[aria-current]');
     if (list && here) list.scrollTop = here.offsetTop - list.clientHeight / 3;
   }, []);
+
+  const more: MoreAction[] = [];
+  if (page) more.push({ label: `Open at ${paper.sourceType === 'arxiv' ? 'arXiv' : 'PubMed Central'}`, icon: ExternalLink, href: page });
+  if (isOwn) more.push({ label: 'Delete paper', icon: Trash2, onClick: () => onDelete(paper), isDanger: true });
 
   const read = () => go({ screen: 'read', paperId: paper.id });
   const listen = () => {
@@ -163,7 +170,7 @@ function PaperOverview({
               {shareState === 'copied' ? <Check size={20} /> : <Share2 size={20} />}
             </button>
           )}
-          <PageMenu page={page} isArxiv={paper.sourceType === 'arxiv'} onDelete={isOwn ? () => onDelete(paper) : undefined} />
+          <MoreMenu actions={more} />
         </span>
         {shareState !== 'idle' && shareState !== 'working' && (
           <div className="preview-share-note" role="status">
@@ -195,7 +202,7 @@ function PaperOverview({
       <ErrorNote />
 
       <div className="paper-hero">
-        <CoverImage paper={paper} cover={pickCover(paper, assets)} />
+        <CoverImage paper={paper} cover={cover} isWaiting={!cover && status === 'loading'} />
         <div className="paper-hero-text">
           <p className="quiet">{paper.isSample ? paper.venue : [sourceLine(paper), published && `published ${formatPublished(published)}`].filter(Boolean).join(', ')}</p>
           <h1 className={paper.title.length > LONG_TITLE ? 'is-long' : undefined}>{paper.title}</h1>
@@ -244,11 +251,19 @@ function PaperOverview({
 
       <div className="paper-columns">
         <div className="paper-main">
-          {paper.abstract && (
+          {abstract.length > 0 && (
             <section>
               <h2>Abstract</h2>
-              <Prose as="p" className={`abstract ${fullAbstract ? '' : 'clamped'}`} text={paper.abstract} />
-              {paper.abstract.length > 320 && (
+              <div className={`abstract ${fullAbstract ? '' : 'clamped'}`}>
+                <div>
+                  {abstract.map((paragraph, i) => (
+                    <Fragment key={i}>
+                      <Prose as="p" text={paragraph} />{' '}
+                    </Fragment>
+                  ))}
+                </div>
+              </div>
+              {abstract.join(' ').length > 320 && (
                 <button type="button" className="text-btn" onClick={() => setFullAbstract(!fullAbstract)}>
                   {fullAbstract ? 'Show less' : 'Show more'}
                 </button>
@@ -306,58 +321,26 @@ function PaperOverview({
   );
 }
 
-/** What is needed now and then, behind one button. */
-function PageMenu({ page, isArxiv, onDelete }: { page: string | null; isArxiv: boolean; onDelete?: () => void }) {
-  const [open, setOpen] = useState(false);
-  const menu = useDismiss<HTMLDivElement>(open, () => setOpen(false));
-  if (!page && !onDelete) return null;
-  return (
-    <div className="page-menu" ref={menu}>
-      <button type="button" className="round-btn" aria-expanded={open} aria-label="More" title="More" onClick={() => setOpen(!open)}>
-        <Ellipsis size={20} />
-      </button>
-      {open && (
-        <div className="page-menu-list">
-          {page && (
-            <a href={page} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(false)}>
-              <ExternalLink size={18} />
-              Open at {isArxiv ? 'arXiv' : 'PubMed Central'}
-            </a>
-          )}
-          {onDelete && (
-            <button
-              type="button"
-              className="is-danger"
-              onClick={() => {
-                setOpen(false);
-                onDelete();
-              }}
-            >
-              <Trash2 size={18} />
-              Delete paper
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
 /** The paper's shelf, rating, dates, projects and tags. */
 function YourReading({ paper }: { paper: PaperDocument }) {
   const { papers, onChange } = useReading();
   const [editing, setEditing] = useState(false);
   const { enabled: hasProjects, projects } = useAllProjects();
   const inside = projects.filter((p) => p.paperIds.includes(paper.id)).map((p) => p.name);
-  const details = [datesLine(paper), ...inside, ...(paper.tags ?? [])].filter(Boolean);
+  const isFinished = shelfOf(paper) === 'read';
+  const { startedOn, finishedOn } = paper;
+  // The button has the day it was finished
+  const dates = !isFinished || !finishedOn ? datesLine(paper) : startedOn && startedOn !== finishedOn && `Started ${formatDay(startedOn)}`;
+  const isThisYear = finishedOn?.startsWith(String(new Date().getFullYear()));
+  const details = [dates, ...inside, ...(paper.tags ?? [])].filter(Boolean);
   return (
     // The library keeps these with the paper, so they wait until it has it
     <div className="your-reading" inert={!papers.some((p) => p.id === paper.id)}>
       <button type="button" className="btn shelf-btn" onClick={() => setEditing(true)} aria-haspopup="dialog">
-        <Bookmark size={18} fill="currentColor" />
-        {shelfLabel(shelfOf(paper))}
+        {isFinished ? <CircleCheck size={18} /> : <Bookmark size={18} fill="currentColor" />}
+        {isFinished ? ['Finished', finishedOn && formatDay(finishedOn, !isThisYear)].filter(Boolean).join(' ') : shelfLabel(shelfOf(paper))}
       </button>
-      <FinishButton paper={paper} />
+      {!isFinished && <FinishButton paper={paper} />}
       {hasProjects && inside.length === 0 && (
         <button type="button" className="btn shelf-btn" onClick={() => setEditing(true)} aria-haspopup="dialog">
           <FolderPlus size={18} />

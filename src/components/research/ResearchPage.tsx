@@ -2,7 +2,8 @@ import { useContext, useEffect, useMemo, useState } from 'react';
 import { Check, ExternalLink, Loader2, Trash2, X } from 'lucide-react';
 import type { ExchangeSource, PaperDocument, Project } from '../../types/paper';
 import type { FoundPaper, Research, ResearchStage } from '../../types/research';
-import { plural, shortAuthors } from '../../lib/paperView';
+import { plural } from '../../lib/paperView';
+import { Authors } from '../site/Authors';
 import { linkOf, ownedAs, ROLES, STAGES } from '../../lib/research/found';
 import type { FoundPapers } from '../../lib/research/useFoundPapers';
 import type { DeepResearch } from '../../lib/research/useResearch';
@@ -262,7 +263,7 @@ function FoundCard({ run, paper, number, owned, project, found, isShown }: Found
           <Prose text={paper.title} />
         </a>
       </h3>
-      {paper.authors && <p className="quiet one-line">{shortAuthors(paper.authors, 3)}</p>}
+      {paper.authors && <Authors authors={paper.authors} keep={3} />}
       <p>
         <Prose text={paper.why} />
       </p>

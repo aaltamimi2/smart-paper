@@ -40,9 +40,9 @@ export function ReadAgainNote({ paper, readAgain }: ReadAgainNoteProps) {
   const needsFile = state?.step === 'needsFile' || (state?.step === 'failed' && state.needsFile);
   return (
     <div className={`notice read-again ${state?.step === 'failed' ? 'notice-error' : ''}`} role={state ? 'status' : undefined}>
-      <span>{state ? whyNot(state) : 'Papers are read better now than when you added this one. Your spot and notes stay.'}</span>
+      <span>{state ? whyNot(state) : 'The app reads papers better now than when you added this one. Your spot and notes stay.'}</span>
       <button type="button" className="btn btn-sm" onClick={() => (needsFile ? fileInput.current?.click() : readAgain.start(paper))}>
-        {needsFile ? 'Choose the file' : state ? 'Try again' : 'Read again'}
+        {needsFile ? 'Choose the file' : state ? 'Try again' : 'Update'}
       </button>
       <input
         ref={fileInput}
@@ -69,5 +69,5 @@ function whatBecame({ lostNotes, lostFilm }: Extract<ReadAgainState, { step: 'do
   const notes = lostNotes
     ? `The words of ${plural(lostNotes, 'note')} could not be found again. ${lostNotes === 1 ? 'It is' : 'They are'} kept in Notes, without a place in the text.`
     : 'Your spot and notes are where they were.';
-  return ['This paper has been read again.', notes, lostFilm && 'The film that was being made has to be started again.'].filter(Boolean).join(' ');
+  return ['This paper is up to date.', notes, lostFilm && 'The film that was being made has to be started again.'].filter(Boolean).join(' ');
 }

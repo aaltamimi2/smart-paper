@@ -374,6 +374,44 @@ browserTests('The pages', () => {
     assert.equal(await page.locator('.answer code').textContent(), 'n2');
   });
 
+  browserTest('the papers of the library start on a phone’s first screen, and their lines fit it', async (reader) => {
+    for (let i = 0; i < 3; i++) await reader.addPaper(longPaper, { tags: ['polymers', 'lipids', 'machine learning', 'force fields'], authors: 'Bartholomew Longfellow-Smithson, Alexandrina Featherstonehaugh, C. Three, D. Four' });
+    const page = await (await reader.device({ viewport: { width: 320, height: 640 } })).visit('library');
+    await page.setViewportSize({ width: 390, height: 760 });
+    const card = await boxOf(page, '.paper-grid > *');
+    assert(card.y < 760 - 90, `the first paper starts at ${card.y}`);
+    await page.setViewportSize({ width: 320, height: 640 });
+    const more = page.getByText('+2', { exact: true }).first();
+    for (const [what, box] of [['the order', await boxOf(page, '.sort-row .btn')], ['the number of further authors', await more.boundingBox()]]) {
+      assert(box.width > 10 && box.x + box.width <= 320 - 12, `${what} ends at ${box.x + box.width}`);
+    }
+  });
+
+  browserTest('a search of the library that finds nothing goes on to new articles', async (reader) => {
+    await reader.addPaper();
+    const page = await (await reader.device()).visit('library');
+    await page.getByRole('textbox', { name: /search/i }).or(page.getByRole('searchbox')).first().fill('zzqa wabble');
+    await page.getByRole('button', { name: 'Find new articles on “zzqa wabble”' }).click();
+    await page.getByRole('heading', { name: 'New articles on “zzqa wabble”' }).waitFor();
+  });
+
+  browserTest('Home leaves the open paper to the small player', async (reader) => {
+    const id = await reader.addPaper(longPaper, { title: 'Honey flows', shelf: 'reading' });
+    await reader.addPaper(longPaper, { title: 'Lipids mix', shelf: 'reading' });
+    const { page } = await (await reader.device()).open(id);
+    await page.evaluate(() => (location.hash = '#/'));
+    await page.locator('.mini-player', { hasText: 'Honey flows' }).waitFor();
+    const rail = page.locator('.rail');
+    await rail.getByText('Lipids mix').waitFor();
+    assert.equal(await rail.getByText('Honey flows').count(), 0);
+  });
+
+  browserTest('the page of a deleted project leads to the others', async (reader) => {
+    const page = await (await reader.device()).visit('library/project/gone');
+    await page.getByRole('button', { name: 'See all projects' }).click();
+    await page.getByRole('heading', { name: 'Projects', exact: true }).waitFor();
+  });
+
   browserTest('a topic that nothing matches says so while the slow archives are still answering', async (reader) => {
     let answer;
     const slow = new Promise((resolve) => (answer = resolve));
@@ -382,24 +420,27 @@ browserTests('The pages', () => {
     await page.getByRole('button', { name: 'Following', exact: true }).click();
     await page.fill('.topic-form input', 'zzqx wibble');
     await page.getByRole('button', { name: 'Follow', exact: true }).click();
-    await page.getByText('Nothing so far').waitFor();
+    await page.getByText('Still searching').waitFor();
+    // Longer than the page once waited before it said that there was nothing
+    await page.waitForTimeout(6000);
+    assert.equal(await page.getByText('Nothing new here').count(), 0);
     answer();
     // Searches of arXiv take turns, three seconds apart
     await page.getByText('Nothing new here').waitFor({ timeout: 60_000 });
-    await until(async () => (await page.getByText('Nothing so far').count()) === 0, 'the first message goes');
+    await until(async () => (await page.getByText('Still searching').count()) === 0, 'the first message goes');
   });
 
-  browserTest('a topic that nothing matches has an answer in time, though an archive never does', async (reader) => {
-    let answer;
-    const never = new Promise((resolve) => (answer = resolve));
-    reader.services.outside = (url) => (url.startsWith('https://api.crossref.org/') ? never.then(() => Response.json({})) : undefined);
+  browserTest('a topic that nothing matches names the archive that did not answer, which can be asked again', async (reader) => {
+    reader.services.outside = (url) => (url.startsWith('https://api.crossref.org/') ? new Response('', { status: 404 }) : undefined);
     const page = await (await reader.device()).visit();
     await page.getByRole('button', { name: 'Following', exact: true }).click();
     await page.fill('.topic-form input', 'zzqy wobble');
     await page.getByRole('button', { name: 'Follow', exact: true }).click();
-    await page.getByText('Nothing new here').waitFor({ timeout: 14_000 });
-    // The archive takes one request at a time, and the next test has some too
-    answer();
+    await page.getByText('Nothing found so far, but ChemRxiv did not answer.').waitFor({ timeout: 60_000 });
+    assert.equal(await page.getByText('Nothing new here').count(), 0);
+    const again = page.waitForRequest((request) => request.url().endsWith('/api/feed/topic'));
+    await page.getByRole('button', { name: 'Try again' }).click();
+    assert.equal((await again).postDataJSON().wait, true);
   });
 
   browserTest('a paper whose screen is still on its way shows its title', async (reader) => {

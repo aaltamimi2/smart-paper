@@ -21,7 +21,7 @@ async function createProject(reader, page) {
   await page.getByRole('button', { name: 'Add papers' }).click();
   for (const title of TITLES) await page.getByRole('checkbox', { name: title }).click();
   await page.getByRole('button', { name: 'Done' }).click();
-  await until(async () => (await page.locator('.project-row').count()) === 2, 'both papers are in the project');
+  await until(async () => (await page.locator('.shelf-row').count()) === 2, 'both papers are in the project');
   return papers;
 }
 
@@ -159,10 +159,12 @@ browserTests('Projects', () => {
     const page = await (await reader.device()).visit('library');
     page.on('dialog', (dialog) => dialog.accept());
     await createProject(reader, page);
+    await page.getByRole('button', { name: 'More', exact: true }).click();
     await page.getByRole('button', { name: 'Rename project' }).click();
     await page.locator('dialog input').fill('Membranes, part 1');
     await page.locator('dialog').getByText('Save').click();
     await page.getByRole('heading', { name: 'Membranes, part 1' }).waitFor();
+    await page.getByRole('button', { name: 'More', exact: true }).click();
     await page.getByRole('button', { name: 'Delete project' }).click();
     await page.getByText('No projects yet').waitFor();
     assert.equal((await reader.api('papers')).papers.length, 2);
@@ -254,7 +256,7 @@ browserTests('Projects', () => {
     const later = await device.visit('library');
     await later.getByRole('button', { name: 'Projects', exact: true }).click();
     await later.getByText('Honey', { exact: true }).first().click();
-    await later.locator('.project-row', { hasText: 'Paper one' }).waitFor();
+    await later.locator('.shelf-row', { hasText: 'Paper one' }).waitFor();
     await assertKept(reader, later, { 'paper-one.pdf': 'Honey' });
   });
 

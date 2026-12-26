@@ -50,7 +50,7 @@ export function TagLinks({ papers }: { papers: PaperDocument[] }) {
   return (
     <section className="shelf">
       <h2>Tags</h2>
-      <div className="tag-list">
+      <div className="tag-list tag-links">
         {tags.map(({ tag, count }) => (
           <button key={tag} type="button" className="tag" onClick={() => go({ screen: 'tag', tag })}>
             {tag} <span className="quiet">{count}</span>

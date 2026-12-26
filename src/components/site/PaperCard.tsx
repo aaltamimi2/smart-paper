@@ -1,9 +1,10 @@
 import { memo, useRef } from 'react';
 import { Pause, Play } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
-import { countKinds, formatListenTime, plural, shortAuthors } from '../../lib/paperView';
+import { countKinds, formatListenTime, plural } from '../../lib/paperView';
 import { go } from '../../lib/route';
 import { shelfOf } from '../../lib/shelves';
+import { Authors } from './Authors';
 import { Cover } from './Cover';
 import { usePaperPlayback, type PaperPlayback } from './nowPlaying';
 import { PaperTrack } from './PaperTrack';
@@ -15,10 +16,11 @@ import { FIRST_ROWS, useRows } from './useRows';
 export const listenTime = ({ state, leftMs, totalMs }: PaperPlayback) =>
   state === 'started' ? `${formatListenTime(leftMs)} left` : formatListenTime(totalMs);
 
-const timeLabel = (paper: PaperDocument, playback: PaperPlayback) =>
-  shelfOf(paper) === 'read' && !playback.isPlaying ? 'Read' : listenTime(playback);
+/** On a play button. A finished paper is heard from its beginning again. */
+export const timeLabel = (paper: PaperDocument, playback: PaperPlayback) =>
+  shelfOf(paper) === 'read' && !playback.isPlaying ? formatListenTime(playback.totalMs) : listenTime(playback);
 
-function listenLabel(paper: PaperDocument, playback: PaperPlayback): string {
+export function listenLabel(paper: PaperDocument, playback: PaperPlayback): string {
   if (playback.isPlaying) return `Pause ${paper.title}`;
   return `${playback.state === 'started' ? 'Resume' : 'Listen to'} ${paper.title}`;
 }
@@ -61,7 +63,7 @@ const PaperCard = memo(function PaperCard({ paper, line, isFirst }: { paper: Pap
         <h3>
           <TitleLink paper={paper} />
         </h3>
-        <p className="quiet one-line">{shortAuthors(paper.authors)}</p>
+        <Authors authors={paper.authors} />
         {line && <p className="quiet one-line">{line}</p>}
         <PaperTrack paper={paper} fraction={playback.fraction} bars={isNear ? 56 : 0} />
         <div className="tile-foot">
@@ -120,7 +122,7 @@ export function FeaturedPaper({ paper, eyebrow }: { paper: PaperDocument; eyebro
         <h2>
           <TitleLink paper={paper} />
         </h2>
-        <p className="quiet one-line">{shortAuthors(paper.authors)}</p>
+        <Authors authors={paper.authors} />
         <PaperTrack paper={paper} fraction={playback.fraction} bars={84} isLarge />
         <div className="featured-foot">
           <button

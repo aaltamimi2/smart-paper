@@ -3,9 +3,10 @@ import { Check, ExternalLink, ListPlus, Loader2, Plus } from 'lucide-react';
 import { pageOf, publisherOf, type FeedArticle } from '../../lib/feed/articles';
 import { findFigure, replaceFigure } from '../../lib/feed/useFeed';
 import { Prose } from '../Prose';
-import { plural, shortAuthors, withoutVersion } from '../../lib/paperView';
+import { plural, withoutVersion } from '../../lib/paperView';
 import { go } from '../../lib/route';
 import { formatDay } from '../../lib/shelves';
+import { Authors } from './Authors';
 import { usePaperPlayback } from './nowPlaying';
 import { PlayIcon } from './PaperCard';
 import { useQueue } from './queue';
@@ -87,7 +88,7 @@ export function ArticleCard({ article, onAdd }: { article: FeedArticle; onAdd: (
             <Prose text={article.title} />
           </a>
         </h3>
-        <p className="quiet one-line">{shortAuthors(article.authors, 3)}</p>
+        <Authors authors={article.authors} keep={3} />
         {article.abstract && (
           <button type="button" className={`article-abstract ${open ? '' : 'clamped'}`} aria-expanded={open} onClick={() => setOpen(!open)}>
             <Prose text={article.abstract} />
