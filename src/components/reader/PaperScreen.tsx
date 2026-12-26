@@ -40,8 +40,6 @@ export interface PaperScreenProps {
   pictures: PaperPictures;
   audioMap: Record<string, PaperAudioRecord>;
   player: PaperPlayer;
-  /** The passage being read */
-  activeIndex: number;
   /** Reads on from another passage */
   onJump: (index: number) => void;
   notebook: PaperNotebook;
@@ -67,7 +65,7 @@ export interface PaperScreenProps {
 }
 
 /** An open paper: the full text by default, or its film, or its text as a video, with contents and notes beside it. */
-export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, onJump, notebook, annotations: allAnnotations, labs, research, onOpenSettings, onOpenReaders, extras, showAt, chat, playbackRate, onChangePlaybackRate, screen, saidIn, onBack }: PaperScreenProps) {
+export function PaperScreen({ paper, pictures, audioMap, player, onJump, notebook, annotations: allAnnotations, labs, research, onOpenSettings, onOpenReaders, extras, showAt, chat, playbackRate, onChangePlaybackRate, screen, saidIn, onBack }: PaperScreenProps) {
   const { shown: drawn, changeView: setView, isOn: isFilm, open: lookUp, visit: lookUpAt } = screen;
   const view = drawn === 'read' ? 'read' : 'video';
   const queue = useQueue();
@@ -348,7 +346,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
       {downloads.status}
       {hasPanel && (
         <ContentsPanel
-          {...{ paper, tab, activeIndex }}
+          {...{ paper, tab, player }}
           notebook={listed}
           onChangeTab={setTab}
           lengthOf={(index) => player.durationOf(index)}

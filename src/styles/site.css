@@ -2362,9 +2362,52 @@
   }
 
   .sheet {
-    width: calc(100% - 16px);
-    margin: auto 8px calc(8px + env(safe-area-inset-bottom));
+    width: 100%;
+    margin: auto 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     animation: rise 260ms cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+}
+
+/* On a phone, sheets have a handle like the contents of a paper, and can be pulled down by it */
+@media (max-width: 760px) {
+  .sheet-head {
+    position: relative;
+    touch-action: none;
+  }
+
+  .sheet-head::before {
+    content: '';
+    position: absolute;
+    top: -16px;
+    left: calc(50% - 18px);
+    width: 36px;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--border-strong);
+  }
+}
+
+/* The stars have a line of their own, so that the title can be read */
+@media (max-width: 560px) {
+  .finish-strip {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    padding: 10px 8px 6px 16px;
+  }
+
+  .finish-strip > .star-input {
+    order: 1;
+    width: 100%;
+    margin-left: -6px;
+  }
+
+  .finish-strip-text .one-line {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
   }
 }
 

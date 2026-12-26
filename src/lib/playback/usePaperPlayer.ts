@@ -16,7 +16,6 @@ interface UsePaperPlayerOptions {
   /** Changing this discards audio made with the previous voice */
   voiceKey: string;
   loadAudio: (index: number, isAwaited: boolean) => Promise<PaperAudioRecord>;
-  onSegmentChange: (index: number) => void;
   /** Returns true when another paper starts right after this one */
   onFinish: () => boolean;
   /** What tells this voice from others for the same paper, such as that of its film */
@@ -77,7 +76,6 @@ export function usePaperPlayer(options: UsePaperPlayerOptions): PaperPlayer | nu
       rate: opts.rate,
       recorded: opts.recorded,
       loadAudio: (i, isAwaited) => latest.current.loadAudio(i, isAwaited),
-      onSegmentChange: (i) => latest.current.onSegmentChange(i),
       passageAt: (page) => (latest.current.paper ? passageAt(latest.current.paper, page) : null),
       onFinish: () => latest.current.onFinish(),
       aheadMs: opts.aheadMs,

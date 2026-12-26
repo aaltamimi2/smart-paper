@@ -97,6 +97,14 @@ function showPlace(box: HTMLElement, { block, offset }: PagePlace): boolean {
   return true;
 }
 
+/** Where a block stands, as a place that can be shown again. One that has gone off the top is taken to its start. */
+function placeOf(box: HTMLElement, block: HTMLElement): PagePlace {
+  const top = box.getBoundingClientRect().top + BAR;
+  const rect = block.getBoundingClientRect();
+  const offset = rect.bottom > top ? (top - rect.top) / Math.max(1, rect.height) : 0;
+  return { block: block.dataset.block!, offset };
+}
+
 const topIn = (box: HTMLElement, line: HTMLElement) => line.getBoundingClientRect().top - box.getBoundingClientRect().top;
 
 /**
@@ -132,6 +140,8 @@ export function useFollowScroll(
   const isRestored = useRef(false);
   const keepsNothing = useRef(isVisit);
   keepsNothing.current = isVisit;
+  /** The chat that stands open in the text, where its paragraph stood before, and whether the top of the view is in the chat */
+  const inserted = useRef<{ chat: HTMLElement; before: PagePlace; isInside: boolean } | null>(null);
   /** How many things on the page want it to stay where it is */
   const holding = useRef(0);
   /** The player's page when last looked at, so that only a new one moves the page */
@@ -264,6 +274,29 @@ export function useFollowScroll(
     };
   }, [camera, isVoiceInView, place, resume, updateAway]);
 
+  /**
+   * Call it when a chat opens below its paragraph, before the page moves to show it. The function it gives is for when
+   * the chat has gone: a reader who was in it is back at the paragraph, which stands where it stood.
+   */
+  const makeRoom = useCallback(
+    (chat: HTMLElement) => {
+      const box = scroller.current;
+      const block = blocksOn(box!).filter((b) => b.compareDocumentPosition(chat) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1);
+      if (!box || !block) return () => {};
+      const own = { chat, before: placeOf(box, block), isInside: false };
+      inserted.current = own;
+      return () => {
+        if (inserted.current === own) inserted.current = null;
+        // Another chat has opened in its place, or the page goes back to the voice by itself
+        if (box.querySelector('.rd-chat.is-under') || !own.isInside || following.current || isRestored.current) return;
+        held.current = own.before;
+        showPlace(box, own.before);
+        player.lookAt(own.before);
+      };
+    },
+    [player, scroller]
+  );
+
   useEffect(() => {
     const box = scroller.current;
     if (!box) return;
@@ -282,7 +315,7 @@ export function useFollowScroll(
     else resume();
     return player.subscribe(() => {
       const now = player.getSnapshot();
-      const isNew = now.page !== seenPage.current && now.page !== held.current;
+      const isNew = now.page !== seenPage.current && now.page !== held.current && now.page !== inserted.current?.before;
       seenPage.current = now.page;
       if (now.page && isNew && !now.isPlaying) {
         arrivedAt.current = now.segmentIndex;
@@ -332,10 +365,14 @@ export function useFollowScroll(
       // Read at every step: where the page was a moment ago is far from here in a fast scroll, and a
       // block that changes its height just then would take the page back there
       if (!isRestored.current && box.scrollTop !== putAt) held.current = readPlace(box);
+      const chat = inserted.current?.chat.getBoundingClientRect();
+      const top = box.getBoundingClientRect().top + BAR;
+      if (chat) inserted.current!.isInside = chat.top < top && chat.bottom > top;
       reading ||= window.setTimeout(() => {
         reading = 0;
         if (following.current || isRestored.current || keepsNothing.current) return;
-        player.lookAt(held.current);
+        // The chat isn't there when the paper is opened again
+        player.lookAt(inserted.current?.isInside ? inserted.current.before : held.current);
       }, 100);
       // A small nudge that leaves the voice on screen isn't leaving
       window.clearTimeout(settled);
@@ -382,5 +419,5 @@ export function useFollowScroll(
     };
   }, [camera, isVoiceInView, place, player, resume, scroller, seeLine, updateAway]);
 
-  return { away, returnToVoice, playFrom, follow, visit, hold };
+  return { away, returnToVoice, playFrom, follow, visit, hold, makeRoom };
 }

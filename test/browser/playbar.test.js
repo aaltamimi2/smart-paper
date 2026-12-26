@@ -144,6 +144,13 @@ browserTests('The play bar', () => {
     assert.equal((await screen.spot()).passage, 3);
   });
 
+  browserTest('has a long timeline on a computer, also beside the contents', async (reader) => {
+    const { page } = await (await reader.device({ desktop: true, context: { viewport: { width: 1440, height: 900 } } })).open(await reader.addPaper());
+    await page.locator('.companion-panel').waitFor();
+    const { width } = await page.locator('.transport-bar .timeline-track').boundingBox();
+    assert(width > 330, `it is ${width} pixels long`);
+  });
+
   browserTest('marks the sections on the timeline, unless they are too many to tell apart', async (reader) => {
     const device = await reader.device();
     const marks = async (screen) => screen.page.locator('.timeline-tick').count();

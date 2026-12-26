@@ -72,6 +72,23 @@ browserTests('Contents', () => {
     assert.match(await panel(screen).locator('[aria-current]').textContent(), /Part 4/, 'a closed section is marked itself');
   });
 
+  browserTest('mark the section on the screen, and show beside it where the voice is', async (reader) => {
+    const screen = await (await reader.device({ desktop: true })).open(await reader.addPaper(crowdedPaper));
+    const here = () => panel(screen).locator('[aria-current] .section-title').textContent();
+    const voice = panel(screen).locator('li', { has: screen.page.getByLabel('The voice is here') });
+    await screen.listenFrom(1);
+    assert.equal(await here(), 'Part 1');
+    assert.equal(await voice.count(), 0);
+    const scroller = screen.page.locator('.rd-scroll');
+    await scroller.dispatchEvent('wheel');
+    await scroller.evaluate((el) => el.scrollBy(0, el.querySelector('[data-segment="45"]').getBoundingClientRect().top - 120));
+    await until(async () => (await here()) === 'Part 6', 'part 6 is marked');
+    assert.match(await voice.textContent(), /Part 1/);
+    await screen.play();
+    await until(async () => (await here()) === 'Part 1', 'it goes back with the voice');
+    assert.equal(await voice.count(), 0);
+  });
+
   browserTest('list the figures, equations and symbols, which lead to their places', async (reader) => {
     const screen = await (await reader.device({ desktop: true })).open(await reader.addPaper(crowdedPaper));
     await tab(screen, 'Figures').click();

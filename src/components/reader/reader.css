@@ -336,6 +336,22 @@
 .rd-math .katex-display {
   margin: 0.4em 0;
 }
+/* Where a too-wide equation is cut off, it fades, so that the cut doesn't look like its end */
+:is(.rd-tex, .rd-drawn)[data-cut] {
+  --fade: 2.4rem;
+  --from: 0px;
+  --to: 0px;
+  mask-image: linear-gradient(to right, transparent, #000 var(--from), #000 calc(100% - var(--to)), transparent);
+}
+:is(.rd-tex, .rd-drawn)[data-cut=''] {
+  mask-image: none;
+}
+:is(.rd-tex, .rd-drawn)[data-cut~='start'] {
+  --from: var(--fade);
+}
+:is(.rd-tex, .rd-drawn)[data-cut~='end'] {
+  --to: var(--fade);
+}
 /* A picture shrinks to the page and keeps its shape; one that would get too small to read slides sideways */
 .rd-drawn {
   overflow: auto hidden;
@@ -371,6 +387,11 @@
   max-width: 100%;
   height: auto;
   max-height: 52dvh;
+}
+/* White pictures glare beside dark text. Opened on the whole screen, they are as bright as they were made. */
+.rd-frame[data-theme='dark'] :is(.rd-image, .rd-drawn img, .answer-image),
+.watch-workspace:has(> * > .rd-frame[data-theme='dark']) :is(.cp-picture:has(img), .transport-bar .cover img) {
+  filter: brightness(0.8);
 }
 .rd-missing {
   display: flex;
