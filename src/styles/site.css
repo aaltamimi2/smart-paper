@@ -1613,6 +1613,15 @@
   background: var(--bg-surface);
 }
 
+/* Away from an open paper: above the small player, which a phone has above the tabs */
+.finish-strip.on-site {
+  bottom: calc(20px + env(safe-area-inset-bottom));
+}
+
+:root:has(.mini-player) .finish-strip.on-site {
+  bottom: calc(108px + env(safe-area-inset-bottom));
+}
+
 /* The lower part of a phone's full screen is for the subtitles and controls */
 .has-theater .finish-strip {
   top: calc(60px + env(safe-area-inset-top));
@@ -3498,11 +3507,19 @@
   }
 
   /* Above the tabs, and above the small player */
-  .project-ask > .link-field {
+  .project-ask > .pb-compose {
     bottom: calc(var(--tabs) + 12px);
   }
 
-  :root:has(.mini-player) .project-ask > .link-field {
+  :root:has(.mini-player) .project-ask > .pb-compose {
+    bottom: calc(var(--tabs) + var(--player) + 12px);
+  }
+
+  .finish-strip.on-site {
+    bottom: calc(var(--tabs) + 12px);
+  }
+
+  :root:has(.mini-player) .finish-strip.on-site {
     bottom: calc(var(--tabs) + var(--player) + 12px);
   }
 }

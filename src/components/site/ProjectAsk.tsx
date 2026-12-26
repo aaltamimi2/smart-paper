@@ -81,8 +81,10 @@ export function ProjectAsk({ project, papers, notebook, setup, literature, mode,
   }, [changeExchanges, exchanges, runs, status]);
   const { finished, dismiss } = research;
   useEffect(() => {
-    if (finished?.projectId === project.id) dismiss();
-  }, [dismiss, finished, project.id]);
+    // On a phone the chat may be behind another tab
+    const isSeen = isShown || window.matchMedia('(min-width: 1081px)').matches;
+    if (isSeen && finished?.projectId === project.id) dismiss();
+  }, [dismiss, finished, isShown, project.id]);
 
   // The latest question is in view when the page opens and when an answer arrives.
   // On a phone the whole page scrolls instead, and only follows a question that was just asked.
