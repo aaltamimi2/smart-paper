@@ -90,7 +90,7 @@ function CurrentRow({ paper }: { paper: PaperDocument }) {
     <div className="queue-row queue-current">
       <Cover paper={paper} />
       <span className="queue-text">
-        <strong className="one-line">{paper.title}</strong>
+        <strong className="queue-title">{paper.title}</strong>
         <span className="quiet one-line">
           {playback.isPlaying ? 'Playing' : 'Paused'}, {formatListenTime(playback.leftMs)} left
         </span>
@@ -260,8 +260,10 @@ function QueueRow({ item, editing, carried, offset, onGrab, onStep }: QueueRowPr
     <li className={`queue-row ${carried ? 'is-carried' : ''}`} style={shifted(offset)}>
       {paper && !isHeld ? <Cover paper={paper} /> : <PickCover pick={pick} failed={adding?.failed} busy={Boolean(adding && !adding.failed)} />}
       <span className="queue-text">
-        <button type="button" className="cover-link one-line" aria-label={`Play ${title} now`} onClick={() => play(item)}>
-          <Prose text={title} />
+        <button type="button" className="cover-link" aria-label={`Play ${title} now`} onClick={() => play(item)}>
+          <span className="queue-title">
+            <Prose text={title} />
+          </span>
         </button>
         <span className="quiet one-line" aria-live={adding ? 'polite' : undefined}>
           {adding && !adding.failed && adding.ref === awaited ? `Plays when it’s ready. ${adding.label}…` : (adding?.label ?? facts)}
