@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { Send, Trash2 } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import type { Exchange, ExchangeSource, PaperDocument, Project } from '../../types/paper';
+import type { Research } from '../../types/research';
 import { hasPages } from '../../lib/paperView';
 import { describeFailure } from '../../lib/noSignal';
-import { countFound, searchMeant, turnsOf, type AskMode, type Literature } from '../../lib/research/literature';
+import { countFound, searchMeant, sureToRemove, turnsOf, type AskMode, type Literature } from '../../lib/research/literature';
 import { deleteExchange } from '../../lib/useNotebook';
 import { askProject, type ProjectNotebook } from '../../lib/useProjects';
 import { AgentNoteStatus } from '../AgentNoteStatus';
 import { AnswerText } from '../AnswerText';
+import { AskField } from '../AskField';
 import { CopyAnswer } from '../CopyAnswer';
 import { AboutFound, DeepStart, ModeSwitch } from '../research/DeepMode';
 import { ResearchAnswer } from '../research/ResearchAnswer';
@@ -57,14 +59,16 @@ export function ProjectAsk({ project, papers, notebook, setup, literature, mode,
   const [problem, setProblem] = useState('');
   const { status, exchanges, notes, changeExchanges, addNote } = notebook;
   const { research } = literature;
-  const isDeep = mode === 'deep';
   const runs = useMemo(() => research.runs.filter((r) => r.projectId === project.id), [project.id, research.runs]);
   const turns = turnsOf(exchanges, runs);
   /** The search that the next question is about: the last one, unless the reader said otherwise */
   const [chosenSearch, setChosenSearch] = useState<string | null>();
   const aboutSearch = searchMeant(turns, chosenSearch);
+  /** Nothing is there to ask about yet, but papers can be found for it */
+  const isBare = papers.length === 0 && !aboutSearch && research.enabled;
+  const isDeep = mode === 'deep' || isBare;
   const foundIn = isDeep ? undefined : aboutSearch;
-  const field = useRef<HTMLInputElement | null>(null);
+  const field = useRef<HTMLTextAreaElement | null>(null);
   useEffect(() => {
     if (sent) field.current?.focus();
   }, [sent]);
@@ -164,7 +168,6 @@ export function ProjectAsk({ project, papers, notebook, setup, literature, mode,
     }
   };
 
-  /** Of an empty project there is nothing to ask, but papers can be found for it */
   const canAsk = papers.length > 0 || isDeep || Boolean(foundIn);
 
   return (
@@ -250,6 +253,7 @@ export function ProjectAsk({ project, papers, notebook, setup, literature, mode,
               from={{ projectId: project.id }}
               // Without a paper that others know there is nothing that "these" could mean
               ideas={papers.some(hasPages) ? IDEAS : []}
+              hint={isBare ? 'What you add goes into this project, and then you can ask about it.' : undefined}
               shown={turns.map((t) => t.id)}
               onAsk={(idea) => void search(idea)}
             />
@@ -262,34 +266,21 @@ export function ProjectAsk({ project, papers, notebook, setup, literature, mode,
         </p>
       )}
       {setup.isReady ? (
-        <form
-          className="link-field ask-field"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void (isDeep ? search : ask)(question);
-          }}
+        <AskField
+          field={field}
+          label={isDeep ? 'What to look for' : 'Ask about these papers'}
+          placeholder={isDeep ? 'What should it look for?' : foundIn ? 'Ask about what was found' : papers.length ? 'Ask about these papers' : 'Add papers to ask about them'}
+          maxLength={isDeep ? 1000 : 4000}
+          disabled={!canAsk}
+          value={question}
+          onChange={setQuestion}
+          onSend={() => void (isDeep ? search : ask)(question)}
+          canSend={canAsk && Boolean(question.trim()) && !(isDeep ? isStarting : asking !== null)}
+          sendLabel={isDeep ? 'Start the search' : 'Ask'}
+          mode={research.enabled && !isBare && <ModeSwitch here="These papers" isFound={Boolean(aboutSearch)} mode={mode} onChange={onChangeMode} />}
         >
           {foundIn && <AboutFound count={countFound(foundIn)} onDrop={() => setChosenSearch(null)} />}
-          <input
-            ref={field}
-            type="text"
-            placeholder={isDeep ? 'What should it look for?' : foundIn ? 'Ask about what was found' : papers.length ? 'Ask about these papers' : 'Add papers to ask about them'}
-            aria-label={isDeep ? 'What to look for' : 'Ask about these papers'}
-            maxLength={isDeep ? 1000 : 4000}
-            disabled={!canAsk}
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-          />
-          <button
-            type="submit"
-            className="round-btn round-accent"
-            disabled={(isDeep ? isStarting : asking !== null) || !question.trim() || !canAsk}
-            aria-label={isDeep ? 'Start the search' : 'Ask'}
-          >
-            <Send size={18} />
-          </button>
-          {research.enabled && <ModeSwitch here="These papers" mode={mode} onChange={onChangeMode} />}
-        </form>
+        </AskField>
       ) : (
         <div className="ask-key">
           <p>Asking needs a key for a language model. Your notes and papers work without one.</p>
