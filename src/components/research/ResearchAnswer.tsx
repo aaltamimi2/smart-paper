@@ -40,13 +40,17 @@ export function ResearchAnswer({ run, exchange, literature, isShown, onOpenSourc
 
   if (!run.isDone) return <Going run={run} literature={literature}>{children}</Going>;
   const count = result?.papers.length ?? exchange?.sources?.length ?? 0;
+  const top = result?.papers.slice(0, MOST_HERE) ?? [];
+  const project = literature.projectFor(run);
+  const isAnyNew = top.some((paper) => !ownedAs(papers, run, paper));
   const seeAll = () => go({ screen: 'research', researchId: run.id });
   return (
     <div className="pb-answer rs-here">
       <AnswerText answer={result?.answer ?? exchange?.answer ?? ''} sources={sources} onOpenSource={onOpenSource} hideSources />
-      {result && result.papers.length > 0 && (
+      {isAnyNew && <p className="rs-where">What you add goes into {project ? `your library and “${project.name}”` : 'your library'}.</p>}
+      {top.length > 0 && (
         <ul className="rs-briefs" aria-label="The papers that matter most">
-          {result.papers.slice(0, MOST_HERE).map((paper, i) => (
+          {top.map((paper, i) => (
             <Brief key={paper.key} {...{ run, paper, literature }} number={i + 1} />
           ))}
         </ul>
@@ -54,7 +58,7 @@ export function ResearchAnswer({ run, exchange, literature, isShown, onOpenSourc
       <div className="pb-answer-foot">
         {(count > 0 || !result) && (
           <button type="button" className="btn btn-sm" onClick={seeAll}>
-            {count > 1 ? `See all ${count} papers` : 'See what was found'}
+            {count > MOST_HERE ? `See all ${count} papers` : 'See what was found'}
           </button>
         )}
         {children}

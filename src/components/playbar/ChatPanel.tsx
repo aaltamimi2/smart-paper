@@ -361,6 +361,7 @@ export function ChatPanel({ paper, player, notebook, door, sent: allSent, setSen
               ideas={hasPages(paper) && !paper.isSample ? IDEAS : []}
               hint={hasPages(paper) ? undefined : 'This is your own document, so only your question goes to the archives.'}
               shown={turns.map((t) => t.id)}
+              isFirst={isEmpty}
               onAsk={(idea) => void search(idea)}
             />
           )}

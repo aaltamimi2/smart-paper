@@ -257,6 +257,7 @@ export function ProjectAsk({ project, papers, notebook, setup, literature, mode,
               ideas={papers.some(hasPages) ? IDEAS : []}
               hint={isBare ? 'What you add goes into this project, and then you can ask about it.' : undefined}
               shown={turns.map((t) => t.id)}
+              isFirst={turns.length === 0}
               onAsk={(idea) => void search(idea)}
             />
           )}

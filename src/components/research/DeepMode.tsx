@@ -54,11 +54,13 @@ interface DeepStartProps {
   hint?: string;
   /** The searches that the chat shows already */
   shown: string[];
+  /** Nothing was asked yet. Later on the chat doesn't say again what a search does. */
+  isFirst: boolean;
   onAsk: (question: string) => void;
 }
 
 /** What the chat says before a search: what it does, questions to begin with, and the searches made before. */
-export function DeepStart({ literature, from, ideas, hint, shown, onAsk }: DeepStartProps) {
+export function DeepStart({ literature, from, ideas, hint, shown, isFirst, onAsk }: DeepStartProps) {
   if (!literature.canAsk) {
     return (
       <div className="pb-empty rs-start">
@@ -73,16 +75,18 @@ export function DeepStart({ literature, from, ideas, hint, shown, onAsk }: DeepS
   }
   return (
     <>
-      <div className="pb-empty rs-start">
-        <p>
-          Finds papers in Europe PMC, arXiv and Crossref, and knows which ones you have. It takes one to two minutes and less than 1 cent. {hint}
-        </p>
-        {ideas.map((idea) => (
-          <button key={idea} type="button" onClick={() => onAsk(idea)}>
-            {idea}
-          </button>
-        ))}
-      </div>
+      {isFirst && (
+        <div className="pb-empty rs-start">
+          <p>
+            Finds papers in Europe PMC, arXiv and Crossref, and knows which ones you have. It takes one to two minutes and less than 1 cent. {hint}
+          </p>
+          {ideas.map((idea) => (
+            <button key={idea} type="button" onClick={() => onAsk(idea)}>
+              {idea}
+            </button>
+          ))}
+        </div>
+      )}
       <ResearchList literature={literature} from={from} shown={shown} />
     </>
   );
