@@ -76,3 +76,14 @@ test('a title broken at its hyphen is put together, and letters of a logo do not
   assert.equal(doc.title, 'Slow Drops of Honey and Coarse-grained Water');
   assert.equal(doc.authors, 'Ada B. Example');
 });
+
+test('a bold title ends where its text starts, also in a paper with two of them and with "fi" in a font of its own', () => {
+  const bold = 'AdvB.B';
+  const part = (y: number, top: PdfTextItem[], end: PdfTextItem[]) => [...top, ...end, ...column(lines(12), 60, y - 24)];
+  const doc = readPdfLayout([page([title, authors, item('Introduction', 60, 680, 12, 'Body-Bold'), ...column(lines(4), 60, 660),
+    ...part(590, [item('Drops of honey sink with a de', 60, 590, 10, bold), item('fi', 190.5, 590, 10, `${bold}+fb`), item('nite speed in every glass of warm water', 199.5, 590, 10, bold)], [item('that nobody moves', 60, 578, 10, bold), item('. A', 136.5, 578), item(' ', 150, 578), { ...item('fi', 153, 578, 10, 'Body-Regular+fb'), width: 9 }, item('ner drop is as slow as any other in the glass', 162, 578)]),
+    ...part(400, [], [item('Honey is slower than water', 60, 388, 10, bold), item('. The slowest drops took a day', 177, 388)])]), page(column(lines(40), 60, 700), 2)]);
+  assert.deepEqual(shown(doc).filter((t) => t.startsWith('heading')).slice(1), ['heading: Drops of honey sink with a definite speed in every glass of warm water that nobody moves', 'heading: Honey is slower than water']);
+  assert.ok(shown(doc).some((t) => t.startsWith('prose: A finer drop is as slow')));
+  assert.ok(shown(doc).some((t) => t.startsWith('prose: The slowest drops took a day')));
+});

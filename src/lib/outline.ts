@@ -22,7 +22,7 @@ const NUMBERED = /^(?:(?:[A-Z]\.)?\d+(?:\.\d+)*\.\s+|(?:[A-Z]|\d+)(?:\.\d+)+\s+|
 
 /** Journals set these in capitals. Other words can be abbreviations, so a heading with one stays as it is. */
 const COMMON_WORDS = new Set(
-  'a abstract acknowledgements acknowledgment acknowledgments and analysis appendix associated author availability background computational conclusion conclusions content data details discussion experimental experiments future information introduction limitations materials method methods model models of outlook references related results section simulation simulations summary supporting the theory work'.split(' ')
+  'a abstract acknowledgements acknowledgment acknowledgments and analysis appendix associated author availability background computational conclusion conclusions content data details discussion experimental experiments future information introduction limitations materials method methods model models of outlook references related results section significance simulation simulations statement summary supporting the theory work'.split(' ')
 );
 
 /** The paper's headings in order: each section with its parts. */
