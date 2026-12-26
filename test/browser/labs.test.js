@@ -329,7 +329,7 @@ browserTests('AI labs', () => {
       const device = await reader.device({ desktop, settings: { labsOn: true, labs: [] } });
       const screen = await device.open(paper);
       const { page } = screen;
-      const dialog = page.getByRole('dialog', { name: 'Settings' });
+      const dialog = page.getByRole('dialog', { name: /^(Settings|Edit )/ });
       const button = (name) => dialog.getByRole('button', { name });
 
       await openLabs(screen);

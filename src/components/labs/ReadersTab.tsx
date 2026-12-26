@@ -36,12 +36,12 @@ export function ReadersTab({ readers, labs, editing, onEdit, hasKey, onUnsaved, 
   // Another reader starts at its beginning, wherever the list was
   useEffect(() => {
     document.querySelector('.sheet[open]')?.scrollTo(0, 0);
-  }, [openId, isEditing]);
+  }, [openId, editing]);
 
   const open = list.find((r) => r.id === openId);
   const show = (id: LabId | null) => {
     setOpenId(id);
-    setEditing(false);
+    onEdit(null);
     setAdding(false);
     setProblem('');
     onUnsaved(false);
@@ -82,7 +82,7 @@ export function ReadersTab({ readers, labs, editing, onEdit, hasKey, onUnsaved, 
     );
   }
 
-  if (open && isEditing) {
+  if (open && editing === open.id) {
     return (
       <EditReader
         key={open.id}
@@ -115,7 +115,7 @@ export function ReadersTab({ readers, labs, editing, onEdit, hasKey, onUnsaved, 
         <Persona text={open.persona} />
         {trouble}
         <div className="readers-actions">
-          <button type="button" className="btn" onClick={() => setEditing(true)}>
+          <button type="button" className="btn" onClick={() => onEdit(open.id)}>
             <Pencil size={16} /> Edit
           </button>
           {open.isChanged && (
@@ -294,7 +294,7 @@ function EditReader({ reader, isBusy, trouble, onUnsaved, onCancel, onSave }: Fo
   };
   return (
     <form
-      className="settings-form readers"
+      className="settings-form readers readers-edit"
       onSubmit={(e) => {
         e.preventDefault();
         onSave(next);
@@ -313,7 +313,6 @@ function EditReader({ reader, isBusy, trouble, onUnsaved, onCancel, onSave }: Fo
         <textarea
           id="reader-persona"
           className="text-input readers-markdown"
-          rows={16}
           required
           maxLength={READER_LIMITS.persona}
           value={next.persona}

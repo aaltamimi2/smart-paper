@@ -140,6 +140,8 @@ export function SettingsModal({
   const saveKeys = () => {
     if (KEYS.some(({ field }) => keys[field] !== settings[field])) change(keys);
   };
+  const [editing, setEditing] = useState<LabId | null>(null);
+  const edited = readers.list.find((r) => r.id === editing);
   const isUnsaved = useRef(false);
   const setUnsaved = useCallback((is: boolean) => void (isUnsaved.current = is), []);
   const mayLeave = () => !isUnsaved.current || window.confirm('Leave without saving what you typed?');
@@ -154,9 +156,9 @@ export function SettingsModal({
   );
 
   return (
-    <Sheet title="Settings" onClose={close} action={<span className="quiet" role="status">{isSaved && 'Saved'}</span>}>
+    <Sheet title={edited ? `Edit ${edited.name}` : 'Settings'} onClose={close} action={<span className="quiet" role="status">{isSaved && !edited && 'Saved'}</span>}>
       {/* A visitor has no library to keep readers in */}
-      {user && (
+      {user && !edited && (
         <div className="settings-tabs" role="tablist">
           {TABS.map(({ id, name }) => (
             <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => tab !== id && mayLeave() && onChangeTab(id)}>
