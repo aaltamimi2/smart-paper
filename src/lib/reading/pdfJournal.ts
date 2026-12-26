@@ -115,6 +115,7 @@ function markDates(page: PdfPageText, lines: Line[]): void {
       return;
     }
     isLicence = false;
+    if (/^Special Issue:\s/.test(l.text) && l.y < page.height * 0.4) l.role = 'margin';
     if (l.y < page.height * 0.6) return;
     if (/^(?:Received for publication|Reviewed by members of|Edited by \p{Lu})/u.test(l.text) || (isLink.test(l.text) && isDate(above))) l.role = 'margin';
   });
@@ -144,7 +145,8 @@ function markSideColumn(page: PdfPageText, lines: Line[], bodySize: number): boo
   let found = 0;
   // A summary in a box is set in a little from the text
   const lowest = Math.min(...[...main.values()].flat().filter((l) => Math.abs(l.x0 - edge) < 12).map((l) => l.y));
-  const highest = Math.max(...lines.filter((l) => Math.abs(l.x0 - edge) < 12).map((l) => l.top));
+  // The letters of a journal's logo can stand there too
+  const highest = Math.max(...lines.filter((l) => Math.abs(l.x0 - edge) < 12 && (l.words > 0 || NAMED_HEADING.test(l.text))).map((l) => l.top));
   for (const l of lines) {
     if (l.x1 < edge - 3 && l.y > lowest - l.size * 2.2 && l.y < highest + l.size * 2 && l.size < bodySize * 1.05 && !NAMED_HEADING.test(l.text)) {
       l.role = 'margin';

@@ -1,7 +1,7 @@
 import { countWords } from './blocks.ts';
 import { type Column, looksLikeHeading } from './pdfColumns.ts';
 import { STATEMENT } from './pdfRunIn.ts';
-import { type Line, NAMED_HEADING, REFERENCES } from './pdfLines.ts';
+import { type Line, mostOf, NAMED_HEADING, REFERENCES } from './pdfLines.ts';
 
 export function markHeadings(pages: Line[][], bodySize: number, pageColumns: Column[][]): void {
   let toc = false;
@@ -74,7 +74,7 @@ function standsAloneNumbered(l: Line, lines: Line[], columns: Column[], bodySize
 /** A short line with space above it and text below it, in capitals, in italics or with a usual name. */
 function isPlainHeading(l: Line, lines: Line[], at: number, columns: Column[], bodySize: number): boolean {
   const c = columns[l.col];
-  if (l.bold || l.term || Math.abs(l.size - bodySize) > bodySize * 0.15 || l.math > 0.1 || (l.x0 > c.x0 + 4 && !(NAMED_HEADING.test(l.text) && Math.abs(l.x0 + l.x1 - c.x0 - c.x1) < l.size * 2)) || l.x1 > c.x0 + (c.x1 - c.x0) * 0.8 || !/^[\p{Lu}\d]/u.test(l.text) || /[.,;:]$/.test(l.text) || !/\p{L}{3}/u.test(l.text)) return false;
+  if (l.bold || l.term || Math.abs(l.size - bodySize) > bodySize * 0.15 || l.math > 0.1 || (l.x0 > c.x0 + 4 && !(NAMED_HEADING.test(l.text) && Math.abs(l.x0 + l.x1 - c.x0 - c.x1) < l.size * 2)) || l.x1 > c.x0 + (c.x1 - c.x0) * 0.8 || !/^[\p{Lu}\d]/u.test(l.text) || /[.,;:]$/.test(l.text) || !/\p{L}{3}/u.test(l.text) || /^abstract\b\W*\w/i.test(l.text)) return false;
   const below = lines.slice(at + 1).find((o) => o.col === l.col && o.role !== 'header');
   const above = lines.slice(0, at).reverse().find((o) => o.col === l.col && o.role !== 'header' && o.y > l.y);
   // "Ligand Library Preparation" straight under "METHODS"
@@ -138,14 +138,26 @@ const CONTENTS = /^(?:table of contents|contents|list of (?:figures|tables))$/i;
 /** Contents pages: entries with a page number at the right edge. */
 function markContents(pages: Line[][]): void {
   let previous = false;
+  /** How the entries of the page before were set */
+  let face = '';
+  const faceOf = (l: Line) => `${l.font}/${l.size}`;
   for (const lines of pages) {
     const titled = lines.some((l) => CONTENTS.test(l.text));
-    const numbers = lines.filter((l) => l.role !== 'header' && /^\d{1,3}$/.test(l.text) && !lines.some((o) => o.x0 > l.x1 && Math.abs(o.y - l.y) < 3));
+    // The pages of a journal's volume are numbered in thousands
+    const pageNumber: RegExp = titled || previous ? /^\d{1,5}$/ : /^\d{1,3}$/;
+    const numbers = lines.filter((l) => l.role !== 'header' && pageNumber.test(l.text) && !lines.some((o) => o.col === l.col && o.x0 > l.x1 && Math.abs(o.y - l.y) < 3));
     const entries = numbers.map((n) => lines.filter((l) => l !== n && Math.abs(l.y - n.y) < 3 && l.x1 <= n.x0)).filter((e) => e.length);
     const leaders = lines.filter((l) => /(?:\.\s?){5,}/.test(l.text));
-    const active: boolean = titled ? entries.length + leaders.length >= 2 : previous && entries.length + leaders.length >= 5;
+    const goesOn: boolean = previous && entries.length > 0 && entries.flat().every((l) => l.styled && faceOf(l) === face);
+    const active: boolean = titled ? entries.length + leaders.length >= 2 : goesOn || (previous && entries.length + leaders.length >= 5);
     previous = active;
     if (!active) continue;
+    face = mostOf(entries.flat(), faceOf, () => 1) ?? '';
+    // Between them, entries whose number stands too close to be apart, and the second lines of long ones
+    for (const col of [0, 1, 2]) {
+      const ys = entries.flat().filter((l) => l.col === col).map((l) => l.y);
+      lines.filter((l) => l.role === 'body' && l.styled && l.col === col && faceOf(l) === face && l.y > Math.min(...ys) - l.size * 1.6 && l.y < Math.max(...ys)).forEach((l) => (l.role = 'toc'));
+    }
     numbers.forEach((n) => (n.role = 'toc'));
     entries.flat().forEach((l) => (l.role = 'toc'));
     leaders.forEach((l) => (l.role = 'toc'));
