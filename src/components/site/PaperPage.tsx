@@ -202,7 +202,7 @@ function PaperOverview({
       <ErrorNote />
 
       <div className="paper-hero">
-        <CoverImage paper={paper} cover={pickCover(paper, assets)} />
+        <CoverImage paper={paper} cover={cover} isWaiting={!cover && status === 'loading'} />
         <div className="paper-hero-text">
           <p className="quiet">{paper.isSample ? paper.venue : [sourceLine(paper), published && `published ${formatPublished(published)}`].filter(Boolean).join(', ')}</p>
           <h1 className={paper.title.length > LONG_TITLE ? 'is-long' : undefined}>{paper.title}</h1>
