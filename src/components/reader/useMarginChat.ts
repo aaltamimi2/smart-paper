@@ -108,7 +108,7 @@ export function useChatInSight(scroller: RefObject<HTMLElement | null>, { isOpen
       if (all.length > questions) isLeft = false;
       questions = all.length;
       // So does the choice to search the literature, which puts more above the field
-      const start = card.querySelector('.rs-start');
+      const start = card.querySelector('.rs-start, .rs-earlier');
       if (start && !isDeep) isLeft = false;
       isDeep = Boolean(start);
       if (isLeft) return;
@@ -120,18 +120,29 @@ export function useChatInSight(scroller: RefObject<HTMLElement | null>, { isOpen
       // The latest question with its answer, down to where the next one is written
       const from = (start ?? [...all].at(-1) ?? card).getBoundingClientRect().top;
       const to = card.getBoundingClientRect().bottom;
-      const by = from < top || to - from > bottom - top ? from - top : Math.max(0, to - bottom);
+      const isTall = to - from > bottom - top;
+      // Before the first question of a search, the field matters more than the ideas above it
+      const by = isTall && start ? to - bottom : from < top || isTall ? from - top : Math.max(0, to - bottom);
       if (Math.abs(by) > 1) box.scrollTo({ top: box.scrollTop + by, behavior: 'auto' });
     };
     const leave = () => (isLeft = true);
     show();
     const resized = new ResizeObserver(show);
     resized.observe(place);
+    // The play bar grows when it has something to say. The field stays above it, also for a reader who scrolled.
+    let end = box.getBoundingClientRect().bottom;
+    const shortened = new ResizeObserver(() => {
+      const [before, field] = [end, place.querySelector('.pb-compose')?.getBoundingClientRect().bottom];
+      end = box.getBoundingClientRect().bottom;
+      if (field && end < before && field <= before && field > end - BELOW) box.scrollTop += field - end + BELOW;
+    });
+    shortened.observe(box);
     window.visualViewport?.addEventListener('resize', show);
     box.addEventListener('wheel', leave, { passive: true });
     box.addEventListener('touchmove', leave, { passive: true });
     return () => {
       resized.disconnect();
+      shortened.disconnect();
       window.visualViewport?.removeEventListener('resize', show);
       box.removeEventListener('wheel', leave);
       box.removeEventListener('touchmove', leave);
