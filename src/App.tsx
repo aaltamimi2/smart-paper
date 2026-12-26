@@ -1938,6 +1938,7 @@ export function App() {
               tab={settingsTab}
               onChangeTab={setSettingsTab}
               readers={readers}
+              labs={labs}
               hasKey={canAsk}
               onRenamed={notebook.retry}
               onClose={() => setSettingsTab(null)}

@@ -1,15 +1,18 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
-import { MOST_READERS, READER_LIMITS, type AiReader, type LabId } from '../../lib/readers/roster';
+import { MOST_READERS, READER_LIMITS, costOf, type AiReader, type LabId } from '../../lib/readers/roster';
+import type { Labs } from '../../lib/readers/useLabs';
 import type { Readers } from '../../lib/readers/useReaders';
 import { AnswerText } from '../../parts';
 import './readers.css';
 
 interface ReadersTabProps {
   readers: Readers;
-  /** Whether they read along in papers at the moment */
-  isOn: boolean;
-  onSwitchOn: () => void;
+  /** Whether they read along in papers, and which of them do */
+  labs: Pick<Labs, 'on' | 'chosen' | 'setOn' | 'choose'>;
+  /** The reader whose text is being changed, with the sheet to itself */
+  editing: LabId | null;
+  onEdit: (id: LabId | null) => void;
   /** Whether there is a key for a language model, which writes the personas */
   hasKey: boolean;
   /** Whether something was typed that isn't saved */
@@ -21,10 +24,9 @@ interface ReadersTabProps {
 const reasonOf = (err: unknown) => (navigator.onLine && err instanceof Error ? err.message : 'There is no connection. Try again.');
 
 /** The AI readers of the library: their personas to read and change, and new ones from a description. */
-export function ReadersTab({ readers, isOn, onSwitchOn, hasKey, onUnsaved, onRenamed }: ReadersTabProps) {
+export function ReadersTab({ readers, labs, editing, onEdit, hasKey, onUnsaved, onRenamed }: ReadersTabProps) {
   const { status, list, removed, reload, add, change, remove } = readers;
   const [openId, setOpenId] = useState<LabId | null>(null);
-  const [isEditing, setEditing] = useState(false);
   const [isAdding, setAdding] = useState(false);
   const [isBusy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -152,18 +154,18 @@ export function ReadersTab({ readers, isOn, onSwitchOn, hasKey, onUnsaved, onRen
 
   return (
     <div className="settings-form readers">
-      <p className="quiet">
-        AIs that read your papers with you and argue in the margin. They are the same in every paper, and you choose who takes part under AI readers at the
-        top of a paper.
-      </p>
-      {!isOn && (
-        <p className="quiet">
-          They are switched off at the moment.{' '}
-          <button type="button" className="text-btn" onClick={onSwitchOn}>
-            Switch them on
-          </button>
-        </p>
-      )}
+      <label className="switch-row">
+        <span>
+          <span>
+            AI readers <span className="labs-beta">Beta</span>
+          </span>
+          <small>
+            They read every paper you open and write in its margin. Tick who takes part. A paper costs about {costOf(labs.chosen.length)} of your AI credit.
+          </small>
+        </span>
+        <input type="checkbox" role="switch" checked={labs.on} onChange={(e) => labs.setOn(e.target.checked)} />
+      </label>
+      {labs.on && !hasKey && <p className="quiet">They need a key for a language model. Add one under General.</p>}
       {isAdding ? (
         <DescribeReader
           isBusy={isBusy}
@@ -183,6 +185,15 @@ export function ReadersTab({ readers, isOn, onSwitchOn, hasKey, onUnsaved, onRen
       <ul className="readers-list">
         {list.map(({ id, name, about }) => (
           <li key={id}>
+            <label className="readers-tick" data-lab={id}>
+              <input
+                type="checkbox"
+                aria-label={`${name} takes part`}
+                checked={labs.chosen.includes(id)}
+                disabled={!labs.on}
+                onChange={(e) => labs.choose(id, e.target.checked)}
+              />
+            </label>
             <button type="button" data-lab={id} onClick={() => show(id)}>
               <span>
                 <strong>{name}</strong>

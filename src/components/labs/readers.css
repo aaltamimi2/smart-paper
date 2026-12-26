@@ -21,6 +21,16 @@
   color: var(--text-primary);
 }
 
+.labs-beta {
+  margin-left: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-surface-2);
+  color: var(--text-secondary);
+  font-size: var(--size-small);
+  font-weight: 700;
+}
+
 .readers .text-btn {
   padding: 0;
   font-size: inherit;
@@ -60,11 +70,28 @@
 .readers-list li + li {
   border-top: 1px solid var(--border-subtle);
 }
-.readers-list [data-lab] {
+.readers-list > li:not(.readers-gone) {
   display: flex;
+}
+/* Around the tick is room for a finger */
+.readers-tick {
+  display: grid;
+  flex: none;
+  place-items: center start;
+  width: 40px;
+}
+.readers-tick input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--rd-pen);
+}
+.readers-list button[data-lab] {
+  display: flex;
+  flex: 1;
   align-items: center;
   gap: 12px;
-  width: 100%;
+  min-width: 0;
   min-height: 64px;
   padding: 10px 0;
   border: 0;
@@ -72,7 +99,7 @@
   color: var(--text-secondary);
   text-align: left;
 }
-.readers-list [data-lab] > span {
+.readers-list button[data-lab] > span {
   display: grid;
   flex: 1;
   gap: 2px;
@@ -86,7 +113,7 @@
   flex: none;
 }
 @media (hover: hover) {
-  .readers-list [data-lab]:hover strong {
+  .readers-list button[data-lab]:hover strong {
     text-decoration: underline;
   }
 }

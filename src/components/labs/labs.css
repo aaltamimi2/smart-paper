@@ -137,15 +137,6 @@
   font-size: var(--size-small);
   line-height: 1.4;
 }
-.labs-beta {
-  margin-left: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--bg-surface-2);
-  color: var(--text-secondary);
-  font-size: var(--size-small);
-  font-weight: 700;
-}
 .labs-row {
   display: flex;
   gap: 12px;
