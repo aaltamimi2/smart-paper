@@ -1,7 +1,6 @@
 import type { Film, FilmProgress, FilmState } from '../../types/film.ts';
 import { isNoSignal } from '../noSignal';
 import { apiJson } from '../paperStore';
-import { drawFor } from './drawings';
 
 /**
  * - `loading`: the library hasn't said yet whether there is a film
@@ -39,7 +38,7 @@ const SETTLE_MS = 1000;
 const LAST_WAIT_MS = 30_000;
 /** Between two requests, so that a server that has nothing new isn't asked without a pause */
 const PAUSE_MS = 400;
-/** Answers in a row without any progress. The server waits before it gives one, so this is a matter of minutes. */
+/** Answers in a row without any progress. The server waits for news before it gives one, so this is a matter of minutes. */
 const MOST_WITHOUT_PROGRESS = 20;
 
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
@@ -51,8 +50,9 @@ function describe(err: unknown): string {
 }
 
 /**
- * The film of one paper: whether there is one, and the making of it, one step after another. It goes on while the reader
- * is anywhere in the app, and after a reload once the paper is open again.
+ * The film of one paper: whether there is one, and how far the one is that is being made. The server makes it, also when
+ * the app is closed. Asking for news of it again and again is only for the reader who looks on, and starts a film anew
+ * that was cut off.
  */
 export class FilmMaker {
   private listeners = new Set<() => void>();
@@ -62,8 +62,6 @@ export class FilmMaker {
   private edition = 1;
   /** Goes with every request until one gets an answer */
   private first: FirstRequest = {};
-  /** What the server wanted to see, for the next request. That it is there at all says that this app can draw. */
-  private drawn: Record<string, string> = {};
   /** Ends the wait for a connection */
   private hurry = () => {};
   /** The latest from Settings */
@@ -85,7 +83,7 @@ export class FilmMaker {
   private async ask(method: 'GET' | 'POST'): Promise<FilmState> {
     const { edition } = this;
     const { provider, headers } = this.keys;
-    const body = JSON.stringify({ provider, ...this.first, drawn: this.drawn });
+    const body = JSON.stringify({ provider, ...this.first });
     const answer = await apiJson<FilmState>(`/api/papers/${encodeURIComponent(this.paperId)}/film`, method === 'POST' ? { method, headers, body } : undefined);
     // The paper was read again in the meantime, so the film may have moved
     return edition === this.edition ? answer : this.ask('GET');
@@ -143,7 +141,7 @@ export class FilmMaker {
     }
   };
 
-  /** Has the AI make the film, or finish it. Asked for once, it goes on until there is a film or something is wrong. */
+  /** Has the AI make the film, or finish it, and follows it until there is a film or something is wrong. */
   make = (first: FirstRequest = {}, progress: FilmProgress | null = this.status.progress): void => {
     if (this.isBusy) return;
     this.isBusy = true;
@@ -158,17 +156,18 @@ export class FilmMaker {
     let breaks = 0;
     for (;;) {
       try {
-        const { film, progress, draw } = await this.ask('POST');
+        const { film, progress } = await this.ask('POST');
         this.first = {};
-        this.drawn = {};
         waitMs = FIRST_WAIT_MS;
         breaks = 0;
         if (film) return this.finish(film);
-        sameAnswers = progress && progress.done === this.status.progress?.done ? sameAnswers + 1 : 0;
+        // It was deleted in the meantime, and asking on would start another one
+        if (!progress) return this.update({ stage: 'none', progress: null, isWaiting: false });
+        const before = this.status.progress;
+        sameAnswers = progress.done === before?.done && progress.doing === before.doing ? sameAnswers + 1 : 0;
         if (sameAnswers >= MOST_WITHOUT_PROGRESS) throw new Error('It takes much longer than it should. What is done so far is kept.');
-        this.update({ progress: progress ?? this.status.progress, isWaiting: false });
-        if (draw?.length) this.drawn = await drawFor(this.paperId, draw);
-        else await wait(PAUSE_MS);
+        this.update({ progress, isWaiting: false });
+        await wait(PAUSE_MS);
       } catch (err) {
         if (!isNoSignal(err)) return this.update({ stage: 'failed', problem: describe(err), isWaiting: false });
         // A phone breaks requests off, too, when it is locked or shows another app. So one alone is no reason to worry the reader.

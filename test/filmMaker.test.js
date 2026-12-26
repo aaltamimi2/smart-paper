@@ -43,6 +43,15 @@ test('an answer that was on its way when the paper was read again doesn’t coun
   assert.equal(titles(maker), 'moved');
 });
 
+test('a film that was deleted while it was made is not begun anew', async () => {
+  film = null;
+  const maker = new FilmMaker('p');
+  maker.make();
+  assert.equal(maker.getStatus().stage, 'making');
+  await new Promise((done) => setTimeout(done, 600));
+  assert.deepEqual([maker.getStatus().stage, asked], ['none', 1]);
+});
+
 test('the AI hears of no passage that is gone since the paper was read again', () => {
   const scene = { chapter: 'Start', kind: 'figure', segment: -1, heading: 'Salt', panels: [], beats: [{ say: 'Salt matters.', sources: [{ segment: -1, quote: 'salt matters' }] }] };
   const player = { subscribe() {}, getSnapshot: () => ({ segmentIndex: 0, wordIndex: 0 }) };

@@ -107,22 +107,9 @@ export interface FilmProgress {
   doing: string;
 }
 
-/** A part of a picture that the AI wants to see from close by, drawn by the app because the server can't */
-export interface FilmDrawing {
-  id: string;
-  /** The picture, by its key */
-  asset: string;
-  /** The part of it to draw */
-  crop: Box;
-  /** A circle to draw into it, by its box in the whole picture, or null */
-  ring: Box | null;
-}
-
-/** What GET and POST /api/papers/:id/film answer. POST takes the next step, and is sent again until there is a film. */
+/** What GET and POST /api/papers/:id/film answer. POST has the film made, and answers when there is news of it. */
 export interface FilmState {
   film: Film | null;
   /** Null when there is a film or none was asked for */
   progress: FilmProgress | null;
-  /** To come with the next request, by their ids */
-  draw?: FilmDrawing[];
 }
