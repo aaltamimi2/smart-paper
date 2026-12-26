@@ -316,19 +316,21 @@
     grid-template:
       'notice notice notice notice notice'
       'live live live live live'
-      'now main time tools ask' / minmax(0, 250px) auto minmax(0, 1fr) auto auto;
+      'cover main now tools ask'
+      'cover main time tools ask' / auto auto minmax(0, 1fr) auto auto;
     column-gap: 18px;
     padding: 5px 20px;
   }
+  /* The section stands above the line, which then has all the room between the buttons */
   .pb-now {
-    grid-area: now;
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    min-width: 0;
+    display: contents;
+  }
+  .timeline {
+    height: 22px;
+    margin-bottom: 2px;
   }
   .pb-now .cover {
-    flex: none;
+    grid-area: cover;
     width: 40px;
     height: 40px;
     border-radius: var(--radius-sm);
@@ -338,8 +340,16 @@
     font-size: 0.34rem;
   }
   .pb-now-text {
-    display: grid;
+    grid-area: now;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
     min-width: 0;
+    padding: 2px 6px 0;
+  }
+  /* Before a video is made there is no line */
+  .pb-deck:not(:has(> .timeline)) .pb-now-text {
+    grid-row-end: time;
   }
   .pb-section {
     font-size: var(--size-text);
@@ -350,6 +360,7 @@
     color: var(--text-secondary);
     font-size: var(--size-small);
     line-height: 1.4;
+    flex: none;
   }
   .pb-passage {
     display: inline-grid;
