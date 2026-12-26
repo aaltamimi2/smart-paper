@@ -565,9 +565,7 @@ function Equation({ blockKey, placed, active, image, missing, player, onPlayFrom
         {segment.latex ? (
           <EquationTex segment={segment} index={index} isActive={isActive} player={player} />
         ) : image ? (
-          <div className="rd-drawn" style={{ '--least': `${Math.round((image.width || 0) * MIN_PICTURE_SCALE)}px` } as React.CSSProperties}>
-            <Picture image={image} alt={segment.spokenText} />
-          </div>
+          <EquationPicture image={image} alt={segment.spokenText} />
         ) : (
           (missing ?? <span>{segment.displayText}</span>)
         )}
@@ -591,7 +589,7 @@ function EquationTex({ segment, index, isActive, player }: { segment: PaperSegme
   }, []);
 
   return html ? (
-    <div ref={ref} className="rd-tex">
+    <div ref={ref} className="rd-tex" onScroll={(e) => markCut(e.currentTarget)}>
       {isActive && <PanWithVoice target={ref} segment={segment} index={index} player={player} />}
       <div dangerouslySetInnerHTML={{ __html: html }} />
     </div>
@@ -600,21 +598,57 @@ function EquationTex({ segment, index, isActive, player }: { segment: PaperSegme
   );
 }
 
-const MIN_EQUATION_SCALE = 0.7;
+/** A picture of an equation, which shrinks to the page as far as it can still be read */
+function EquationPicture({ image, alt }: { image: PaperAssetRecord; alt: string }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    const resized = new ResizeObserver(() => markCut(box));
+    resized.observe(box);
+    return () => resized.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className="rd-drawn" onScroll={(e) => markCut(e.currentTarget)} style={{ '--least': `${Math.round((image.width || 0) * MIN_PICTURE_SCALE)}px` } as React.CSSProperties}>
+      <Picture image={image} alt={alt} />
+    </div>
+  );
+}
+
+/** Says at which ends an equation goes on past its edge, so that the page can fade it there */
+function markCut(box: HTMLElement) {
+  const more = box.scrollWidth - box.clientWidth;
+  const sides = more < 3 ? '' : [box.scrollLeft > 2 && 'start', box.scrollLeft < more - 2 && 'end'].filter(Boolean).join(' ');
+  if ((box.dataset.cut ?? '') !== sides) box.dataset.cut = sides;
+}
+
+/** KaTeX sets formulas a fifth larger than the text, so at this size their letters are two thirds of the text's */
+const MIN_EQUATION_SCALE = 0.55;
+const CUT_EQUATION_SCALE = 0.7;
 const sizeOf = ({ width, height }: DOMRectReadOnly) => `${width} ${height}`;
 /** The size that the last fit gave an equation. Being told of that one is no reason to fit it again. */
 const fitted = new WeakMap<Element, string>();
-/** One for all equations, so that the page is laid out once for them together and not once for each */
-const equationsResized = new ResizeObserver((entries) => {
-  const all = entries.filter((e) => fitted.get(e.target) !== sizeOf(e.contentRect)).map((e) => e.target as HTMLElement);
+/** Makes all of them fit together, so that the page is laid out once and not once for each */
+function fitEquations(all: HTMLElement[]) {
   for (const math of all) math.style.fontSize = '';
   const ratios = all.map((math) => math.clientWidth / math.scrollWidth);
   all.forEach((math, i) => {
-    if (ratios[i] < 1) math.style.fontSize = `${Math.max(MIN_EQUATION_SCALE, ratios[i] * 0.98)}em`;
+    if (ratios[i] >= 1) return;
+    // One that has to be pushed sideways in any case is easier to read a little larger
+    const fits = ratios[i] * 0.98;
+    math.style.fontSize = `${fits < MIN_EQUATION_SCALE ? CUT_EQUATION_SCALE : fits}em`;
   });
   for (const math of all) fitted.set(math, sizeOf(math.getBoundingClientRect()));
   if (ratios.some((ratio) => ratio < 1)) window.dispatchEvent(new Event(EQUATIONS_FITTED));
+  all.forEach((math, i) => (ratios[i] < 1 || math.dataset.cut) && markCut(math));
 });
+}
+const equationsResized = new ResizeObserver((entries) => {
+  fitEquations(entries.filter((e) => fitted.get(e.target) !== sizeOf(e.contentRect)).map((e) => e.target as HTMLElement));
+});
+// The signs of a formula arrive after its text, and make it wider without a change to its box
+document.fonts?.addEventListener('loadingdone', ({ fontfaces }) => {
+  if (fontfaces.some((font) => font.family.includes('KaTeX'))) fitEquations([...document.querySelectorAll<HTMLElement>('.rd-tex')]);
 /** Letters in a picture of an equation are about 29 pixels high, and can still be read at 12 */
 const MIN_PICTURE_SCALE = 0.42;
 

@@ -336,6 +336,22 @@
 .rd-math .katex-display {
   margin: 0.4em 0;
 }
+/* Where a too-wide equation is cut off, it fades, so that the cut doesn't look like its end */
+:is(.rd-tex, .rd-drawn)[data-cut] {
+  --fade: 2.4rem;
+  --from: 0px;
+  --to: 0px;
+  mask-image: linear-gradient(to right, transparent, #000 var(--from), #000 calc(100% - var(--to)), transparent);
+}
+:is(.rd-tex, .rd-drawn)[data-cut=''] {
+  mask-image: none;
+}
+:is(.rd-tex, .rd-drawn)[data-cut~='start'] {
+  --from: var(--fade);
+}
+:is(.rd-tex, .rd-drawn)[data-cut~='end'] {
+  --to: var(--fade);
+}
 /* A picture shrinks to the page and keeps its shape; one that would get too small to read slides sideways */
 .rd-drawn {
   overflow: auto hidden;
