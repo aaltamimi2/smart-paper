@@ -180,7 +180,7 @@
   z-index: 60;
   left: 50%;
   /* Above the small player, which on phones sits above the tabs */
-  bottom: calc(102px + env(safe-area-inset-bottom));
+  bottom: calc(var(--player) + 14px + env(safe-area-inset-bottom));
   width: min(560px, calc(100% - 24px));
   padding: 10px 12px;
   transform: translateX(-50%);

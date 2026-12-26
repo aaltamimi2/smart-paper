@@ -106,6 +106,8 @@ browserTests('Moving around', () => {
     await screen.button('Watch options').click();
     const saved = screen.page.waitForEvent('download', { timeout: 60_000 });
     await screen.page.getByRole('button', { name: 'Save this section as a video' }).click();
+    await screen.page.getByText('Keep this page open').waitFor();
+    assert.equal(await screen.page.locator('.rd-look-menu').count(), 0, 'the menu lies over the message and its Stop button');
     const file = await (await saved).path();
     const { size } = fs.statSync(file);
     assert(size > 10_000, `the film has ${size} bytes`);

@@ -525,14 +525,15 @@
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
-  padding: 24px max(24px, env(safe-area-inset-right)) calc(var(--vd-bottom) + 132px) max(24px, env(safe-area-inset-left));
+  /* Below the buttons, and into their room once they are gone */
+  padding: calc(var(--rd-bar) + 8px) max(24px, env(safe-area-inset-right)) calc(var(--vd-bottom) + 132px) max(24px, env(safe-area-inset-left));
   opacity: 0;
   transform: scale(1.05);
   pointer-events: none;
   transition: opacity 420ms ease, transform 700ms cubic-bezier(0.3, 0.1, 0.1, 1), padding 400ms ease;
 }
 .is-idle .vd-scene {
-  padding-bottom: 154px;
+  padding-block: 24px 154px;
 }
 .shows-figure .vd-scene {
   opacity: 1;
@@ -754,11 +755,8 @@
 }
 .vd-back,
 .vd-notice {
-  position: absolute;
-  z-index: 4;
-  top: calc(var(--vd-head) + 8px);
-  left: 50%;
   display: flex;
+  flex: none;
   align-items: center;
   gap: 7px;
   width: max-content;
@@ -770,13 +768,34 @@
   background: #121817;
   color: #f4f8f7;
   font-size: var(--size-small);
+}
+.vd-notice,
+.vd-back.is-away {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
   transform: translateX(-50%);
 }
-.vd-notice + .vd-back:not(.is-away) {
-  top: calc(var(--vd-head) + 56px);
+.vd-notice {
+  top: calc(var(--vd-head) + 8px);
+}
+.vd-controls .vd-back {
+  margin: 0 4px 0 12px;
+}
+/* Upright, the row of the controls has no room for it, so it stands at the top, and a figure below it */
+@media (orientation: portrait) {
+  .vd-controls .vd-back {
+    position: fixed;
+    top: calc(var(--vd-head) + 8px);
+    left: 50%;
+    margin: 0;
+    transform: translateX(-50%);
+  }
+  .vd-notice ~ .vd-controls .vd-back {
+    top: calc(var(--vd-head) + 56px);
+  }
 }
 .vd-back.is-away {
-  top: auto;
   bottom: calc(var(--vd-edge) + var(--vd-bottom) + 8px);
 }
 .vd-back.is-away,
@@ -806,23 +825,28 @@
   background: none;
   color: inherit;
 }
-.vd-back:not(.is-away) {
-  transition: opacity 400ms ease;
-}
-.is-idle .vd-back:not(.is-away) {
-  opacity: 0;
-  pointer-events: none;
-}
-
 .is-theater .vd-scene {
   padding: 12px max(64px, env(safe-area-inset-right) + 8px) calc(var(--vd-bottom) + 54px) max(64px, env(safe-area-inset-left) + 8px);
 }
 .is-theater.is-idle .vd-scene {
-  padding-bottom: calc(var(--vd-live) + 64px);
+  padding-block: 12px calc(var(--vd-live) + 64px);
 }
+.is-theater .vd-notice ~ .vd-scene {
+  padding-top: calc(var(--vd-head) + 54px);
+}
+/* Two lines are said under it here */
 @media (orientation: portrait) {
   .is-theater .vd-scene {
-    padding: 70px 10px calc(var(--vd-bottom) + 70px);
+    padding: var(--vd-head) 10px calc(var(--vd-edge) + var(--vd-bottom) + 72px);
+  }
+  .is-theater.is-idle .vd-scene {
+    padding-block: var(--vd-head) calc(var(--vd-edge) + var(--vd-live) + 82px);
+  }
+  .is-theater .vd-controls:has(> .vd-back) ~ .vd-scene {
+    padding-top: calc(var(--vd-head) + 54px);
+  }
+  .is-theater .vd-notice ~ .vd-controls:has(> .vd-back) ~ .vd-scene {
+    padding-top: calc(var(--vd-head) + 102px);
   }
 }
 .is-theater .vd-subtitles {
