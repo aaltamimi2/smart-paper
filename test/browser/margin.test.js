@@ -280,4 +280,41 @@ browserTests('The margin', () => {
     if (await screen.backToVoice.count()) await screen.backToVoice.click();
     await screen.assertVisible('the voice is out of sight after the chat');
   });
+
+  for (const played of [false, true]) {
+    browserTest(`gives a long chat's room back when it is closed, and the paragraph stands where it stood, ${played ? 'after listening elsewhere' : 'in a paper never played'}`, async (reader) => {
+      reader.services.answers = Array.from({ length: 12 }, (_, i) => `Reason ${i + 1} is that the model learns from longer trajectories, which are more stable over long times.`).join('\n\n');
+      const paper = await reader.addPaper();
+      const device = await reader.device();
+      const screen = await device.open(paper);
+      const { page } = screen;
+      if (played) await screen.listenFrom(3);
+      const scroller = page.locator('.rd-scroll');
+      await scroller.dispatchEvent('touchmove');
+      const topOf = (segment) => page.locator(`.rd-run[data-segment="${segment}"]`).evaluate((el) => Math.round(el.getBoundingClientRect().top));
+      await scroller.evaluate((el) => el.scrollBy(0, el.querySelector('.rd-run[data-segment="30"]').getBoundingClientRect().top - 150));
+      await screen.wait(400);
+      const before = await topOf(30);
+      await page.click('.pb-chat-button');
+      for (const question of ['Why?', 'And then?']) {
+        await page.fill('.rd-chat textarea', question);
+        await page.click('.rd-chat .pb-send');
+        await page.locator('.rd-chat .exchange', { hasText: question }).getByText('Reason 12').waitFor();
+      }
+      await scroller.dispatchEvent('touchmove');
+      await scroller.evaluate((el) => el.scrollBy(0, -60));
+      await screen.wait(400);
+      assert((await topOf(30)) < -300, 'the chat is not long enough to hide its paragraph');
+      const { block } = await until(() => reader.savedSpot(paper).spot?.page, 'the place is saved');
+      const own = await page.locator('.rd-run[data-segment="30"]').evaluate((el) => el.closest('[data-block]').dataset.block);
+      assert.equal(block, own);
+      const { offset } = reader.savedSpot(paper).spot.page;
+      assert(offset < 1, `a place below the paragraph is saved: ${offset}`);
+
+      await page.click('.pb-chat-button');
+      await screen.wait(600);
+      const after = await topOf(30);
+      assert(Math.abs(after - before) < 4, `the paragraph went from ${before} to ${after}`);
+    });
+  }
 });

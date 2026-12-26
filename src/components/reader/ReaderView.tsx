@@ -64,7 +64,7 @@ export function ReaderView({ paper, pictures, player, look, annotations, keepsMa
   const segmentIndex = useCurrentPassage(player);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
-  const { away, returnToVoice, playFrom, follow, visit: goTo, hold } = useFollowScroll(scrollRef, player, segmentIndex, { isVisit: lookedUp !== null });
+  const { away, returnToVoice, playFrom, follow, visit: goTo, hold, makeRoom } = useFollowScroll(scrollRef, player, segmentIndex, { isVisit: lookedUp !== null });
 
   useEffect(() => {
     const box = scrollRef.current;
@@ -137,6 +137,8 @@ export function ReaderView({ paper, pictures, player, look, annotations, keepsMa
   useMarginChat(scrollRef, paper.segments, chat, fitsChat, segmentIndex);
   const openTopic = chat.isOpen ? chat.topic : null;
   const isInText = canNote && !fitsChat;
+  const chatInText = isInText && chat.isOpen ? chat.place : null;
+  useLayoutEffect(() => (chatInText ? makeRoom(chatInText) : undefined), [chatInText, makeRoom]);
   useChatInSight(scrollRef, chat, isInText);
   // It stands in the text, so the page can't go on with the voice while it is open
   const holdsPage = isInText && Boolean(openTopic);
