@@ -47,7 +47,16 @@ export function ProjectPage({ projectId, papers, ready, ask, literature, onAddNe
       {status === 'error' ? (
         <LoadFailed what="This project" onRetry={retry} />
       ) : status === 'ready' && ready ? (
-        <p className="empty-line quiet">This project doesn’t exist any more.</p>
+        <div className="empty">
+          <span className="empty-mark">
+            <FolderOpen size={34} />
+          </span>
+          <h2>This project doesn’t exist any more</h2>
+          <p className="quiet">Its papers and your notes on them are still in your library.</p>
+          <button type="button" className="btn btn-primary btn-lg" onClick={() => go(PROJECTS)}>
+            See all projects
+          </button>
+        </div>
       ) : (
         <div className="card featured skeleton" aria-label="Loading the project" />
       )}
