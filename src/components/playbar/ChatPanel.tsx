@@ -60,7 +60,8 @@ export interface Sent {
 
 /** What the reader is likely to mean by "this" */
 const placeName = (s?: PaperSegment) => s?.equationLabel || s?.figureLabel || s?.chapterTitle || 'This paper';
-const inSentence = (name: string) => ({ Abstract: 'the abstract', 'This paper': 'this paper' })[name] ?? name;
+/** "1 Introduction" is read as one introduction there */
+const inSentence = (name: string) => ({ Abstract: 'the abstract', 'This paper': 'this paper' })[name] ?? name.replace(/^(?:\d{1,2}(?:\.\d+)*|[A-Z](?:\.\d+)+)\.?\s+(?=\p{Lu})/u, '');
 
 const promptsFor = (s?: PaperSegment) => [
   s?.type === 'equation'
