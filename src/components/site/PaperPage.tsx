@@ -10,7 +10,7 @@ import { formatPublished, publishedOf } from '../../lib/published';
 import { countKinds, hasPages, plural } from '../../lib/paperView';
 import { equationNumber } from '../../lib/reader/document';
 import { go, goBack } from '../../lib/route';
-import { datesLine, shelfLabel, shelfOf } from '../../lib/shelves';
+import { datesLine, formatDay, shelfLabel, shelfOf } from '../../lib/shelves';
 import type { ReadAgain } from '../../lib/again/useReadAgain';
 import { usePaperPictures, type PaperPictures } from '../../lib/usePaperPictures';
 import { SectionList } from '../contents/SectionList';
@@ -327,15 +327,20 @@ function YourReading({ paper }: { paper: PaperDocument }) {
   const [editing, setEditing] = useState(false);
   const { enabled: hasProjects, projects } = useAllProjects();
   const inside = projects.filter((p) => p.paperIds.includes(paper.id)).map((p) => p.name);
-  const details = [datesLine(paper), ...inside, ...(paper.tags ?? [])].filter(Boolean);
+  const isFinished = shelfOf(paper) === 'read';
+  const { startedOn, finishedOn } = paper;
+  // The button has the day it was finished
+  const dates = !isFinished || !finishedOn ? datesLine(paper) : startedOn && startedOn !== finishedOn && `Started ${formatDay(startedOn)}`;
+  const isThisYear = finishedOn?.startsWith(String(new Date().getFullYear()));
+  const details = [dates, ...inside, ...(paper.tags ?? [])].filter(Boolean);
   return (
     // The library keeps these with the paper, so they wait until it has it
     <div className="your-reading" inert={!papers.some((p) => p.id === paper.id)}>
       <button type="button" className="btn shelf-btn" onClick={() => setEditing(true)} aria-haspopup="dialog">
-        <Bookmark size={18} fill="currentColor" />
-        {shelfLabel(shelfOf(paper))}
+        {isFinished ? <CircleCheck size={18} /> : <Bookmark size={18} fill="currentColor" />}
+        {isFinished ? ['Finished', finishedOn && formatDay(finishedOn, !isThisYear)].filter(Boolean).join(' ') : shelfLabel(shelfOf(paper))}
       </button>
-      <FinishButton paper={paper} />
+      {!isFinished && <FinishButton paper={paper} />}
       {hasProjects && inside.length === 0 && (
         <button type="button" className="btn shelf-btn" onClick={() => setEditing(true)} aria-haspopup="dialog">
           <FolderPlus size={18} />
