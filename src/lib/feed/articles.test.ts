@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PaperDocument } from '../../types/paper.ts';
 import { atOnce } from '../steps.ts';
-import { addTopics, mergeFollowed, pageOf, publisherOf, rankForYou, type Article } from './articles.ts';
+import { addTopics, mergeFollowed, pageOf, publisherOf, rankForYou, type Article, type FoundFor } from './articles.ts';
+import { authorKey, journalKey } from './following.ts';
 
 const NOW = Date.parse('2026-06-01');
 const article = (title: string, extra: Partial<Article> = {}): Article => ({
@@ -48,6 +49,26 @@ test('the papers of the library take turns', () => {
 test('of two equally close articles the newer one comes first', () => {
   const listed = atOnce(rankForYou([onLipids(0, { publishedOn: '2026-03-20' }), onLipids(1)], [lipids], NOW));
   assert.deepEqual(listed.map((a) => a.publishedOn), ['2026-05-30', '2026-03-20']);
+});
+
+test('a new paper by a followed author is there whatever it is about, and an old one is not', () => {
+  const key = authorKey({ name: 'Anna Berg', family: 'Berg' });
+  const near = Array.from({ length: 6 }, (_, i) => onLipids(i));
+  const theirs = [article('Clocks made of ice', { abstract: 'We build clocks.' }), article('Clocks made of sand', { abstract: 'We build clocks.', publishedOn: '2025-12-01' })];
+  const listed = atOnce(rankForYou(near, [lipids], NOW, [{ key, articles: theirs }]));
+  assert.ok(listed.slice(0, 3).some((a) => a.title === 'Clocks made of ice' && a.reason === 'By Anna Berg'));
+  assert.ok(!listed.some((a) => a.title === 'Clocks made of sand'));
+});
+
+test('the articles of a followed journal move up, and stay behind those close to the library', () => {
+  const others = Array.from({ length: 4 }, (_, i) => article(`Galaxy cluster ${letters[i]}x`, { abstract: 'We observe galaxy clusters.', venue: `Journal ${i}` }));
+  const theirs = article('Clocks made of ice', { abstract: 'We build clocks.', venue: 'Clock Letters' });
+  const ranked = (followed: FoundFor[]) => atOnce(rankForYou([onLipids(0), onLipids(1), ...others, theirs], [lipids], NOW, followed));
+  const place = (followed: FoundFor[]) => ranked(followed).findIndex((a) => a.title === theirs.title);
+  const followed = [{ key: journalKey({ issn: '1234-5678' }), articles: [theirs] }];
+  assert.equal(place(followed), 2);
+  assert.ok(place([]) > 2);
+  assert.equal(ranked(followed)[2].reason, 'New in a journal you follow');
 });
 
 test('the copy that opens here is the one listed', () => {

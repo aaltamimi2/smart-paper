@@ -65,6 +65,16 @@ async function openClosed(reader, options) {
 }
 
 browserTests('Following', () => {
+  browserTest('counts in For you too', async (reader) => {
+    openArchives(reader);
+    const anna = { name: ANNA.name, family: 'Muster', orcid: ANNA.orcid };
+    await reader.api('following', { method: 'PUT', body: { following: { ...FOLLOWS_JACS.following, authors: [anna] } } });
+    const page = await (await reader.device()).visit();
+    await card(page, HERS).getByText('By Anna Muster').waitFor({ timeout: 30_000 });
+    await card(page, CLOSED).getByText('New in a journal you follow').waitFor({ timeout: 30_000 });
+    assert.equal(await page.getByRole('button', { name: 'For you' }).getAttribute('aria-pressed'), 'true');
+  });
+
   for (const desktop of [false, true]) {
     browserTest(`is filled by journals and authors that the reader picks, on a ${desktop ? 'computer' : 'phone'}`, async (reader) => {
       openArchives(reader);
