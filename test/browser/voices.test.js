@@ -86,7 +86,8 @@ browserTests('The reading voice', () => {
     // Each paper is read from its own place
     await screen.play();
     await screen.recordingPlays();
-    assert.deepEqual(ordered().slice(atSwitch.length, atSwitch.length + 2), ['Second0', 'Second1']);
+    // Two that are ordered at once can arrive in either order
+    assert.deepEqual(ordered().slice(atSwitch.length, atSwitch.length + 2).toSorted(), ['Second0', 'Second1']);
     await screen.pause();
     await open(first);
     const back = await screen.spot();
