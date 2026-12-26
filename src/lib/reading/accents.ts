@@ -22,7 +22,7 @@ const CARRIERS: Record<string, [RegExp, RegExp]> = {
  */
 export function joinAccents(text: string, isPiece = false): string {
   if (!/[´¨ˇ˚˜]/.test(text)) return text;
-  return text.replace(/(?<![\p{L}])([\p{Script=Latin}]*)([´¨ˇ˚˜])(\s?)([\p{Script=Latin}]*)/gu, (all: string, before: string, accent: string, space: string, after: string) => {
+  const joined = text.replace(/(?<![\p{L}])([\p{Script=Latin}]*)([´¨ˇ˚˜])(\s?)([\p{Script=Latin}]*)/gu, (all: string, before: string, accent: string, space: string, after: string) => {
     // "10 A˚." is the unit
     if (before === 'A' && accent === '˚') return `Å${space}${after}`;
     if (before.length + after.length < 3 || (isPiece && !before)) return all;
@@ -38,4 +38,6 @@ export function joinAccents(text: string, isPiece = false): string {
     if (possible.test(previous) && next) return onPrevious();
     return possible.test(next) ? onNext() : all;
   });
+  // A word can carry two: "ˇCern´y"
+  return joined === text ? text : joinAccents(joined, isPiece);
 }

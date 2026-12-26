@@ -43,6 +43,23 @@ export function joinPieces(items: PdfTextItem[]): PdfTextItem[] {
   return out.filter((it) => !used.has(it));
 }
 
+/** "≳" made of two signs, one set above the other */
+export function joinStacked(items: PdfTextItem[]): PdfTextItem[] {
+  if (!items.some((it) => /^\s*[≈∼~]\s*$/.test(it.str))) return items;
+  const ink = items.filter((it) => it.str.trim());
+  const at = new Map(ink.map((it, i) => [it, i]));
+  return items.flatMap((it) => {
+    const i = at.get(it);
+    if (i === undefined) return [it];
+    const isOver = (sign: PdfTextItem | undefined, low: PdfTextItem | undefined) =>
+      sign !== undefined && low !== undefined && /^\s*[<>]\s*$/.test(sign.str) && /^\s*[≈∼~]\s*$/.test(low.str) && sign.y > low.y && sign.y - low.y < low.size && Math.abs(sign.x + sign.width / 2 - low.x - low.width / 2) < low.size * 0.15;
+    const [before, after] = [ink[i - 1], ink[i + 1]];
+    if (isOver(it, after) || isOver(it, before)) return [];
+    const sign = isOver(before, it) ? before : isOver(after, it) ? after : undefined;
+    return [sign ? { ...it, str: sign.str.trim() === '>' ? '≳' : '≲' } : it];
+  });
+}
+
 /** The line that the letter under a wide accent stands on */
 function baseBelow(items: PdfTextItem[], accent: PdfTextItem): number | undefined {
   const middle = accent.x + accent.width / 2;

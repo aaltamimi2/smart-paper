@@ -113,6 +113,11 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
         claimed.set(f, [...own, ...parts]);
         Object.assign(art, parts.reduce(union, art));
       }
+      // An equation has its number at the right edge of the column
+      const isNumbered = (l: Line) => {
+        const row = lines.filter((o) => o.role === 'body' && Math.abs(o.y - l.y) < 2 && o.col === l.col);
+        return row.includes(l) && row.some((o) => o.math > 0.2) && row.some((o) => o.x1 > columns[l.col].x1 - bodySize * 2.5 && o.text.length < 9 && EQ_NUMBER.test(o.text));
+      };
       const inside = lines.filter((l) => {
         if (l.role === 'caption' || l.role === 'float') return false;
         if (f.col !== 0 && l.col !== 0 && l.col !== f.col && (l.x0 > art.x1 || l.x1 < art.x0)) return false;
@@ -120,7 +125,7 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
         const cx = (l.x0 + l.x1) / 2;
         // The white margin of a picture can reach over the end of the text above it
         if (f.kind === 'figure' && cy > art.y1 - leading * 1.5 && isParagraphTail(l)) return false;
-        if (f.kind === 'figure' && isFrontMatter(l, art)) return false;
+        if (f.kind === 'figure' && (isFrontMatter(l, art) || ((cy > art.y1 || cy < art.y0) && isNumbered(l)))) return false;
         if (hasPanel && besideArt.includes(l)) return true;
         const slack = ruled || isBoundary(l) ? 0 : 13;
         const side = ruled ? 8 : f.kind === 'figure' && !isBoundary(l) ? 45 : 30;
@@ -137,7 +142,7 @@ export function findFloats(lines: Line[], page: PdfPageText, columns: Column[], 
           const isSentence = row.some((o) => o.words > 0 && /[.,;:]$/.test(o.text)) && Math.abs(l.size - bodySize) < 0.4 && Math.min(...row.map((o) => o.x0)) - c.x0 < bodySize * 3;
           // Nor does a note under a table
           const isNote = l.words > 7 && drawings.some((d) => d.rules && !own.includes(d) && d.y0 > l.y && d.y0 - l.y < leading * 4 && d.x0 < l.x1 && d.x1 > l.x0);
-          if (inside.includes(l) || !near(l) || isSentence || isNote || isFrontMatter(l, art)) continue;
+          if (inside.includes(l) || !near(l) || isSentence || isNumbered(l) || isNote || isFrontMatter(l, art)) continue;
           loose.push(l);
           reach = union(reach, extent([l]));
         }

@@ -116,6 +116,8 @@ export function isMathItem(it: PdfTextItem): boolean {
 
 /** TeX's wide hats and tildes, which are written before the letter that stands under them */
 const isWideAccent = (it: PdfTextItem) => BIG_FONT.test(it.font) && ACCENT_CHAR.test(decodeBig(it).trim());
+/** An accent of its own comes before its letter, stands over the middle of it and can reach past it */
+const isOverNext = (it: PdfTextItem) => ACCENT_CHAR.test(it.str.trim());
 
 /**
  * Joins items into lines. PDF text arrives in the order it was drawn, so an item continues the
@@ -125,6 +127,8 @@ const isWideAccent = (it: PdfTextItem) => BIG_FONT.test(it.font) && ACCENT_CHAR.
 export function buildLines(page: PdfPageText): Line[] {
   const runs: PdfTextItem[][] = [];
   const squares: PdfTextItem[] = [];
+  /** The size of lines with fractions in them, which can hold more small signs than letters */
+  const sizes = new Map<PdfTextItem[], number>();
   let cur: PdfTextItem[] = [];
   let base: { y: number; size: number; end: number } | null = null;
   /** Where the last full-size glyph ended; small ones never start left of it */
@@ -135,6 +139,7 @@ export function buildLines(page: PdfPageText): Line[] {
     base = null;
   };
   const margin = marginNumbers(page);
+  const fractions = page.graphics.filter((g) => !g.image && g.y1 - g.y0 < 1.6 && g.x1 - g.x0 > 4 && g.x1 - g.x0 < 120);
   for (const it of page.items) {
     if (margin.has(it)) {
       close();
@@ -157,6 +162,7 @@ export function buildLines(page: PdfPageText): Line[] {
       const gap = it.x - base.end;
       const dy = Math.abs(it.y - base.y);
       const ref = Math.max(base.size, it.size);
+      const { end, y: level } = base;
       // Large operators and brackets hang from a point well above the line
       const tall = (BIG_FONT.test(it.font) || /^√/.test(it.str)) && it.y > base.y - ref && it.y < base.y + ref * 2.6 && gap > -ref * 1.5 && gap < ref * 1.6;
       if (tall) {
@@ -170,16 +176,20 @@ export function buildLines(page: PdfPageText): Line[] {
       // A subscript's own subscript can arrive back to front: "K" before "303"
       const after = page.items[page.items.indexOf(it) + 1];
       const filled = small && gap > 0 && gap < ref * 1.5 && after?.str.trim() && after.size === it.size && after.x > base.end - 2 && after.x + after.width < it.x + 1;
-      const script = small && dy < ref * 0.95 && gap > -ref * 1.3 && (gap < ref * 0.7 || filled);
+      // A short numerator over the middle of its bar, which begins right behind the line so far
+      const overBar = small && gap > 0 && it.y > base.y && fractions.some((b) => b.x0 - end < ref * 0.7 && b.x0 > end - 2 && it.x > b.x0 - 1 && it.x + it.width < b.x1 + 1 && b.y0 < it.y && b.y0 > level);
+      // Some manuscripts set a power hardly smaller than its letter
+      const isPower = it.size < base.size * 0.95 && it.y > base.y && dy < ref * 0.6 && Math.abs(gap) < ref * 0.12 && /^(?:\d{1,2})?$/.test(it.str.trim());
+      const script = (small && dy < ref * 0.95 && gap > -ref * 1.3 && (gap < ref * 0.7 || filled || overBar)) || isPower;
       const stacked = small && dy < ref * 0.95 && it.x > mainEnd - 1.5 && gap < 0;
       if (it.size > base.size * 0.88 && it.str.trim()) mainEnd = -Infinity;
       if (sameLine || script || stacked) {
         cur.push(it);
-        // An arrow over a letter comes first and reaches past it
-        base.end = Math.max(base.end, it.str === '⃗' ? it.x : it.x + it.width);
+        if (overBar) sizes.set(cur, base.size);
+        base.end = Math.max(base.end, isOverNext(it) ? it.x : it.x + it.width);
         if (!small && it.str.trim()) mainEnd = it.x + it.width;
         else if (mainEnd === -Infinity) mainEnd = it.x;
-        if (sameLine && it.str.trim() && it.size >= base.size * 0.95) {
+        if (sameLine && it.str.trim() && !isOverNext(it) && it.size >= base.size * 0.95) {
           base.y = it.y;
           base.size = Math.max(base.size, it.size);
         } else if (it.size > base.size * 1.12 && it.str.trim()) base = { y: it.y, size: it.size, end: base.end };
@@ -195,11 +205,11 @@ export function buildLines(page: PdfPageText): Line[] {
     }
     close();
     cur = [it];
-    base = { y: it.y, size: it.size, end: isWideAccent(it) ? it.x : it.x + it.width };
+    base = { y: it.y, size: it.size, end: isWideAccent(it) || isOverNext(it) ? it.x : it.x + it.width };
     mainEnd = it.x + (it.str.trim() && !isWideAccent(it) ? it.width : 0);
   }
   close();
-  const lines = runs.map((r) => makeLine(r, page));
+  const lines = runs.map((r) => makeLine(r, page, sizes.get(r)));
   for (const it of margin) lines.push(Object.assign(makeLine([it], page), { role: 'header' as Role }));
   for (const q of squares) {
     const title = lines.find((l) => l.x0 > q.x && l.x0 - q.x < 30 && Math.abs(l.y - q.y) < l.size);
@@ -222,13 +232,13 @@ function marginNumbers(page: PdfPageText): Set<PdfTextItem> {
   return new Set(out.length >= 8 && rising >= out.length - 2 ? out : []);
 }
 
-export function makeLine(raw: PdfTextItem[], sheet: PdfPageText): Line {
+export function makeLine(raw: PdfTextItem[], sheet: PdfPageText, known?: number): Line {
   const items = [...raw];
   while (items.length && !items[0].str.trim()) items.shift();
   while (items.length && !items[items.length - 1].str.trim()) items.pop();
   const chars = (it: PdfTextItem) => it.str.trim().length;
   // Of two sizes as common, the larger
-  const size = mostOf([...items].sort((a, b) => b.size - a.size), (it) => Math.round(it.size * 2) / 2, chars) || 10;
+  const size = (known && Math.round(known * 2) / 2) || mostOf([...items].sort((a, b) => b.size - a.size), (it) => Math.round(it.size * 2) / 2, chars) || 10;
   const level = items.filter((it) => it.size > size * 0.9 && it.str.trim() && !BIG_FONT.test(it.font) && !/^√/.test(it.str));
   const main = level.length ? level : items;
   const y = mostOf(main, (it) => it.y, chars)!;

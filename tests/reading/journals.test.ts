@@ -130,6 +130,7 @@ test('letters and their accents are put together', () => {
   assert.equal(joinAccents('J¨ulicher, Mart´ınez, Gr¨uneis, Bucˇar'), 'Jülicher, Martínez, Grüneis, Bučar');
   assert.equal(joinAccents('between 5 and 8 A˚. Next, 10 A˚, and (12 A˚)'), 'between 5 and 8 Å. Next, 10 Å, and (12 Å)');
   assert.equal(joinAccents('the authors´ work at t´'), 'the authors´ work at t´');
+  assert.equal(joinAccents('ˇCern´y'), 'Černý', 'a name can carry two');
 });
 
 test('marks after an author\'s name are no equation, and an indented abstract keeps its first and last line', () => {

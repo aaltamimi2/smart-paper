@@ -189,9 +189,13 @@ export function displayTex(l: Line, squareNumber: PdfTextItem[] = []): string | 
   // The number at the right edge is a label, not mathematics
   const right = [...items].sort((a, b) => b.x - a.x);
   let number = squareNumber;
+  const NUMBER = /^\((?:[A-Z]\.?)?\d+(?:\.\d+)*[a-z]?\)$/;
+  // One that is printed lower can begin left of the equation's end
+  const lower = items.filter((it) => NUMBER.test(it.str.trim()) && items.every((o) => o === it || (o.x + o.width < it.x + it.width + 1 && o.y > it.y + 1)));
+  if (lower.length) number = lower;
   for (let n = 1; n <= Math.min(5, right.length); n++) {
     const tail = right.slice(0, n).sort((a, b) => a.x - b.x);
-    if (/^\((?:[A-Z]\.?)?\d+(?:\.\d+)*[a-z]?\)$/.test(tail.map((t) => t.str.trim()).join(''))) number = tail;
+    if (NUMBER.test(tail.map((t) => t.str.trim()).join(''))) number = tail;
   }
   const rest = items.filter((it) => !number.includes(it));
   if (rest.length < 2) return null;

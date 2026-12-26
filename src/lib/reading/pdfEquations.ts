@@ -116,21 +116,42 @@ export function mergeEquations(lines: Line[], columns: Column[], bodySize: numbe
     }
     // Several numbered equations stacked in one group are separate equations
     for (const part of splitByNumber(g, (l) => ownBar(l)?.y0 ?? l.y)) {
-      const items = [...part].sort((a, b) => (Math.abs(a.y - b.y) > bodySize * 0.5 ? b.y - a.y : a.x0 - b.x0));
-      const joined = makeLine(items.flatMap((l) => l.items), part[0].sheet);
-      joined.col = part[0].col;
-      joined.role = 'equation';
-      joined.x0 = Math.min(...part.map((l) => l.x0));
-      joined.x1 = Math.max(...part.map((l) => l.x1));
-      joined.top = Math.max(...part.map((l) => l.top));
-      joined.bottom = Math.min(...part.map((l) => l.bottom));
-      joined.y = (joined.top + joined.bottom) / 2;
-      joined.text = items.map((l) => l.text).join(' ');
-      joined.parts = items;
-      out.push(joined);
+      out.push(joinPieces(part, bodySize));
     }
   }
+  takeLoneNumbers(out, rest, bodySize, leading);
   return [...out, ...rest];
+}
+
+/** One line of an equation's pieces */
+function joinPieces(part: Line[], bodySize: number): Line {
+  const items = [...part].sort((a, b) => (Math.abs(a.y - b.y) > bodySize * 0.5 ? b.y - a.y : a.x0 - b.x0));
+  const joined = makeLine(items.flatMap((l) => l.items), part[0].sheet);
+  joined.col = part[0].col;
+  joined.role = 'equation';
+  joined.x0 = Math.min(...part.map((l) => l.x0));
+  joined.x1 = Math.max(...part.map((l) => l.x1));
+  joined.top = Math.max(...part.map((l) => l.top));
+  joined.bottom = Math.min(...part.map((l) => l.bottom));
+  joined.y = (joined.top + joined.bottom) / 2;
+  joined.text = items.map((l) => l.text).join(' ');
+  joined.parts = items;
+  return joined;
+}
+
+/** A number that some journals print lower than its equation, or beside a line that reads like text, belongs to that. */
+function takeLoneNumbers(out: Line[], rest: Set<Line>, bodySize: number, leading: number): void {
+  const isAlone = (l: Line) => l.role === 'equation' && l.text.replace(/\s/g, '') === l.text.match(EQ_NUMBER)?.[0].replace(/\s/g, '');
+  for (const n of out.filter(isAlone)) {
+    const beside = [...rest].filter((l) => l.col === n.col && l.x1 < n.x0 && l.words < 4 && MATH_CHAR.test(l.text) && Math.abs(l.y - n.y) < leading * 0.6);
+    const above = out.filter((l) => l !== n && l.role === 'equation' && l.col === n.col && l.y > n.y).sort((a, b) => a.y - b.y)[0];
+    const isNext = above && !EQ_NUMBER.test(above.text) && above.bottom - n.top < leading * 1.3 && ![...rest].some((l) => l.col === n.col && l.words > 2 && l.y < above.y && l.y > n.y);
+    const own = beside.length ? beside : isNext ? [above] : [];
+    if (!own.length) continue;
+    own.forEach((l) => rest.delete(l));
+    out.splice(out.indexOf(n), 1, joinPieces([...own, n].flatMap((l) => l.parts ?? [l]), bodySize));
+    if (own[0] === above) out.splice(out.indexOf(above), 1);
+  }
 }
 
 /** Gives each numbered equation its lines; a numerator goes where its fraction bar is, at the height that `levelOf` tells */

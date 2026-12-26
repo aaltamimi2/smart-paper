@@ -34,6 +34,11 @@ const said: [string, string][] = [
 ];
 for (const [text, speech] of said) test(`formulas in a sentence: ${text}`, () => assert.equal(proseToSpeech(text), speech));
 
+test('a value at a place is no sequence', () => {
+  assert.equal(texToSpeech('(dH/dZ)_{Z=0}=1'), 'd H over d Z, at Z equals 0, equals 1');
+  assert.match(texToSpeech('(a_{n})_{n\\geq1}'), /^the sequence/);
+});
+
 test('ranges, equilibria, radicals and derivatives at a point are said in formulas', () => {
   assert.equal(texToSpeech('500-2000\\text{ s}^{-1}'), '500 to 2000 per second');
   assert.equal(texToSpeech('A\\rightleftharpoons B'), 'A is in equilibrium with B');
@@ -302,4 +307,62 @@ test('two equations of which one reaches into the other are shown as one picture
     math('w', 90, y2), roman('=', 100, y2), roman('=', 112, y2), math('b', 124, y2), roman('(2)', 280, y2), math('k', 114, y2 + 12, 7), ...filler(y2 - 40, 14)])]).blocks.filter((b) => b.kind === 'equation').map((b) => b.label);
   assert.deepEqual(at(470), ['Equation (1)', 'Equation (2)']);
   assert.deepEqual(at(478), ['Equation (2)']);
+});
+
+test('an epsilon and accents of old arXiv papers are read', async () => {
+  const signs = await readSheet([{ str: 'ǫ', x: 60, y: 700, font: 'CMMI10' }, { str: 'ǫ', x: 80, y: 700 }], [], {});
+  assert.deepEqual(signs.items.map((it) => it.str), ['ϵ', 'ǫ'], 'the letter stays in a text');
+  const accented = [glyph('˜', 12, 100, 10, 'CMR10', 5), glyph('R', 10, 100, 10, 'CMMI10', 7.6), glyph('4', 17.6, 103.6, 7, 'CMR7', 4)];
+  assert.equal(layoutTex([...accented, glyph('=', 26, 100, 10, 'CMR10'), glyph('x', 38)], []), '\\tilde{R}^{4}=x');
+  const accent = { ...roman('˜', 88, 700), width: 5 };
+  const { blocks } = readPdfLayout([sheet([item('where', 60, 700), accent, { ...math('R', 86, 700), width: 7.6 }, item('is the radius of a drop at noon', 97, 700), ...filler(688, 14)])]);
+  assert.match(blocks[0].text, /^where \$\\tilde\{R\}\$ is the radius/);
+});
+
+test('theorems in Latin Modern\'s italics are text', () => {
+  const words = [item('Let', 60, 700, 10, 'LMRoman10-Italic'), { ...item('k', 77, 700, 10, 'LMMathItalic10-Regular'), width: 5.5 }, item('be the number of drops in all', 86, 700, 10, 'LMRoman10-Italic')];
+  const { blocks } = readPdfLayout([sheet([...words, ...filler(688, 14)])]);
+  assert.match(blocks[0].text, /^Let \$k\$ be the number of drops/);
+});
+
+test('an equation over a figure is no part of its picture', () => {
+  const at = (y: number) => {
+    const equation = [math('v', 110, y), roman('=', 120, y), math('a', 132, y), roman('+', 142, y), math('w', 154, y), roman('(8)', 484, y)];
+    const text = (from: number, n: number) => column(Array.from({ length: n }, () => long.slice(0, 98)), 60, from);
+    const caption = column(['Figure 1. Slow drops on glass, as seen', 'from above, and the lamp beside them.'], 100, 380, 9);
+    const { blocks } = readPdfLayout([sheet([...text(720, 13), ...equation, ...caption, ...text(350, 18)], [{ x0: 60, y0: 395, x1: 480, y1: 512, image: true }])]);
+    return blocks.filter((b) => b.kind === 'equation').map((b) => [b.label, b.tex]);
+  };
+  assert.deepEqual(at(535), [['Equation (8)', 'v=a+w']]);
+  assert.deepEqual(at(522), [['Equation (8)', 'v=a+w']], 'also right above it');
+});
+
+test('an equation whose number is printed lower gets it', () => {
+  const equation = [math('v', 90, 480), roman('=', 100, 480), math('a', 112, 480), roman('+', 122, 480), math('w', 134, 480)];
+  const { blocks } = readPdfLayout([sheet([...filler(720, 18), ...equation, roman('(8)', 280, 460), ...filler(420, 18)])]);
+  assert.deepEqual(blocks.filter((b) => b.kind === 'equation').map((b) => [b.label, b.tex]), [['Equation (8)', 'v=a+w']]);
+});
+
+test('a number under a long equation, which ends right of where the number begins, is no part of it', () => {
+  const equation = [math('v', 60, 480), roman('=', 70, 480), math('a', 82, 480), roman('+', 160, 480), math('w', 286, 480)];
+  const { blocks } = readPdfLayout([sheet([...filler(720, 18), ...equation, roman('(8b)', 275, 464), ...filler(440, 18)])]);
+  assert.deepEqual(blocks.filter((b) => b.kind === 'equation').map((b) => [b.label, b.tex?.replace(/\\quad\s*/g, '')]), [['Equation (8b)', 'v=a+w']]);
+});
+
+test('a fraction in a sentence keeps its line together', () => {
+  // The numerator is drawn right after the line, then what stands under the bar, set apart
+  const at = (under: PdfTextItem[]) => readPdfLayout([sheet([
+    ...filler(720, 4), item('so that', 60, 660), math('r', 96, 660), roman('=', 104, 660), { ...roman('1', 122, 664, 7), width: 4 }, ...under, item('holds for every drop.', 136, 660), ...filler(640, 18),
+  ], [line(114, 132, 662.6)])]).blocks.filter((b) => b.kind === 'prose').map((b) => b.text).join('|');
+  assert.match(at([{ ...roman('100', 115, 655, 7), width: 12 }]), /so that \$r=(?:\$ \$)?\\frac\{1\}\{100\}\$ holds for every drop\./);
+});
+
+test('a sign over another one is one sign', async () => {
+  const { items } = await readSheet([{ str: 'L', x: 60, y: 700 }, { str: '>', x: 70, y: 703, width: 7 }, { str: '∼', x: 70, y: 697, width: 7 }, { str: '5', x: 82, y: 700 }], [], {});
+  assert.deepEqual(items.map((it) => it.str), ['L', '≳', '5']);
+});
+
+test('the integrals of the esint fonts are no accents', async () => {
+  const { items } = await readSheet([{ str: 'ˆ', x: 60, y: 710, font: 'esint10' }, { str: 'z', x: 72, y: 700 }], [], {});
+  assert.equal(items[0].str, '∫');
 });
