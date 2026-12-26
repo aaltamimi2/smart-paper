@@ -152,6 +152,74 @@ browserTests('An explainer film', () => {
     await screen.page.getByRole('button', { name: 'Play the video' }).waitFor();
   });
 
+  browserTest('goes on quietly when the phone broke a request off, as it does while another app is on the screen', async (reader) => {
+    const { screen } = await openFilm(reader, {}, { film: null, isWatching: false });
+    const { page } = screen;
+    const making = { film: null, progress: { done: 0.1, doing: 'Writing' } };
+    const sentAt = [];
+    let answer;
+    // The first is answered, the next two are broken off, and the last takes its time
+    await page.route('**/film', async (route) => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: { film: null, progress: null } });
+      sentAt.push(performance.now());
+      if (sentAt.length === 1) return route.fulfill({ json: making });
+      if (sentAt.length <= 3) return route.abort('connectionreset');
+      await new Promise((done) => (answer = done));
+      await route.fulfill({ json: { film: null, progress: { done: 0.2, doing: 'Checking' } } }).catch(() => {});
+    });
+    const showApp = (isShown) =>
+      page.evaluate((isShown) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: !isShown });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, isShown);
+    await screen.toVideo();
+    await screen.press('Make the video');
+    await until(() => sentAt.length === 2, 'the request that is broken off');
+    await showApp(false);
+    await screen.wait(300);
+    assert.match(await page.locator('.fv-making').innerText(), /Writing/);
+
+    // An iPhone lets a request fail that is sent the moment the app is back
+    const backAt = performance.now();
+    await showApp(true);
+    await until(() => sentAt.length === 3, 'it tries again');
+    assert(sentAt[2] - backAt > 800, `it tried again ${Math.round(sentAt[2] - backAt)} ms after the app was back`);
+    // Broken off again and again, it says so, but not that the phone has no connection
+    await screen.card('The connection broke off.').waitFor();
+    await until(() => sentAt.length === 4, 'it tries once more', 15_000);
+    await screen.card('Writing').waitFor({ timeout: 2000 });
+    answer();
+    await screen.card('Checking').waitFor();
+    answer();
+  });
+
+  browserTest('leaves room for the clock of an app on the Home Screen, and is as dark behind it, before it is made and while it plays', async (reader) => {
+    const opening = async (film) => {
+      const { screen } = await openFilm(reader, {}, { film, isWatching: false });
+      const { page } = screen;
+      await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+      await page.reload();
+      const devtools = await page.context().newCDPSession(page);
+      await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 62, bottom: 34 } });
+      await screen.toVideo();
+      return page;
+    };
+    for (const [film, shown] of [[null, '.fv-card'], [FILM, '.fv-stage']]) {
+      const page = await opening(film);
+      await page.locator(shown).waitFor();
+      const png = (await page.screenshot({ clip: { x: 100, y: 10, width: 40, height: 40 } })).toString('base64');
+      const [light] = await page.evaluate(async (png) => {
+        const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+        const canvas = new OffscreenCanvas(1, 1).getContext('2d');
+        canvas.drawImage(picture, 0, 0, 1, 1);
+        return canvas.getImageData(0, 0, 1, 1).data;
+      }, png);
+      assert(light < 40, `the strip behind the clock is as light as ${light} of 255 over ${shown}`);
+      const { y } = await page.getByRole('button', { name: 'Back', exact: true }).boundingBox();
+      assert(y >= 62, `the way back is ${y} px from the top over ${shown}, behind the clock`);
+    }
+  });
+
   browserTest('says why it could not be made, and tries again', async (reader) => {
     const { screen } = await openFilm(reader, { desktop: true }, { film: null, isWatching: false });
     reader.services.film = FILM;

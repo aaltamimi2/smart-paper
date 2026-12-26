@@ -647,11 +647,11 @@
 .is-theater .rd-toolbar {
   align-items: flex-start;
   height: auto;
-  padding: 12px max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
+  padding: calc(12px + env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
 }
 .is-theater .rd-toolbar .rd-look-menu {
   right: 0;
-  max-height: calc(100dvh - 76px);
+  max-height: calc(100dvh - 76px - env(safe-area-inset-top));
   overscroll-behavior: contain;
   overflow-y: auto;
 }
