@@ -3425,26 +3425,43 @@
 }
 
 @media (max-width: 760px) {
-  .shelf-tiles.five {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .shelf-tiles.five > :last-child {
-    grid-column: 1 / -1;
-  }
-
-  .shelf-row.project-row {
+  /* One row to swipe, so that the papers start on the first screen */
+  .shelf-tiles.five,
+  .tag-links {
+    display: flex;
     flex-wrap: nowrap;
+    /* The height is for the shadows, which scrolling would cut */
+    margin: -8px calc(-1 * var(--gutter)) -20px;
+    padding: 8px var(--gutter) 20px;
+    overflow-x: auto;
+    scroll-padding: 0 var(--gutter);
+    scrollbar-width: none;
   }
 
-  .project-row > .cover {
+  .shelf-tiles.five > .shelf-tile {
+    flex: 0 0 148px;
+    gap: 10px;
+    padding: 12px;
+    font-size: var(--size-text);
+  }
+
+  .shelf-tiles.five .cover {
+    width: 50px;
+    height: 64px;
+    padding: 3px;
+  }
+
+  .shelf-tiles.five .cover-stack {
+    height: 64px;
+  }
+
+  .shelf-tiles.five .cover:nth-child(n + 2) {
+    height: 54px;
+    margin-left: -30px;
+  }
+
+  .tag-links > .tag {
     flex: none;
-    width: 64px;
-    height: 84px;
-  }
-
-  .project-row .shelf-row-text {
-    flex-basis: 0;
   }
 
   .project-ask {
