@@ -473,3 +473,9 @@ test('the leading and the font set inside a drawing end with it', async () => {
   const read = await readSheet(found, list, OPS, FONTS);
   assert.deepEqual(read.items.map((it) => it.str), ['A']);
 });
+
+test('a heading that ends in a dash is shown without it', () => {
+  const section = (title: string, y: number) => [item(`${title}—`, 60, y, 12, 'Body-Bold'), ...body(10, 60, y - 16)];
+  const doc = readPdfLayout([page(body(40)), page([...body(12), ...section('1. Glass and water', 530), ...section('2. Results', 370)], 2)]);
+  assert.deepEqual(of(doc, 'heading').map((b) => b.text), ['1. Glass and water', '2. Results']);
+});

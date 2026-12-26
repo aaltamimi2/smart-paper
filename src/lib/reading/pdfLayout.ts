@@ -315,7 +315,8 @@ function* toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageC
         const level = number ? (number[2].match(/\./g)?.length ?? 0) + 1 : l.runIn ? 3 : capitals && /\p{Ll}/u.test(l.text) && l.size <= capitals && !NAMED_HEADING.test(l.text) ? 2 : 1;
         // Subsections of the back matter belong to it
         backMatter = BACK_MATTER.test(l.text) || (backMatter && level > 1 && !number);
-        blocks.push({ kind: 'heading', page: l.page, text: l.text, level, isBackMatter: backMatter });
+        // Physical Review sets "Introduction—" on the first line of the section
+        blocks.push({ kind: 'heading', page: l.page, text: l.text.replace(/\.?\s*[—–]+$/, ''), level, isBackMatter: backMatter });
       } else if (l.role === 'equation') {
         // The paragraph goes on after the equation, but the equation comes first
         const held = waiting;

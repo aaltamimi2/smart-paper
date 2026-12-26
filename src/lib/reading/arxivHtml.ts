@@ -335,6 +335,16 @@ class PageReader {
     this.prefix = '';
   }
 
+  /** Some authors write the word at the start of their text too, which already has it as its title */
+  private dropSecondAbstract(): void {
+    const own = /^abstract(?:\s*[.:—–-]+\s*|\s+(?=\p{Lu})|$)/iu;
+    const at = this.pieces.map((p) => p.block.kind === 'heading' && /^abstract$/i.test(p.block.text)).lastIndexOf(true);
+    const next = at < 0 ? undefined : this.pieces[at + 1];
+    if (!next || !own.test(next.block.text)) return;
+    next.block.text = next.block.text.replace(own, '');
+    if (!next.block.text) this.pieces.splice(at + 1, 1);
+  }
+
   /** A display is next: "Theorem 2." or "1." must not be lost if no words came first */
   private flushPrefix(ctx: Context): void {
     this.flush(ctx);
@@ -389,6 +399,7 @@ class PageReader {
     if (has(n, 'ltx_abstract')) {
       yield* this.flow(n, ctx);
       this.endUnit(ctx);
+      this.dropSecondAbstract();
       for (const note of this.thanks.splice(0)) this.push(note, ctx);
       this.unit++;
       return;
@@ -429,7 +440,8 @@ class PageReader {
 
   private readTitle(n: Node, ctx: Context): void {
     this.flush(ctx);
-    const text = PageReader.tidy(this.inline(n, ctx.notes));
+    // Some authors type the number that LaTeX sets as well: "2.1 2.1. Force field"
+    const text = PageReader.tidy(this.inline(n, ctx.notes)).replace(/^(\d+(?:\.\d+)*|[A-Z](?:\.\d+)*|[IVX]+)\.? \1\.?(?= )/, '$1');
     if (!text) return;
     if (has(n, 'ltx_title_document')) {
       this.title = this.title ? `${this.title} ${text}` : text;
