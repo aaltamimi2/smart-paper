@@ -6,6 +6,7 @@ import { searchPapers } from '../../lib/paperView';
 import { go } from '../../lib/route';
 import { ALL_SORTS, SORT_LABELS, sortLine, sortPapers } from '../../lib/shelves';
 import { useSort } from '../../lib/useSort';
+import { TopicSearch } from './HomeFeed';
 import { ErrorNote, PageHead } from './PageHead';
 import { PaperGrid } from './PaperCard';
 import { Shelves, TagLinks } from './Shelves';
@@ -26,6 +27,9 @@ interface LibraryPageProps {
 export function LibraryPage(props: LibraryPageProps) {
   const { papers, notesWaitingIn, ready, user, onAdd, onSignIn } = props;
   const [query, setQuery] = useState('');
+  /** The words that new articles are being looked for with */
+  const [asked, setAsked] = useState<string | null>(null);
+  const search = () => setAsked(query);
   const found = searchPapers(papers, query);
   const choice = useSort('library', ALL_SORTS);
   const inOrder = (list: PaperDocument[], empty?: string) => (
@@ -38,7 +42,7 @@ export function LibraryPage(props: LibraryPageProps) {
 
   return (
     <main className="page">
-      <PageHead title="Library" query={query} onQuery={setQuery} {...props} />
+      <PageHead title="Library" query={query} onQuery={setQuery} onSearch={found?.length === 0 ? search : undefined} {...props} />
       <ErrorNote />
       {noted && (
         <div className="notice" role="status">
@@ -51,6 +55,7 @@ export function LibraryPage(props: LibraryPageProps) {
       {!ready && <div className="card featured skeleton" aria-label="Loading your papers" />}
 
       {ready && found && papers.length > 0 && inOrder(found, `No papers match “${query.trim()}”.`)}
+      {found?.length === 0 && user && <TopicSearch words={query} asked={asked} onAsk={search} ownerId={user.uid} onAdd={onAdd} />}
 
       {ready && !found && papers.length > 0 && (
         <>
