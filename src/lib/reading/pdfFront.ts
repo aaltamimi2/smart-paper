@@ -12,7 +12,8 @@ export function markFrontMatter(first: Line[], bodySize: number, page: PdfPageTe
   const plainTitle = biggest < bodySize * 1.15;
   const titleLines = plainTitle ? titleOfManuscript(upper, start, page) : upper.filter((l) => l.size > biggest * 0.93 && (l.bold || !upper.some((o) => o.bold && o.size > biggest * 0.93 && o.y > l.y)));
   if (!titleLines.length) return { title: '', authors: '' };
-  const title = titleLines.map((l) => l.text).join(' ').replace(/\s+/g, ' ').trim();
+  // "coarse-" / "grained"
+  const title = titleLines.map((l) => l.text).join('\n').replace(/(?<=\p{L}-)\n(?=\p{L})(?!(?:and|or)\b)/gu, '').replace(/\s+/g, ' ').trim();
   const titleEnd = Math.min(...titleLines.map((l) => l.y));
   const between = inRows(upper.filter((l) => !titleLines.includes(l) && l.y < titleEnd));
   if (start >= 0) {
@@ -33,8 +34,12 @@ export function markFrontMatter(first: Line[], bodySize: number, page: PdfPageTe
   } else {
     titleLines.forEach((l) => (l.role = 'front'));
     // No "Abstract" on the page: the text starts with the first real sentence, or the first section
-    const opening = first.filter((l) => l.role === 'body' && l.y < titleEnd).sort((a, b) => b.y - a.y)
-      .find((l) => looksNumbered(l) || (plainWords(l.text) >= 5 && l.x1 - l.x0 > page.width * 0.35 && l.size < biggest * 0.8 && !AFFILIATION.test(l.text)));
+    const below = first.filter((l) => l.role === 'body' && l.y < titleEnd).sort((a, b) => b.y - a.y);
+    let at = below.findIndex((l) => looksNumbered(l) || (plainWords(l.text) >= 5 && l.x1 - l.x0 > page.width * 0.35 && l.size < biggest * 0.8 && !AFFILIATION.test(l.text)));
+    // The line above can be full of names and still begin the sentence: "Sigma Receptor 1 is a member of the"
+    const beginsAbove = (l: Line, o?: Line) => o !== undefined && !looksNumbered(l) && !looksNumbered(o) && o.font === l.font && Math.abs(o.size - l.size) < 0.3 && Math.abs(o.x0 - l.x0) < 2 && o.y - l.y < l.size * 1.7 && plainWords(o.text) > 1 && !AFFILIATION.test(o.text);
+    while (at > 0 && beginsAbove(below[at], below[at - 1])) at--;
+    const opening = below[at];
     if (opening) {
       first.forEach((l) => {
         if ((l.role === 'body' || l.role === 'equation' || l.role === 'footnote') && l.y > opening.y + 2) l.role = 'front';
@@ -151,7 +156,7 @@ function titleOfManuscript(found: Line[], start: number, page: PdfPageText): Lin
   return out;
 }
 
-const looksNumbered = (l: Line) => (l.bold || l.styled === true) && NUMBERED_HEADING.test(l.text) && /^S?\d/.test(l.text) && l.text.length < 90;
+const looksNumbered = (l: Line) => (l.bold || l.styled === true) && NUMBERED_HEADING.test(l.text) && /^S?\d/.test(l.text) && !/^\d+ ?(?:[✉∗*†‡&,]|and\b)/.test(l.text) && l.text.length < 90;
 
 /** Footnotes that only say where the authors work are not read. */
 export function markAffiliations(pages: Line[][]): void {

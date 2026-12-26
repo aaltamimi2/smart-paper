@@ -80,6 +80,7 @@ function* analyse(printed: PdfPageText[]) {
     const cols = findColumns([...live, ...notices], page, bodySize, prior);
     const columns = assignColumns(live, page, cols, bodySize);
     pageColumns.push(columns);
+    if (i === opening) markLabels(live);
     const leading = lineLeading(live, bodySize);
     floats.push(...findFloats(live, page, columns, bodySize, leading, floats, notices));
     const merged = mergeEquations(joinStrays(live), columns, bodySize, leading);
@@ -171,6 +172,16 @@ function markTerms(lines: Line[]): void {
     return meaning ? [{ l, meaning }] : [];
   });
   for (const r of rows) r.l.term = rows.filter((o) => Math.abs(o.meaning.x0 - r.meaning.x0) < 2 && Math.abs(o.l.x0 - r.l.x0) < 2).length >= 5;
+}
+
+/** "ABSTRACT" in the first line of its text, with a space behind it as wide as between two columns */
+function markLabels(lines: Line[]): void {
+  for (const l of lines) {
+    if (!/^(?:abstract|summary|(?:statement of )?significance(?: statement)?)\s*[:.]?$/i.test(l.text)) continue;
+    const text = lines.find((o) => o.words > 2 && Math.abs(o.y - l.y) < l.size * 0.3 && o.x0 > l.x1 && o.x0 - l.x1 < l.size * 4);
+    const isWrapped = text && lines.some((o) => o.words > 2 && o.y < l.y - 1 && l.y - o.y < l.size * 1.8 && o.x0 < l.x1 && o.x1 > text.x0);
+    if (isWrapped) Object.assign(l, { col: text.col, runIn: true });
+  }
 }
 
 /** Finds page numbers and lines that repeat at the same height across pages. */
@@ -369,7 +380,7 @@ function* toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageC
           flush();
           blocks.push({ kind: 'heading', page: l.page, text: 'Abstract', level: 1, isBackMatter: false });
         }
-        const opening = p === first && !blocks.some((b) => b.kind === 'heading') && display.match(/^(abstract|summary)\s*[:.—–-]+\s*(?=\S)/i);
+        const opening = p === first && !blocks.some((b) => b.kind === 'heading') && (display.match(/^(abstract|summary)\s*[:.—–-]+\s*(?=\S)/i) ?? (opensWithLabel(l) && display.match(/^(abstract|summary)\s+(?=[\p{L}\d])/iu)));
         if (opening) {
           flush();
           blocks.push({ kind: 'heading', page: l.page, text: 'Abstract', level: 1, isBackMatter: false });
@@ -425,6 +436,13 @@ function startsParagraph(l: Line, prev: Line, columns: Column[], prevColumns: Co
     return prevShort && sentenceOver && l.x0 <= prev.x0 + 1;
   }
   return sentenceOver && (indented || prev.x1 < prevColumns[prev.col].x1 - prev.size * 3 || /^\p{Lu}/u.test(l.text) && prev.x1 < prevColumns[prev.col].x1 - prev.size);
+}
+
+/** "ABSTRACT We found …" and "Abstract We found …", with the first word in a typeface of its own */
+function opensWithLabel(l: Line): boolean {
+  if (/^(?:ABSTRACT|SUMMARY)\s+\p{Lu}[\p{Ll}\s]/u.test(l.text)) return true;
+  const [label, ...rest] = l.items.filter((it) => it.str.trim());
+  return /^(?:abstract|summary)$/i.test(label.str.trim()) && rest.length > 0 && (label.font !== rest[0].font || Math.abs(label.size - rest[0].size) > 0.6);
 }
 
 /** Symbols that a publisher drew as shapes, which the text of the page doesn't contain. */
@@ -508,7 +526,7 @@ function placeFloats(blocks: ReadingBlock[], floats: Float[], append: (a: string
 
 /** Words that are in no line with a role */
 function unaccountedWords(pages: PdfPageText[], raw: Line[][], ordered: Line[][]): number {
-  const used = new Set(ordered.flat().flatMap((l) => l.items));
-  for (const l of raw.flat()) if (['header', 'toc', 'margin', 'front'].includes(l.role) && !used.has(l.items[0])) l.items.forEach((it) => used.add(it));
+  const used = new Set(ordered.flat().flatMap((l) => l.items.map((it) => it.drawn ?? it)));
+  for (const l of raw.flat()) if (['header', 'toc', 'margin', 'front'].includes(l.role) && !used.has(l.items[0])) l.items.forEach((it) => used.add(it.drawn ?? it));
   return pages.flatMap((p) => p.items).filter((it) => !it.rotated && !used.has(it)).reduce((n, it) => n + countWords(it.str), 0);
 }

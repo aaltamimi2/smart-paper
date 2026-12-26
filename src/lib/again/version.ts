@@ -10,7 +10,7 @@ import type { PaperDocument, ReadBy } from '../../types/paper';
 export const READING_VERSION: Record<ReadBy['from'], number> = {
   /** arXiv's web page of a paper */
   html: 3,
-  pdf: 3,
+  pdf: 4,
   word: 3,
 };
 

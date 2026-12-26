@@ -16,6 +16,8 @@ export interface PdfTextItem {
   isDown?: boolean;
   /** The drawing it is in */
   form?: number;
+  /** The page's own item, of which this is a copy set into its line */
+  drawn?: PdfTextItem;
 }
 
 /** The box of a drawn shape or image, y pointing up */
@@ -140,7 +142,9 @@ export function buildLines(page: PdfPageText): Line[] {
   };
   const margin = marginNumbers(page);
   const fractions = page.graphics.filter((g) => !g.image && g.y1 - g.y0 < 1.6 && g.x1 - g.x0 > 4 && g.x1 - g.x0 < 120);
-  for (const it of page.items) {
+  const initials = dropCaps(page);
+  for (const drawn of page.items) {
+    const it = initials.get(drawn) ?? drawn;
     if (margin.has(it)) {
       close();
       continue;
@@ -174,7 +178,7 @@ export function buildLines(page: PdfPageText): Line[] {
       const small = it.size < base.size * 0.88;
       const sameLine = dy < ref * 0.35 && gap > -ref * 0.6 && gap < ref * 1.6;
       // A subscript's own subscript can arrive back to front: "K" before "303"
-      const after = page.items[page.items.indexOf(it) + 1];
+      const after = page.items[page.items.indexOf(drawn) + 1];
       const filled = small && gap > 0 && gap < ref * 1.5 && after?.str.trim() && after.size === it.size && after.x > base.end - 2 && after.x + after.width < it.x + 1;
       // A short numerator over the middle of its bar, which begins right behind the line so far
       const overBar = it.size < base.size * 0.95 && gap > -1 && it.y > base.y && fractions.some((b) => b.x0 - end < ref * 0.7 && b.x0 > end - 2 && it.x > b.x0 - 1 && it.x + it.width < b.x1 + 1 && b.y0 < it.y && b.y0 > level);
@@ -216,7 +220,29 @@ export function buildLines(page: PdfPageText): Line[] {
     if (title) Object.assign(title, { items: [q, ...title.items], x0: q.x });
     else lines.push(makeLine([q], page));
   }
+  // The lines beside a large first letter start where it does
+  for (const [cap, letter] of initials) {
+    for (const l of lines) if (l.y < letter.y - 1 && l.y > cap.y - letter.size * 0.4 && l.x0 > cap.x + cap.width - 1 && l.x0 < cap.x + cap.width + letter.size * 1.2 && Math.abs(l.size - letter.size) < 0.6) l.x0 = cap.x;
+  }
   return lines;
+}
+
+/** The large first letter of a text, two or more lines high: each as a letter of the line at its top, to which it belongs. */
+function dropCaps(page: PdfPageText): Map<PdfTextItem, PdfTextItem> {
+  const out = new Map<PdfTextItem, PdfTextItem>();
+  page.items.forEach((cap, i) => {
+    if (cap.rotated || !/^\p{Lu}$/u.test(cap.str.trim())) return;
+    const next = page.items.slice(i + 1).find((it) => it.str.trim());
+    if (!next || !/^\p{L}/u.test(next.str) || cap.size < next.size * 2.2) return;
+    const right = cap.x + cap.width;
+    const isBeside = (it: PdfTextItem) => !it.rotated && Math.abs(it.size - next.size) < 0.6 && it.x > right - 1 && it.x < right + next.size * 1.2;
+    const isAtTop = Math.abs(cap.y + cap.size * 0.7 - next.y - next.size * 0.7) < next.size * 0.8;
+    if (isAtTop && isBeside(next) && page.items.some((it) => isBeside(it) && it.y < next.y - next.size * 0.8 && it.y > cap.y - next.size * 0.4)) {
+      // Only "A" is often a word of its own
+      out.set(cap, { ...cap, y: next.y, size: next.size, font: next.font, width: cap.str.trim() === 'A' ? cap.width : next.x - cap.x, drawn: cap });
+    };
+  });
+  return out;
 }
 
 /** Manuscripts number their lines down the left margin. */
