@@ -191,15 +191,16 @@ export function ReaderView({ paper, pictures, player, look, annotations, keepsMa
   );
 }
 
-/** Draws the eye to something on the page */
+/** Draws the eye to something on the page, with a tint that fades */
 function pointOut(el: HTMLElement) {
-  // The ring lies outside the lines, where a closed-off paragraph shows nothing
+  // The tint reaches a little past the lines, where a closed-off paragraph shows nothing
   const paragraph = el.closest('.rd-p');
   paragraph?.classList.add('is-open');
-  el.animate([{ outline: '3px solid var(--accent)', outlineOffset: '4px' }, { outline: '3px solid transparent', outlineOffset: '4px' }], {
-    duration: 2200,
-    easing: 'ease-in',
-  }).onfinish = () => paragraph?.classList.remove('is-open');
+  const tint = 'color-mix(in srgb, var(--accent) 22%, transparent)';
+  // Around the lines of a run of words, it would lie over the lines beside them
+  const reach = getComputedStyle(el).display === 'inline' ? '0' : '0.4em';
+  const from = { backgroundColor: tint, boxShadow: `0 0 0 ${reach} ${tint}`, borderRadius: '4px' };
+  el.animate([from, { ...from, offset: 0.35 }, { borderRadius: '4px' }], { duration: 2400, easing: 'ease-in' }).onfinish = () => paragraph?.classList.remove('is-open');
 }
 
 /** A note's card, if it is on the screen with all its words */
@@ -639,9 +640,8 @@ function fitEquations(all: HTMLElement[]) {
     math.style.fontSize = `${fits < MIN_EQUATION_SCALE ? CUT_EQUATION_SCALE : fits}em`;
   });
   for (const math of all) fitted.set(math, sizeOf(math.getBoundingClientRect()));
-  if (ratios.some((ratio) => ratio < 1)) window.dispatchEvent(new Event(EQUATIONS_FITTED));
   all.forEach((math, i) => (ratios[i] < 1 || math.dataset.cut) && markCut(math));
-});
+  if (ratios.some((ratio) => ratio < 1)) window.dispatchEvent(new Event(EQUATIONS_FITTED));
 }
 const equationsResized = new ResizeObserver((entries) => {
   fitEquations(entries.filter((e) => fitted.get(e.target) !== sizeOf(e.contentRect)).map((e) => e.target as HTMLElement));
@@ -649,6 +649,7 @@ const equationsResized = new ResizeObserver((entries) => {
 // The signs of a formula arrive after its text, and make it wider without a change to its box
 document.fonts?.addEventListener('loadingdone', ({ fontfaces }) => {
   if (fontfaces.some((font) => font.family.includes('KaTeX'))) fitEquations([...document.querySelectorAll<HTMLElement>('.rd-tex')]);
+});
 /** Letters in a picture of an equation are about 29 pixels high, and can still be read at 12 */
 const MIN_PICTURE_SCALE = 0.42;
 
