@@ -393,14 +393,6 @@
   font-size: var(--size-small);
   font-weight: 600;
 }
-.rs-role[data-role='against'] {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-.rs-role[data-role='supports'] {
-  background: var(--accent-sage-soft);
-  color: color-mix(in srgb, var(--accent-sage) 75%, black);
-}
 .rs-paper blockquote {
   margin: 0;
   padding-left: 14px;
