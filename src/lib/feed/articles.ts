@@ -17,6 +17,7 @@ export interface FeedArticle extends Article {
 
 export type FollowedArticle = FeedArticle & { from: string[] };
 
+const DAY = 86_400_000;
 const MAX_FOR_YOU = 80;
 /** Below this, two papers only share everyday words of science, and naming one as the reason would be wrong */
 const CLOSE = 0.06;
@@ -28,6 +29,13 @@ const LOOK_BACK = 6;
 const REPEAT_PAPER = 0.2;
 /** Of three articles in a row, so many are chosen for the library. The third is what everyone is reading. */
 const FOR_LIBRARY = 2;
+/** For you takes nothing older from what is followed. An author's work is asked for from the whole year. */
+const FOLLOWED_DAYS = 60;
+/** How well a new paper by a followed author suits the reader, whatever it is about */
+const BY_FOLLOWED = 0.9;
+/** How far a followed journal's articles move up, and the attention that they count as having at least */
+const IN_FOLLOWED = 0.1;
+const FOLLOWED_HEAT = 0.55;
 
 const FLAGSHIPS = new Set(['Nature', 'Science']);
 const LEADING = new Set([
@@ -74,6 +82,24 @@ function heatReason(a: Article): string | undefined {
   return undefined;
 }
 
+/** What has been found for one of the things that are followed */
+export interface FoundFor {
+  key: string;
+  articles: Article[];
+}
+
+/** The keys that each article came from, by its title */
+function keysByTitle(found: FoundFor[]): Map<string, string[]> {
+  const from = new Map<string, string[]>();
+  for (const { key, articles } of found) {
+    for (const title of new Set(articles.map((a) => titleKey(a.title)))) from.set(title, [...(from.get(title) ?? []), key]);
+  }
+  return from;
+}
+
+const authorsIn = (keys: string[]) => keys.flatMap((key) => (kindOf(key) === 'author' ? [authorOf(key).name] : []));
+const byAuthors = (names: string[]) => `By ${names.join(' and ')}`;
+
 interface Waiting {
   article: FeedArticle;
   score: number;
@@ -96,26 +122,41 @@ function takeNext(waiting: Waiting[], listed: Waiting[]): Waiting | undefined {
 /**
  * New articles close to what is on the reader's shelves, and between them the hottest ones of all. The shelves' papers
  * take turns, and so do journals and archives, so that no single one fills the page. An empty library gets the hottest.
+ * What is `followed` counts too: a new paper by a followed author is there like one close to the shelves, and the
+ * articles of a followed journal move up.
  */
-export function* rankForYou(articles: Article[], papers: PaperDocument[], now = Date.now()): Steps<FeedArticle[]> {
-  const fresh = yield* unseen(openFirst(articles), papers);
+export function* rankForYou(articles: Article[], papers: PaperDocument[], now = Date.now(), followed: FoundFor[] = []): Steps<FeedArticle[]> {
+  const isNew = (a: Article) => now - Date.parse(a.publishedOn) < FOLLOWED_DAYS * DAY;
+  const news = followed.map(({ key, articles }) => ({ key, articles: articles.filter(isNew) }));
+  const from = keysByTitle(news);
+  const fresh = yield* unseen(openFirst([...articles, ...news.flatMap((f) => f.articles)]), papers);
   const { matches } = yield* matchLibrary(fresh, papers, now);
   const close: Waiting[] = [];
   const hot: Waiting[] = [];
   fresh.forEach((article, i) => {
     const { because, raw, match } = matches[i];
     const suits = Math.min(1, match);
-    if (because && raw >= CLOSE) {
+    const keys = from.get(titleKey(article.title)) ?? [];
+    const authors = authorsIn(keys);
+    const isFollowed = keys.some((key) => kindOf(key) === 'journal');
+    const up = isFollowed ? IN_FOLLOWED : 0;
+    if (authors.length > 0) {
+      close.push({
+        article: { ...article, reason: byAuthors(authors) },
+        score: BY_FOLLOWED * (0.3 + 0.7 * freshness(article, now, 30)) + 0.15 * heat(article) + up,
+        repeats: [[`by ${authors[0]}`, REPEAT_PAPER], [`in ${article.venue}`, REPEAT_JOURNAL]],
+      });
+    } else if (because && raw >= CLOSE) {
       close.push({
         article: { ...article, reason: reasonFor(because) },
         // A close one goes down with every week, so that newer ones get their turn
-        score: suits * (0.3 + 0.7 * freshness(article, now, 30)) + 0.15 * heat(article),
+        score: suits * (0.3 + 0.7 * freshness(article, now, 30)) + 0.15 * heat(article) + up,
         repeats: [[`paper ${because.id}`, REPEAT_PAPER], [`in ${article.venue}`, REPEAT_JOURNAL]],
       });
     } else {
       hot.push({
-        article: { ...article, reason: heatReason(article) },
-        score: 0.5 * heat(article) + 0.2 * suits + 0.2 * freshness(article, now, 21),
+        article: { ...article, reason: heatReason(article) ?? (isFollowed ? 'New in a journal you follow' : undefined) },
+        score: 0.5 * Math.max(heat(article), isFollowed ? FOLLOWED_HEAT : 0) + up + 0.2 * suits + 0.2 * freshness(article, now, 21),
         repeats: [[groupOf(article), REPEAT_GROUP], [`in ${article.venue}`, REPEAT_JOURNAL]],
       });
     }
@@ -138,7 +179,6 @@ export function* rankForYou(articles: Article[], papers: PaperDocument[], now = 
 const STEP_BACK = { topic: 0.5, journal: 1 };
 /** Few are by a followed author, so those count as this many days newer */
 const AUTHOR_FIRST = 7;
-const DAY = 86_400_000;
 
 /** The newest first */
 export const newestFirst = <T extends FeedArticle>(articles: T[]): T[] => [...articles].sort((a, b) => b.publishedOn.localeCompare(a.publishedOn));
@@ -162,16 +202,13 @@ function takeTurns(articles: FollowedArticle[]): FollowedArticle[] {
  * Everything new from what is followed, each with the keys that it came from. Papers that the reader has are left out
  * of a topic, but not of a journal or of an author's work, where one would look missing.
  */
-export function mergeFollowed(found: { key: string; articles: Article[] }[], papers: PaperDocument[]): FollowedArticle[] {
-  const from = new Map<string, string[]>();
-  for (const { key, articles } of found) {
-    for (const title of new Set(articles.map((a) => titleKey(a.title)))) from.set(title, [...(from.get(title) ?? []), key]);
-  }
+export function mergeFollowed(found: FoundFor[], papers: PaperDocument[]): FollowedArticle[] {
+  const from = keysByTitle(found);
   const isWhole = (title: string) => from.get(title)?.some((key) => kindOf(key) !== 'topic') ?? false;
   const listed = atOnce(unseen(openFirst(found.flatMap((f) => f.articles)), papers, isWhole)).map((a) => {
     const keys = from.get(titleKey(a.title)) ?? [];
-    const authors = keys.flatMap((key) => (kindOf(key) === 'author' ? [authorOf(key).name] : []));
-    return { ...a, from: keys, ...(authors.length && { reason: `By ${authors.join(' and ')}` }) };
+    const authors = authorsIn(keys);
+    return { ...a, from: keys, ...(authors.length && { reason: byAuthors(authors) }) };
   });
   return takeTurns(listed);
 }
