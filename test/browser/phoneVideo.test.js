@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { browserTest, browserTests, until } from './support/app.js';
-import { Screen } from './support/screen.js';
+import { Screen, wordNumber } from './support/screen.js';
 
 const SIDEWAYS = { width: 750, height: 340 };
 
@@ -110,7 +110,7 @@ browserTests('The video on a phone', () => {
     assert(await screen.isPlaying(), 'the section that was picked does not play');
   });
 
-  browserTest('a second tap on the picture hides the buttons again, and the voice stays where it is', async (reader) => {
+  browserTest('a tap on the text pauses it and shows the buttons, and the next one goes on from the same word', async (reader) => {
     const paper = await reader.addPaper();
     const screen = await (await reader.device()).open(paper);
     const { page } = screen;
@@ -118,21 +118,32 @@ browserTests('The video on a phone', () => {
     await page.waitForSelector('.is-theater .vd-scroll');
     await screen.tapSentence(6);
     await until(async () => (await screen.isPlaying()) && (await screen.spot()).passage === 6, 'it reads');
-    const isIdle = () => page.locator('.is-idle').count();
-    await until(isIdle, 'the buttons go by themselves');
-    const picture = async () => {
+    await until(() => page.locator('.is-idle').count(), 'the buttons go by themselves');
+    const tapText = async () => {
       const { x, y, width, height } = await page.locator('.vd-scroll').boundingBox();
       await page.touchscreen.tap(x + width / 2, y + height * 0.6);
       await screen.wait(250);
     };
-    await picture();
-    assert(!(await isIdle()), 'the first tap brings the buttons');
-    const before = await screen.spot();
-    await picture();
-    assert(await isIdle(), 'the second tap puts them away');
-    const after = await screen.spot();
-    assert(after.passage === before.passage && after.word >= before.word, `the tap moved the voice from ${JSON.stringify(before)} to ${JSON.stringify(after)}`);
-    assert(await screen.isPlaying());
+    await tapText();
+    assert(!(await screen.isPlaying()), 'the tap does not pause');
+    assert(!(await page.locator('.is-idle').count()), 'the buttons stay away');
+    const spot = await screen.spot();
+    const first = await screen.firstWordAfter(tapText, spot);
+    assert.equal(first, wordNumber(spot), 'went on somewhere else');
+    assert(await screen.isPlaying(), 'the second tap does not play');
+
+    // A reader who has scrolled picks the sentence to go on from
+    await tapText();
+    await swipeUp(screen, 200);
+    await screen.wait(400);
+    const picked = await page.evaluate(() => {
+      const { left, width, top, height } = document.querySelector('.vd-scroll').getBoundingClientRect();
+      const sentence = [...document.querySelectorAll('.vd-scroll .rd-sentence')].find((s) => s.getClientRects()[0].top > top + height * 0.55);
+      const line = sentence.getClientRects()[0];
+      return { passage: Number(sentence.closest('[data-segment]').dataset.segment), x: Math.min(line.left + 12, left + width - 5), y: line.top + line.height / 2 };
+    });
+    await page.touchscreen.tap(picked.x, picked.y);
+    await until(async () => (await screen.isPlaying()) && (await screen.spot()).passage === picked.passage, 'it plays from the sentence that was tapped');
   });
 
   browserTest('sideways, the whole menu can be reached', async (reader) => {

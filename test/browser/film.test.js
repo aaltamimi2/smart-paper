@@ -490,6 +490,87 @@ browserTests('An explainer film', () => {
     assert(moved >= 0 && moved <= 1, `it went on ${moved} words further`);
   });
 
+  for (const [name, options, viewport] of [
+    ['a computer', { desktop: true }],
+    ['a computer in full screen', { desktop: true, full: true }],
+    ['a phone', {}],
+    ['a phone held sideways', {}, SIDEWAYS],
+  ]) {
+    browserTest(`pauses and plays with a press anywhere on it, on ${name}`, async (reader) => {
+      const { screen } = await openFilm(reader, options);
+      const { page } = screen;
+      if (viewport) await page.setViewportSize(viewport);
+      if (options.full) {
+        await screen.press('Full screen');
+        await page.waitForFunction(() => document.fullscreenElement);
+      }
+      const { width, height } = page.viewportSize();
+      const spots = [[0.5, 0.4], [0.06, 0.5], [0.5, 0.72], [0.9, 0.35]].map(([x, y]) => [width * x, height * y]);
+      const press = async ([x, y]) => {
+        await (options.desktop ? page.mouse.click(x, y) : page.touchscreen.tap(x, y));
+        await screen.wait(200);
+      };
+      const isPlaying = () => screen.stage.locator('.fs:not(.is-still)').count();
+      assert(!(await isPlaying()), 'it plays before anyone asked');
+      for (const spot of spots) {
+        await press(spot);
+        assert(await isPlaying(), `a press at ${spot} does not play`);
+        // The buttons are gone by then
+        if (spot === spots[1]) await page.locator('.is-idle').waitFor();
+        await press(spot);
+        assert(!(await isPlaying()), `a press at ${spot} does not pause`);
+        assert(!(await page.locator('.is-idle').count()), 'the buttons stay away');
+        const place = await screen.place();
+        await screen.wait(400);
+        await screen.assertPlace(place, 'the place moved while it was paused');
+      }
+      if (options.desktop) return;
+      // A finger can land on a button that nobody sees
+      for (const button of ['Back', 'Forward 15 seconds']) {
+        const { x, y, width, height } = await screen.button(button).boundingBox();
+        await press(spots[0]);
+        await page.locator('.is-idle').waitFor();
+        await screen.wait(500);
+        const before = (await screen.place()).beat;
+        await press([x + width / 2, y + height / 2]);
+        assert(!(await isPlaying()), `a tap on the hidden "${button}" does not pause`);
+        assert((await screen.place()).beat - before <= 1, `a tap on the hidden "${button}" jumped`);
+      }
+    });
+  }
+
+  for (const [menu, inside, desktop] of [
+    [/^Speed/, '.speed', true],
+    ['Watch options', '.rd-look-menu', true],
+    ['Watch options', '.rd-look-menu', false],
+  ]) {
+    browserTest(`plays on when a press only closes a menu: ${inside} on a ${desktop ? 'computer' : 'phone'}`, async (reader) => {
+      const { screen } = await openFilm(reader, { desktop });
+      const { page } = screen;
+      const isPlaying = () => screen.stage.locator('.fs:not(.is-still)').count();
+      const { width, height } = page.viewportSize();
+      const press = async () => {
+        await (desktop ? page.mouse.click(width * 0.3, height * 0.5) : page.touchscreen.tap(width * 0.3, height * 0.8));
+        await screen.wait(200);
+      };
+      const open = async () => {
+        await screen.tap(page.getByRole('button', { name: menu }).and(page.locator(':visible')).first());
+        await page.locator(inside).waitFor();
+      };
+      if (!(await isPlaying())) await press();
+      await open();
+      await press();
+      assert.equal(await page.locator(inside).count(), 0, 'the menu stays open');
+      assert(await isPlaying(), 'closing the menu paused the video');
+      await press();
+      assert(!(await isPlaying()), 'the next press does not pause');
+      await open();
+      await press();
+      assert.equal(await page.locator(inside).count(), 0, 'the menu stays open');
+      assert(!(await isPlaying()), 'closing the menu played the video');
+    });
+  }
+
   browserTest('ends with a choice, and neither finishes the paper nor goes on to the next', async (reader) => {
     const { paper, screen } = await openFilm(reader, {}, { isWatching: false });
     const next = await reader.addPaper(shortPaper, { title: 'The next one' });

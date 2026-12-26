@@ -18,6 +18,8 @@
   --film-side: 0px;
   position: absolute;
   inset: 0;
+  /* Two quick taps pause and play, and don't zoom */
+  touch-action: manipulation;
 }
 .is-theater .fv-stage {
   --film-head: var(--vd-head);

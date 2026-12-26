@@ -1,5 +1,6 @@
 import { useEffect, type RefObject } from 'react';
 import type { ShownPlayer } from '../../lib/playback/PaperPlayer';
+import { hasClosedMenu } from '../useDismiss';
 
 const HIDE_AFTER_MS = 3200;
 /** Something is open, or a key press has put the focus on a control. The play bar has no say while it is hidden. */
@@ -9,15 +10,19 @@ const IN_USE = [
   '.companion-panel, .vd-notice, .timeline-track.dragging',
   ':is(.rd-toolbar, .transport-bar, .vd-controls) :focus-visible',
 ].join();
-/** What has a use of its own when it is tapped */
-const CONTROL = 'button, a, input, label, .vd-controls, .rd-toolbar, .vd-notice, .vd-live';
-/** What stays on the screen when the controls go works at the first tap */
-const ALWAYS_THERE = '.vd-live, .vd-back.is-away, .rd-return';
+/** What has a use of its own when it is pressed */
+const CONTROL = 'button, a, input, label, dialog, .vd-controls, .vd-notice, .vd-live, .vd-back, .fv-cover, [data-note]';
+/** Text that plays from where it is pressed, while the reader has stopped or scrolled off */
+const TEXT_BY_EYE = '.vd.is-browsing :is(.rd-run, .rd-equation)';
+/** Farther than this, in pixels, it was a drag */
+const STILL = 10;
 
 /**
  * Fades the buttons and the playback bar out while the paper plays and nobody touches the screen.
- * Any movement, tap or key brings them back. The first tap only does that, and in a phone's full screen a second one
- * on the picture puts them away again. There, a paused or scrolled page still plays from the sentence that is tapped.
+ * Any movement, tap or key brings them back.
+ *
+ * A press on the picture pauses and plays, unless all it did was to close a menu. The text of a stopped or scrolled page
+ * plays from the sentence that is pressed, but not right after a press that stopped it: that goes on from the same word.
  */
 export function useControls(view: RefObject<HTMLElement | null>, player: ShownPlayer): void {
   useEffect(() => {
@@ -35,28 +40,38 @@ export function useControls(view: RefObject<HTMLElement | null>, player: ShownPl
       window.clearTimeout(timer);
       timer = window.setTimeout(hide, HIDE_AFTER_MS);
     };
-    let swallow = false;
-    let putAway = false;
+    /** Asked when it goes down: by the time of the click the film has drawn new words, and the buttons that come back may lie there. */
+    let press: { by: PointerEvent; isOnText: boolean } | null = null;
+    let stoppedByPress = false;
+    const lookAround = () => {
+      stoppedByPress = false;
+    };
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Element;
-      const isTouch = e.pointerType !== 'mouse';
-      const wasIdle = screen.classList.contains('is-idle');
-      const isPicture = screen.classList.contains('is-theater') && !target.closest(CONTROL) && Boolean(target.closest('.vd:not(.is-browsing)'));
-      putAway = isTouch && !wasIdle && isPicture && !screen.querySelector(IN_USE);
-      swallow = putAway || (isTouch && wasIdle && !target.closest(ALWAYS_THERE));
+      const isOnPicture = target.closest('.vd') && !target.closest(CONTROL);
+      press = isOnPicture ? { by: e, isOnText: Boolean(target.closest(TEXT_BY_EYE)) } : null;
+      if (target.matches('.vd-scroll') && e.offsetX > target.clientWidth) lookAround();
       wake();
     };
     const onClick = (e: MouseEvent) => {
-      if (!swallow) return;
-      swallow = false;
+      if (!press) return;
+      const { by, isOnText } = press;
+      press = null;
+      if (Math.hypot(e.clientX - by.clientX, e.clientY - by.clientY) > STILL) return;
+      const closedMenu = hasClosedMenu(by);
+      if (isOnText && !stoppedByPress && !closedMenu) return;
       e.preventDefault();
       e.stopPropagation();
-      if (putAway) hide();
+      if (closedMenu) return;
+      const { isPlaying } = player.getSnapshot();
+      player.toggle();
+      stoppedByPress = isPlaying;
     };
     let wasPlaying = player.getSnapshot().isPlaying;
     const unsubscribe = player.subscribe(() => {
       const { isPlaying } = player.getSnapshot();
       if (isPlaying !== wasPlaying) wake();
+      if (isPlaying) lookAround();
       wasPlaying = isPlaying;
     });
     const onMove = (e: PointerEvent) => {
@@ -67,6 +82,8 @@ export function useControls(view: RefObject<HTMLElement | null>, player: ShownPl
     screen.addEventListener('pointerdown', onPointerDown, true);
     screen.addEventListener('click', onClick, true);
     screen.addEventListener('pointermove', onMove);
+    screen.addEventListener('wheel', lookAround, { passive: true });
+    screen.addEventListener('touchmove', lookAround, { passive: true });
     window.addEventListener('keydown', wake);
     return () => {
       window.clearTimeout(timer);
@@ -75,6 +92,8 @@ export function useControls(view: RefObject<HTMLElement | null>, player: ShownPl
       screen.removeEventListener('pointerdown', onPointerDown, true);
       screen.removeEventListener('click', onClick, true);
       screen.removeEventListener('pointermove', onMove);
+      screen.removeEventListener('wheel', lookAround);
+      screen.removeEventListener('touchmove', lookAround);
       window.removeEventListener('keydown', wake);
     };
   }, [player, view]);
