@@ -1243,11 +1243,19 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   color: var(--text-secondary);
 }
 
+.sort-row > .btn {
+  flex: none;
+}
+
 .sort-row select {
+  min-width: 0;
+  max-width: 100%;
   min-height: 40px;
+  text-overflow: ellipsis;
   border: 0;
   background: none;
   color: var(--text-primary);
