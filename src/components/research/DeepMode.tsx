@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookOpen, ChevronRight, Loader2, TextSearch, X } from 'lucide-react';
+import { BookOpen, ChevronRight, Files, Loader2, TextSearch, X } from 'lucide-react';
 import type { Research } from '../../types/research';
 import { plural } from '../../lib/paperView';
 import { STAGES } from '../../lib/research/found';
@@ -8,13 +8,22 @@ import { go } from '../../lib/route';
 import '../chat.css';
 import './research.css';
 
-/** In the chat's field: whether a question is about what is open or goes to the literature. The reader always says. */
-export function ModeSwitch({ here, mode, onChange }: { here: string; mode: AskMode; onChange: (mode: AskMode) => void }) {
+interface ModeSwitchProps {
+  /** What is open */
+  here: string;
+  /** Questions are about the papers of a search now, and not about what is open */
+  isFound: boolean;
+  mode: AskMode;
+  onChange: (mode: AskMode) => void;
+}
+
+/** In the chat's field: whether a question is about what the reader has or goes to the literature. The reader always says. */
+export function ModeSwitch({ here, isFound, mode, onChange }: ModeSwitchProps) {
   return (
     <div className="ask-mode" role="group" aria-label="Where to look for the answer">
       <button type="button" aria-pressed={mode === 'here'} onClick={() => onChange('here')}>
-        <BookOpen size={15} />
-        {here}
+        {isFound ? <Files size={15} /> : <BookOpen size={15} />}
+        {isFound ? 'Found papers' : here}
       </button>
       <button type="button" aria-pressed={mode === 'deep'} onClick={() => onChange('deep')}>
         <TextSearch size={15} />
