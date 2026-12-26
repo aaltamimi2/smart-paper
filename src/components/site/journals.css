@@ -90,6 +90,12 @@
   -webkit-line-clamp: 4;
 }
 
+/* Without an abstract, the title has the room */
+.journal-row .article:not(:has(.article-abstract)) h3 {
+  font-size: var(--size-title);
+  -webkit-line-clamp: 6;
+}
+
 /* Both ways to a closed article on one line */
 .journal-row .article-foot {
   gap: 6px;
