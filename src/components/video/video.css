@@ -394,6 +394,9 @@
 .is-idle .rd-toolbar,
 .is-idle .transport-bar {
   opacity: 0;
+}
+.is-idle .rd-toolbar :is(div, button),
+.is-idle .transport-bar {
   pointer-events: none;
 }
 .is-idle .rd-toolbar {

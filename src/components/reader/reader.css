@@ -37,10 +37,15 @@
 .rd-toolbar > * {
   pointer-events: auto;
 }
+/* As wide as half the page, which can be pressed between the buttons */
 .rd-side {
   display: flex;
   flex: 1;
   gap: 8px;
+  pointer-events: none;
+}
+.rd-side > * {
+  pointer-events: auto;
 }
 .rd-side:last-child {
   justify-content: flex-end;
