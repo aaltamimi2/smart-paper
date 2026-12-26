@@ -45,6 +45,22 @@ test('headings set by hand are found by their type', () => {
   assert.deepEqual(outline(r).filter((l) => !l.includes(LONG)), ['heading1: Crowded membranes', 'prose: A SHORT REVIEW', 'heading1: Why lipids move', 'heading2: Slowly']);
 });
 
+test('a first line that only looks like a title is the title, and the names under it are the authors', () => {
+  const bold = (text: string, pPr = '') => para(run(text, '<w:b/>'), pPr);
+  const centred = '<w:jc w:val="center"/>';
+  const names = para(`${run('Ada Example')}${sup('1,*')}${run(', Bo Sample')}${sup('2')}${run(' and Cy de Test')}${sup('1')}`);
+  const head = (r: WordReading) => [r.doc.title, r.doc.authors];
+  const rest = bold('Introduction') + para(LONG) + bold('Methods') + para(LONG);
+  assert.deepEqual(head(read(bold('Notes on the bending of membranes') + names + rest)), ['Notes on the bending of membranes', 'Ada Example, Bo Sample, Cy de Test']);
+  assert.deepEqual(outline(read(bold('Notes on bending') + names + rest)).map((l) => l.slice(0, 26)), ['heading1: Notes on bending', 'heading1: Introduction', `prose: ${LONG.slice(0, 19)}`, 'heading1: Methods', `prose: ${LONG.slice(0, 19)}`]);
+  assert.deepEqual(head(read(para('Notes on the bending of membranes', centred) + para('by Ada B. Example') + rest)), ['Notes on the bending of membranes', 'Ada B. Example']);
+  assert.deepEqual(head(read(bold('Notes on the bending of membranes') + para(LONG))), ['Notes on the bending of membranes', '']);
+  // A subtitle is no author, and a document can go straight to its first section
+  assert.deepEqual(head(read(bold('Notes on bending') + para('Second Draft') + rest)), ['Notes on bending', '']);
+  assert.deepEqual(head(read(rest)), ['', '']);
+  assert.deepEqual(head(read(bold('What we found') + para('It bends.') + rest)), ['', '']);
+});
+
 test('raised and lowered text keeps its meaning', () => {
   const r = read(para(`${run('H')}${sub('2')}${run('O at 10')}${sup('5')}${run(' s')}${sup('-1')}${run(' and k')}${sub('B')}${run('T, as known.')}${sup('12, 13')}`));
   assert.equal(r.doc.blocks[0].text, 'H₂O at 10⁵ s⁻¹ and $k_{B}$T, as known.^12,13');

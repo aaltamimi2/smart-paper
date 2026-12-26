@@ -1,3 +1,4 @@
+import { readNames } from './authors.ts';
 import { countWords, FLOATS, READ, type ReadingBlock, type ReadingDocument, type TableCells } from './blocks.ts';
 import { child, kids, ommlToTex, tag } from './ommlToTex.ts';
 import { readSymbolFont } from './symbolFont.ts';
@@ -370,6 +371,7 @@ interface Item {
   size?: number;
   bold?: boolean;
   isStyled?: boolean;
+  isCentred?: boolean;
   isBullet?: boolean;
   isCaption?: boolean;
   inBox?: boolean;
@@ -451,6 +453,7 @@ class WordReader {
       style: name,
       size: Math.max(0, ...letters.map((x) => x.size ?? 20)),
       bold: letters.length > 0 && letters.every((x) => x.bold),
+      isCentred: val(pPr, 'jc') === 'center',
       isBullet: label === '•',
     };
 
@@ -759,10 +762,13 @@ export function readDocx(parts: WordParts): WordReading {
     items = [title, ...items.filter((i) => i !== title)];
   }
 
-  const byline = items.filter((i) => /^(?:authors?|byline)$/.test(i.style ?? '') && i.block.kind === 'prose');
-  items = items.filter((i) => !byline.includes(i));
   const creator = property('creator');
-  const authors = byline.map((i) => i.block.text).join(', ') || (NOT_AN_AUTHOR.test(creator) ? '' : creator.replace(/\s*;\s*/g, ', '));
+  const byline = items.filter((i) => /^(?:authors?|byline)$/.test(i.style ?? '') && i.block.kind === 'prose');
+  const under = title && !byline.length ? items[1] : undefined;
+  const names = under?.block.kind === 'prose' ? namesIn(under.block.text, creator) : [];
+  if (under && names.length) byline.push(under);
+  items = items.filter((i) => !byline.includes(i));
+  const authors = names.join(', ') || byline.map((i) => i.block.text).join(', ') || (NOT_AN_AUTHOR.test(creator) ? '' : creator.replace(/\s*;\s*/g, ', '));
 
   const references: string[] = [];
   const kept: Item[] = [];
@@ -834,6 +840,31 @@ function joinCaptions(items: Item[]): Item[] {
   return kept;
 }
 
+/** Sections that a document can open with, where it has no title */
+const OPENING_SECTION = /^(?:[\dIVX]+[.)]|(?:abstract|summary|introduction|background|overview|aims?|objectives?|goals?|contents|table of contents)\W*$)/i;
+
+/** A first line that stands out only by its place: bold, centred or a little larger, above the authors or the first heading. */
+function firstLineTitle(items: Item[], body: number, hasHeadings: boolean): Item | undefined {
+  const [first, next] = items.filter((i) => !i.inBox && i.block.kind !== 'figure');
+  const text = first?.block.text ?? '';
+  if (first?.block.kind !== 'prose' || first.isCaption || first.isBullet || text.length > 250 || /[.,;:]$/.test(text) || !/\p{L}{3}/u.test(text) || OPENING_SECTION.test(text)) return undefined;
+  const isLarge = (first.size ?? 0) > body;
+  if (!first.bold && !isLarge && !first.isCentred) return undefined;
+  if (isLarge || !hasHeadings) return first;
+  // Where the headings are bold too, what follows tells a title from the first of them
+  const { kind, text: below } = next?.block ?? { kind: 'prose', text: '' };
+  return kind === 'heading' || (below.length < 200 && !/[.!?:]$/.test(below)) ? first : undefined;
+}
+
+/** The people named on the line under a title. One name alone could be a subtitle, so something has to speak for it. */
+function namesIn(line: string, creator: string): string[] {
+  const text = line.replace(/\$\^\{[^{}$]*\}\$|\^[\p{L}\d,*†‡§−-]+|[¹²³⁰-⁹*†‡§]/gu, '').replace(/^(?:by|authors?:)\s+/i, '');
+  if (line.length > 400) return [];
+  const { names, others } = readNames(text);
+  const isSure = names.length > 1 || text.length < line.length || names[0] === creator || /\b\p{Lu}\./u.test(text);
+  return others.length || !isSure ? [] : names;
+}
+
 /**
  * Finds the headings of people who set them by hand, in bold or larger type, and returns the
  * document's title if it has one.
@@ -861,6 +892,7 @@ function findHeadings(items: Item[]): Item | undefined {
     // Also a single "Heading 1" at the top, with every section below it
     const top = items[0];
     if (!title && top?.isStyled && top.block.level === 1 && others.length && !items.some((i) => i !== top && i.isStyled && i.block.level === 1)) title = top;
+    title ??= firstLineTitle(items, body, others.length > 0);
   }
 
   const hasStyles = items.some((i) => i.isStyled && i !== title);
