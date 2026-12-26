@@ -52,7 +52,8 @@ const withImages = ({ text, pictures }) => [
 /**
  * `turns` alternate between the reader and the model, and end with the reader's question. A turn can have `pictures`,
  * as `{ name, mimeType, base64 }`. `asJson` is for answers that code reads, `most` the tokens an answer may have, and
- * `within` the time in milliseconds that it may take. Errors that another try may not meet again have `isChance`.
+ * `within` the time in milliseconds that it may take. Errors that another try may not meet again have `isChance`,
+ * and one of a content filter has `isFiltered`.
  */
 export async function askModel(model, instructions, turns, { asJson = false, most = MAX_OUTPUT_TOKENS, effort = 'low', within } = {}) {
   const { provider, maker, key } = model;
@@ -116,7 +117,8 @@ export async function askModel(model, instructions, turns, { asJson = false, mos
   const end = isGemini ? (data?.promptFeedback?.blockReason ?? data?.candidates?.[0]?.finishReason) : data?.choices?.[0]?.finish_reason;
   if (!answer.trim() && /content_filter|safety|prohibited|blocklist/i.test(end)) {
     // The same words would be refused again
-    throw new StoreError(502, `The content filter of ${maker} refused this. Filters sometimes stop harmless research too. Ask in other words, or choose another AI in Settings.`);
+    const message = `The content filter of ${maker} refused this. Filters sometimes stop harmless research too. Ask in other words, or choose another AI in Settings.`;
+    throw Object.assign(new StoreError(502, message), { isFiltered: true });
   }
   if (!answer.trim()) throw chance(`${maker} sent back an empty answer. Try asking again.`);
   if (end === 'length' || end === 'MAX_TOKENS') throw chance(`The answer of ${maker} broke off before its end. Try asking again.`);

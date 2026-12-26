@@ -129,6 +129,7 @@ import { useReaders } from './lib/readers/useReaders';
 import { readKept, writeKept } from './lib/kept';
 import type { Research } from './types/research';
 import type { Literature } from './lib/research/literature';
+import { isReferenceList } from './lib/references/shelf';
 import { useFoundPapers } from './lib/research/useFoundPapers';
 import { useResearch } from './lib/research/useResearch';
 import { useNotebook } from './lib/useNotebook';
@@ -1276,7 +1277,8 @@ export function App() {
       if (paper.sourceType !== 'arxiv') void saveOriginal(paper.id, file);
     },
     putInProject: (paperId, projectId) => putInProject.current(paperId, projectId),
-    link: research.link,
+    // Of a paper's references the server keeps no such thing. Their papers are known by their titles.
+    link: (id, key, paperId) => !isReferenceList(id) && research.link(id, key, paperId),
   });
   const openResearch = route.screen === 'research' ? research.runs.find((r) => r.id === route.researchId) : undefined;
   /** Where the papers of a search go, once the reader chose. Before that it is the project that the search came from. */
@@ -1740,7 +1742,9 @@ export function App() {
                 annotations={annotations}
                 notebook={notebook}
                 labs={labs}
-                research={research}
+                literature={literature}
+                ai={{ provider: settings.llmProvider, keys: askKeys }}
+                onChangeInto={(id, projectId) => setFoundInto((now) => ({ ...now, [id]: projectId }))}
                 onOpenSettings={openSettings}
                 onOpenReaders={() => setSettingsTab('readers')}
                 extras={[callControls, voiceNote]}

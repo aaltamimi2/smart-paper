@@ -59,3 +59,10 @@ test('an abstract without a heading is read, and the foot of the page is not', (
   assert.ok(!doc.blocks.some((b) => /0031/.test(b.text)));
   assert.equal(doc.audit.unaccounted, 0);
 });
+
+test('a list without numbers whose entries begin set in is cut where they begin', () => {
+  const entries = ['Akk, G.,', 'Alsop, R. J., Khondker, A.', 'Borst, A. K.,', 'Chen, L.,', 'Dowhan, W.,', 'Evans, E.,', 'Fahy, E.,'].map((names, i) => [`${names} ${2001 + i} One work of a long name on lipids and`, `the drops that they make in water, vol. ${i + 1}. 12`]);
+  const lines = entries.flatMap(([first, second], i) => [item(first, 72, 640 - i * 24), item(second, 60, 628 - i * 24)]);
+  const doc = readPdfLayout([page([item('A Study of Drops', 60, 740, 16), ...column([long, long, long], 60, 710), item('References', 60, 660, 12, 'Body-Bold'), ...lines])]);
+  assert.deepEqual(doc.references, entries.map((e) => e.join(' ')));
+});

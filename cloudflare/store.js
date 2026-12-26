@@ -30,7 +30,7 @@ const MAX_MOVES_BYTES = 5 * 1024 * 1024;
 const MOST_ATTEMPTS = 5;
 
 /** What goes with a paper besides its pictures and recordings, which also have files */
-const OF_A_PAPER = ['preview_tokens', 'project_papers', 'paper_notes', 'paper_labs', 'paper_films', 'exchanges', 'calls', 'paper_files'];
+const OF_A_PAPER = ['preview_tokens', 'project_papers', 'paper_notes', 'paper_labs', 'paper_films', 'exchanges', 'calls', 'paper_files', 'paper_references'];
 
 const VALID_SHELVES = new Set(['want', 'reading', 'read', 'dropped']);
 const VALID_RATINGS = new Set([0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]);
@@ -217,6 +217,14 @@ const readResearch = (row) => ({
   isDone: Boolean(row.result_json),
   added: safeJsonParse(row.added_json, {}),
   work: safeJsonParse(row.work_json, null),
+});
+
+const readReference = (row) => ({
+  workId: row.work_id ?? undefined,
+  work: safeJsonParse(row.work_json, null),
+  isLookedUp: row.looked_at !== null,
+  isDetailed: row.detailed_at !== null,
+  ...(row.stars !== null && { stars: Number(row.stars), why: row.why || undefined, ratedBy: row.rated_by ?? undefined }),
 });
 
 const readFilm = (row) => ({
@@ -1590,6 +1598,50 @@ export function createCloudflareStore(env, ctx) {
         .bind(ownerId, paperId, `film-${film.madeAt}-*`)
         .all();
       await removeFiles(results.map((row) => row.kv_key));
+    },
+
+    /* ---------------------------------------------------------- References */
+
+    /** What is known of a paper's references by their keys, and which other papers of the library cite the same work */
+    async getReferences(ownerId, paperId) {
+      const of = [ownerId, sanitizeId(paperId, 'paper ID')];
+      const [rows, shared] = await db.batch([
+        db.prepare('SELECT * FROM paper_references WHERE owner_id = ? AND paper_id = ?').bind(...of),
+        db
+          .prepare(
+            `SELECT DISTINCT here.ref_key, other.paper_id FROM paper_references AS here
+             JOIN paper_references AS other ON other.owner_id = here.owner_id AND other.work_id = here.work_id AND other.paper_id != here.paper_id
+             WHERE here.owner_id = ? AND here.paper_id = ?`
+          )
+          .bind(...of),
+      ]);
+      const alsoIn = Map.groupBy(shared.results, (row) => row.ref_key);
+      return new Map(rows.results.map((row) => [row.ref_key, { ...readReference(row), alsoIn: (alsoIn.get(row.ref_key) ?? []).map((r) => r.paper_id) }]));
+    },
+
+    /** Keeps what was found out about references, each `{ key, … }`. What isn't given stays as it was. */
+    async saveReferences(ownerId, paperId, references) {
+      if (!references.length) return;
+      await requirePaperOwner(ownerId, sanitizeId(paperId, 'paper ID'));
+      const rows = references.map(({ key, workId, work, lookedAt, detailedAt, stars, why, ratedBy }) => ({
+        key,
+        work_id: workId,
+        work_json: work && JSON.stringify(work),
+        looked_at: lookedAt,
+        detailed_at: detailedAt,
+        stars,
+        why,
+        rated_by: ratedBy,
+      }));
+      const columns = ['work_id', 'work_json', 'looked_at', 'detailed_at', 'stars', 'why', 'rated_by'];
+      await db
+        .prepare(
+          `INSERT INTO paper_references (owner_id, paper_id, ref_key, ${columns.join(', ')})
+           SELECT ?, ?, json_extract(value, '$.key'), ${columns.map((c) => `json_extract(value, '$.${c}')`).join(', ')} FROM json_each(?) WHERE true
+           ON CONFLICT(owner_id, paper_id, ref_key) DO UPDATE SET ${columns.map((c) => `${c} = COALESCE(excluded.${c}, ${c})`).join(', ')}`
+        )
+        .bind(ownerId, paperId, JSON.stringify(rows))
+        .run();
     },
 
     /* ------------------------------------------------------------ Research */

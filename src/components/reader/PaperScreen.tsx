@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { createPortal } from 'react-dom';
 import { Captions, Clapperboard, Gauge, ListMusic, Maximize2, Minimize2, Play, RefreshCw, Text, X } from 'lucide-react';
 import type { ExchangeSource, PaperAudioRecord, PaperDocument, PaperNote } from '../../types/paper';
+import { hasPages } from '../../lib/paperView';
 import { passageAt } from '../../lib/reader/document';
 import type { FilmScreen } from '../../lib/film/useFilmScreen';
 import { placeKey, spokenWordAt } from '../../lib/reader/notes';
@@ -9,7 +10,9 @@ import { placeQuote } from '../../lib/readers/placeQuote';
 import { go, openSource } from '../../lib/route';
 import type { Annotations } from '../../lib/annotate/useAnnotations';
 import type { Labs } from '../../lib/readers/useLabs';
-import type { DeepResearch } from '../../lib/research/useResearch';
+import { asSearch } from '../../lib/references/shelf';
+import { useReferences } from '../../lib/references/useReferences';
+import type { Literature } from '../../lib/research/literature';
 import type { ChatDoor } from '../../lib/useChatDoor';
 import type { NoteDraft, PaperNotebook } from '../../lib/useNotebook';
 import { NoteStrip } from '../annotate/NoteStrip';
@@ -25,6 +28,7 @@ import { FilmCard } from '../film/FilmCard';
 import { FilmView } from '../film/FilmView';
 import { ContentsIcon } from '../playbar/icons';
 import { ResearchStrip } from '../research/ResearchStrip';
+import type { ReferencesHome } from '../references/SourceDetails';
 import { FinishButton } from '../site/FinishButton';
 import { ErrorContext } from '../site/PageHead';
 import { useQueue } from '../site/queue';
@@ -48,8 +52,12 @@ export interface PaperScreenProps {
   annotations: Annotations;
   /** The AI labs that read along */
   labs: Labs;
-  /** The reader's searches of the literature */
-  research: DeepResearch;
+  /** The reader's searches of the literature, and the way of a found paper into the library */
+  literature: Literature;
+  /** Who gives the stars to references */
+  ai: { provider: string; keys: Record<string, string> };
+  /** Chooses the project that the papers of a search go into */
+  onChangeInto: (searchId: string, projectId: string | null) => void;
   onOpenSettings: () => void;
   onOpenReaders: () => void;
   /** What stays at hand in a phone's full screen, such as a call */
@@ -67,10 +75,14 @@ export interface PaperScreenProps {
 }
 
 /** An open paper: the full text by default, or its film, or its text as a video, with contents and notes beside it. */
-export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, onJump, notebook, annotations: allAnnotations, labs, research, onOpenSettings, onOpenReaders, extras, showAt, chat, playbackRate, onChangePlaybackRate, screen, saidIn, onBack }: PaperScreenProps) {
+export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, onJump, notebook, annotations: allAnnotations, labs, literature, ai, onChangeInto, onOpenSettings, onOpenReaders, extras, showAt, chat, playbackRate, onChangePlaybackRate, screen, saidIn, onBack }: PaperScreenProps) {
   const { shown: drawn, changeView: setView, isOn: isFilm, open: lookUp, visit: lookUpAt } = screen;
   const view = drawn === 'read' ? 'read' : 'video';
   const queue = useQueue();
+  const { research } = literature;
+  const isSaved = queue.enabled && !paper.isSample && literature.papers.some((p) => p.id === paper.id);
+  const references = useReferences(paper, { papers: literature.papers, enabled: isSaved && hasPages(paper), ...ai });
+  const sources: ReferencesHome = { references, literature, onChangeInto: (projectId) => onChangeInto(asSearch(paper).id, projectId) };
   // The video starts with the whole screen to itself
   const [panelOpen, setPanelOpen] = useState(() => ({ read: window.matchMedia(WIDE_SCREEN).matches, video: false }));
   const [tab, setTab] = useState<ContentsTab>('sections');
@@ -123,11 +135,11 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
   /** A film has room for the reader's own notes only */
   const filmNotes = useMemo(() => notes.filter((n) => !n.lab && !n.replyTo), [notes]);
   const listed = useMemo(() => ({ ...notebook, notes: shown(notebook.notes) }), [notebook, shown]);
-  const [visit, setVisit] = useState<{ at: string } | null>(null);
-  const show = useCallback((at: string) => {
+  const [visit, setVisit] = useState<{ at: string; ref?: number } | null>(null);
+  const show = useCallback((at: string, ref?: number) => {
     if (isFilm) return lookUp({ at });
     setView('read');
-    setVisit({ at });
+    setVisit({ at, ref });
   }, [isFilm, lookUp, setView]);
   /** The passage that is looked up from the film, with the words that the film rests on */
   const lookedUp = useMemo(() => {
@@ -239,7 +251,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
           onStage={isFull}
         />
       ) : (
-        <ReaderView {...{ paper, pictures, player, look, annotations, page, chat }} keepsMargin={queue.enabled && !paper.isSample} visit={lookedUp ?? visit} lookedUp={lookedUp?.words} conversation={notebook.conversation} onAsk={askAbout} onLabNote={setTappedNote} />
+        <ReaderView {...{ paper, pictures, player, look, annotations, page, chat, sources }} keepsMargin={queue.enabled && !paper.isSample} visit={lookedUp ?? visit} lookedUp={lookedUp?.words} conversation={notebook.conversation} onAsk={askAbout} onLabNote={setTappedNote} />
       )}
       {!isVideo && (screen.wanted === 'film' || (isPhone && screen.wanted === 'text')) && <div className="vd-curtain" />}
       {lookUpAt && !isVideo && (
@@ -361,6 +373,11 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
             show(at);
           })}
           onJump={pick(onJump)}
+          sources={sources}
+          onShowCited={(at, ref) => pick(() => {
+            fromVideo.current = false;
+            show(String(at), ref);
+          })(undefined)}
           onClose={() => showPanel(false)}
         />
       )}

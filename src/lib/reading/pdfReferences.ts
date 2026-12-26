@@ -112,6 +112,9 @@ function markUnnumbered(lines: Line[], bodySize: number): void {
   }
 }
 
+/** How an entry without a number begins: "Akk, G.," or "Alsop, R. J., Khondker" */
+const NAMES = /^\p{Lu}[\p{L}'’ -]+, (?:\p{Lu}\.[ -]?)+,? /u;
+
 /** The reference list, one string per entry. */
 export function readReferences(pages: Line[][], join: (before: string, after: string) => string): string[] {
   const entries: string[] = [];
@@ -123,13 +126,20 @@ export function readReferences(pages: Line[][], join: (before: string, after: st
   const [kind, count] = [...kinds].sort((a, b) => b[1] - a[1])[0] ?? ['dot', 0];
   const isLabelled = lines.filter((l) => /^\[[^\]]{1,12}\]/.test(l.text)).length > 2;
   const isNumbered = count > Math.max(2, lines.length * 0.1);
+  // Some journals set in the first line of an entry, and most its other lines
+  const margins = new Map<string, number>();
+  const column = (l: Line) => `${l.page} ${l.col}`;
+  for (const l of lines) margins.set(column(l), Math.min(margins.get(column(l)) ?? Infinity, l.x0));
+  const isSetIn = (l: Line) => l.x0 > margins.get(column(l))! + 3;
+  const opening = lines.filter((l) => NAMES.test(l.text));
+  const areSetIn = opening.length > 5 && opening.filter(isSetIn).length > opening.length * 0.7 && lines.filter(isSetIn).length < lines.length * 0.6;
   let n = 0;
   let left = Infinity;
   for (const [i, l] of lines.entries()) {
     const last = entries[entries.length - 1];
     const number = numbers[i];
     const counts = number !== null && number.kind === kind && (number.n === 1 || (number.n > n && number.n < n + 6));
-    const starts = isNumbered ? counts : isLabelled ? /^\[[^\]]{1,12}\]/.test(l.text) : l.x0 < left + 2 && /[.\d]$/.test(last ?? '.');
+    const starts = isNumbered ? counts : isLabelled ? /^\[[^\]]{1,12}\]/.test(l.text) : areSetIn ? isSetIn(l) : l.x0 < left + 2 && /[.\d]$/.test(last ?? '.');
     if (counts) ({ n } = number);
     if (starts || last === undefined) entries.push(l.text);
     else entries[entries.length - 1] = /[\p{L}\d]-$/u.test(last) ? join(last, l.text) : `${last} ${l.text}`;

@@ -795,7 +795,11 @@ export function* arxivHtmlSteps(html: string, parse?: (html: string) => Document
     .map((n) => {
       // "Adamo et al. (2024)" stands before the names of the entry itself
       const key = kids(n).find((k) => has(k, 'ltx_bib_author-year'))?.textContent ?? '';
-      return tidyReference((n.textContent || '').replace(key, ''));
+      const text = (n.textContent || '').replace(key, '');
+      // Some entries have their year nowhere else
+      const year = key.match(/\(((?:1[89]|20)\d\d[a-z]?)\)/)?.[1];
+      const names = find(n, (k) => has(k, 'ltx_bib_author'))[0]?.textContent;
+      return tidyReference(year && names && !text.includes(year.slice(0, 4)) ? text.replace(names, () => `${names} (${year})`) : text);
     })
     .map((text) => text.replace(/^(\[[^\]]*\])\s*/, '$1 ').trim())
     .filter(Boolean);

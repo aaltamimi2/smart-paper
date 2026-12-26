@@ -208,6 +208,31 @@ CREATE TABLE IF NOT EXISTS research (
 CREATE INDEX IF NOT EXISTS idx_research_owner
   ON research (owner_id, created_at DESC);
 
+-- What is known of the works that a paper cites, and how much they matter in their field. A row comes when the reader
+-- taps a reference or asks for the stars.
+CREATE TABLE IF NOT EXISTS paper_references (
+  owner_id TEXT NOT NULL,
+  paper_id TEXT NOT NULL,
+  -- Made from the printed entry, so it stays the same when the paper is read again
+  ref_key TEXT NOT NULL,
+  -- 'doi:…', 'arxiv:…' or 'pmid:…', which can be known before anything else is
+  work_id TEXT,
+  -- Its record in the archives. Empty when they don't have it, and before they were asked.
+  work_json TEXT,
+  -- When the archives were asked for its record, and for its abstract and an open copy
+  looked_at INTEGER,
+  detailed_at INTEGER,
+  -- 0, 1 or 2 for how much it matters in its field, empty before that was asked
+  stars INTEGER,
+  why TEXT,
+  -- The model that gave the stars, or 'counts' when they go by citations alone
+  rated_by TEXT,
+  PRIMARY KEY (owner_id, paper_id, ref_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_paper_references_work
+  ON paper_references (owner_id, work_id);
+
 -- Questions and the answers they got, asked about one paper or across one project.
 CREATE TABLE IF NOT EXISTS exchanges (
   id TEXT PRIMARY KEY,

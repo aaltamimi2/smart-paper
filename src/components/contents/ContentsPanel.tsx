@@ -6,12 +6,14 @@ import { hasPages } from '../../lib/paperView';
 import { equationNumber, figureName, isFloat } from '../../lib/reader/document';
 import { proseHtml, texHtml } from '../../lib/tex';
 import { NotesPanel } from '../NotesPanel';
+import { ReferencesTab } from '../references/ReferencesTab';
+import type { ReferencesHome } from '../references/SourceDetails';
 import { FitMath } from '../site/Cover';
 import { SectionList } from './SectionList';
 import { useSwipeDown } from './useSwipeDown';
 import './contents.css';
 
-export type ContentsTab = 'sections' | 'figures' | 'equations' | 'notes';
+export type ContentsTab = 'sections' | 'figures' | 'equations' | 'references' | 'notes';
 
 interface ContentsPanelProps extends ComponentProps<typeof NotesPanel> {
   assets: Record<string, PaperAssetRecord>;
@@ -23,6 +25,10 @@ interface ContentsPanelProps extends ComponentProps<typeof NotesPanel> {
   lengthOf: (index: number) => number;
   onJump: (index: number) => void;
   onClose: () => void;
+  /** The works that the paper cites */
+  sources: ReferencesHome;
+  /** Shows a passage where the paper names one of them */
+  onShowCited: (index: number, ref: number) => void;
 }
 
 interface Item {
@@ -33,16 +39,17 @@ interface Item {
 }
 
 /** What is in the open paper: its sections, figures and equations, and the reader's notes. */
-export function ContentsPanel({ assets, tab, onChangeTab, activeIndex, lengthOf, onJump, onClose, ...notes }: ContentsPanelProps) {
+export function ContentsPanel({ assets, tab, onChangeTab, activeIndex, lengthOf, onJump, onClose, sources, onShowCited, ...notes }: ContentsPanelProps) {
   const { paper } = notes;
   const panel = useRef<HTMLElement | null>(null);
   const list = useRef<HTMLDivElement | null>(null);
   const swipe = useSwipeDown(panel, onClose);
 
+  const hasReferences = sources.references.list.length > 0;
   const tabs = useMemo(() => {
-    const has = { sections: true, figures: paper.segments.some(isFloat), equations: hasEquations(paper), notes: true };
+    const has = { sections: true, figures: paper.segments.some(isFloat), equations: hasEquations(paper), references: hasReferences, notes: true };
     return TABS.filter(({ id }) => has[id]);
-  }, [paper]);
+  }, [hasReferences, paper]);
   const shown = tabs.some(({ id }) => id === tab) ? tab : 'sections';
 
   // The list opens at the section being read, and then follows it from one section to the next
@@ -96,6 +103,7 @@ export function ContentsPanel({ assets, tab, onChangeTab, activeIndex, lengthOf,
             <Symbols paper={paper} onJump={onJump} />
           </>
         )}
+        {shown === 'references' && <ReferencesTab paper={paper} home={sources} onShowCited={onShowCited} />}
         {shown === 'notes' && <NotesPanel {...notes} />}
       </div>
     </aside>
@@ -106,6 +114,7 @@ const TABS: { id: ContentsTab; name: string }[] = [
   { id: 'sections', name: 'Sections' },
   { id: 'figures', name: 'Figures' },
   { id: 'equations', name: 'Equations' },
+  { id: 'references', name: 'Refs' },
   { id: 'notes', name: 'Notes' },
 ];
 

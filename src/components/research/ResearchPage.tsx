@@ -10,7 +10,8 @@ import { go, goBack, type Route } from '../../lib/route';
 import { AnswerText } from '../AnswerText';
 import { Prose } from '../Prose';
 import { BackTitle, ErrorContext, ErrorNote } from '../site/PageHead';
-import { LoadFailed, ProjectNameForm, useAllProjects } from '../site/projects';
+import { LoadFailed, useAllProjects } from '../site/projects';
+import { Destination } from './Destination';
 import { AddFoot, OwnedFoot } from './FoundActions';
 import './research.css';
 
@@ -163,7 +164,9 @@ function Results({ run, result, found, papers, into, onChangeInto }: ResultsProp
       </section>
       {result.papers.length > 0 && (
         <>
-          <Destination project={project} onChange={onChangeInto} />
+          <Destination project={project} onChange={onChangeInto}>
+            <p className="quiet only-wide">You can drop PDFs anywhere on this page. Each finds its place in the list.</p>
+          </Destination>
           {loose.map((a) => (
             <p key={a.id} className={`rs-loose${a.failed ? ' has-failed' : ''}`} role="status">
               {!a.failed && a.label.endsWith('.') === false && <Loader2 size={16} className="spin" />}
@@ -185,49 +188,6 @@ function Results({ run, result, found, papers, into, onChangeInto }: ResultsProp
         </>
       )}
     </>
-  );
-}
-
-const LIBRARY = '';
-const NEW = 'new';
-
-/** Where the papers go that the reader adds */
-function Destination({ project, onChange }: { project: Project | null; onChange: (projectId: string | null) => void }) {
-  const { enabled, projects, create } = useAllProjects();
-  const [isNaming, setNaming] = useState(false);
-  if (!enabled) return null;
-  return (
-    <div className="rs-into">
-      <label>
-        Add papers to
-        <select
-          value={isNaming ? NEW : (project?.id ?? LIBRARY)}
-          onChange={(e) => {
-            setNaming(e.target.value === NEW);
-            if (e.target.value !== NEW) onChange(e.target.value || null);
-          }}
-        >
-          <option value={LIBRARY}>My library</option>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              Library and “{p.name}”
-            </option>
-          ))}
-          <option value={NEW}>A new project…</option>
-        </select>
-      </label>
-      {isNaming && (
-        <ProjectNameForm
-          label="Name of the new project"
-          onSave={async (name) => {
-            const made = await create(name);
-            onChange(made.id);
-            setNaming(false);
-          }}
-        />
-      )}
-      <p className="quiet only-wide">You can drop PDFs anywhere on this page. Each finds its place in the list.</p>
-    </div>
   );
 }
 

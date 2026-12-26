@@ -243,6 +243,25 @@ export function useFollowScroll(
     [camera, scroller, updateAway]
   );
 
+  /** Shows a passage like `visit`, and gives the way back to where the reader was, with the voice or without it */
+  const detour = useCallback(
+    (passage: HTMLElement) => {
+      const box = scroller.current;
+      const wasFollowing = following.current;
+      const was = box && readPlace(box);
+      visit(passage);
+      return () => {
+        if (!box || !was || !showPlace(box, was)) return;
+        held.current = was;
+        isRestored.current = true;
+        // The voice may have gone on meanwhile
+        if (wasFollowing) returnToVoice();
+        else updateAway();
+      };
+    },
+    [returnToVoice, scroller, updateAway, visit]
+  );
+
   /** Keeps the page still, as while a note is being typed. The function it gives lets the page go on. */
   const hold = useCallback(() => {
     holding.current++;
@@ -382,5 +401,5 @@ export function useFollowScroll(
     };
   }, [camera, isVoiceInView, place, player, resume, scroller, seeLine, updateAway]);
 
-  return { away, returnToVoice, playFrom, follow, visit, hold };
+  return { away, returnToVoice, playFrom, follow, visit, detour, hold };
 }
