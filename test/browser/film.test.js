@@ -632,6 +632,31 @@ browserTests('An explainer film', () => {
     });
   }
 
+  // A movement that never ends has the graphics card draw the whole stage again for every frame of the screen
+  for (const reducedMotion of ['no-preference', 'reduce']) {
+    browserTest(`moves nothing without a pause, ${reducedMotion === 'reduce' ? 'where animations are turned off' : 'and drifts in small steps'}`, async (reader) => {
+      const { screen } = await openFilm(reader, { desktop: true, context: { reducedMotion } });
+      await screen.press('Play the video');
+      const { words, moving } = await screen.page.evaluate(async () => {
+        const words = new Set();
+        const moving = new Set();
+        const isStepped = (a) => [a.effect.getTiming(), ...a.effect.getKeyframes()].some(({ easing }) => easing.startsWith('steps('));
+        for (const end = performance.now() + 4000; performance.now() < end; ) {
+          words.add(document.querySelector('.fv-stage').dataset.word);
+          for (const a of document.querySelector('.fs').getAnimations({ subtree: true })) {
+            const { target } = a.effect;
+            const isEndless = a.effect.getTiming().iterations === Infinity;
+            if (target.closest('.fs-rail li') || (isEndless && !isStepped(a))) moving.add(`${target.className || target.tagName} in ${target.parentElement.className || target.parentElement.tagName}`);
+          }
+          await new Promise((done) => setTimeout(done, 40));
+        }
+        return { words: words.size, moving: [...moving] };
+      });
+      assert(words > 3, 'the video does not play');
+      assert.deepEqual(moving, []);
+    });
+  }
+
   browserTest('has its voice recorded once, a little ahead', async (reader) => {
     reader.services.studio = true;
     // Long beats, so that not all of them are near

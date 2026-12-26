@@ -13,6 +13,9 @@ const PLACES = [
   [90, 72, 1.5],
 ];
 
+/** They move this many times a second, all at the same moments */
+const STEPS = 5;
+
 /** The paper's own formulas, those that are neither too short to mean anything nor too long to float */
 function formulasOf(paper: PaperDocument): string[] {
   const shown = paper.segments.flatMap((s) => (s.latex ? s.latex : [...s.displayText.matchAll(/\$([^$]{8,60})\$/g)].map((m) => m[1])));
@@ -30,9 +33,12 @@ export const Backdrop = memo(function Backdrop({ paper, top }: { paper: PaperDoc
     <div className="fs-backdrop" aria-hidden="true">
       <div className="fs-glow" />
       <div className="fs-floats" style={{ top: `calc(var(--film-head, 0px) + ${top}px)` }}>
-        {formulas.map((html, i) => (
-          <div key={i} className="fs-float" style={{ left: `${PLACES[i][0]}%`, top: `${PLACES[i][1]}%`, fontSize: `${PLACES[i][2]}em`, animationDuration: `${46 + i * 9}s`, animationDirection: i % 2 ? 'alternate' : 'alternate-reverse' }} dangerouslySetInnerHTML={{ __html: html }} />
-        ))}
+        {formulas.map((html, i) => {
+          const seconds = 46 + i * 9;
+          return (
+            <div key={i} className="fs-float" style={{ left: `${PLACES[i][0]}%`, top: `${PLACES[i][1]}%`, fontSize: `${PLACES[i][2]}em`, animationDuration: `${seconds}s`, animationTimingFunction: `steps(${seconds * STEPS})`, animationDirection: i % 2 ? 'alternate' : 'alternate-reverse' }} dangerouslySetInnerHTML={{ __html: html }} />
+          );
+        })}
       </div>
     </div>
   );
