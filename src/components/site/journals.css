@@ -27,6 +27,22 @@
   min-width: 0;
 }
 
+.journal-name a {
+  display: inline-block;
+  color: inherit;
+  text-decoration: none;
+}
+
+/* The icon never stands on a line of its own */
+.journal-name h2 span {
+  white-space: nowrap;
+}
+
+.journal-name svg {
+  color: var(--text-secondary);
+  vertical-align: -1px;
+}
+
 .journal-impact {
   white-space: nowrap;
 }
@@ -139,6 +155,12 @@
   .journal .follow-btn {
     min-width: 0;
     padding: 0 14px;
+  }
+}
+
+@media (hover: hover) {
+  .journal-name a:hover h2 {
+    text-decoration: underline;
   }
 }
 

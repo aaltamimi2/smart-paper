@@ -196,10 +196,11 @@ export interface RankedJournal {
   name: string;
   short: string;
   publisher: string;
+  website: string;
   impact: number;
 }
 
-const ranked = ([issn, name, short, publisher]: ListedJournal): RankedJournal => ({ issn, name, short, publisher, impact: IMPACT[issn] });
+const ranked = ([issn, name, short, publisher, website]: ListedJournal): RankedJournal => ({ issn, name, short, publisher, website, impact: IMPACT[issn] });
 
 /** All journals of the list, the one with the highest impact factor first */
 export const RANKED: RankedJournal[] = JOURNALS.flatMap(({ journals }) => journals.map(ranked)).sort((a, b) => b.impact - a.impact || a.name.localeCompare(b.name));

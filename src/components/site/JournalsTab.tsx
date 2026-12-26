@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import { journalKey, MOST_FOLLOWED } from '../../lib/feed/following';
 import { IMPACT_YEAR, RANKED, type RankedJournal } from '../../lib/feed/impact';
 import { isKept, useFeed } from '../../lib/feed/useFeed';
@@ -24,15 +24,23 @@ export function JournalsTab({ ownerId }: { ownerId: string }) {
       <p className="quiet">Highest impact factor first, worked out from OpenAlex’s citations of {IMPACT_YEAR}. The official ones can differ.</p>
       {onlyHere && <p className="quiet">What you follow could not be saved to your account, so it is on this device only.</p>}
       {RANKED.map((journal) => {
-        const { issn, name, short, publisher, impact } = journal;
+        const { issn, name, short, publisher, website, impact } = journal;
         const isFollowed = followed.has(issn);
+        const lastWord = name.lastIndexOf(' ') + 1;
         return (
           <JournalSection key={issn} journal={journal}>
             <div className="journal-name">
-              <h2>{name}</h2>
-              <p className="quiet">
-                <span className="journal-impact">Impact factor {impact.toFixed(1)}</span> · {publisher}
-              </p>
+              <a href={website} target="_blank" rel="noopener noreferrer">
+                <h2>
+                  {name.slice(0, lastWord)}
+                  <span>
+                    {name.slice(lastWord)} <ExternalLink size={16} />
+                  </span>
+                </h2>
+                <p className="quiet">
+                  <span className="journal-impact">Impact factor {impact.toFixed(1)}</span> · {publisher}
+                </p>
+              </a>
             </div>
             <FollowButton
               name={name}
