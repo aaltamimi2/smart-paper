@@ -81,8 +81,14 @@ function useOwnDrop(isOpen: boolean, onFiles: (files: File[]) => void) {
   };
 }
 
+interface ArticleCardProps {
+  article: FeedArticle;
+  /** The journal's name stands above the card already */
+  hidesVenue?: boolean;
+}
+
 /** One new article: what it is, a look inside, and the way into the library. */
-export function ArticleCard({ article }: { article: FeedArticle }) {
+export function ArticleCard({ article, hidesVenue }: ArticleCardProps) {
   const card = useRef<HTMLElement | null>(null);
   const { figure, onBroken } = useFigure(article, card);
   const [open, setOpen] = useState(false);
@@ -103,7 +109,7 @@ export function ArticleCard({ article }: { article: FeedArticle }) {
     <article ref={card} className={`card article ${figure ? 'has-figure' : ''} ${drop.isOver ? 'takes-file' : ''}`} {...drop.handlers}>
       <div className="article-text">
         <p className="article-facts">
-          <span className="venue">{article.venue}</span>
+          {!hidesVenue && <span className="venue">{article.venue}</span>}
           <span className="quiet">{facts(article)}</span>
         </p>
         <h3>

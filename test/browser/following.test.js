@@ -117,6 +117,63 @@ browserTests('Following', () => {
     });
   }
 
+  browserTest('shows every journal in a section of its own, which loads as it comes near and can be followed', async (reader) => {
+    openArchives(reader);
+    const { outside } = reader.services;
+    const asked = new Set();
+    let isDown = false;
+    reader.services.outside = (address) => {
+      const issns = decodeURIComponent(address).match(/(?<=issn:)\d{4}-\d{3}[\dX]/gi) ?? [];
+      for (const issn of issns) asked.add(issn);
+      return isDown ? new Response('', { status: 500 }) : outside(address);
+    };
+    const page = await (await reader.device()).visit();
+    await page.getByRole('button', { name: 'Journals', exact: true }).click();
+    const section = (name) => page.getByRole('region', { name, exact: true });
+    await section('Chemical Reviews').waitFor();
+    await until(() => asked.has('1520-6890'), 'the first journals are asked for');
+    await section('Chemical Reviews').getByText('Nothing new in this journal in the last month.').waitFor({ timeout: 30_000 });
+    const factors = (await page.locator('.journal-impact').allTextContents()).map((text) => Number(text.match(/[\d.]+$/)[0]));
+    assert.ok(factors.length > 150 && factors.every((f, i) => i === 0 || f <= factors[i - 1]), 'the highest impact factor comes first');
+    assert.ok(!asked.has('1520-5126') && !asked.has('1437-2096'), 'those further down are not asked for yet');
+
+    // Its first look is empty, and what comes after it still shows, however far down the page the reader is
+    const jacs = section(JACS);
+    await jacs.scrollIntoViewIfNeeded();
+    const closed = card(jacs, CLOSED);
+    await closed.waitFor({ timeout: 30_000 });
+    assert.ok(await closed.getByRole('link', { name: 'Open at ACS' }).isVisible());
+    assert.ok(await closed.getByRole('button', { name: 'Add the PDF' }).isVisible());
+    assert.ok(!asked.has('1437-2096'), 'the last journal is still not asked for');
+    assert.ok((await jacs.locator('.article').count()) < 10);
+    await jacs.locator('ul').evaluate((row) => (row.scrollLeft = 1500));
+    await until(async () => (await jacs.locator('.article').count()) > 10, 'older articles come with the row');
+
+    await jacs.getByRole('button', { name: `Follow ${JACS}` }).click();
+    await until(async () => (await followed(reader))?.journals[0]?.issn === '1520-5126', 'it is followed');
+
+    // The way to another page and back leads to the same place
+    const placeOf = () => jacs.evaluate((el) => [Math.round(el.getBoundingClientRect().top), Math.round(el.querySelector('ul')?.scrollLeft ?? -1)]);
+    const before = await placeOf();
+    await page.getByRole('button', { name: 'Library', exact: true }).last().click();
+    await jacs.waitFor({ state: 'detached' });
+    await page.goBack();
+    await until(async () => String(await placeOf()) === String(before), 'the journal is where it was');
+
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await openFollowing(page);
+    await card(page, CLOSED).waitFor({ timeout: 30_000 });
+
+    await page.getByRole('button', { name: 'Journals', exact: true }).click();
+    isDown = true;
+    const last = section('Synlett');
+    await last.scrollIntoViewIfNeeded();
+    await last.getByRole('button', { name: 'Try again' }).waitFor({ timeout: 60_000 });
+    isDown = false;
+    await last.getByRole('button', { name: 'Try again' }).click();
+    await last.getByText('Nothing new in this journal').waitFor({ timeout: 60_000 });
+  });
+
   browserTest('a journal that is not in the list can be looked for', async (reader) => {
     openArchives(reader);
     const { outside } = reader.services;

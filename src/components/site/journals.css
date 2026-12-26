@@ -1,0 +1,151 @@
+.journals {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  min-width: 0;
+}
+
+.journals p {
+  margin: 0;
+}
+
+.journal {
+  position: relative;
+}
+
+.journal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 14px;
+  margin-bottom: 8px;
+}
+
+.journal-name {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.journal-impact {
+  white-space: nowrap;
+}
+
+.journal-name h2 {
+  margin: 0;
+  font-size: var(--size-title);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+/* As tall as a row of full cards, so that the page keeps its height when a row arrives or turns out to be empty */
+.journal-row {
+  min-height: 404px;
+  margin-top: 0;
+  margin-bottom: 0;
+  list-style: none;
+}
+
+.strip.journal-row {
+  padding-bottom: 12px;
+}
+
+.journal-row > li {
+  display: flex;
+  scroll-snap-align: start;
+}
+
+.journal-row > li,
+.journal-row > .skeleton {
+  flex: none;
+  width: min(84vw, 380px);
+}
+
+.journal-row > .skeleton {
+  height: auto;
+}
+
+.journal-row > li > .article {
+  flex: 1;
+}
+
+.journal-row .article {
+  grid-template-rows: 1fr auto;
+  padding: 18px 20px;
+}
+
+.journal-row .article h3 {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--size-lead);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.journal-row .article-abstract {
+  font-size: var(--size-text);
+}
+
+.journal-row .article-abstract.clamped > span {
+  -webkit-line-clamp: 4;
+}
+
+/* Both ways to a closed article on one line */
+.journal-row .article-foot {
+  gap: 6px;
+}
+
+.journal-row .article-foot .btn {
+  min-height: 40px;
+  gap: 6px;
+  padding: 0 min(2.8vw, 14px) 0 min(2.2vw, 12px);
+  font-size: var(--size-small);
+}
+
+.journal-row .article-foot .btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.journal-none {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.journal-turn {
+  display: none;
+}
+
+@media (max-width: 480px) {
+  .journal-name h2 {
+    font-size: 1.1875rem;
+  }
+
+  .journal-name p {
+    font-size: var(--size-small);
+  }
+
+  .journal .follow-btn {
+    min-width: 0;
+    padding: 0 14px;
+  }
+}
+
+@media (hover: hover) and (min-width: 900px) {
+  .journal .follow-btn {
+    margin-right: 104px;
+  }
+
+  .journal-turn {
+    position: absolute;
+    top: 0;
+    right: 0;
+    display: flex;
+    gap: 8px;
+  }
+}

@@ -29,8 +29,19 @@ type Kept = Record<string, Answer>;
 type Key = string;
 
 let kept: Kept | null = null;
+/** Those that may take room on the device. The rest were only looked at, and stay until the page closes. */
+const lasting = new Set<Key>();
 
-const earlier = (): Kept => (kept ??= readKept<Kept>(STORAGE_KEY, {}));
+function earlier(): Kept {
+  if (!kept) {
+    kept = readKept<Kept>(STORAGE_KEY, {});
+    for (const key of Object.keys(kept)) lasting.add(key);
+  }
+  return kept;
+}
+
+/** Whether something can be shown for a key without asking the server */
+export const isKept = (key: Key) => key in earlier();
 
 /** On the next visit the rest of a journal is asked for */
 const shortened = ([key, a]: [Key, Answer]): [Key, Answer] =>
@@ -41,16 +52,17 @@ const shortened = ([key, a]: [Key, Answer]): [Key, Answer] =>
 function keep(answers: Kept): void {
   const all = Object.entries({ ...earlier(), ...answers })
     .filter(([, a]) => Date.now() - a.at < KEEP_MS)
-    .sort(([, a], [, b]) => b.at - a.at)
-    .slice(0, MAX_KEPT);
+    .sort(([, a], [, b]) => b.at - a.at);
   kept = Object.fromEntries(all);
+  const stored = all.filter(([key]) => lasting.has(key)).slice(0, MAX_KEPT);
   // Where there is no room for them, this page keeps them until it closes
-  if (!writeKept(STORAGE_KEY, Object.fromEntries(all.map(shortened)))) dropKept(STORAGE_KEY);
+  if (!writeKept(STORAGE_KEY, Object.fromEntries(stored.map(shortened)))) dropKept(STORAGE_KEY);
 }
 
 /** What was fetched follows from the reader's topics, so it leaves this device with the sign-out. */
 export function forgetFeed(): void {
   kept = {};
+  lasting.clear();
   figures.clear();
   forgetFigures();
   dropKept(STORAGE_KEY);
@@ -118,9 +130,8 @@ function inTurn<T>(work: () => Promise<T>): Promise<T> {
   return done;
 }
 
-/** What one request may ask for */
-const PER_REQUEST = { journal: 12, author: 8 };
-const groupsOf = <T>(list: T[], size: number) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+/** What one request asks for. For every open article the server looks up its files, and it may make 1000 requests for one of ours. */
+const PER_REQUEST = { journal: 8, author: 8 };
 
 async function askTogether(journals: Key[], authors: Key[], wait: boolean): Promise<Record<Key, Asked>> {
   const resp = await postAsReader('/api/feed/followed', { journals: journals.map(issnOf), authors: authors.map(authorOf), wait });
@@ -142,24 +153,36 @@ interface Waiting {
 /** Journals and authors that are asked for at the same moment go out in few requests */
 function createBatch(wait: boolean): (key: Key) => Promise<Asked> {
   let waiting: Waiting[] = [];
-  const send = () => {
-    const now = waiting;
-    waiting = [];
-    const [journals, authors] = (['journal', 'author'] as const).map((kind) => groupsOf(now.filter((w) => kindOf(w.key) === kind), PER_REQUEST[kind]));
-    for (let i = 0; i < Math.max(journals.length, authors.length); i += 1) {
-      const [some, others] = [journals[i] ?? [], authors[i] ?? []];
-      const work = () => askTogether(some.map((w) => w.key), others.map((w) => w.key), wait);
-      const group = [...some, ...others];
-      (wait ? inTurn(work) : work()).then(
-        (asked) => group.forEach((w) => w.resolve(asked[w.key])),
-        (err) => group.forEach((w) => w.reject(err))
-      );
+  /** Those asked for last come first, because the reader may have scrolled past the others */
+  const take = (kind: 'journal' | 'author') => {
+    const some = waiting.filter((w) => kindOf(w.key) === kind).slice(-PER_REQUEST[kind]);
+    waiting = waiting.filter((w) => !some.includes(w));
+    return some;
+  };
+  const askSome = async () => {
+    const [journals, authors] = [take('journal'), take('author')];
+    const group = [...journals, ...authors];
+    try {
+      const asked = await askTogether(journals.map((w) => w.key), authors.map((w) => w.key), wait);
+      for (const w of group) w.resolve(asked[w.key]);
+    } catch (err) {
+      for (const w of group) w.reject(err);
     }
+  };
+  let isSending = false;
+  const send = async () => {
+    while (waiting.length) {
+      const sent = wait ? inTurn(askSome) : askSome();
+      // What is asked for until its turn comes goes with it
+      if (wait) await sent;
+    }
+    isSending = false;
   };
   return (key) =>
     new Promise((resolve, reject) => {
-      if (!waiting.length) setTimeout(send);
       waiting.push({ key, resolve, reject });
+      if (!isSending) setTimeout(send);
+      isSending = true;
     });
 }
 const askFirst = createBatch(false);
@@ -212,11 +235,21 @@ export interface Feed {
   refresh: () => void;
 }
 
+interface FeedOptions {
+  /** For journals that the reader only looks through, which would fill the device */
+  isBrowsing?: boolean;
+  /** Whether newer articles may take the place of the ones that show */
+  mayReplace?: () => boolean;
+}
+
+/** Replacing the list under a reader who has scrolled into it would lose their place */
+const isAtTop = () => window.scrollY < 200;
+
 /**
  * New articles by key. Those from an earlier visit show at once. If they are over two hours old, new
  * ones are fetched and take their place while the reader is still at the top of the page.
  */
-export function useFeed(keys: Key[]): Feed {
+export function useFeed(keys: Key[], { isBrowsing = false, mayReplace = isAtTop }: FeedOptions = {}): Feed {
   const [answers, setAnswers] = useState<Kept>(() => ({ ...earlier() }));
   const [failed, setFailed] = useState<Key[]>([]);
   const [searching, setSearching] = useState<Key[]>([]);
@@ -224,6 +257,8 @@ export function useFeed(keys: Key[]): Feed {
   const wanted = keys.join('\n');
   const shown = useRef(answers);
   shown.current = answers;
+  const may = useRef(mayReplace);
+  may.current = mayReplace;
 
   useEffect(() => {
     let current = true;
@@ -231,12 +266,12 @@ export function useFeed(keys: Key[]): Feed {
     setSearching([]);
     for (const key of wanted ? wanted.split('\n') : []) {
       const stored = earlier()[key];
+      if (!isBrowsing) lasting.add(key);
       if (stored && !shown.current[key]) setAnswers((a) => ({ ...a, [key]: stored }));
       if (stored && Date.now() - stored.at < FRESH_MS) continue;
       if (stored && !stored.articles.length) setSearching((s) => [...s, key]);
       const show = (answer: Answer) => {
-        // Replacing the list under a reader who has scrolled into it would lose their place
-        if (current && (!shown.current[key] || window.scrollY < 200)) setAnswers((a) => ({ ...a, [key]: answer }));
+        if (current && (!shown.current[key] || may.current())) setAnswers((a) => ({ ...a, [key]: answer }));
       };
       const done = () => current && setSearching((s) => s.filter((k) => k !== key));
       const { first, newest } = load(key);
@@ -266,7 +301,7 @@ export function useFeed(keys: Key[]): Feed {
     return () => {
       current = false;
     };
-  }, [attempt, wanted]);
+  }, [attempt, isBrowsing, wanted]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const refresh = useCallback(() => setAnswers((now) => ({ ...now, ...earlier() })), []);
