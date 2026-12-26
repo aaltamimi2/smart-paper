@@ -1,5 +1,9 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { useSwipeDown } from '../contents/useSwipeDown';
+
+/** As in site.css: here a sheet stands at the lower edge of the screen */
+const PHONE = '(max-width: 760px)';
 
 interface SheetProps {
   title: string;
@@ -12,6 +16,7 @@ interface SheetProps {
 /** A sheet that rises from the bottom on phones and sits in the centre on wider screens. */
 export function Sheet({ title, onClose, action, children }: SheetProps) {
   const ref = useRef<HTMLDialogElement | null>(null);
+  const swipe = useSwipeDown(ref, onClose, PHONE);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -35,7 +40,7 @@ export function Sheet({ title, onClose, action, children }: SheetProps) {
       }}
     >
       <div className="sheet-body">
-        <header className="sheet-head">
+        <header className="sheet-head" {...swipe}>
           <h2>{title}</h2>
           <span className="sheet-actions">
             {action}

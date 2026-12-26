@@ -3,8 +3,8 @@ import { NARROW_SCREEN } from '../reader/ReaderToolbar';
 
 const FAR_ENOUGH = 70;
 
-/** Lets a sheet be pulled down by the element that gets these handlers. Its buttons go on working. */
-export function useSwipeDown(sheet: RefObject<HTMLElement | null>, onClose: () => void) {
+/** Lets a sheet be pulled down by the element that gets these handlers, on the screens where it stands at the lower edge. Its buttons go on working. */
+export function useSwipeDown(sheet: RefObject<HTMLElement | null>, onClose: () => void, onScreen = NARROW_SCREEN) {
   const startY = useRef<number | null>(null);
   const pulled = (e: PointerEvent) => (startY.current === null ? 0 : Math.max(0, e.clientY - startY.current));
   const move = (to: number, transition = '') => {
@@ -18,7 +18,7 @@ export function useSwipeDown(sheet: RefObject<HTMLElement | null>, onClose: () =
   };
   return {
     onPointerDown: (e: PointerEvent) => {
-      if (e.isPrimary && e.button === 0 && window.matchMedia(NARROW_SCREEN).matches) startY.current = e.clientY;
+      if (e.isPrimary && e.button === 0 && window.matchMedia(onScreen).matches) startY.current = e.clientY;
     },
     onPointerMove: (e: PointerEvent) => {
       const by = pulled(e);

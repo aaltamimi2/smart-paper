@@ -214,6 +214,35 @@ browserTests('The queue', () => {
     assert(await screen.isPlaying(), 'the next paper stopped');
   });
 
+  browserTest('on a phone, the paper that ended can be told by its title', async (reader) => {
+    const title = 'A short made-up paper about the bending of membranes';
+    const first = await reader.addPaper(shortPaper, { title });
+    await reader.api('queue', { method: 'PUT', body: { paperIds: [await reader.addPaper()] } });
+    const screen = await (await reader.device()).open(first);
+    await screen.tapSentence(2, 'last');
+    const shown = screen.page.locator('.finish-strip strong');
+    await shown.waitFor({ timeout: 20_000 });
+    const { hidden, width } = await shown.evaluate((el) => ({ hidden: el.scrollHeight - el.clientHeight + el.scrollWidth - el.clientWidth, width: el.clientWidth }));
+    assert(hidden <= 2, `${hidden} pixels of the title are cut off`);
+    assert(width > 200, `the title has ${width} pixels`);
+  });
+
+  browserTest('on a phone, its sheet stands at the lower edge and can be pulled down, like the contents of a paper', async (reader) => {
+    const page = await (await reader.device()).visit();
+    await openQueue(page);
+    await page.waitForTimeout(400);
+    const sheet = page.locator('dialog.sheet[open]');
+    const edge = await sheet.boundingBox();
+    const { width, height } = page.viewportSize();
+    assert.deepEqual([edge.x, edge.width, Math.round(edge.y + edge.height)], [0, width, height]);
+    const { x, y } = await sheet.locator('h2').boundingBox();
+    await page.mouse.move(x + 5, y + 5);
+    await page.mouse.down();
+    await page.mouse.move(x + 5, y + 140, { steps: 5 });
+    await page.mouse.up();
+    await sheet.waitFor({ state: 'detached' });
+  });
+
   browserTest('a tapped paper that has to be fetched first says that it plays when it is ready', async (reader) => {
     const [first] = await fillLibrary(reader);
     reader.services.outside = madeUpArxiv(await makePdf(DOWNLOADED));
