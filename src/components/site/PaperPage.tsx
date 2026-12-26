@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Bookmark, Check, ChevronLeft, CircleCheck, ExternalLink, FolderPlus, Share2, Trash2, X } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
 import { auth } from '../../lib/session';
+import { abstractOf } from '../../lib/abstract';
 import { pickCover } from '../../lib/covers';
 import { createOrRotatePreviewLink } from '../../lib/previewClient';
 import { sourceLine } from '../../lib/paperName';
@@ -101,7 +102,9 @@ function PaperOverview({
   const isOwn = !paper.isSample && !isPreview;
   const published = publishedOf(paper);
   const own = usePaperPictures(pictures ? null : paper, { userId, previewToken });
-  const assets = (pictures ?? own).pictures;
+  const { pictures: assets, status } = pictures ?? own;
+  const cover = pickCover(paper, assets);
+  const abstract = useMemo(() => abstractOf(paper), [paper]);
   const [fullAbstract, setFullAbstract] = useState(false);
   const [shareState, setShareState] = useState<'idle' | 'working' | 'copied' | 'made' | 'error'>('idle');
   const [shareUrl, setShareUrl] = useState<string | null>(null);
@@ -248,11 +251,19 @@ function PaperOverview({
 
       <div className="paper-columns">
         <div className="paper-main">
-          {paper.abstract && (
+          {abstract.length > 0 && (
             <section>
               <h2>Abstract</h2>
-              <Prose as="p" className={`abstract ${fullAbstract ? '' : 'clamped'}`} text={paper.abstract} />
-              {paper.abstract.length > 320 && (
+              <div className={`abstract ${fullAbstract ? '' : 'clamped'}`}>
+                <div>
+                  {abstract.map((paragraph, i) => (
+                    <Fragment key={i}>
+                      <Prose as="p" text={paragraph} />{' '}
+                    </Fragment>
+                  ))}
+                </div>
+              </div>
+              {abstract.join(' ').length > 320 && (
                 <button type="button" className="text-btn" onClick={() => setFullAbstract(!fullAbstract)}>
                   {fullAbstract ? 'Show less' : 'Show more'}
                 </button>

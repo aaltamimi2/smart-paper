@@ -941,6 +941,14 @@
   line-height: 1.62;
 }
 
+.abstract p {
+  margin: 0;
+}
+
+.abstract p + p {
+  margin-top: 0.8em;
+}
+
 /* What is cut off after some lines */
 .abstract.clamped,
 .fig-caption,
@@ -955,6 +963,10 @@
 
 .abstract.clamped {
   -webkit-line-clamp: 5;
+}
+
+.abstract.clamped p {
+  display: inline;
 }
 
 .strip {
@@ -3048,6 +3060,10 @@
     columns: 2 26em;
     column-gap: 40px;
     overflow: visible;
+  }
+
+  .abstract.clamped p {
+    display: block;
   }
 
   .abstract + .text-btn {
