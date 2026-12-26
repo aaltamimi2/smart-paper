@@ -1,9 +1,10 @@
 import { memo, useRef } from 'react';
 import { Pause, Play } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
-import { countKinds, formatListenTime, plural, shortAuthors } from '../../lib/paperView';
+import { countKinds, formatListenTime, plural } from '../../lib/paperView';
 import { go } from '../../lib/route';
 import { shelfOf } from '../../lib/shelves';
+import { Authors } from './Authors';
 import { Cover } from './Cover';
 import { usePaperPlayback, type PaperPlayback } from './nowPlaying';
 import { PaperTrack } from './PaperTrack';
@@ -61,7 +62,7 @@ const PaperCard = memo(function PaperCard({ paper, line, isFirst }: { paper: Pap
         <h3>
           <TitleLink paper={paper} />
         </h3>
-        <p className="quiet one-line">{shortAuthors(paper.authors)}</p>
+        <Authors authors={paper.authors} />
         {line && <p className="quiet one-line">{line}</p>}
         <PaperTrack paper={paper} fraction={playback.fraction} bars={isNear ? 56 : 0} />
         <div className="tile-foot">
@@ -120,7 +121,7 @@ export function FeaturedPaper({ paper, eyebrow }: { paper: PaperDocument; eyebro
         <h2>
           <TitleLink paper={paper} />
         </h2>
-        <p className="quiet one-line">{shortAuthors(paper.authors)}</p>
+        <Authors authors={paper.authors} />
         <PaperTrack paper={paper} fraction={playback.fraction} bars={84} isLarge />
         <div className="featured-foot">
           <button

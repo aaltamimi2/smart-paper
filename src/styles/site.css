@@ -17,6 +17,11 @@
   text-overflow: ellipsis;
 }
 
+.authors {
+  display: flex;
+  white-space: pre;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
