@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PaperDocument } from '../../types/paper.ts';
 import { atOnce } from '../steps.ts';
-import { addTopics, mergeTopics, pageOf, publisherOf, rankForYou, type Article } from './articles.ts';
+import { addTopics, mergeFollowed, pageOf, publisherOf, rankForYou, type Article } from './articles.ts';
 
 const NOW = Date.parse('2026-06-01');
 const article = (title: string, extra: Partial<Article> = {}): Article => ({
@@ -55,13 +55,44 @@ test('the copy that opens here is the one listed', () => {
   assert.deepEqual(listed.map((a) => a.ref), ['PMC1']);
 });
 
-test('followed topics are merged, the newest first', () => {
+const MARTINI = 'topic martini';
+const MD = 'topic MD';
+const JACS = 'journal 1520-5126';
+const ANN = 'author {"name":"Ann One","family":"One"}';
+
+test('what is followed is merged, the newest first, and knows where each article came from', () => {
   const both = article('Martini MD', { publishedOn: '2026-05-01' });
-  const merged = mergeTopics([
-    { topic: 'martini', articles: [both] },
-    { topic: 'MD', articles: [article('New MD'), both] },
+  const merged = mergeFollowed([
+    { key: MARTINI, articles: [both] },
+    { key: MD, articles: [article('New MD'), both] },
+    { key: ANN, articles: [article('Old work of Ann', { publishedOn: '2026-01-01' })] },
   ], []);
-  assert.deepEqual(merged.map((a) => [a.title, a.topics]), [['New MD', ['MD']], ['Martini MD', ['martini', 'MD']]]);
+  assert.deepEqual(merged.map((a) => [a.title, a.from, a.reason]), [
+    ['New MD', [MD], undefined], ['Martini MD', [MARTINI, MD], undefined], ['Old work of Ann', [ANN], 'By Ann One'],
+  ]);
+});
+
+test('a journal with twenty articles a day leaves room for a topic, an author and a quiet journal', () => {
+  const busy = Array.from({ length: 40 }, (_, i) => article(`Busy ${'abcdefghijklmnopqrstuvwxyz'[i % 26]}${i > 25 ? 'x' : 'y'}`, { publishedOn: i < 20 ? '2026-05-30' : '2026-05-29' }));
+  const others = ['Topical', 'By Ann', 'Quiet'].map((title, i) => article(title, { publishedOn: `2026-05-${27 - i}` }));
+  const merged = mergeFollowed([
+    { key: JACS, articles: busy },
+    { key: MD, articles: [others[0]] },
+    { key: ANN, articles: [others[1]] },
+    { key: 'journal 2451-9294', articles: [others[2]] },
+  ], []);
+  const first = merged.slice(0, 12).map((a) => a.title);
+  for (const { title } of others) assert.ok(first.includes(title), first.join(', '));
+  assert.equal(merged.length, 43, 'none is lost');
+  const dates = merged.filter((a) => a.from[0] === JACS).map((a) => a.publishedOn);
+  assert.deepEqual(dates, [...dates].sort().reverse(), 'within a journal the newest come first');
+});
+
+test('a paper of the library is left out of a topic, but shows in its journal', () => {
+  const own = article('Mine already');
+  const library = [paper(own.title, '')];
+  assert.deepEqual(mergeFollowed([{ key: MD, articles: [own] }], library), []);
+  assert.deepEqual(mergeFollowed([{ key: MD, articles: [own] }, { key: JACS, articles: [own] }], library).map((a) => a.title), [own.title]);
 });
 
 test('topics are split at commas and kept once', () => {

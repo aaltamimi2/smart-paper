@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ExternalLink, ListPlus, Loader2, Plus } from 'lucide-react';
+import { Check, ExternalLink, FileUp, ListPlus, Loader2 } from 'lucide-react';
+import { asFound, FEED, ownedAs, useArticleAdding } from '../../lib/feed/adding';
+import { useFreeCopy } from '../../lib/feed/freeCopy';
 import { pageOf, publisherOf, type FeedArticle } from '../../lib/feed/articles';
 import { findFigure, replaceFigure } from '../../lib/feed/useFeed';
 import { Prose } from '../Prose';
-import { plural, withoutVersion } from '../../lib/paperView';
+import { plural } from '../../lib/paperView';
+import { arrivalId } from '../../lib/research/useFoundPapers';
 import { go } from '../../lib/route';
 import { formatDay } from '../../lib/shelves';
+import { Destination } from '../research/Destination';
+import { AddFoot } from '../research/FoundActions';
 import { Authors } from './Authors';
 import { usePaperPlayback } from './nowPlaying';
 import { PlayIcon } from './PaperCard';
@@ -54,18 +59,48 @@ export function useFigure(
   return { figure, onBroken };
 }
 
-/** One new article: what it is, a look inside, and a button that brings it into the queue. */
-export function ArticleCard({ article, onAdd }: { article: FeedArticle; onAdd: () => void }) {
+/**
+ * Lets a file be dropped on the card of an article, as its PDF. The rest of the page takes files too, as any paper.
+ */
+function useOwnDrop(isOpen: boolean, onFiles: (files: File[]) => void) {
+  const [isOver, setOver] = useState(false);
+  if (!isOpen) return { isOver: false };
+  const hasFile = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
+  return {
+    isOver,
+    handlers: {
+      onDragOver: (e: React.DragEvent) => hasFile(e) && setOver(true),
+      onDragLeave: (e: React.DragEvent) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(false),
+      onDrop: (e: React.DragEvent) => {
+        setOver(false);
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        onFiles([...e.dataTransfer.files].slice(0, 1));
+      },
+    },
+  };
+}
+
+/** One new article: what it is, a look inside, and the way into the library. */
+export function ArticleCard({ article }: { article: FeedArticle }) {
   const card = useRef<HTMLElement | null>(null);
   const { figure, onBroken } = useFigure(article, card);
   const [open, setOpen] = useState(false);
   const [visited, setVisited] = useState(false);
   const { papers } = useReading();
   const { open: openHere } = useQueue();
-  const owned = papers.find((p) => withoutVersion(p.sourceRef) === article.ref);
+  const { found, project, onChangeInto, added } = useArticleAdding();
+  const owned = ownedAs(article, papers, added);
+  /** Only its publisher has it, as far as is known */
+  const isAway = article.source === 'doi' && !owned;
+  const copy = useFreeCopy(article, isAway && (open || visited));
+  const onFiles = (files: File[]) => found.addFiles(FEED, files, asFound(article), project?.id ?? null);
+  const drop = useOwnDrop(isAway, onFiles);
+  const isArriving = found.arrivals.some((a) => a.id === arrivalId(FEED, asFound(article)));
+  const visit = () => setVisited(true);
 
   return (
-    <article ref={card} className={`card article ${figure ? 'has-figure' : ''}`}>
+    <article ref={card} className={`card article ${figure ? 'has-figure' : ''} ${drop.isOver ? 'takes-file' : ''}`} {...drop.handlers}>
       <div className="article-text">
         <p className="article-facts">
           <span className="venue">{article.venue}</span>
@@ -77,7 +112,7 @@ export function ArticleCard({ article, onAdd }: { article: FeedArticle; onAdd: (
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => {
-              if (article.source === 'doi' && !owned) return setVisited(true);
+              if (isAway) return visit();
               // The keys that open a link in a new tab still lead to the article's own page
               if (e.metaKey || e.ctrlKey || e.shiftKey) return;
               e.preventDefault();
@@ -104,28 +139,35 @@ export function ArticleCard({ article, onAdd }: { article: FeedArticle; onAdd: (
       <div className="article-foot">
         {owned ? (
           <OwnedActions paper={owned} />
-        ) : article.source === 'doi' ? (
-          <a className="btn" href={pageOf(article)} target="_blank" rel="noopener noreferrer" onClick={() => setVisited(true)}>
-            <ExternalLink size={18} />
-            Open at {publisherOf(article)}
-          </a>
+        ) : isAway && !copy ? (
+          <>
+            <a className="btn" href={pageOf(article)} target="_blank" rel="noopener noreferrer" onClick={visit}>
+              <ExternalLink size={18} />
+              Open at {publisherOf(article)}
+            </a>
+            <AddFoot run={FEED} paper={asFound(article)} project={project} found={found} />
+          </>
         ) : (
           <>
-            <AddToQueue article={article} />
-            <a className="article-source" href={pageOf(article)} target="_blank" rel="noopener noreferrer">
+            <AddToQueue article={copy ? { ...article, ref: copy } : article} />
+            <a className="article-source" href={pageOf(article)} target="_blank" rel="noopener noreferrer" onClick={visit}>
               Open at {publisherOf(article)}
             </a>
           </>
         )}
       </div>
-      {visited && !owned && (
-        <p className="article-hint" role="status">
-          <span className="quiet">To listen to it, save its PDF and add that file here.</span>
-          <button type="button" className="btn btn-sm" onClick={onAdd}>
-            <Plus size={16} />
-            Add the PDF
-          </button>
-        </p>
+      {isAway && copy && <p className="article-hint quiet">There is a free copy {copy.startsWith('PMC') ? 'in PubMed Central' : 'on arXiv'}, which may differ a little from the journal’s.</p>}
+      {isAway && !copy && (visited || isArriving) && (
+        <div className="article-hint" role="status">
+          {!isArriving && <span className="quiet">Save its PDF there, then add it here to listen to it.</span>}
+          <Destination project={project} onChange={onChangeInto} />
+        </div>
+      )}
+      {drop.isOver && (
+        <span className="article-drop">
+          <FileUp size={26} />
+          Drop its PDF here
+        </span>
       )}
     </article>
   );

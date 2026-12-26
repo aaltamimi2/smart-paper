@@ -5,6 +5,7 @@ import type { FoundPaper, Research } from '../../types/research';
 import { arrivalId, type FoundPapers } from '../../lib/research/useFoundPapers';
 import { go } from '../../lib/route';
 import { useAllProjects } from '../site/projects';
+import './found.css';
 
 /** What can be done with a found paper that the library has */
 export function OwnedFoot({ owned, project }: { owned: PaperDocument; project: Project | null }) {

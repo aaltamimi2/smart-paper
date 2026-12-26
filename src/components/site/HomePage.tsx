@@ -43,7 +43,7 @@ const EYEBROWS = {
 const eyebrowOf = (paper: PaperDocument) => EYEBROWS[shelfOf(paper) === 'reading' ? 'reading' : 'want'];
 
 export function HomePage(props: HomePageProps) {
-  const { papers, ready, user, compileProgress, added, onDismissAdded, onAdd } = props;
+  const { papers, ready, user, compileProgress, added, onDismissAdded } = props;
   const [query, setQuery] = useState('');
   /** The words that new articles are being looked for with */
   const [asked, setAsked] = useState<string | null>(null);
@@ -79,14 +79,14 @@ export function HomePage(props: HomePageProps) {
       )}
 
       {ready && found && <PaperGrid papers={found} empty={`No papers in your library match “${query.trim()}”.`} />}
-      {found && user && <TopicSearch words={query} asked={asked} onAsk={search} ownerId={user.uid} onAdd={onAdd} />}
+      {found && user && <TopicSearch words={query} asked={asked} onAsk={search} ownerId={user.uid} />}
       {!ready && <div className="card featured skeleton" aria-label="Loading your papers" />}
       {!found && ready && papers.length === 0 && <FirstSteps {...props} />}
 
       {!found && ready && user && (
         <>
           {upNext.length > 0 && <ListenRail papers={upNext} />}
-          <HomeFeed key={user.uid} ownerId={user.uid} onAdd={onAdd} />
+          <HomeFeed key={user.uid} ownerId={user.uid} />
         </>
       )}
       {!found && ready && !user && papers.length > 0 && <SharedPapers papers={papers} />}

@@ -21,9 +21,9 @@ import {
 const HOT_FRESH_MS = 2 * 3600_000;
 const TOPIC_FRESH_MS = 6 * 3600_000;
 /** After an archive was down, or when one never answers */
-const INCOMPLETE_FRESH_MS = 5 * 60_000;
+export const INCOMPLETE_FRESH_MS = 5 * 60_000;
 /** The same for a reader who waits for the newest, and may have pressed Try again */
-const TRY_AGAIN_MS = 10_000;
+export const TRY_AGAIN_MS = 10_000;
 /** With no kept answer, what the quick archives give in this time is shown first */
 const FIRST_LOOK_MS = 2500;
 /** Few articles match a narrow topic, so the reader hears after this long that nothing has come so far */
@@ -44,10 +44,10 @@ const CHEMISTRY = ['0002-7863', '2374-7943', '1936-0851', '1549-9618', '1549-959
 const BROAD = ['2041-1723', '2375-2548', '0027-8424'];
 /** Chemical, soft-matter, computational and biological physics, and biomolecules */
 const ARXIV_FIELDS = ['physics.chem-ph', 'cond-mat.soft', 'physics.comp-ph', 'physics.bio-ph', 'q-bio.BM'];
-const CHEMRXIV_PREFIX = '10.26434';
+export const CHEMRXIV_PREFIX = '10.26434';
 
 const NOT_RESEARCH = new Set(['comment', 'editorial', 'news', 'letter', 'published erratum', 'retraction of publication', 'biography', 'interview']);
-const NOTICE = /^(?:(?:author|publisher) )?(?:correction|erratum|corrigendum|retraction|expression of concern)\b/i;
+export const NOTICE = /^(?:(?:author|publisher) )?(?:correction|erratum|corrigendum|retraction|expression of concern)\b/i;
 const MIN_ABSTRACT = 200;
 
 const SMALL_WORDS = new Set(['a', 'an', 'and', 'the', 'of', 'in', 'for', 'on', 'to']);
@@ -80,7 +80,7 @@ export function readArticles(data) {
 }
 
 /** Those whose PDF is in PubMed Central's public files can be opened here, and have a figure to show. */
-async function markOpen(articles) {
+export async function markOpen(articles) {
   return (await withPmcFiles(articles)).map(({ paper: { pmcid, ...article }, files }) =>
     files?.pdf ? { ...article, ref: pmcid, source: 'pmc', doi: article.ref, figure: files.figure ?? undefined } : article
   );
@@ -116,7 +116,7 @@ export function readChemrxiv(data) {
 }
 
 /** Crossref takes one request a second, and answers 429 to more */
-const CROSSREF_RETRY_MS = 5000;
+export const CROSSREF_RETRY_MS = 5000;
 
 export async function searchChemrxiv({ words, days, max, sort }, now) {
   const params = new URLSearchParams({
@@ -251,7 +251,7 @@ async function findArxivFigure(id) {
 }
 
 /** While an archive is down, its articles from last time stay, unless they have become too old. */
-function withEarlier(found, earlier, days) {
+export function withEarlier(found, earlier, days) {
   const refs = new Set(found.papers.map((p) => p.ref));
   const since = day(Date.now() - days * DAY_MS);
   return { ...found, papers: [...found.papers, ...earlier.papers.filter((p) => !refs.has(p.ref) && p.publishedOn >= since)] };

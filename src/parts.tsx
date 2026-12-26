@@ -12,12 +12,14 @@ import { parseRoute } from './lib/route';
 const reading = later(() => import('./components/reader/ReadingScreen'));
 const project = later(() => import('./components/site/ProjectPage'));
 const research = later(() => import('./components/research/ResearchPage'));
+const follow = later(() => import('./components/site/FollowSheet'));
 const answer = later(() => import('./components/AnswerText'));
 const tex = later(() => import('./lib/tex'));
 
 export const ReadingScreen = lazy(async () => ({ default: (await reading()).ReadingScreen }));
 const LazyProjectPage = lazy(async () => ({ default: (await project()).ProjectPage }));
 const LazyResearchPage = lazy(async () => ({ default: (await research()).ResearchPage }));
+const LazyFollowSheet = lazy(async () => ({ default: (await follow()).FollowSheet }));
 const LazyAnswerText = lazy(async () => ({ default: (await answer()).AnswerText }));
 
 /** What the reading screen and its play bar go in */
@@ -41,6 +43,14 @@ export function ResearchPage(props: ComponentProps<typeof LazyResearchPage>) {
   return (
     <PartBoundary>
       <LazyResearchPage {...props} />
+    </PartBoundary>
+  );
+}
+
+export function FollowSheet(props: ComponentProps<typeof LazyFollowSheet>) {
+  return (
+    <PartBoundary>
+      <LazyFollowSheet {...props} />
     </PartBoundary>
   );
 }
@@ -77,6 +87,7 @@ export async function fetchLaterParts(canAdd: boolean): Promise<void> {
     await tex();
     await project();
     await research();
+    await follow();
     if (canAdd) await importTools();
   } catch {
     // Each part is fetched again when it is needed

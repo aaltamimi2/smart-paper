@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { CompileProgress, PaperAssetRecord, PaperDocument } from '../../types/paper';
 import type { FoundPaper, Research } from '../../types/research';
+import { titleKey } from '../recommend/rank';
 import { isWordFile } from '../wordFile';
 import { matchFound } from './found';
 import { findInLibrary } from './sameWork';
@@ -86,9 +87,9 @@ export function useFoundPapers(options: Options): FoundPapers {
             const owned = findInLibrary(papers(), paper) ?? (found && findInLibrary(papers(), found));
             if (!owned) {
               tell({ label: 'Saving to your library' });
-              // Some PDFs don't tell their title in a way that can be read
-              const isNamed = /\s/.test(paper.title.trim());
-              await save(found && !isNamed ? { ...paper, title: found.title, authors: found.authors ?? paper.authors } : paper, assets, file);
+              // Some PDFs don't tell their title in a way that can be read, and the archives know it for sure
+              const isNamed = !found || titleKey(paper.title) === titleKey(found.title);
+              await save(!isNamed ? { ...paper, title: found.title, authors: found.authors ?? paper.authors } : paper, assets, file);
             }
             settle(run, found, (owned ?? paper).id, projectId);
             const paperId = (owned ?? paper).id;

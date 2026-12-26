@@ -92,6 +92,13 @@ CREATE TABLE IF NOT EXISTS followed_topics (
   updated_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS followed_sources (
+  owner_id TEXT PRIMARY KEY,
+  journals_json TEXT NOT NULL DEFAULT '[]',
+  authors_json TEXT NOT NULL DEFAULT '[]',
+  updated_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS preview_tokens (
   token TEXT PRIMARY KEY,
   owner_id TEXT NOT NULL,

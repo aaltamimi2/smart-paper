@@ -280,6 +280,14 @@ test('full D1 + KV paper lifecycle, large body spill, binary assets, shelves/que
   assert.equal((await (await call('/api/topics')).json()).topics, null);
   assert.equal((await call('/api/topics', { method: 'PUT', body: { topics: ['Martini', 'lipids'] } })).status, 200);
   assert.deepEqual((await (await call('/api/topics')).json()).topics, ['Martini', 'lipids']);
+  assert.equal((await (await call('/api/following')).json()).following, null);
+  const following = { journals: [{ issn: '1520-5126', name: 'Journal of the American Chemical Society', short: 'JACS' }], authors: [{ name: 'Anna Muster', family: 'Muster', with: ['bert beispiel'] }] };
+  assert.equal((await call('/api/following', { method: 'PUT', body: { following } })).status, 200);
+  assert.deepEqual((await (await call('/api/following')).json()).following, following);
+  assert.equal((await (await call('/api/following', { jwt: jwtB })).json()).following, null, 'another reader follows nothing yet');
+  for (const wrong of [{}, { journals: [], authors: Array(41).fill({ name: 'x' }) }, { journals: [{ issn: 'x' }], authors: [] }]) {
+    assert.equal((await call('/api/following', { method: 'PUT', body: { following: wrong } })).status, 400);
+  }
 
   assert.equal((await call('/api/queue', { method: 'PUT', body: { paperIds: ['paper_large_1'] } })).status, 200);
   assert.deepEqual((await (await call('/api/queue')).json()).paperIds, ['paper_large_1']);

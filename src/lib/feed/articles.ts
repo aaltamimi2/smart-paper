@@ -1,4 +1,5 @@
 import type { PaperDocument } from '../../types/paper';
+import { authorOf, kindOf } from './following.ts';
 import { atOnce, type Steps } from '../steps.ts';
 import { findInLibrary, freshness, matchLibrary, reasonFor, share, titleKey, type Candidate } from '../recommend/rank.ts';
 
@@ -13,6 +14,8 @@ export interface FeedArticle extends Article {
   /** Why it is here, in one short line */
   reason?: string;
 }
+
+export type FollowedArticle = FeedArticle & { from: string[] };
 
 const MAX_FOR_YOU = 80;
 /** Below this, two papers only share everyday words of science, and naming one as the reason would be wrong */
@@ -47,15 +50,15 @@ function heat(a: Article): number {
   return Math.max(venue, share(a.votes ?? 0, 1000), share(a.citations ?? 0, 12));
 }
 
-/** Drops what the reader has, and the preprint or second copy of an article that is already listed. */
-function* unseen(articles: Article[], papers: PaperDocument[]): Steps<Article[]> {
+/** Drops what the reader has, unless `keeps` wants it listed, and the preprint or second copy of an article that is already listed. */
+function* unseen(articles: Article[], papers: PaperDocument[], keeps: (key: string) => boolean = () => false): Steps<Article[]> {
   const owned = yield* findInLibrary(papers);
   const seen = new Set<string>();
   const left: Article[] = [];
   for (const a of articles) {
     yield;
     const key = titleKey(a.title);
-    if (seen.has(a.ref) || seen.has(key) || owned(a)) continue;
+    if (seen.has(a.ref) || seen.has(key) || (!keeps(key) && owned(a))) continue;
     seen.add(a.ref).add(key);
     left.push(a);
   }
@@ -131,15 +134,46 @@ export function* rankForYou(articles: Article[], papers: PaperDocument[], now = 
   return list;
 }
 
-/** Everything new on the followed topics, the newest first, each with the topics it belongs to. */
-export function mergeTopics(found: { topic: string; articles: Article[] }[], papers: PaperDocument[]): (FeedArticle & { topics: string[] })[] {
-  const topics = new Map<string, string[]>();
-  for (const { topic, articles } of found) {
-    for (const key of new Set(articles.map((a) => titleKey(a.title)))) topics.set(key, [...(topics.get(key) ?? []), topic]);
+/** So many days an article steps back for each newer one from the same source, since a large journal has twenty a day */
+const STEP_BACK = { topic: 0.5, journal: 1 };
+/** Few are by a followed author, so those count as this many days newer */
+const AUTHOR_FIRST = 7;
+const DAY = 86_400_000;
+
+/** The newest first */
+export const newestFirst = <T extends FeedArticle>(articles: T[]): T[] => [...articles].sort((a, b) => b.publishedOn.localeCompare(a.publishedOn));
+
+/** Nearly the newest first, but the sources take turns, so that one busy journal doesn't bury the rest. */
+function takeTurns(articles: FollowedArticle[]): FollowedArticle[] {
+  const before = new Map<string, number>();
+  const placed = newestFirst(articles).map((article) => {
+    const back = article.from.map((key) => {
+      const newer = before.get(key) ?? 0;
+      before.set(key, newer + 1);
+      const kind = kindOf(key);
+      return kind === 'author' ? -AUTHOR_FIRST : newer * STEP_BACK[kind];
+    });
+    return { article, place: (Date.parse(article.publishedOn) || 0) / DAY - Math.min(...back) };
+  });
+  return placed.sort((a, b) => b.place - a.place).map((p) => p.article);
+}
+
+/**
+ * Everything new from what is followed, each with the keys that it came from. Papers that the reader has are left out
+ * of a topic, but not of a journal or of an author's work, where one would look missing.
+ */
+export function mergeFollowed(found: { key: string; articles: Article[] }[], papers: PaperDocument[]): FollowedArticle[] {
+  const from = new Map<string, string[]>();
+  for (const { key, articles } of found) {
+    for (const title of new Set(articles.map((a) => titleKey(a.title)))) from.set(title, [...(from.get(title) ?? []), key]);
   }
-  return atOnce(unseen(openFirst(found.flatMap((f) => f.articles)), papers))
-    .map((a) => ({ ...a, topics: topics.get(titleKey(a.title)) ?? [] }))
-    .sort((a, b) => b.publishedOn.localeCompare(a.publishedOn));
+  const isWhole = (title: string) => from.get(title)?.some((key) => kindOf(key) !== 'topic') ?? false;
+  const listed = atOnce(unseen(openFirst(found.flatMap((f) => f.articles)), papers, isWhole)).map((a) => {
+    const keys = from.get(titleKey(a.title)) ?? [];
+    const authors = keys.flatMap((key) => (kindOf(key) === 'author' ? [authorOf(key).name] : []));
+    return { ...a, from: keys, ...(authors.length && { reason: `By ${authors.join(' and ')}` }) };
+  });
+  return takeTurns(listed);
 }
 
 const PUBLISHERS: [RegExp, string][] = [
@@ -148,10 +182,21 @@ const PUBLISHERS: [RegExp, string][] = [
   [/^10\.1038\//, 'Nature'],
   [/^10\.26434\//, 'ChemRxiv'],
   [/^10\.(?:1101|64898)\//, 'bioRxiv'],
+  [/^10\.2139\//, 'SSRN'],
+  [/^10\.21203\//, 'Research Square'],
   [/^10\.1039\//, 'RSC'],
   [/^10\.1002\//, 'Wiley'],
   [/^10\.1016\//, 'ScienceDirect'],
   [/^10\.1073\//, 'PNAS'],
+  [/^10\.1103\//, 'APS'],
+  [/^10\.1063\//, 'AIP'],
+  [/^10\.1055\//, 'Thieme'],
+  [/^10\.(?:1007|1186)\//, 'Springer'],
+  [/^10\.1080\//, 'Taylor & Francis'],
+  [/^10\.1093\//, 'Oxford Academic'],
+  [/^10\.1088\//, 'IOP'],
+  [/^10\.1371\//, 'PLOS'],
+  [/^10\.3390\//, 'MDPI'],
 ];
 
 /** Where an article's own page is, by name, for "Open at ACS". */
