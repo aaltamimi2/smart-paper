@@ -1,19 +1,18 @@
 import { useState } from 'react';
 import { Minus, Plus, Target } from 'lucide-react';
-import type { PaperDocument } from '../../types/paper';
 import { challengeOf, challengeStart, challengeStatus, challengeYear, readForYear } from '../../lib/challenge';
 import { plural } from '../../lib/paperView';
 import { go } from '../../lib/route';
-import { datesLine, formatDay, toDay } from '../../lib/shelves';
-import { Cover } from './Cover';
+import { formatDay, toDay } from '../../lib/shelves';
 import { BackTitle, ErrorNote } from './PageHead';
+import { PaperRow } from './PaperRow';
 import { useReading } from './reading';
 import { Sheet } from './Sheet';
-import { Stars } from './Stars';
-import { TitleLink } from './PaperCard';
 
 const MAX_BARS = 60;
 const MAX_TARGET = 1000;
+/** What is proposed to someone who has had no goal yet */
+const FIRST_GOAL = 20;
 
 /** The goal as a track: one bar for each paper, filled as they are read. A tick marks today's pace. */
 export function GoalTrack({ read, target, pace }: { read: number; target: number; pace?: number }) {
@@ -82,7 +81,7 @@ export function ChallengeBar() {
         onClick={() => (target ? go({ screen: 'challenge' }) : setEditing(true))}
       >
         <Target size={22} aria-hidden="true" />
-        <span className="challenge-bar-title">{year} reading challenge</span>
+        <span className="challenge-bar-title">{target ? `${year} reading challenge` : `Read ${FIRST_GOAL} papers in ${year}?`}</span>
         {!target && <span className="challenge-bar-end">Set a goal</span>}
         {target && upcoming && <span className="quiet">{plural(target, 'paper')}, starts Jan 1</span>}
         {target && !upcoming && (
@@ -158,7 +157,7 @@ function ChallengeCard() {
 
 function GoalSheet({ year, onClose }: { year: number; onClose: () => void }) {
   const { goals, onSetGoal } = useReading();
-  const [typed, setTyped] = useState(String(goals[year] ?? goals[year - 1] ?? 12));
+  const [typed, setTyped] = useState(String(goals[year] ?? goals[year - 1] ?? FIRST_GOAL));
   const target = Number(typed);
   const valid = Number.isInteger(target) && target >= 1 && target <= MAX_TARGET;
   const step = (by: number) =>
@@ -248,11 +247,11 @@ export function ChallengePage({ ready }: { ready: boolean }) {
           <section className="shelf">
             <h2>Read for {year}</h2>
             {readPapers.length > 0 ? (
-              <div className="read-grid">
+              <ul className="shelf-list">
                 {readPapers.map((p) => (
-                  <ReadPaper key={p.id} paper={p} />
+                  <PaperRow key={p.id} paper={p} />
                 ))}
-              </div>
+              </ul>
             ) : (
               <p className="quiet">Papers you finish{upcoming && ' from January 1'} show up here.</p>
             )}
@@ -280,16 +279,5 @@ export function ChallengePage({ ready }: { ready: boolean }) {
         </>
       )}
     </main>
-  );
-}
-
-function ReadPaper({ paper }: { paper: PaperDocument }) {
-  return (
-    <article className="read-paper">
-      <Cover paper={paper} />
-      <TitleLink paper={paper} />
-      {paper.rating && <Stars value={paper.rating} size={16} />}
-      <span className="quiet">{datesLine(paper)}</span>
-    </article>
   );
 }

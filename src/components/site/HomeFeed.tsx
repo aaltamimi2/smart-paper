@@ -107,6 +107,7 @@ function Following({ library, followed, onAdd }: { library: PaperDocument[]; fol
   const isSearching = chosen ? searching.includes(`topic ${chosen}`) : searching.length > 0;
   const hasFailed = chosen ? failed.includes(`topic ${chosen}`) : failed.length > 0;
   const searchedAs = found.find((f) => f.key === `topic ${chosen}`)?.searchedAs;
+  const missed = missedBy(chosen ? found.filter((f) => f.key === `topic ${chosen}`) : found);
 
   if (topics.length === 0) {
     return (
@@ -161,6 +162,7 @@ function Following({ library, followed, onAdd }: { library: PaperDocument[]; fol
         articles={shown}
         isLoading={isLoading}
         isSearching={isSearching}
+        missed={missed}
         hasFailed={hasFailed}
         onRetry={retry}
         onAdd={onAdd}
@@ -169,18 +171,24 @@ function Following({ library, followed, onAdd }: { library: PaperDocument[]; fol
   );
 }
 
+/** The archives that did not answer for one of the topics */
+const missedBy = (found: { missed?: string[] }[]) => [...new Set(found.flatMap((f) => f.missed ?? []))];
+
 interface TopicArticlesProps {
   articles: FeedArticle[];
   isLoading: boolean;
   isSearching: boolean;
+  missed: string[];
   hasFailed: boolean;
   onRetry: () => void;
   onAdd: () => void;
 }
 
 /** The articles on a topic, and how far the search for them is */
-function TopicArticles({ articles, isLoading, isSearching, hasFailed, onRetry, onAdd }: TopicArticlesProps) {
+function TopicArticles({ articles, isLoading, isSearching, missed, hasFailed, onRetry, onAdd }: TopicArticlesProps) {
   const isEmpty = articles.length === 0;
+  const isOver = !isLoading && !hasFailed && !isSearching;
+  const silent = `${missed.join(' and ')} did not answer`;
   return (
     <>
       {isLoading && !isEmpty && (
@@ -192,10 +200,19 @@ function TopicArticles({ articles, isLoading, isSearching, hasFailed, onRetry, o
       {hasFailed && <LoadFailed onRetry={onRetry} />}
       {!isLoading && !hasFailed && isSearching && isEmpty && (
         <p className="quiet feed-status" role="status">
-          <Loader2 size={18} className="spin" /> Nothing so far. The slower archives are still answering.
+          <Loader2 size={18} className="spin" /> Still searching. Nothing so far, and the slower archives have yet to answer.
         </p>
       )}
-      {!isLoading && !hasFailed && !isSearching && isEmpty && (
+      {isOver && missed.length > 0 && !isEmpty && <p className="quiet feed-status">{silent}, so some articles may be missing.</p>}
+      {isOver && missed.length > 0 && isEmpty && (
+        <div className="notice" role="status">
+          <span>Nothing found so far, but {silent}.</span>
+          <button type="button" className="btn btn-sm" onClick={onRetry}>
+            Try again
+          </button>
+        </div>
+      )}
+      {isOver && missed.length === 0 && isEmpty && (
         <p className="empty-line quiet">Nothing new here in the last three months. Fewer or broader words find more.</p>
       )}
       {!isEmpty && <ArticleList articles={articles} onAdd={onAdd} />}
@@ -258,6 +275,7 @@ function TopicFound({ topic, onAdd }: { topic: string; onAdd: () => void }) {
       articles={articles}
       isLoading={loading.length > 0}
       isSearching={searching.length > 0}
+      missed={missedBy(found)}
       hasFailed={failed.length > 0}
       onRetry={retry}
       onAdd={onAdd}

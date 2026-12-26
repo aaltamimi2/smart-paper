@@ -250,8 +250,8 @@
 }
 .rf-group button[aria-pressed='true'] {
   border-color: transparent;
-  background: var(--text-primary);
-  color: var(--bg-surface);
+  background: var(--chosen);
+  color: var(--text-primary);
 }
 @media (pointer: coarse) {
   .rf-group button {
@@ -349,8 +349,8 @@
   font: 600 var(--size-small) / 1.2 var(--font-sans);
 }
 .rf-filter button[aria-pressed='true'] {
-  background: var(--text-primary);
-  color: var(--bg-surface);
+  background: var(--chosen);
+  color: var(--text-primary);
 }
 .rf-filter svg[fill='currentColor'] {
   color: #d59a14;

@@ -31,12 +31,6 @@ export function TheaterControls({ player, paper, away, onReturn, extras = [] }: 
           </button>
         </p>
       )}
-      {leftAt && !away && (
-        <button type="button" className="vd-back" onClick={player.goBack}>
-          <Undo2 size={15} />
-          {leftAt.elsewhere ? 'My spot on another device' : isStart ? 'Start from the beginning' : 'Back to where I was'}
-        </button>
-      )}
       <div className="vd-controls" role="group" aria-label="Playback">
         <button type="button" className="vd-control" onClick={() => player.skipBy(-SKIP_MS)} aria-label="Back 15 seconds">
           <RotateCcw size={27} strokeWidth={1.6} />
@@ -50,6 +44,12 @@ export function TheaterControls({ player, paper, away, onReturn, extras = [] }: 
           <span aria-hidden="true">15</span>
         </button>
         <Timeline player={player} paper={paper} section={paper.segments[segmentIndex]?.chapterTitle || paper.title} />
+        {leftAt && !away && (
+          <button type="button" className="vd-back" onClick={player.goBack}>
+            <Undo2 size={15} />
+            {leftAt.elsewhere ? 'My spot on another device' : isStart ? 'Start from the beginning' : 'Back to where I was'}
+          </button>
+        )}
         {extras.map((extra, i) => extra && <span key={i}>{extra.button}</span>)}
       </div>
       {live && <div className="vd-live">{live}</div>}

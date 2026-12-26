@@ -56,7 +56,6 @@ export interface PlayerOptions {
    * shown to the listener. `isAwaited`: the voice is silent until it arrives.
    */
   loadAudio: (index: number, isAwaited: boolean) => Promise<PaperAudioRecord>;
-  onSegmentChange: (index: number) => void;
   /** The passage at a place on the page, if there is one */
   passageAt: (page: PagePlace) => number | null;
   /** The last passage was played to its end. Returns true when another paper starts right after it. */
@@ -1284,7 +1283,6 @@ export class PaperPlayer {
       wordIndex: word ?? this.msToWord(index, ms),
     });
     this.lookAtNextWord();
-    if (changed) this.opts.onSegmentChange(index);
   }
 
   private clampIndex(index: number): number {

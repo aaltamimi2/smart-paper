@@ -275,7 +275,8 @@ browserTests('When something fails', () => {
     late.release();
     await until(() => lists >= 3, 'the library is asked for once more');
     await page.waitForTimeout(500);
-    assert.deepEqual([...new Set(await page.evaluate(() => window.testShelves))], ['Read']);
+    const words = (await page.evaluate(() => window.testShelves)).map((words) => words.split(' ')[0]);
+    assert.deepEqual([...new Set(words)], ['Finished']);
   });
 
   browserTest('a PDF that can not be read leaves nothing running', async (reader) => {

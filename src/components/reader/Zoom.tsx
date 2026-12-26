@@ -2,11 +2,23 @@ import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { X } from 'lucide-react';
 
-/** A picture on the whole screen. A tap makes it larger around that place. */
+/** Narrower than this, a table's numbers are too small to read */
+const READABLE = 600;
+
+/** Whether the whole of a picture is hardly larger on this screen than it was on the page: a table, or a long strip of panels */
+function opensLarge({ naturalWidth, naturalHeight, alt, parentElement }: HTMLImageElement): boolean {
+  const shape = naturalWidth / naturalHeight;
+  if (!parentElement || !(shape > (/^table/i.test(alt) ? 1 : 2.2))) return false;
+  const { clientWidth, clientHeight } = parentElement;
+  return clientWidth < READABLE && clientWidth / clientHeight < shape;
+}
+
+/** A picture on the whole screen. A tap makes it larger around that place, and one that is large already whole. */
 export function Zoom({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement | null>(null);
   const [isLarge, setLarge] = useState(false);
   useEffect(() => ref.current?.showModal(), []);
+  const onLoad = (e: React.SyntheticEvent<HTMLImageElement>) => setLarge(opensLarge(e.currentTarget));
   const zoom = (e: React.MouseEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
     const box = img.parentElement!;
@@ -26,7 +38,7 @@ export function Zoom({ src, alt, onClose }: { src: string; alt: string; onClose:
         <X size={20} />
       </button>
       <div className="rd-zoom-scroll" onClick={(e) => e.target === e.currentTarget && ref.current?.close()}>
-        <img src={src} alt={alt} onClick={zoom} />
+        <img src={src} alt={alt} onClick={zoom} onLoad={onLoad} />
       </div>
     </dialog>
   );

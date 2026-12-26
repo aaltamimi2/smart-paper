@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, mock, test } from 'node:test';
 import { createWorkerHandler } from '../cloudflare/worker.js';
-import { gatherSoon, getTwice, pauses, plainTex } from '../server/archives.js';
+import { gatherSoon, getTwice, pauses, plainTex, abstractText } from '../server/archives.js';
 import { readPmcFiles } from '../server/openPaper.js';
 import { firstFigure, onTopic, readArticles, readChemrxiv, readTopic, topicTerms, venueName } from '../server/feed.js';
 import { createBlobs, createDatabase } from './support/storage.js';
@@ -101,6 +101,16 @@ test('leftover TeX becomes the characters it stands for, and formulas stay', () 
   assert.equal(plainTex('where $x--y^\\circ$ holds'), 'where $x--y^\\circ$ holds');
 });
 
+test('a long abstract ends with a whole sentence, and none starts with its own title', () => {
+  const sentence = 'We simulate lipid membranes in water for 2.5 ms. ';
+  const cut = abstractText(sentence.repeat(60).trim());
+  assert.ok(cut.length < 2100);
+  assert.match(cut, /for 2\.5 ms\. …$/);
+  assert.equal(abstractText(sentence), sentence);
+  for (const title of ['Abstract ', 'ABSTRACT: ', 'Abstract. ', 'Abstract—']) assert.equal(abstractText(title + sentence), sentence);
+  assert.equal(abstractText('Abstract reasoning is hard.'), 'Abstract reasoning is hard.');
+});
+
 test('a topic can’t carry search syntax', () => {
   assert.equal(readTopic({ topic: '  martini   simulations ' }), 'martini simulations');
   for (const topic of ['', 'a', 'x" OR ti:"y', '(a OR b)', 7, undefined, 'a'.repeat(61)]) assert.equal(readTopic({ topic }), null);
@@ -122,6 +132,13 @@ test('a busy archive is asked a second time, after a pause', async (t) => {
   });
   assert.equal((await getTwice('https://www.ebi.ac.uk/', 800)).status, 200);
   assert.deepEqual(asked, ['www.ebi.ac.uk', 'pause of 800 ms', 'www.ebi.ac.uk']);
+});
+
+test('the answer on a topic names the archives that were down', async () => {
+  down.add('api.crossref.org');
+  const { complete, missed } = await (await post('topic', { topic: 'lipid rafts', wait: true })).json();
+  assert.equal(complete, false);
+  assert.deepEqual(missed, ['ChemRxiv']);
 });
 
 const isDue = (response) => response.headers.get('X-Feed-Due') === '1';

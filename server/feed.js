@@ -2,6 +2,7 @@
 // Everything is listed, also articles behind a paywall. Only the open ones can be added with one tap.
 import { json } from '../cloudflare/http.js';
 import {
+  abstractText,
   ask,
   DAY_MS,
   day,
@@ -13,7 +14,6 @@ import {
   popularPapers,
   searchArxiv,
   searchEuropePmc,
-  shorten,
   withPmcFiles,
 } from './archives.js';
 
@@ -22,6 +22,8 @@ const HOT_FRESH_MS = 2 * 3600_000;
 const TOPIC_FRESH_MS = 6 * 3600_000;
 /** After an archive was down, or when one never answers */
 const INCOMPLETE_FRESH_MS = 5 * 60_000;
+/** The same for a reader who waits for the newest, and may have pressed Try again */
+const TRY_AGAIN_MS = 10_000;
 /** With no kept answer, what the quick archives give in this time is shown first */
 const FIRST_LOOK_MS = 2500;
 /** Few articles match a narrow topic, so the reader hears after this long that nothing has come so far */
@@ -94,7 +96,7 @@ const inJournals = (issns) => `(${issns.map((i) => `ISSN:${i}`).join(' OR ')})`;
 export function readChemrxiv(data) {
   return (data?.message?.items ?? []).flatMap((item) => {
     const title = plainText([item.title].flat()[0]);
-    const abstract = plainText(item.abstract).replace(/^abstract\s+/i, '');
+    const abstract = abstractText(plainText(item.abstract));
     const [y, m = 1, d = 1] = (item.posted ?? item.published ?? item.created)?.['date-parts']?.[0] ?? [];
     if (!title || !item.DOI || !y) return [];
     return {
@@ -104,7 +106,7 @@ export function readChemrxiv(data) {
       doi: String(item.DOI).toLowerCase(),
       title,
       authors: (item.author ?? []).map((a) => a.name ?? [a.given, a.family].filter(Boolean).join(' ')).map(plainText).join(', '),
-      abstract: shorten(abstract),
+      abstract,
       publishedOn: [y, m, d].map((n) => String(n).padStart(2, '0')).join('-'),
       venue: 'ChemRxiv',
       citations: Number(item['is-referenced-by-count']) || 0,
@@ -180,10 +182,13 @@ export function onTopic(articles, terms) {
 }
 
 /** ChemRxiv's list at Crossref takes 4 to 7 seconds, and the other archives about one, so a first look goes without it. */
-async function gatherFor(firstLook, chemrxiv, quickSearches, limitMs) {
-  if (!firstLook) return gather([searchChemrxiv(...chemrxiv), ...quickSearches()]);
+async function gatherFor(firstLook, chemrxiv, quickSearches, { limitMs, names = [] } = {}) {
+  if (!firstLook) return gather([searchChemrxiv(...chemrxiv), ...quickSearches()], names);
   return { papers: await gatherSoon(quickSearches(), FIRST_LOOK_MS, limitMs), complete: false };
 }
+
+/** In the order in which they are asked */
+const TOPIC_ARCHIVES = ['ChemRxiv', 'Europe PMC', 'arXiv'];
 
 async function collectTopic(topic, firstLook) {
   const now = Date.now();
@@ -195,7 +200,7 @@ async function collectTopic(topic, firstLook) {
   const found = await gatherFor(firstLook, [{ ...options, words: terms.join(' '), sort: 'relevance' }, now], () => [
     journals(inEurope, { ...options, sort: 'FIRST_PDATE_D desc' }, now),
     searchArxiv(inArxiv, { ...options, sortBy: 'submittedDate' }, now),
-  ], TOPIC_FIRST_LOOK_MS);
+  ], { limitMs: TOPIC_FIRST_LOOK_MS, names: TOPIC_ARCHIVES });
   return { ...found, papers: onTopic(found.papers, terms), searchedAs: terms.join(' ') };
 }
 
@@ -251,9 +256,10 @@ function withEarlier(found, earlier, days) {
   return { ...found, papers: [...found.papers, ...earlier.papers.filter((p) => !refs.has(p.ref) && p.publishedOn >= since)] };
 }
 
-async function collectAndKeep(store, key, { days, collect }, kept) {
+async function collectAndKeep(store, key, { days, collect, canBeEmpty }, kept) {
   let found = await collect(false);
-  if (!found.papers.length && !found.complete) throw new Error('No archive answered.');
+  const isKnownEmpty = canBeEmpty && found.missed.length < TOPIC_ARCHIVES.length;
+  if (!found.papers.length && !found.complete && !isKnownEmpty) throw new Error('No archive answered.');
   if (!found.complete && kept) found = withEarlier(found, JSON.parse(kept.body), days);
   const body = JSON.stringify(found);
   try {
@@ -274,7 +280,7 @@ async function answer({ store, body }, key, feed) {
       console.warn('Kept articles could not be read:', err?.message);
       return null;
     });
-    const due = !kept || Date.now() - kept.at >= (kept.complete ? feed.freshMs : INCOMPLETE_FRESH_MS);
+    const due = !kept || Date.now() - kept.at >= (kept.complete ? feed.freshMs : wait ? TRY_AGAIN_MS : INCOMPLETE_FRESH_MS);
     if (kept && !(due && wait)) return reply(kept.body, due);
     if (!wait) {
       const first = await feed.collect(true);
@@ -301,7 +307,7 @@ export const feedRoutes = {
   /** Answers { papers, complete } */
   'POST /api/feed/hot': (request) => answer(request, 'hot', { days: HOT_DAYS, freshMs: HOT_FRESH_MS, collect: collectHot }),
 
-  /** { topic } answers { papers, complete, searchedAs } */
+  /** { topic } answers { papers, complete, missed, searchedAs }, where `missed` names the archives that did not answer */
   'POST /api/feed/topic': (request) => {
     const topic = readTopic(request.body);
     if (!topic) return json({ error: 'A topic is 2 to 60 letters, numbers and spaces.' }, 400);

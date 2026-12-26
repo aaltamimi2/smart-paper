@@ -31,7 +31,7 @@ export function NotesPanel({ paper, notebook, spot, onNote, onShow }: NotesPanel
 
   return (
     <>
-      <button type="button" className="btn" onClick={noteHere}>
+      <button type="button" className="btn btn-primary" onClick={noteHere}>
         <NotebookPen size={17} />
         Note on this sentence
       </button>

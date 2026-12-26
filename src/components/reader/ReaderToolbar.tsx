@@ -56,6 +56,8 @@ interface ReaderToolbarProps {
   hasLook: boolean;
   /** More rows for the menu, which then is about more than the look */
   menuRows: ReactNode;
+  /** Rows below those that have their say on the page, so the menu makes way for it */
+  fileRows: ReactNode;
   /** More buttons, before the one for the contents. Where the bar is tight, those with a word belong in `wordRows`. */
   buttons: (isTight: boolean) => ReactNode;
   /** What stands in the menu, with its words, where the bar is tight */
@@ -67,7 +69,7 @@ interface ReaderToolbarProps {
 /** Below this width the bar has no room for words beside the icons */
 const WORDS_FIT = 860;
 
-export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, panelOpen, onTogglePanel, hasLook, menuRows, buttons, wordRows, news }: ReaderToolbarProps) {
+export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, panelOpen, onTogglePanel, hasLook, menuRows, fileRows, buttons, wordRows, news }: ReaderToolbarProps) {
   const [lookOpen, setLookOpen] = useState(false);
   const bar = useRef<HTMLDivElement | null>(null);
   const [isTight, setTight] = useState(() => window.innerWidth < WORDS_FIT);
@@ -126,6 +128,7 @@ export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, 
                 </>
               )}
               {menuRows}
+              {fileRows && <div onClick={() => setLookOpen(false)}>{fileRows}</div>}
               {extraRows && (
                 <div className="rd-word-rows" onClick={() => setLookOpen(false)}>
                   {extraRows}

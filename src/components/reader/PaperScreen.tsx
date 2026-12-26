@@ -44,8 +44,6 @@ export interface PaperScreenProps {
   pictures: PaperPictures;
   audioMap: Record<string, PaperAudioRecord>;
   player: PaperPlayer;
-  /** The passage being read */
-  activeIndex: number;
   /** Reads on from another passage */
   onJump: (index: number) => void;
   notebook: PaperNotebook;
@@ -75,7 +73,7 @@ export interface PaperScreenProps {
 }
 
 /** An open paper: the full text by default, or its film, or its text as a video, with contents and notes beside it. */
-export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, onJump, notebook, annotations: allAnnotations, labs, literature, ai, onChangeInto, onOpenSettings, onOpenReaders, extras, showAt, chat, playbackRate, onChangePlaybackRate, screen, saidIn, onBack }: PaperScreenProps) {
+export function PaperScreen({ paper, pictures, audioMap, player, onJump, notebook, annotations: allAnnotations, labs, literature, ai, onChangeInto, onOpenSettings, onOpenReaders, extras, showAt, chat, playbackRate, onChangePlaybackRate, screen, saidIn, onBack }: PaperScreenProps) {
   const { shown: drawn, changeView: setView, isOn: isFilm, open: lookUp, visit: lookUpAt } = screen;
   const view = drawn === 'read' ? 'read' : 'video';
   const queue = useQueue();
@@ -129,11 +127,14 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
     if (chat.isOpen && window.matchMedia(NARROW_SCREEN).matches) setPanelOpen({ read: false, video: false });
   }, [chat.isOpen]);
 
+  /** A chat in the margin has the place of the contents too. They are back when it closes. */
+  const isChatWide = hasPanel && chat.isOpen && Boolean(chat.place?.closest('.rd-chat-rail')) && !window.matchMedia(NARROW_SCREEN).matches;
+
   const { shown } = labs;
   const annotations = useMemo(() => ({ ...allAnnotations, notes: shown(allAnnotations.notes) }), [allAnnotations, shown]);
   const { notes, write, notice, dismissNotice, news, dismissNews } = annotations;
-  /** A film has room for the reader's own notes only */
-  const filmNotes = useMemo(() => notes.filter((n) => !n.lab && !n.replyTo), [notes]);
+  /** The video has no room for what was answered */
+  const filmNotes = useMemo(() => notes.filter((n) => !n.replyTo), [notes]);
   const listed = useMemo(() => ({ ...notebook, notes: shown(notebook.notes) }), [notebook, shown]);
   const [visit, setVisit] = useState<{ at: string; ref?: number } | null>(null);
   const show = useCallback((at: string, ref?: number) => {
@@ -237,7 +238,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
   ) : null;
 
   return (
-    <div ref={rootRef} className={`reader-layout${hasPanel ? ' has-panel' : ''}`}>
+    <div ref={rootRef} className={`reader-layout${hasPanel ? ' has-panel' : ''}${isChatWide ? ' has-wide-chat' : ''}`}>
       {isFilm ? (
         <FilmView {...{ paper, screen, isTheater, extras, pictures }} />
       ) : isCard ? (
@@ -246,7 +247,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
         <VideoView
           {...{ paper, pictures, player, look, subtitles, isTheater, extras }}
           notes={filmNotes}
-          page={{ ...page, write: writeAt }}
+          page={{ ...page, write: writeAt, onLabNote: setTappedNote }}
           panelOpen={hasPanel}
           onStage={isFull}
         />
@@ -272,8 +273,8 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
         hasLook={drawn !== 'film'}
         look={look}
         onChangeLook={changeLook}
-        panelOpen={panelOpen[view]}
-        onTogglePanel={() => showPanel(!panelOpen[view])}
+        panelOpen={panelOpen[view] && !isChatWide}
+        onTogglePanel={() => (isChatWide ? chat.close() : showPanel(!panelOpen[view]))}
         menuRows={
           isVideo && (
             <>
@@ -327,10 +328,10 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
                 <ContentsIcon size={18} />
                 Contents and notes
               </button>
-              {drawn === 'text' && downloads.rows()}
             </>
           )
         }
+        fileRows={drawn === 'text' && downloads.rows()}
         wordRows={
           !isTheater && (
             <>
@@ -360,7 +361,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, activeIndex, on
       {downloads.status}
       {hasPanel && (
         <ContentsPanel
-          {...{ paper, tab, activeIndex }}
+          {...{ paper, tab, player }}
           notebook={listed}
           onChangeTab={setTab}
           lengthOf={(index) => player.durationOf(index)}

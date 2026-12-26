@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { PaperDocument } from '../../types/paper';
 import type { PaperCover } from '../../lib/covers';
 import { useCover } from '../../lib/covers';
@@ -37,16 +37,41 @@ interface CoverImageProps {
   onMissing?: () => void;
   /** An equation is drawn once the cover comes near the screen */
   isNear?: boolean;
+  /** Its picture is on the way, so nothing else stands in for it */
+  isWaiting?: boolean;
 }
 
-export function CoverImage({ paper, cover, onMissing, isNear = true }: CoverImageProps) {
+/** A figure this much wider than its frame would be a thin strip in it. Its left part, with the first panel, fills the frame instead. */
+const TOO_WIDE = 1.8;
+
+/** How a figure fits is known once it has loaded, and it shows from then on */
+function FigureCover({ url, onMissing }: { url: string; onMissing?: () => void }) {
+  const [fit, setFit] = useState<{ url: string; isWide: boolean } | null>(null);
+  const known = fit?.url === url ? fit : null;
+  return (
+    <span className={`cover cover-figure${known?.isWide ? ' is-wide' : ''}`}>
+      <img
+        src={url}
+        alt=""
+        loading="lazy"
+        style={known ? undefined : { opacity: 0 }}
+        onLoad={({ currentTarget: img }) => setFit({ url, isWide: img.naturalWidth / img.naturalHeight > TOO_WIDE * (img.clientWidth / img.clientHeight) })}
+        onError={onMissing}
+      />
+    </span>
+  );
+}
+
+export function CoverImage({ paper, cover, onMissing, isNear = true, isWaiting = false }: CoverImageProps) {
+  if (cover?.kind === 'figure') return <FigureCover url={cover.url} onMissing={onMissing} />;
   if (cover) {
     return (
-      <span className={`cover cover-${cover.kind}`}>
+      <span className="cover cover-page">
         <img src={cover.url} alt="" loading="lazy" onError={onMissing} />
       </span>
     );
   }
+  if (isWaiting) return <span className="cover" />;
   const equation = isNear && paper.segments.find((s) => s.type === 'equation' && s.latex)?.latex;
   if (equation) return <FitMath className="cover cover-math" latex={equation} />;
   return <span className="cover cover-math" />;

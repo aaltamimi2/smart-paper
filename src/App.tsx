@@ -98,6 +98,7 @@ import { FinishStrip } from './components/site/FinishStrip';
 import { HomePage, type AddedPapers } from './components/site/HomePage';
 import { LibraryPage } from './components/site/LibraryPage';
 import { LibraryTrouble } from './components/site/LibraryTrouble';
+import { ResearchNotice } from './components/research/ResearchNotice';
 import { MiniPlayer } from './components/site/MiniPlayer';
 import { NowPlayingContext } from './components/site/nowPlaying';
 import { OpeningSheet } from './components/site/OpeningSheet';
@@ -250,7 +251,6 @@ export function App() {
   const [finished, setFinished] = useState<{ id: string; byHand?: boolean; undo?: ReadingPatch } | null>(null);
   const [activePaper, setActivePaper] = useState<PaperDocument | null>(null);
   const [activeAudioMap, setActiveAudioMap] = useState<Record<string, PaperAudioRecord>>({});
-  const [activeIndex, setActiveIndex] = useState(0);
   const [activeStart, setActiveStart] = useState<ReadingPosition>(START_OF_PAPER);
 
   const [settings, setSettings] = useState<UserSettings>(loadStoredSettings);
@@ -409,7 +409,6 @@ export function App() {
       setErrorMessage(null);
       setActivePaper(paper);
       setActiveStart(start);
-      setActiveIndex(Math.min(start.segmentIndex, Math.max(0, paper.segments.length - 1)));
     },
     []
   );
@@ -647,7 +646,6 @@ export function App() {
       void bringIn(paper, pictures, { projectId, upload, stop, isKept });
       setActivePaper(paper);
       setActiveStart(START_OF_PAPER);
-      setActiveIndex(0);
       go({ screen: 'paper', paperId: paper.id });
       setCompileProgress(null);
     };
@@ -1102,7 +1100,6 @@ export function App() {
     recorded: canRecordHere,
     voiceKey,
     loadAudio: handleLoadAudio,
-    onSegmentChange: setActiveIndex,
     onFinish: handleFinished,
     isCurrent: !film,
   });
@@ -1765,7 +1762,6 @@ export function App() {
                   onStage: setStage,
                 }}
                 audioMap={audioMap}
-                activeIndex={activeIndex}
                 onJump={(index) => handleListen(activePaper, index)}
                 bar={{
                   chat: {
@@ -1883,6 +1879,7 @@ export function App() {
           {!isReading && activePaper && player && routePaper?.id !== activePaper.id && (
             <MiniPlayer paper={activePaper} overTabs={route.screen !== 'paper'} />
           )}
+          {!isReading && <ResearchNotice research={research} />}
           {!isReading && !isPreview && (
             <DropAnywhere
               disabled={isAdding}
@@ -1945,6 +1942,7 @@ export function App() {
               tab={settingsTab}
               onChangeTab={setSettingsTab}
               readers={readers}
+              labs={labs}
               hasKey={canAsk}
               onRenamed={notebook.retry}
               onClose={() => setSettingsTab(null)}

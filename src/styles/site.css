@@ -17,6 +17,11 @@
   text-overflow: ellipsis;
 }
 
+.authors {
+  display: flex;
+  white-space: pre;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -137,7 +142,8 @@
   display: inline-flex;
   padding: 4px;
   border-radius: var(--radius-pill);
-  background: var(--bg-surface-2);
+  background: var(--bg-surface);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
 }
 
 .pill-switch button {
@@ -155,8 +161,7 @@
 
 .pill-switch button[aria-current='page'],
 .pill-switch button[aria-pressed='true'] {
-  background: var(--bg-surface);
-  box-shadow: 0 1px 3px rgba(20, 40, 36, 0.14);
+  background: var(--chosen);
 }
 
 /* Navigation */
@@ -427,6 +432,11 @@
 
 .cover-figure img {
   object-fit: contain;
+}
+
+.cover-figure.is-wide img {
+  object-fit: cover;
+  object-position: left;
 }
 
 /* A page has no single picture, so show the top of it, where the title is. */
@@ -810,6 +820,11 @@
   position: relative;
 }
 
+/* Above what comes after it on the page */
+.page-menu.is-open {
+  z-index: 3;
+}
+
 .page-menu-list {
   position: absolute;
   z-index: 1;
@@ -822,6 +837,7 @@
   border-radius: var(--radius-lg);
   background: var(--bg-surface);
   box-shadow: var(--shadow-float);
+  scroll-margin-bottom: calc(var(--tabs, 0px) + 12px);
 }
 
 .page-menu-list > * {
@@ -930,6 +946,14 @@
   line-height: 1.62;
 }
 
+.abstract p {
+  margin: 0;
+}
+
+.abstract p + p {
+  margin-top: 0.8em;
+}
+
 /* What is cut off after some lines */
 .abstract.clamped,
 .fig-caption,
@@ -944,6 +968,10 @@
 
 .abstract.clamped {
   -webkit-line-clamp: 5;
+}
+
+.abstract.clamped p {
+  display: inline;
 }
 
 .strip {
@@ -1215,11 +1243,19 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   color: var(--text-secondary);
 }
 
+.sort-row > .btn {
+  flex: none;
+}
+
 .sort-row select {
+  min-width: 0;
+  max-width: 100%;
   min-height: 40px;
+  text-overflow: ellipsis;
   border: 0;
   background: none;
   color: var(--text-primary);
@@ -1279,6 +1315,29 @@
   font-size: var(--size-lead);
   line-height: 1.25;
   letter-spacing: -0.015em;
+}
+
+.shelf-row-end {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: 8px;
+}
+
+.shelf-row-end:has(.is-open) {
+  z-index: 3;
+}
+
+.shelf-row-end .page-menu-list {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* Two buttons get a line of their own here, under the text */
+@media (max-width: 350px) {
+  .shelf-row-end:has(> :nth-child(2)) {
+    margin-left: 108px;
+  }
 }
 
 .tag-list {
@@ -1351,7 +1410,6 @@
 
 .shelf-choice button[aria-pressed='true'] {
   background: var(--chosen);
-  box-shadow: inset 0 0 0 2px var(--text-primary);
 }
 
 .date-pair label {
@@ -1479,36 +1537,6 @@
   gap: 12px;
 }
 
-.read-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 24px 18px;
-}
-
-.read-paper {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-}
-
-.read-paper .cover {
-  width: 100%;
-  height: 190px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-}
-
-.read-paper .cover-figure {
-  padding: 10px;
-}
-
-.read-paper .cover-link {
-  font-weight: 600;
-  line-height: 1.3;
-}
-
 .past-years {
   display: grid;
   gap: 14px;
@@ -1563,7 +1591,6 @@
 
 /* What floats over a page */
 .finish-strip,
-.mini-player,
 .app-banner {
   position: fixed;
   left: 50%;
@@ -1582,6 +1609,15 @@
   width: min(520px, calc(100% - 24px));
   padding: 8px 8px 8px 16px;
   background: var(--bg-surface);
+}
+
+/* Away from an open paper: above the small player, which a phone has above the tabs */
+.finish-strip.on-site {
+  bottom: calc(20px + env(safe-area-inset-bottom));
+}
+
+:root:has(.mini-player) .finish-strip.on-site {
+  bottom: calc(108px + env(safe-area-inset-bottom));
 }
 
 /* The lower part of a phone's full screen is for the subtitles and controls */
@@ -1731,7 +1767,8 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  height: 72px;
+  min-height: 72px;
+  padding: 6px 0;
   border-radius: var(--radius-sm);
   background: var(--bg-surface);
 }
@@ -1764,6 +1801,15 @@
 
 .queue-text .cover-link {
   font-weight: 600;
+}
+
+/* Safari cuts no lines on the button itself */
+.queue-title {
+  display: -webkit-box;
+  overflow: hidden;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .queue-current strong {
@@ -1810,17 +1856,23 @@
   cursor: grabbing;
 }
 
-/* Mini player */
+/* Mini player: a bar along the lower edge, above which the page ends */
+:root:has(.mini-player) {
+  scroll-padding-bottom: calc(var(--tabs) + var(--player) + 16px);
+}
+
 .mini-player {
+  position: fixed;
   z-index: 42;
-  bottom: calc(20px + env(safe-area-inset-bottom));
-  width: min(560px, calc(100% - 24px));
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
   gap: 12px;
+  height: calc(var(--player) + env(safe-area-inset-bottom));
   overflow: hidden;
-  padding: 10px 12px;
-  background: var(--bg-glass);
-  backdrop-filter: blur(22px) saturate(1.5);
-  -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  padding: 0 var(--gutter) env(safe-area-inset-bottom);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
 }
 
 .mini-player .cover {
@@ -1848,7 +1900,7 @@
 
 .mini-progress {
   position: absolute;
-  inset: auto 0 0;
+  inset: 0 0 auto;
   height: 3px;
   background: var(--accent);
   transform-origin: left;
@@ -2347,14 +2399,6 @@
     flex: 1 1 100%;
   }
 
-  .read-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .mini-player {
-    height: calc(var(--player) + env(safe-area-inset-bottom));
-  }
-
   .mini-player.over-tabs {
     bottom: var(--tabs);
     height: var(--player);
@@ -2362,29 +2406,52 @@
   }
 
   .sheet {
-    width: calc(100% - 16px);
-    margin: auto 8px calc(8px + env(safe-area-inset-bottom));
+    width: 100%;
+    margin: auto 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     animation: rise 260ms cubic-bezier(0.2, 0.9, 0.3, 1);
   }
 }
 
-/* On a phone the player lies at the lower edge */
-@media (max-width: 760px), (max-width: 960px) and (max-height: 480px) {
-  .mini-player {
-    inset: auto 0 0;
-    width: auto;
-    padding: 0 var(--gutter) env(safe-area-inset-bottom);
-    transform: none;
-    border-width: 1px 0 0;
-    border-radius: 0;
-    background: var(--bg-surface);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    box-shadow: none;
+/* On a phone, sheets have a handle like the contents of a paper, and can be pulled down by it */
+@media (max-width: 760px) {
+  .sheet-head {
+    position: relative;
+    touch-action: none;
   }
 
-  .mini-player .mini-progress {
-    inset: 0 0 auto;
+  .sheet-head::before {
+    content: '';
+    position: absolute;
+    top: -16px;
+    left: calc(50% - 18px);
+    width: 36px;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--border-strong);
+  }
+}
+
+/* The stars have a line of their own, so that the title can be read */
+@media (max-width: 560px) {
+  .finish-strip {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    padding: 10px 8px 6px 16px;
+  }
+
+  .finish-strip > .star-input {
+    order: 1;
+    width: 100%;
+    margin-left: -6px;
+  }
+
+  .finish-strip-text .one-line {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
   }
 }
 
@@ -3050,6 +3117,10 @@
     overflow: visible;
   }
 
+  .abstract.clamped p {
+    display: block;
+  }
+
   .abstract + .text-btn {
     display: none;
   }
@@ -3228,8 +3299,8 @@
 
 /* The page keeps its height, so that a reader who comes back to an answer finds it where it was */
 :root:has(.mini-player) .project-ask {
-  max-height: calc(100dvh - 330px);
-  margin-bottom: 90px;
+  max-height: calc(100dvh - 240px - var(--player));
+  margin-bottom: var(--player);
 }
 
 .project-ask h2,
@@ -3246,34 +3317,6 @@
   flex: 1;
   font-size: var(--size-lead);
   overflow-wrap: anywhere;
-}
-
-.project-ask .link-field {
-  flex: none;
-}
-
-/* The words have a line of their own, above the choice of where to look */
-.ask-field {
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 8px;
-  height: auto;
-  padding: 4px 6px 6px 14px;
-  border-radius: var(--radius-lg);
-}
-
-.ask-field:focus-within {
-  outline-offset: -2px;
-}
-
-.ask-field input {
-  flex: 1 0 calc(100% - 60px);
-  height: 46px;
-}
-
-.ask-field .ask-mode {
-  margin: 0 0 2px -8px;
-  background: var(--bg-surface-hover);
 }
 
 .ask-list {
@@ -3363,28 +3406,24 @@
   }
 
   /* The field stays in reach however long the conversation is */
-  .project-ask > .link-field {
+  .project-ask > .pb-compose {
     position: sticky;
     z-index: 2;
     bottom: calc(16px + env(safe-area-inset-bottom));
-    box-shadow: 0 0 0 6px var(--bg-surface);
+    box-shadow: 0 0 0 12px var(--bg-surface);
   }
 
   /* Nothing of the answers shows below it */
-  .project-ask > .link-field::after {
+  .project-ask > .pb-compose::after {
     content: '';
     position: absolute;
-    inset: 100% -24px auto;
+    inset: calc(100% + 1px) -24px auto;
     height: 200px;
     background: var(--bg-surface);
   }
 
-  /* Its corners are rounder than the ring of the others is wide */
-  .project-ask > .ask-field {
-    box-shadow: 0 0 0 12px var(--bg-surface);
-  }
 
-  :root:has(.mini-player) .project-ask > .link-field {
+  :root:has(.mini-player) .project-ask > .pb-compose {
     bottom: calc(108px + env(safe-area-inset-bottom));
   }
 
@@ -3404,26 +3443,43 @@
 }
 
 @media (max-width: 760px) {
-  .shelf-tiles.five {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .shelf-tiles.five > :last-child {
-    grid-column: 1 / -1;
-  }
-
-  .shelf-row.project-row {
+  /* One row to swipe, so that the papers start on the first screen */
+  .shelf-tiles.five,
+  .tag-links {
+    display: flex;
     flex-wrap: nowrap;
+    /* The height is for the shadows, which scrolling would cut */
+    margin: -8px calc(-1 * var(--gutter)) -20px;
+    padding: 8px var(--gutter) 20px;
+    overflow-x: auto;
+    scroll-padding: 0 var(--gutter);
+    scrollbar-width: none;
   }
 
-  .project-row > .cover {
+  .shelf-tiles.five > .shelf-tile {
+    flex: 0 0 148px;
+    gap: 10px;
+    padding: 12px;
+    font-size: var(--size-text);
+  }
+
+  .shelf-tiles.five .cover {
+    width: 50px;
+    height: 64px;
+    padding: 3px;
+  }
+
+  .shelf-tiles.five .cover-stack {
+    height: 64px;
+  }
+
+  .shelf-tiles.five .cover:nth-child(n + 2) {
+    height: 54px;
+    margin-left: -30px;
+  }
+
+  .tag-links > .tag {
     flex: none;
-    width: 64px;
-    height: 84px;
-  }
-
-  .project-row .shelf-row-text {
-    flex-basis: 0;
   }
 
   .project-ask {
@@ -3431,11 +3487,19 @@
   }
 
   /* Above the tabs, and above the small player */
-  .project-ask > .link-field {
+  .project-ask > .pb-compose {
     bottom: calc(var(--tabs) + 12px);
   }
 
-  :root:has(.mini-player) .project-ask > .link-field {
+  :root:has(.mini-player) .project-ask > .pb-compose {
+    bottom: calc(var(--tabs) + var(--player) + 12px);
+  }
+
+  .finish-strip.on-site {
+    bottom: calc(var(--tabs) + 12px);
+  }
+
+  :root:has(.mini-player) .finish-strip.on-site {
     bottom: calc(var(--tabs) + var(--player) + 12px);
   }
 }
@@ -3463,7 +3527,7 @@
 
 .pick-list button:hover,
 .pick-list button[aria-checked='true'] {
-  background: var(--bg-surface-2);
+  background: var(--chosen);
 }
 
 .pick-text {

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react';
 import { Image, Table, X } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
+import type { PaperPlayer } from '../../lib/playback/PaperPlayer';
+import { useCurrentPassage, usePassageInView } from '../../lib/playback/usePaperPlayer';
 import { formatTimeMs } from '../../lib/speechTime';
 import { hasPages } from '../../lib/paperView';
 import { equationNumber, figureName, isFloat } from '../../lib/reader/document';
@@ -19,8 +21,8 @@ interface ContentsPanelProps extends ComponentProps<typeof NotesPanel> {
   assets: Record<string, PaperAssetRecord>;
   tab: ContentsTab;
   onChangeTab: (tab: ContentsTab) => void;
-  /** The passage being read */
-  activeIndex: number;
+  /** Knows where the voice is, and what the reader looks at */
+  player: PaperPlayer;
   /** How long a passage takes, in milliseconds */
   lengthOf: (index: number) => number;
   onJump: (index: number) => void;
@@ -39,8 +41,10 @@ interface Item {
 }
 
 /** What is in the open paper: its sections, figures and equations, and the reader's notes. */
-export function ContentsPanel({ assets, tab, onChangeTab, activeIndex, lengthOf, onJump, onClose, sources, onShowCited, ...notes }: ContentsPanelProps) {
+export function ContentsPanel({ assets, tab, onChangeTab, player, lengthOf, onJump, onClose, sources, onShowCited, ...notes }: ContentsPanelProps) {
   const { paper } = notes;
+  const inView = usePassageInView(player);
+  const spoken = useCurrentPassage(player);
   const panel = useRef<HTMLElement | null>(null);
   const list = useRef<HTMLDivElement | null>(null);
   const swipe = useSwipeDown(panel, onClose);
@@ -52,7 +56,7 @@ export function ContentsPanel({ assets, tab, onChangeTab, activeIndex, lengthOf,
   }, [hasReferences, paper]);
   const shown = tabs.some(({ id }) => id === tab) ? tab : 'sections';
 
-  // The list opens at the section being read, and then follows it from one section to the next
+  // The list opens at the section on the screen, and then follows it from one section to the next
   const followed = useRef<Element | null>(null);
   useEffect(() => {
     const here = shown === 'sections' ? list.current?.querySelector<HTMLElement>('[aria-current]') : null;
@@ -62,7 +66,7 @@ export function ContentsPanel({ assets, tab, onChangeTab, activeIndex, lengthOf,
     // Only this list may move. scrollIntoView would scroll the page too.
     const top = here.offsetTop - list.current.clientHeight / 3;
     list.current.scrollTo({ top, behavior: before ? 'smooth' : 'instant' });
-  }, [activeIndex, shown]);
+  }, [inView, shown]);
 
   const itemsOf = (wanted: (s: PaperSegment) => boolean): Item[] => {
     const items: Item[] = [];
@@ -92,7 +96,7 @@ export function ContentsPanel({ assets, tab, onChangeTab, activeIndex, lengthOf,
       </header>
 
       <div key={shown} ref={list} className={`cp-list cp-${shown}`} role="tabpanel">
-        {shown === 'sections' && <SectionList {...{ paper, activeIndex, lengthOf }} onOpen={onJump} />}
+        {shown === 'sections' && <SectionList {...{ paper, lengthOf }} activeIndex={inView} voiceIndex={spoken} onOpen={onJump} />}
         {shown === 'figures' &&
           itemsOf(isFloat).map((item) => <FigureCard key={item.index} {...item} picture={pictureOf(item.segment)} onJump={onJump} />)}
         {shown === 'equations' && (

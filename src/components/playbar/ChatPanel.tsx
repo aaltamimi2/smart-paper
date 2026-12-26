@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUp, Check, ChevronDown, NotebookPen, Trash2, X } from 'lucide-react';
+import { Check, ChevronDown, NotebookPen, Trash2, X } from 'lucide-react';
 import type { Exchange, ExchangeSource, PaperDocument, PaperSegment } from '../../types/paper';
 import type { Research } from '../../types/research';
 import type { Reading } from '../../lib/playback/PaperPlayer';
@@ -10,12 +10,13 @@ import { hasPages } from '../../lib/paperView';
 import { readQuestion, withQuote } from '../../lib/question';
 import { topicKey, topicOf, type AskedTopic } from '../../lib/reader/asked';
 import { textHtml } from '../../lib/reader/render';
-import { countFound, searchMeant, turnsOf, type AskMode, type Literature } from '../../lib/research/literature';
+import { countFound, searchMeant, sureToRemove, turnsOf, type AskMode, type Literature } from '../../lib/research/literature';
 import type { ChatDoor } from '../../lib/useChatDoor';
 import type { FigureAt } from '../../lib/usePaperPictures';
 import type { PaperNotebook } from '../../lib/useNotebook';
 import { AgentNoteStatus } from '../AgentNoteStatus';
 import { AnswerText } from '../AnswerText';
+import { AskField } from '../AskField';
 import { CopyAnswer } from '../CopyAnswer';
 import { AboutFound, DeepStart, ModeSwitch } from '../research/DeepMode';
 import { ResearchAnswer } from '../research/ResearchAnswer';
@@ -59,7 +60,8 @@ export interface Sent {
 
 /** What the reader is likely to mean by "this" */
 const placeName = (s?: PaperSegment) => s?.equationLabel || s?.figureLabel || s?.chapterTitle || 'This paper';
-const inSentence = (name: string) => ({ Abstract: 'the abstract', 'This paper': 'this paper' })[name] ?? name;
+/** "1 Introduction" is read as one introduction there */
+const inSentence = (name: string) => ({ Abstract: 'the abstract', 'This paper': 'this paper' })[name] ?? name.replace(/^(?:\d{1,2}(?:\.\d+)*|[A-Z](?:\.\d+)+)\.?\s+(?=\p{Lu})/u, '');
 
 const promptsFor = (s?: PaperSegment) => [
   s?.type === 'equation'
@@ -285,8 +287,8 @@ export function ChatPanel({ paper, player, notebook, door, sent: allSent, setSen
                     )}
                     {e && <CopyAnswer {...e} />}
                     <RemoveButton
-                      label="Delete this search"
-                      onClick={() => removeTurn('Delete this search? Papers that you added stay in your library.', () => literature.remove(id))}
+                      label={run.isDone ? 'Delete this search' : 'Stop this search'}
+                      onClick={() => removeTurn(sureToRemove(run), () => literature.remove(id))}
                     />
                   </ResearchAnswer>
                 </div>
@@ -359,6 +361,7 @@ export function ChatPanel({ paper, player, notebook, door, sent: allSent, setSen
               ideas={hasPages(paper) && !paper.isSample ? IDEAS : []}
               hint={hasPages(paper) ? undefined : 'This is your own document, so only your question goes to the archives.'}
               shown={turns.map((t) => t.id)}
+              isFirst={isEmpty}
               onAsk={(idea) => void search(idea)}
             />
           )}
@@ -369,12 +372,19 @@ export function ChatPanel({ paper, player, notebook, door, sent: allSent, setSen
           )}
         </div>
 
-        <form
-          className="pb-compose"
-          onSubmit={(e) => {
-            e.preventDefault();
-            send(draft);
+        <AskField
+          field={input}
+          label="Your question"
+          placeholder={isDeep ? 'What should it look for?' : foundIn ? 'Ask about what was found' : topic?.text && !isEmpty ? 'Ask more' : quote || topic?.text ? 'Ask about these words' : `Ask about ${inSentence(placeName(segment))}`}
+          value={draft}
+          onChange={(value) => {
+            if (!draft.trim()) setAboutIndex(value.trim() ? segmentIndex : null);
+            setDraft(value);
           }}
+          onSend={() => send(draft)}
+          canSend={Boolean(draft.trim()) && !(isDeep && (isStarting || !literature.canAsk))}
+          sendLabel={isDeep ? 'Start the search' : 'Send question'}
+          mode={research.enabled && <ModeSwitch here="This paper" isFound={Boolean(aboutSearch) && !quote} mode={mode} onChange={setMode} />}
         >
           {quote && !topic && (
             <div className="pb-about">
@@ -385,27 +395,7 @@ export function ChatPanel({ paper, player, notebook, door, sent: allSent, setSen
             </div>
           )}
           {foundIn && <AboutFound count={countFound(foundIn)} onDrop={() => setChosenSearch(null)} />}
-          <textarea
-            ref={input}
-            rows={1}
-            aria-label="Your question"
-            placeholder={isDeep ? 'What should it look for?' : foundIn ? 'Ask about what was found' : topic?.text && !isEmpty ? 'Ask more' : quote || topic?.text ? 'Ask about these words' : `Ask about ${inSentence(placeName(segment))}`}
-            value={draft}
-            onChange={(e) => {
-              if (!draft.trim()) setAboutIndex(e.target.value.trim() ? segmentIndex : null);
-              setDraft(e.target.value);
-            }}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
-              e.preventDefault();
-              send(draft);
-            }}
-          />
-          <button type="submit" className="pb-send" disabled={!draft.trim() || (isDeep && (isStarting || !literature.canAsk))} aria-label={isDeep ? 'Start the search' : 'Send question'}>
-            <ArrowUp size={19} strokeWidth={2.4} />
-          </button>
-          {research.enabled && <ModeSwitch here="This paper" mode={mode} onChange={setMode} />}
-        </form>
+        </AskField>
     </>
   );
   const onKeyDown = (e: React.KeyboardEvent) => e.key === 'Escape' && onClose();

@@ -38,6 +38,10 @@ export function turnsOf(exchanges: Exchange[], runs: Research[]): Turn[] {
   ].sort((a, b) => a.at - b.at);
 }
 
+/** What the reader confirms before a search is deleted. One that goes on also stops. */
+export const sureToRemove = (run: Pick<Research, 'isDone'>): string =>
+  run.isDone ? 'Delete this search? Papers that you added stay in your library.' : 'Stop this search? What it has found so far is not kept.';
+
 /** How many papers a finished search came up with */
 export const countFound = ({ run, exchange }: Turn): number => (run?.isDone ? (run.result?.papers.length ?? exchange?.sources?.length ?? 0) : 0);
 

@@ -1,7 +1,7 @@
 import { UserRoundPlus, UsersRound } from 'lucide-react';
 import type { PaperNote } from '../../types/paper';
 import { plural } from '../../lib/paperView';
-import type { LabId } from '../../lib/readers/roster';
+import { costOf, type LabId } from '../../lib/readers/roster';
 import type { Labs } from '../../lib/readers/useLabs';
 import { useDismiss } from '../useDismiss';
 import './labs.css';
@@ -129,7 +129,7 @@ export function LabsMenu({ labs, isOpen, onOpen, hasButton, notes, onOpenSetting
               </button>
             </p>
           )}
-          <p className="labs-fine quiet">AIs playing a part, not real people. They can be wrong. A paper costs about {plural(Math.max(1, Math.round(chosen.length / 3)), 'cent')} of your AI credit.</p>
+          <p className="labs-fine quiet">AIs playing a part, not real people. They can be wrong. A paper costs about {costOf(chosen.length)} of your AI credit.</p>
         </div>
       )}
     </div>

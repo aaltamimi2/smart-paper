@@ -86,13 +86,14 @@ export function VideoView({ paper, pictures, player, look, subtitles, notes, pag
     // Only when one of them comes or goes
   }, [Boolean(figure), panelOpen]);
 
-  const write = page?.write;
+  const { write, onLabNote } = page ?? {};
   const openNote = useCallback(
     (id: string) => {
       const note = notes?.find((n) => n.id === id);
-      if (note) write?.(note);
+      if (note?.lab) onLabNote?.(id);
+      else if (note) write?.(note);
     },
-    [notes, write]
+    [notes, onLabNote, write]
   );
 
   const segment = paper.segments[segmentIndex];
@@ -113,11 +114,12 @@ export function VideoView({ paper, pictures, player, look, subtitles, notes, pag
       </div>
 
       <FigureBeside figure={figure} pictures={pictures} onZoom={setZoomed} />
+      {/* Before the figure, which makes room for what they show */}
+      {isTheater && <TheaterControls {...{ player, paper, away, extras }} onReturn={returnToVoice} />}
       {onStage && <FigureScene figure={staged} pictures={pictures} onZoom={setZoomed} onLeave={() => setLeftScene(sceneId)} />}
       {(subtitles || staged) && segment && <Subtitles key={segment.id} segment={segment} index={segmentIndex} player={player} range={staged && scene} />}
       <Whereabouts paper={paper} player={player} />
 
-      {isTheater && <TheaterControls {...{ player, paper, away, extras }} onReturn={returnToVoice} />}
       {away && !isTheater && <ReturnButton away={away} onClick={returnToVoice} />}
       {zoomed && <Zoom {...zoomed} onClose={() => setZoomed(null)} />}
     </div>

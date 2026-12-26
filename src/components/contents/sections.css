@@ -63,20 +63,25 @@
 }
 
 .sections li[aria-current] {
-  background: var(--bg-surface-2);
+  background: var(--chosen);
 }
 .sections li[aria-current] .section-open {
   color: var(--text-primary);
   font-weight: 700;
 }
-/* The yellow of the sentence being read */
-.sections li[aria-current]::before {
+/* The yellow of the sentence being read. The voice can be in another section than the reader. */
+.sections li[data-voice]::before {
   content: '';
   position: absolute;
   inset: 12px auto 12px 5px;
   width: 3px;
   border-radius: 2px;
   background: #f2c14b;
+}
+.section-voice {
+  flex: none;
+  align-self: center;
+  color: var(--text-secondary);
 }
 @media (hover: hover) {
   .section-open:hover,

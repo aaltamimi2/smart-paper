@@ -16,9 +16,9 @@ export function OwnedFoot({ owned, project }: { owned: PaperDocument; project: P
         In your library
       </button>
       {project && !project.paperIds.includes(owned.id) && (
-        <button type="button" className="btn" onClick={() => setPaper(project, owned.id, true)}>
+        <button type="button" className="btn" aria-label={`Add to “${project.name}”`} title={`Add to “${project.name}”`} onClick={() => setPaper(project, owned.id, true)}>
           <FolderPlus size={18} />
-          Add to “{project.name}”
+          Add to project
         </button>
       )}
     </>
@@ -53,7 +53,8 @@ export function AddFoot({ run, paper, project, found }: AddFootProps) {
       </div>
     );
   }
-  if (arrival && !arrival.failed) {
+  const placed = arrival?.paperId;
+  if (arrival && !arrival.failed && !placed) {
     return (
       <span className="rs-arriving" role="status">
         <Loader2 size={18} className="spin" />
@@ -61,12 +62,23 @@ export function AddFoot({ run, paper, project, found }: AddFootProps) {
       </span>
     );
   }
+  const into = project ? `Add to “${project.name}”` : 'Add to library';
   return (
     <>
+      {placed && (
+        <p className="rs-placed" role="status">
+          <Check size={18} />
+          {arrival.label}
+          <button type="button" className="text-btn" onClick={() => go({ screen: 'paper', paperId: placed })}>
+            Open it
+          </button>
+        </p>
+      )}
+      {/* Where it goes stands once above the papers */}
       {paper.open ? (
-        <button type="button" className="btn btn-primary" onClick={() => found.addOpen(run, paper, projectId)}>
+        <button type="button" className="btn btn-primary" aria-label={into} title={into} onClick={() => found.addOpen(run, paper, projectId)}>
           <Plus size={18} />
-          {project ? `Add to “${project.name}”` : 'Add to library'}
+          Add
         </button>
       ) : null}
       {(!paper.open || arrival?.failed) && (

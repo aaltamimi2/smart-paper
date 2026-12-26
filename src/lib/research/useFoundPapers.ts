@@ -13,6 +13,8 @@ export interface Arrival {
   file?: string;
   label: string;
   failed?: boolean;
+  /** The paper that a file became which is none of those found */
+  paperId?: string;
   /** Its file is of another paper. The reader says whether they want that one. */
   other?: { title: string; keep: () => void; drop: () => void };
 }
@@ -89,8 +91,10 @@ export function useFoundPapers(options: Options): FoundPapers {
               await save(found && !isNamed ? { ...paper, title: found.title, authors: found.authors ?? paper.authors } : paper, assets, file);
             }
             settle(run, found, (owned ?? paper).id, projectId);
-            if (wanted || found) dismiss(id);
-            else tell({ label: owned ? 'This one was in your library already.' : 'Added to your library. It is not one of the papers found here.' });
+            const paperId = (owned ?? paper).id;
+            if (found) dismiss(id);
+            else if (owned) tell({ label: 'This one was in your library already.', paperId });
+            else tell({ label: wanted ? 'Added to your library.' : 'Added to your library. It is not one of the papers found here.', paperId });
           } catch (err) {
             tell({ label: err instanceof Error ? err.message : 'It could not be saved. Try again in a moment.', failed: true });
           }
