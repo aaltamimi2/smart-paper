@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Plus, Search } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
-import { addTopics, mergeFollowed, newestFirst, rankForYou, type Article, type FeedArticle } from '../../lib/feed/articles';
+import { addTopics, mergeFollowed, newestFirst, rankForYou, type Article, type FeedArticle, type FoundFor } from '../../lib/feed/articles';
 import { authorKey, journalKey, kindOf, topicKey, type FollowedKind } from '../../lib/feed/following';
 import { useFeed } from '../../lib/feed/useFeed';
 import { useLibraryFinds } from '../../lib/recommend/useRecommendations';
@@ -21,7 +21,8 @@ const PAGE = 12;
 /** How far down the list For you looks for an article with a figure to open with */
 const LEAD_AMONG = 6;
 const NO_KEYS: string[] = [];
-const HOT = ['hot'];
+const HOT = 'hot';
+const NONE: FoundFor[] = [];
 
 /** Coming back from a paper opens the same tab again */
 let lastTab: Tab = 'forYou';
@@ -53,7 +54,7 @@ export function HomeFeed({ ownerId }: { ownerId: string }) {
         <ChallengeBar />
       </div>
       {tab === 'forYou' ? (
-        <ForYou library={library} />
+        <ForYou library={library} ownerId={ownerId} />
       ) : (
         <Following library={library} ownerId={ownerId} />
       )}
@@ -64,44 +65,58 @@ export function HomeFeed({ ownerId }: { ownerId: string }) {
 /** Whether there is a figure to show large */
 const canLead = (a: FeedArticle) => Boolean(a.figure) || a.source === 'arxiv';
 
+/** What For you is chosen from */
+interface Sources {
+  hot?: Article[];
+  /** Found for the library */
+  finds?: Article[];
+  followed: FoundFor[];
+}
+
+const isSame = (a: Sources, b: Sources) =>
+  a.hot === b.hot && a.finds === b.finds && a.followed.length === b.followed.length && a.followed.every((f, i) => f.key === b.followed[i].key && f.articles === b.followed[i].articles);
+
 /** The first one has a figure, if there is one near the top. */
-function* chooseForYou(from: Article[] | undefined, library: PaperDocument[]): Steps<FeedArticle[] | undefined> {
-  if (!from) return undefined;
-  const ranked = yield* rankForYou(from, library);
+function* chooseForYou({ hot, finds, followed }: Sources, library: PaperDocument[]): Steps<FeedArticle[] | undefined> {
+  if (!hot && !finds?.length) return undefined;
+  const ranked = yield* rankForYou([...(hot ?? []), ...(finds ?? [])], library, Date.now(), followed);
   const lead = ranked.slice(0, LEAD_AMONG).find(canLead);
   return lead ? [lead, ...ranked.filter((a) => a !== lead)] : ranked;
 }
 
 /** The list that was last shown, and what it was chosen from */
-let lastList: { hot?: Article[]; finds?: Article[]; articles?: FeedArticle[] } = {};
+let lastList: { sources: Sources; articles?: FeedArticle[] } = { sources: { followed: NONE } };
 
-/** What was found for the library. It doesn't change under a reader who has scrolled into the list. */
-function useFinds(library: PaperDocument[]): Article[] | undefined {
-  const arrived = useLibraryFinds(library, library.length > 0).found?.papers;
-  const [finds, setFinds] = useState(arrived);
+/** What arrives after the first articles doesn't change the list under a reader who has scrolled into it. */
+function useWhileAtTop<T>(arrived: T): T {
+  const [shown, setShown] = useState(arrived);
   useEffect(() => {
-    if (window.scrollY < 200) setFinds(arrived);
+    if (window.scrollY < 200) setShown(arrived);
   }, [arrived]);
-  return library.length > 0 ? finds : undefined;
+  return shown;
 }
 
-function ForYou({ library }: { library: PaperDocument[] }) {
-  const { found, failed, retry } = useFeed(HOT);
-  const hot = found[0]?.articles;
-  const finds = useFinds(library);
-  const from = useMemo(() => (hot || finds?.length ? [...(hot ?? []), ...(finds ?? [])] : undefined), [hot, finds]);
-  const chosen = useInSteps(() => chooseForYou(from, library), [from, library]);
+function ForYou({ library, ownerId }: { library: PaperDocument[]; ownerId: string }) {
+  const { journals, authors } = useFollowing(ownerId);
+  const keys = useMemo(() => [HOT, ...authors.map(authorKey), ...journals.map(journalKey)], [authors, journals]);
+  const { found, failed, retry } = useFeed(keys);
+  const hot = found.find((f) => f.key === HOT)?.articles;
+  const others = useMemo(() => found.filter((f) => f.key !== HOT), [found]);
+  const followed = useWhileAtTop(others);
+  const arrived = useWhileAtTop(useLibraryFinds(library, library.length > 0).found?.papers);
+  const finds = library.length > 0 ? arrived : undefined;
+  const sources = useMemo(() => ({ hot, finds, followed }), [finds, followed, hot]);
+  const chosen = useInSteps(() => chooseForYou(sources, library), [sources, library]);
   // Choosing for a very large library takes a moment. Back on the page, the last list shows until then, and it
   // stays when the reader has scrolled into it.
-  const [before] = useState(() => (chosen ? {} : lastList));
+  const [before] = useState(() => (chosen ? { sources } : lastList));
   const stays = useRef<boolean | null>(null);
   if (chosen && stays.current === null) stays.current = window.scrollY >= 200;
-  const isSame = before.hot === hot && before.finds === finds;
-  const articles = before.articles && isSame && (!chosen || stays.current) ? before.articles : chosen;
+  const articles = before.articles && isSame(before.sources, sources) && (!chosen || stays.current) ? before.articles : chosen;
   useEffect(() => {
-    if (articles) lastList = { hot, finds, articles };
-  }, [articles, finds, hot]);
-  const hasFailed = failed.length > 0;
+    if (articles) lastList = { sources, articles };
+  }, [articles, sources]);
+  const hasFailed = failed.includes(HOT);
   return (
     <>
       {hasFailed && <LoadFailed onRetry={retry} />}
