@@ -388,6 +388,11 @@
   height: auto;
   max-height: 52dvh;
 }
+/* White pictures glare beside dark text. Opened on the whole screen, they are as bright as they were made. */
+.rd-frame[data-theme='dark'] :is(.rd-image, .rd-drawn img, .answer-image),
+.watch-workspace:has(> * > .rd-frame[data-theme='dark']) :is(.cp-picture:has(img), .transport-bar .cover img) {
+  filter: brightness(0.8);
+}
 .rd-missing {
   display: flex;
   flex-wrap: wrap;
