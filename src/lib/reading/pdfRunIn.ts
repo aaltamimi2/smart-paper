@@ -68,7 +68,7 @@ function runInOf(l: Line, before: Line[], bodyFont: string | undefined, bodySize
     const next = above[0] ?? l;
     // The first line of a paragraph stands in; the ones after it don't
     if (next.x0 > o.x0 + 3) break;
-    const isWhole = o.role === 'body' && o.col === l.col && o.items.every((it) => !letters(it.str) || it.font === first.font) && o.y - next.y > 0 && o.y - next.y < l.size * 1.6;
+    const isWhole = o.role === 'body' && o.col === l.col && o.items.every((it) => !letters(it.str) || it.font === first.font) && o.y - next.y > 0 && o.y - next.y < l.size * (/^\p{Ll}/u.test(next.text) ? 2.2 : 1.6);
     if (!isWhole || /[.:]$/.test(o.text) || NAMED_HEADING.test(o.text) || NUMBER.test(next.text) || (!/\p{Ll}/u.test(o.text) && /\p{Ll}/u.test(own))) break;
     above.unshift(o);
   }

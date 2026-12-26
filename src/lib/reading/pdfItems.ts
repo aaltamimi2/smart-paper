@@ -1,5 +1,5 @@
 import { compose, joinAccents } from './accents.ts';
-import { joinPieces } from './bracketPieces.ts';
+import { joinPieces, joinStacked } from './bracketPieces.ts';
 import { closeSpaced, splitRaised, type TextRun } from './raisedPieces.ts';
 import { placeSigns, addDrawnSigns, type DrawnPath, isDrawnSign } from './drawnSigns.ts';
 import { orderFormulas, type RawText, splitFormulas } from './formulaForms.ts';
@@ -77,6 +77,8 @@ const LEGACY_FONTS: Record<string, Record<string, string>> = {
   TeX_CM_Maths_Italic: { ':': '.', ';': ',', '=': '/' },
   TeX_CM_Roman: { '~': '˜', _: '˙', '€': '¨' },
   'Universal-NewswithCommPi': { '5': '±' },
+  // The integrals of the esint package, small and large by turns
+  esint10: { '´': '∫', 'ˆ': '∫', '˜': '∬', '¨': '∬', '˝': '∭', '˚': '∭', '¸': '∮', '˛': '∮' },
 };
 /** Joined letters that some fonts keep where Unicode has none: "signi\ue103cant" */
 const JOINED: Record<string, string> = { '\ue09a': 'fj', '\ue09d': 'ft', '\ue103': 'fi', '\ue104': 'fl' };
@@ -286,7 +288,7 @@ export async function readPageItems(page: PdfPageLike, OPS: Record<string, numbe
   // Author manuscripts set the text in Times and only the formulas in the plain STIX font
   const count = (font: RegExp) => items.reduce((n, it) => n + (font.test(it.font) ? it.str.length : 0), 0);
   if (count(/^STIX-Regular$/) < count(/^Times/)) for (const it of items) if (it.font === 'STIX-Regular') it.font = 'STIXMath';
-  const drawn = addDrawnSigns(joinPieces(hidden.length ? items.filter((it) => !isHidden(it)) : items), graphics, paths);
+  const drawn = addDrawnSigns(joinPieces(joinStacked(hidden.length ? items.filter((it) => !isHidden(it)) : items)), graphics, paths);
   return { pageNumber: page.pageNumber, width: viewport.width, height: viewport.height, items: orderFormulas(drawn.items, drawn.graphics), graphics: drawn.graphics };
 }
 
@@ -294,8 +296,8 @@ function decode(raw: string, font: string): string {
   const base = font.replace(/[+.].*$/, '');
   const legacy = LEGACY_FONTS[base];
   const str = base.startsWith('AdvOT') ? raw.replace(/[\ue09a\ue09d\ue103\ue104]/g, (c) => JOINED[c]) : raw;
-  // TeX's italic letters: an epsilon that the PDF names only by its number
-  if (/^CMMI/.test(base)) return raw.replace(/\u000f/g, 'ϵ');
+  // TeX's italic letters: an epsilon that the PDF names only by its number, or as the "ǫ" of Polish and Navajo type
+  if (/^CMMI/.test(base)) return raw.replace(/[\u000fǫ]/g, 'ϵ');
   // Dots drawn as thick circles, in front of a list's points
   if (/^LCIRCLE/i.test(base)) return raw.replace(/[\u0000-\u001f]/g, '•');
   // An apostrophe there is "≃", as TeX numbers it

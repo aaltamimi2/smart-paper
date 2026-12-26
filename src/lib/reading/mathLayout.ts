@@ -25,8 +25,9 @@ export interface Bar {
 import { TALL_SIGN_FONT } from './drawnSigns.ts';
 
 export const MATH_FONT = /CMMI|CMSY|CMEX|MSBM|MSAM|EUFM|EUSM|EURM|CMBSY|RSFS|Math(?!ew)|Symbol|MTMI|MTSY|MTEX|txsy|txmi|pxmi|pxsy|NewTXMI|stmary|wasy|TeX_AMS|BBOLD|DSROM|ESINT/i;
-export const ROMAN_MATH_FONT = /^(CMR|LMRoman|SFRM|CMBX|LMMathRoman)\d/i;
-export const BIG_FONT = /CMEX|MTEX|LMMathExt|MathExtension/i;
+// Not Latin Modern's italics, which theorems are set in
+export const ROMAN_MATH_FONT = /^(?!.*Ital)(CMR|LMRoman|SFRM|CMBX|LMMathRoman)\d/i;
+export const BIG_FONT = /CMEX|MTEX|LMMathExt|MathExtension|ESINT/i;
 const SYMBOL_FONT = /CMSY|CMBSY|MTSY|txsy|pxsy|LMMathSymbols/i;
 const ITALIC_FONT = /CMMI|MTMI|txmi|pxmi|NewTXMI|LMMathItalic/i;
 
@@ -214,12 +215,16 @@ export function layoutTex(glyphs: Glyph[], bars: Bar[], base?: { size: number; y
     if (limits && limits[1].split('\\\\').some((row) => row.trim() === limits[2].slice(1, -1))) return null;
     if (!tex || !balanced(tex) || (!base && !pairsUp(tex)) || isDoubtful(tex, base !== undefined)) return null;
     // A star set as a full-size sign is a superscript too
-    return tex.replace(/([A-Za-z])\*_(\{[^{}]*\})(?!\^)/g, '$1_$2^{*}');
+    return joinBold(tex.replace(/([A-Za-z])\*_(\{[^{}]*\})(?!\^)/g, '$1_$2^{*}'));
   } catch (e) {
     if (e instanceof Unreadable) return null;
     throw e;
   }
 }
+
+/** Bold words whose letters are stored one by one, without the spaces between them */
+const joinBold = (tex: string) =>
+  tex.replace(/(?:\\mathbf\{[A-Za-z]\}){8,}/g, (letters) => `\\textbf{${letters.replace(/\\mathbf\{(.)\}/g, '$1').replace(/(?<=\p{Ll})(?=\p{Lu})/gu, ' ')}}`);
 
 /** An equation's number that stands apart, behind it or in a row of its own */
 function withoutNumber(tex: string): string {
@@ -282,7 +287,8 @@ function applyAccents(atoms: Atom[]): Atom[] {
     const mid = (accent.x0 + accent.x1) / 2;
     const under = out
       .filter((a) => a.kind !== 'accent' && a.kind !== 'root' && a.x0 - 1.2 < mid && a.x1 + 1.2 > mid && Math.abs(a.y - accent.y) < accent.size * 0.8)
-      .sort((a, b) => Math.abs((a.x0 + a.x1) / 2 - mid) - Math.abs((b.x0 + b.x1) / 2 - mid))[0];
+      // The accent of a slanted letter can stand nearer to its index
+      .sort((a, b) => Number(b.size > accent.size * 0.9) - Number(a.size > accent.size * 0.9) || Math.abs((a.x0 + a.x1) / 2 - mid) - Math.abs((b.x0 + b.x1) / 2 - mid))[0];
     if (!under) throw new Unreadable('stray accent');
     const isWord = under.kind === 'word';
     out[out.indexOf(under)] = { ...under, kind: isWord ? 'glyph' : under.kind, tex: `\\${accent.tex}{${isWord ? `\\text{${under.tex}}` : under.tex}}`, top: under.top + accent.size * 0.2 };
@@ -505,7 +511,7 @@ function readRow(input: Atom[], y: number, size: number, inText = false): string
         let phrase = piece;
         let j = i + 1;
         while (atoms[j]?.kind === 'word' && !isScript(atoms[j]) && atoms[j].x0 - atoms[j - 1].x1 < size * 0.6 && !FUNCTIONS.test(atoms[j].tex)) phrase += (atoms[j].x0 - atoms[j - 1].x1 > size * 0.12 ? ' ' : '') + atoms[j++].tex;
-        piece = `\\text{${phrase}${atoms[j] && atoms[j].x0 - atoms[j - 1].x1 > size * 0.18 && atoms[j].size > size * 0.85 ? ' ' : ''}}`;
+        piece = `\\text{${phrase}${atoms[j] && atoms[j].x0 - atoms[j - 1].x1 > size * 0.15 && atoms[j].size > size * 0.85 ? ' ' : ''}}`;
         if (last && gap > size * 0.18 && last.kind !== 'word' && /[\w})]$/.test(tex)) piece = piece.replace('{', '{ ');
         i = j - 1;
       }

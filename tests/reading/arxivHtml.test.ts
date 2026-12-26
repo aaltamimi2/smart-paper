@@ -165,6 +165,13 @@ test('a page without a title is not named after a section, and starts at its abs
   assert.deepEqual(show(d), ['heading: Abstract', 'prose: We hold a drop.', 'heading: 1 Introduction', 'prose: Drops are slow.']);
 });
 
+test('a section number or "Abstract" that the author typed as well is there once', () => {
+  const d = read(`<div class="ltx_abstract"><h6 class="ltx_title ltx_title_abstract">Abstract</h6><p class="ltx_p">Abstract: We hold a drop.</p></div>
+    <section class="ltx_section"><h2 class="ltx_title ltx_title_section"><span class="ltx_tag">2.1 </span>2.1. Force field</h2>${para('Drops are slow.')}</section>
+    <section class="ltx_section"><h2 class="ltx_title ltx_title_section"><span class="ltx_tag">3 </span>3D drops</h2>${para('Drops are round.')}</section>`);
+  assert.deepEqual(show(d), ['heading: Abstract', 'prose: We hold a drop.', 'heading: 2.1 Force field', 'prose: Drops are slow.', 'heading: 3 3D drops', 'prose: Drops are round.']);
+});
+
 test('pages and boxes come from the PDF', () => {
   const html = doc([
     { kind: 'prose', page: 1, text: words(0, 20) },

@@ -1016,6 +1016,8 @@ function speakScript(n: Extract<Node, { t: 'script' }>, inUnits = false): { text
     if (NORM.has(base.open)) return { text: speakNorm(base, n.sub, n.sup), tail: 'group' };
     const isBar = BAR.has(base.close) && base.open === '.';
     if (isBar) return { text: `${speakList(base.items)}, evaluated at ${speakList(n.sub ?? [])}`, tail: 'group' };
+    // "(dH/dZ)_{Z=0}" is the value at a place, "(a_n)_{n≥1}" a sequence
+    if (n.sub && !n.sup && /^[([]$/.test(base.open) && /^[^=,.…]+=[^=,.…]+$/.test(plain(n.sub)) && !/dots/.test(plain(n.sub))) return { text: `${speakFence(base, false)}, at ${speakList(n.sub)}`, tail: 'group' };
     if (n.sub && hasRelation(n.sub)) {
       return { text: `${/\{|lbrace/.test(base.open) ? '' : 'the sequence '}${speakFence(base, false)}, for ${speakList(n.sub)}${n.sup ? ` to ${speakList(n.sup)}` : ''}`, tail: 'group' };
     }
