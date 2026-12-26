@@ -17,7 +17,8 @@ async function openResearch(screen) {
   await screen.page.click('.pb-chat-button');
   await screen.page.getByRole('button', { name: 'Deep research' }).click();
 }
-const isHere = (page) => page.getByRole('button', { name: 'This paper', exact: true }).getAttribute('aria-pressed');
+const litSide = (page) => page.locator('.ask-mode [aria-pressed=true]').innerText();
+const isSeen = (locator) => locator.evaluate((el) => new Promise((done) => new IntersectionObserver(([e]) => done(e.isIntersecting)).observe(el)));
 const card = (page, title) => page.locator('.rs-paper').filter({ hasText: title });
 const ownPaper = (title) => (id) => shortPaper(id, { title, authors: 'X. Author' });
 const file = (name, buffer) => ({ name, mimeType: 'application/pdf', buffer });
@@ -34,7 +35,7 @@ async function search(screen) {
 /** The same, and on to the page with everything */
 async function searchAll(screen) {
   await search(screen);
-  await screen.page.getByRole('button', { name: 'See all 2 papers' }).click();
+  await screen.page.getByRole('button', { name: 'See what was found' }).click();
   await screen.page.locator('.rs-paper').first().waitFor();
 }
 // Nothing stands out over the side of the screen. A phone then zooms out, so innerWidth grows along.
@@ -55,7 +56,7 @@ browserTests('Deep research', () => {
       assert.equal(await page.getByRole('button', { name: 'Deep research' }).count(), 0, 'it has no button outside the chat');
       await search(screen);
 
-      assert.equal(await isHere(page), 'true', 'the next question is a quick one');
+      assert.equal((await litSide(page)).trim(), 'Found papers', 'the next question is a quick one about what was found');
       const turn = page.locator('.exchange').last();
       assert.match(await turn.innerText(), /It depends on the lipid/);
       const brief = turn.locator('.rs-brief').filter({ hasText: TITLES.a });
@@ -70,8 +71,14 @@ browserTests('Deep research', () => {
       await page.getByText('Only the one on DOPC did').first().waitFor();
       await page.getByRole('button', { name: 'Ask without the papers found' }).click();
       assert.equal(await page.getByText('About these 2 papers').count(), 0);
+      assert.equal((await litSide(page)).trim(), 'This paper');
+      // What a search does was said before the first question
+      await page.getByRole('button', { name: 'Deep research' }).click();
+      await page.getByPlaceholder('What should it look for?').waitFor();
+      assert.equal(await page.getByText('Finds papers in Europe PMC').count(), 0);
+      if (!desktop) assert.ok(await isSeen(page.getByRole('button', { name: 'Close chat' })), 'the way out of the chat stays in sight');
 
-      await page.getByRole('button', { name: 'See all 2 papers' }).click();
+      await page.getByRole('button', { name: 'See what was found' }).click();
       assert.match(await page.locator('.rs-answer').innerText(), /It depends on the lipid/);
       const mine = card(page, TITLES.a);
       assert.equal(await mine.getByRole('button', { name: 'In your library' }).count(), 1);
@@ -88,7 +95,6 @@ browserTests('Deep research', () => {
       await page.getByText('Only the one on DOPC did').first().waitFor();
       await screen.assertSpot(spot, 'the reader is back where they were');
       await page.getByText('About these 2 papers').waitFor();
-      const isSeen = (locator) => locator.evaluate((el) => new Promise((done) => new IntersectionObserver(([e]) => done(e.isIntersecting)).observe(el)));
       assert.ok(await isSeen(page.locator('.exchange').last()), 'the chat is at the last question');
       await page.getByRole('button', { name: 'Close chat' }).click();
       const asked = page.locator('.rd-asked').first();
@@ -126,17 +132,116 @@ browserTests('Deep research', () => {
     await page.locator('.rs-brief').first().waitFor();
   });
 
+  browserTest('says on Home too that it is finished, and leads to what it found', async (reader) => {
+    openArchives(reader);
+    const device = await reader.device();
+    const screen = await device.open(await reader.addPaper(longPaper));
+    const { page } = screen;
+    let go;
+    const held = new Promise((resolve) => (go = resolve));
+    await page.route(/api\/research\/./, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await openResearch(screen);
+    await page.fill('.pb-compose textarea', QUESTION);
+    await page.click('.pb-send');
+    await page.getByText('Thinking of ways to search').waitFor();
+    await page.evaluate(() => (location.hash = '#/'));
+    await page.getByRole('heading', { name: 'Home' }).waitFor();
+    go();
+    const notice = page.locator('.finish-strip');
+    await notice.getByText('2 papers found').waitFor();
+    const [strip, player] = [await notice.boundingBox(), await page.locator('.mini-player').boundingBox()];
+    assert(strip.y + strip.height <= player.y, 'it lies on the small player');
+    await notice.getByRole('button', { name: 'Show' }).click();
+    await page.locator('.rs-paper').first().waitFor();
+    assert.equal(await notice.count(), 0);
+  });
+
+  browserTest('can be stopped from the chat of a paper', async (reader) => {
+    openArchives(reader);
+    const screen = await (await reader.device()).open(await reader.addPaper(longPaper));
+    const { page } = screen;
+    let go;
+    const held = new Promise((resolve) => (go = resolve));
+    await page.route(/api\/research\/./, async (route) => {
+      if (route.request().method() === 'POST') await held;
+      await route.continue().catch(() => {});
+    });
+    await openResearch(screen);
+    await page.fill('.pb-compose textarea', 'Does cholestrol');
+    await page.click('.pb-send');
+    page.once('dialog', (d) => d.accept());
+    await page.getByRole('button', { name: 'Stop this search' }).click();
+    await page.getByText('Thinking of ways to search').waitFor({ state: 'detached' });
+    assert.deepEqual((await reader.api('research')).research, []);
+    go();
+  });
+
+  browserTest('beside the text it has the room of the contents too, and the text stays where it is', async (reader) => {
+    openArchives(reader);
+    const screen = await (await reader.device({ desktop: true })).open(await reader.addPaper(longPaper));
+    const { page } = screen;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const contents = page.locator('.companion-panel');
+    if (!(await contents.count())) await page.getByRole('button', { name: 'Contents and notes' }).click();
+    await page.waitForTimeout(300);
+    const line = () => page.locator('.rd-run').nth(3).evaluate((el) => JSON.stringify(el.getBoundingClientRect()));
+    const before = await line();
+    await page.click('.pb-chat-button');
+    await page.locator('.mc').waitFor();
+    assert.equal(await line(), before, 'the text moved');
+    assert((await page.locator('.mc').boundingBox()).width > 560, 'the chat is a strip');
+    assert.equal(await contents.isVisible(), false);
+    await page.getByRole('button', { name: 'Contents and notes' }).click();
+    await page.locator('.mc').waitFor({ state: 'detached' });
+    assert.equal(await contents.isVisible(), true);
+    assert.equal(await line(), before, 'the text moved');
+  });
+
+  browserTest('a narrow phone shows all of the page, and one on its side the field', async (reader) => {
+    openArchives(reader);
+    await reader.api('projects', { method: 'POST', body: { id: `${reader.id}-long`, name: 'Cholesterol and the stiffness of lipid membranes in simulations' } });
+    const screen = await (await reader.device()).open(await reader.addPaper(longPaper));
+    const { page } = screen;
+    await page.setViewportSize({ width: 667, height: 375 });
+    await openResearch(screen);
+    const [field, bar] = [page.locator('.pb-compose'), page.locator('.transport-bar')];
+    const bottom = async (of) => (await of.boundingBox()).y + (await of.boundingBox()).height;
+    await until(async () => (await bottom(field)) <= (await bar.boundingBox()).y, 'the field stands above the play bar');
+
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.fill('.pb-compose textarea', QUESTION);
+    await page.keyboard.press('Enter');
+    await page.locator('.rs-brief').first().waitFor();
+    await page.getByRole('button', { name: 'See what was found' }).click();
+    await page.locator('.rs-paper').first().waitFor();
+    await assertFits(page);
+  });
+
+  browserTest('is what the chat of an empty project begins with', async (reader) => {
+    openArchives(reader);
+    await reader.api('projects', { method: 'POST', body: { id: `${reader.id}-e`, name: 'Empty' } });
+    const page = await (await reader.device()).visit(`library/project/${reader.id}-e`);
+    await page.getByRole('button', { name: 'Ask', exact: true }).click();
+    await page.locator('.project-ask textarea').fill(QUESTION);
+    await page.getByRole('button', { name: 'Start the search' }).click();
+    await page.locator('.rs-brief').first().waitFor();
+    await page.getByText('What you add goes into your library and “Empty”.').waitFor();
+  });
+
   browserTest('an open copy goes into the library and the chosen project with one tap', async (reader) => {
     openArchives(reader, { pdf: await makePdf(TITLES.b) });
     await reader.api('projects', { method: 'POST', body: { id: `${reader.id}-p`, name: 'Lipids' } });
     const page = await (await reader.device({ desktop: true })).visit(`library/project/${reader.id}-p`);
     await page.getByRole('button', { name: 'Find papers' }).click();
-    await page.waitForFunction(() => document.activeElement?.matches('.project-ask input'));
+    await page.waitForFunction(() => document.activeElement?.matches('.project-ask textarea'));
     await page.keyboard.type(QUESTION);
     await page.getByRole('button', { name: 'Start the search' }).click();
     const inChat = page.locator('.rs-brief').filter({ hasText: TITLES.b });
     await inChat.getByRole('button', { name: 'Add to “Lipids”' }).waitFor();
-    await page.getByRole('button', { name: 'See all 2 papers' }).click();
+    await page.getByRole('button', { name: 'See what was found' }).click();
     const found = card(page, TITLES.b);
     await found.getByRole('button', { name: 'Add to “Lipids”' }).click();
     await found.getByRole('button', { name: 'In your library' }).waitFor();
@@ -165,10 +270,17 @@ browserTests('Deep research', () => {
     await closed.getByText('This PDF seems to be another paper').waitFor();
     await closed.getByRole('button', { name: 'Leave it out' }).click();
     assert.equal((await libraryOf(reader)).length, 1);
+    await input.setInputFiles(file('other.pdf', await makePdf(TITLES.d)));
+    await closed.getByRole('button', { name: 'Add it anyway' }).click();
+    await closed.getByText('Added to your library.').waitFor();
+    assert.deepEqual((await libraryOf(reader)).filter((t) => t === TITLES.d), [TITLES.d]);
+    await closed.getByRole('button', { name: 'Open it' }).click();
+    await page.getByRole('heading', { name: TITLES.d }).waitFor();
+    await page.goBack();
 
     await input.setInputFiles(file('main.pdf', await makePdf(TITLES.a)));
     await closed.getByRole('button', { name: 'In your library' }).waitFor();
-    assert.deepEqual((await libraryOf(reader)).slice(1), [TITLES.a]);
+    assert.equal((await libraryOf(reader)).filter((t) => t === TITLES.a).length, 1);
 
     // Dropped on the page, without saying which it is: the first is there already, the second is new
     const files = [['again.pdf', await makePdf(TITLES.a)], ['b.pdf', await makePdf(TITLES.b)]].map(([name, pdf]) => [name, pdf.toString('base64')]);
@@ -178,7 +290,7 @@ browserTests('Deep research', () => {
       window.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
     }, files);
     await card(page, TITLES.b).getByRole('button', { name: 'In your library' }).waitFor();
-    assert.equal((await libraryOf(reader)).length, 3, 'no paper is there twice');
+    assert.equal((await libraryOf(reader)).length, 4, 'no paper is there twice');
     await until(async () => (await page.locator('.rs-loose').count()) === 0, 'no file is left over');
   });
 

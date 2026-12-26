@@ -74,6 +74,29 @@
   color: var(--text-secondary);
   font-size: var(--size-small);
 }
+.rs-going .pb-remove {
+  flex: none;
+  margin: -4px 0 0 auto;
+}
+.rs-where {
+  margin: 14px 0 0;
+  color: var(--text-secondary);
+  font-size: var(--size-small);
+}
+.rs-where + .rs-briefs {
+  margin-top: 8px;
+}
+.rs-placed {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.rs-placed svg {
+  flex: none;
+  color: var(--accent);
+}
 .rs-briefs {
   display: grid;
   gap: 10px;
@@ -177,11 +200,43 @@
   font-size: var(--size-small);
 }
 
-/* The page: one column that is easy to read */
+/* The page: one column that is easy to read. A computer has room for the summary beside the papers. */
 .rs-page > * {
   width: 100%;
   max-width: 820px;
   margin-inline: auto;
+}
+.rs-results,
+.rs-found {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  min-width: 0;
+}
+@media (min-width: 1081px) {
+  .rs-page > * {
+    max-width: none;
+  }
+  .rs-question h2 {
+    max-width: 26em;
+  }
+  .rs-results:has(> .rs-found) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    align-items: start;
+    gap: 48px;
+  }
+  /* The number in the summary and the paper it stands for are in view together */
+  .rs-results:has(> .rs-found) > .rs-answer {
+    position: sticky;
+    top: 88px;
+    max-height: calc(100dvh - 88px - 24px);
+    padding-bottom: 24px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  :root:has(.mini-player) .rs-results > .rs-answer {
+    max-height: calc(100dvh - 88px - 110px);
+  }
 }
 .rs-question h2 {
   margin: 0;
@@ -337,14 +392,6 @@
   background: var(--bg-surface-2);
   font-size: var(--size-small);
   font-weight: 600;
-}
-.rs-role[data-role='against'] {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-.rs-role[data-role='supports'] {
-  background: var(--accent-sage-soft);
-  color: color-mix(in srgb, var(--accent-sage) 75%, black);
 }
 .rs-paper blockquote {
   margin: 0;

@@ -115,6 +115,9 @@ export function PaperScreen({ paper, pictures, audioMap, player, onJump, noteboo
     if (chat.isOpen && window.matchMedia(NARROW_SCREEN).matches) setPanelOpen({ read: false, video: false });
   }, [chat.isOpen]);
 
+  /** A chat in the margin has the place of the contents too. They are back when it closes. */
+  const isChatWide = hasPanel && chat.isOpen && Boolean(chat.place?.closest('.rd-chat-rail')) && !window.matchMedia(NARROW_SCREEN).matches;
+
   const { shown } = labs;
   const annotations = useMemo(() => ({ ...allAnnotations, notes: shown(allAnnotations.notes) }), [allAnnotations, shown]);
   const { notes, write, notice, dismissNotice, news, dismissNews } = annotations;
@@ -223,7 +226,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, onJump, noteboo
   ) : null;
 
   return (
-    <div ref={rootRef} className={`reader-layout${hasPanel ? ' has-panel' : ''}`}>
+    <div ref={rootRef} className={`reader-layout${hasPanel ? ' has-panel' : ''}${isChatWide ? ' has-wide-chat' : ''}`}>
       {isFilm ? (
         <FilmView {...{ paper, screen, isTheater, extras, pictures }} />
       ) : isCard ? (
@@ -258,8 +261,8 @@ export function PaperScreen({ paper, pictures, audioMap, player, onJump, noteboo
         hasLook={drawn !== 'film'}
         look={look}
         onChangeLook={changeLook}
-        panelOpen={panelOpen[view]}
-        onTogglePanel={() => showPanel(!panelOpen[view])}
+        panelOpen={panelOpen[view] && !isChatWide}
+        onTogglePanel={() => (isChatWide ? chat.close() : showPanel(!panelOpen[view]))}
         menuRows={
           isVideo && (
             <>

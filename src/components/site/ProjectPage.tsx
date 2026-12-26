@@ -1,7 +1,7 @@
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, FolderOpen, Pencil, Plus, TextSearch, Trash2, X } from 'lucide-react';
+import { Check, FolderMinus, FolderOpen, Pencil, Plus, TextSearch, Trash2 } from 'lucide-react';
 import type { Exchange, PaperDocument, Project } from '../../types/paper';
-import { hasPages, plural, searchPapers, shortAuthors } from '../../lib/paperView';
+import { hasPages, plural, searchPapers } from '../../lib/paperView';
 import { inPaperOrder } from '../../lib/reader/notes';
 import { notesWith } from '../../lib/readers/threads';
 import { go, goBack, openSource, useLeftView, type Route } from '../../lib/route';
@@ -11,10 +11,11 @@ import type { AskMode, Literature } from '../../lib/research/literature';
 import { useSort } from '../../lib/useSort';
 import { AnswerText } from '../AnswerText';
 import { labelOf, NoteRow } from '../NotesPanel';
-import { Cover } from './Cover';
 import { GitFolderLine } from './GitFolderLine';
+import { Authors } from './Authors';
+import { MoreMenu } from './MoreMenu';
 import { BackTitle, ErrorContext, ErrorNote } from './PageHead';
-import { TitleLink } from './PaperCard';
+import { PaperRow } from './PaperRow';
 import { ProjectAsk, type AskSetup } from './ProjectAsk';
 import { LoadFailed, ProjectNameForm, useAllProjects } from './projects';
 import { Sheet } from './Sheet';
@@ -46,7 +47,16 @@ export function ProjectPage({ projectId, papers, ready, ask, literature, onAddNe
       {status === 'error' ? (
         <LoadFailed what="This project" onRetry={retry} />
       ) : status === 'ready' && ready ? (
-        <p className="empty-line quiet">This project doesn’t exist any more.</p>
+        <div className="empty">
+          <span className="empty-mark">
+            <FolderOpen size={34} />
+          </span>
+          <h2>This project doesn’t exist any more</h2>
+          <p className="quiet">Its papers and your notes on them are still in your library.</p>
+          <button type="button" className="btn btn-primary btn-lg" onClick={() => go(PROJECTS)}>
+            See all projects
+          </button>
+        </div>
       ) : (
         <div className="card featured skeleton" aria-label="Loading the project" />
       )}
@@ -102,12 +112,12 @@ function OpenProject({
   return (
     <main className="page project-page" data-tab={tab}>
       <BackTitle title={project.name} fallback={PROJECTS}>
-        <button type="button" className="round-btn" onClick={() => setSheet('name')} aria-label="Rename project">
-          <Pencil size={18} />
-        </button>
-        <button type="button" className="round-btn" onClick={handleRemove} aria-label="Delete project">
-          <Trash2 size={18} />
-        </button>
+        <MoreMenu
+          actions={[
+            { label: 'Rename project', icon: Pencil, onClick: () => setSheet('name') },
+            { label: 'Delete project', icon: Trash2, onClick: handleRemove, isDanger: true },
+          ]}
+        />
       </BackTitle>
       <ErrorNote />
 
@@ -191,30 +201,19 @@ function ProjectPapers({ project, papers, notebook, onAdd, onFind }: PapersProps
           const talked = notebook.paperExchanges.filter((e) => e.paperId === paper.id);
           const asked = talked.filter((e) => !e.callId).length;
           const calls = new Set(talked.flatMap((e) => e.callId ?? [])).size;
-          const kept = [notes && plural(notes, 'note'), asked && plural(asked, 'question'), calls && plural(calls, 'call')]
-            .filter(Boolean)
-            .join(' · ');
-          const sortedBy = sortLine(paper, choice.sort, project.addedAt);
+          const line = [
+            sortLine(paper, choice.sort, project.addedAt),
+            notes && plural(notes, 'note'),
+            asked && plural(asked, 'question'),
+            calls && plural(calls, 'call'),
+          ];
           return (
-            <li key={paper.id} className="shelf-row project-row">
-              <Cover paper={paper} />
-              <div className="shelf-row-text">
-                <h3>
-                  <TitleLink paper={paper} />
-                </h3>
-                <p className="quiet one-line">{shortAuthors(paper.authors)}</p>
-                {sortedBy && <p className="quiet">{sortedBy}</p>}
-                {kept && <p className="quiet">{kept}</p>}
-              </div>
-              <button
-                type="button"
-                className="round-btn"
-                aria-label={`Take ${paper.title} out of this project`}
-                onClick={() => setPaper(project, paper.id, false)}
-              >
-                <X size={18} />
-              </button>
-            </li>
+            <PaperRow key={paper.id} paper={paper} line={line.filter(Boolean).join(' · ')}>
+              <MoreMenu
+                label={`More for ${paper.title}`}
+                actions={[{ label: 'Take out of project', icon: FolderMinus, onClick: () => setPaper(project, paper.id, false) }]}
+              />
+            </PaperRow>
           );
         })}
       </ul>
@@ -304,7 +303,7 @@ function AddPapersSheet({ project, papers, onAddNew, onClose }: { project: Proje
               <button type="button" role="checkbox" aria-checked={inside} onClick={() => setPaper(project, paper.id, !inside)}>
                 <span className="pick-text">
                   <strong>{paper.title}</strong>
-                  <span className="quiet one-line">{shortAuthors(paper.authors)}</span>
+                  <Authors authors={paper.authors} />
                 </span>
                 <span className="pick-box" aria-hidden="true">
                   {inside && <Check size={16} />}

@@ -2,8 +2,10 @@ import { useContext, useEffect, useMemo, useState } from 'react';
 import { Check, ExternalLink, Loader2, Trash2, X } from 'lucide-react';
 import type { ExchangeSource, PaperDocument, Project } from '../../types/paper';
 import type { FoundPaper, Research, ResearchStage } from '../../types/research';
-import { plural, shortAuthors } from '../../lib/paperView';
+import { plural } from '../../lib/paperView';
+import { Authors } from '../site/Authors';
 import { linkOf, ownedAs, ROLES, STAGES } from '../../lib/research/found';
+import { sureToRemove } from '../../lib/research/literature';
 import type { FoundPapers } from '../../lib/research/useFoundPapers';
 import type { DeepResearch } from '../../lib/research/useResearch';
 import { go, goBack, type Route } from '../../lib/route';
@@ -47,7 +49,7 @@ export function ResearchPage({ researchId, research, onRemove, found, papers, re
 
   const origin: Route = run ? originOf(run) : { screen: 'library' };
   const remove = () => {
-    if (!window.confirm('Delete this search? Papers that you added stay in your library.')) return;
+    if (!run || !window.confirm(sureToRemove(run))) return;
     onRemove(researchId).then(() => goBack(origin), () => tell('This search could not be deleted. Check your connection and try again.'));
   };
 
@@ -55,7 +57,7 @@ export function ResearchPage({ researchId, research, onRemove, found, papers, re
     <main className="page rs-page">
       <BackTitle title="Deep research" fallback={origin}>
         {run && (
-          <button type="button" className="round-btn" onClick={remove} aria-label="Delete search">
+          <button type="button" className="round-btn" onClick={remove} aria-label={run.isDone ? 'Delete search' : 'Stop this search'}>
             <Trash2 size={18} />
           </button>
         )}
@@ -152,7 +154,7 @@ function Results({ run, result, found, papers, into, onChangeInto }: ResultsProp
   const owned = result.papers.map((p) => ownedAs(papers, run, p));
   const count = owned.filter(Boolean).length;
   return (
-    <>
+    <div className="rs-results">
       <section className="rs-answer" aria-label="Summary">
         <AnswerText answer={result.answer} sources={sources} onOpenSource={showPaper} hideSources />
         <p className="quiet">
@@ -162,7 +164,7 @@ function Results({ run, result, found, papers, into, onChangeInto }: ResultsProp
         </p>
       </section>
       {result.papers.length > 0 && (
-        <>
+        <div className="rs-found">
           <Destination project={project} onChange={onChangeInto} />
           {loose.map((a) => (
             <p key={a.id} className={`rs-loose${a.failed ? ' has-failed' : ''}`} role="status">
@@ -170,6 +172,11 @@ function Results({ run, result, found, papers, into, onChangeInto }: ResultsProp
               <span>
                 <strong>{a.file}</strong> {a.label}
               </span>
+              {a.paperId && (
+                <button type="button" className="text-btn" onClick={() => go({ screen: 'paper', paperId: a.paperId! })}>
+                  Open it
+                </button>
+              )}
               {a.label.endsWith('.') && (
                 <button type="button" className="round-btn" onClick={() => found.dismiss(a.id)} aria-label="Dismiss">
                   <X size={16} />
@@ -182,9 +189,9 @@ function Results({ run, result, found, papers, into, onChangeInto }: ResultsProp
               <FoundCard key={paper.key} {...{ run, paper, project, found }} number={i + 1} owned={owned[i]} isShown={shown === paper.key} />
             ))}
           </ul>
-        </>
+        </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -262,7 +269,7 @@ function FoundCard({ run, paper, number, owned, project, found, isShown }: Found
           <Prose text={paper.title} />
         </a>
       </h3>
-      {paper.authors && <p className="quiet one-line">{shortAuthors(paper.authors, 3)}</p>}
+      {paper.authors && <Authors authors={paper.authors} keep={3} />}
       <p>
         <Prose text={paper.why} />
       </p>

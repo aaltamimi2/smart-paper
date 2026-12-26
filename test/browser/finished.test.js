@@ -32,9 +32,12 @@ browserTests('Mark as finished', () => {
   browserTest('a finished paper keeps its date when the button is tapped again', async (reader) => {
     const id = await reader.addPaper(longPaper, { shelf: 'read', finishedOn: '2026-03-04' });
     const page = await (await reader.device()).visit(`paper/${id}`);
-    await button(page, 'Finished').click();
-    await button(sheetOf(page), 'Done').click();
-    await page.getByText('Read Mar 4, 2026').waitFor();
+    await page.getByRole('button', { name: /^Finished Mar 4/ }).click();
+    const sheet = page.getByRole('dialog', { name: 'Shelf, projects and tags' });
+    await sheet.getByRole('button', { name: 'Read', exact: true, pressed: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: /^Finished Mar 4/ }).waitFor();
     assert.equal((await paperOf(reader, id)).finishedOn, '2026-03-04');
   });
 

@@ -80,12 +80,12 @@ browserTests('Sorting', () => {
     assert.deepEqual(await names(), ['Membranes', 'Drops']);
 
     await page.getByRole('button', { name: 'Membranes' }).click();
-    await page.locator('.project-row').first().waitFor();
-    assert.deepEqual(await titles(page, '.project-row'), ['Honey', 'Lipids', 'Proteins']);
+    await page.locator('.shelf-row').first().waitFor();
+    assert.deepEqual(await titles(page, '.shelf-row'), ['Honey', 'Lipids', 'Proteins']);
     await sortBy(page, 'Date published');
-    assert.deepEqual(await titles(page, '.project-row'), ['Proteins', 'Lipids', 'Honey']);
+    assert.deepEqual(await titles(page, '.shelf-row'), ['Proteins', 'Lipids', 'Honey']);
     await sortBy(page, 'Last opened');
-    assert.deepEqual(await titles(page, '.project-row'), ['Proteins', 'Lipids', 'Honey']);
+    assert.deepEqual(await titles(page, '.shelf-row'), ['Proteins', 'Lipids', 'Honey']);
   });
 
   browserTest('papers from before find out when they were published', async (reader) => {

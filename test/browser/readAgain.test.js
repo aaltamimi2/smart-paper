@@ -42,8 +42,8 @@ async function setUp(reader, { isKept = true, more } = {}) {
   return { paper, device, page };
 }
 
-const offer = (page) => page.getByRole('button', { name: 'Read again', exact: true });
-const isDone = (page) => page.getByText('This paper has been read again.').waitFor({ timeout: 60_000 });
+const offer = (page) => page.getByRole('button', { name: 'Update', exact: true });
+const isDone = (page) => page.getByText('This paper is up to date.').waitFor({ timeout: 60_000 });
 const readAgain = async (page) => {
   await offer(page).click();
   await isDone(page);
