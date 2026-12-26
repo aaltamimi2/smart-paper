@@ -82,7 +82,7 @@ function* analyse(printed: PdfPageText[]) {
     pageColumns.push(columns);
     const leading = lineLeading(live, bodySize);
     floats.push(...findFloats(live, page, columns, bodySize, leading, floats, notices));
-    const merged = mergeEquations(live, columns, bodySize, leading);
+    const merged = mergeEquations(joinStrays(live), columns, bodySize, leading);
     markFootnotes(merged, bodySize);
     const inOrder = readingOrder(merged);
     markTerms(inOrder);
@@ -207,6 +207,25 @@ function markRunningHeaders(pages: PdfPageText[], pageLines: Line[][]): void {
   });
 }
 
+/** Puts small pieces that a page sets apart back into their line: the number of a footnote, and what stands under a fraction */
+function joinStrays(lines: Line[]): Line[] {
+  const out = [...lines];
+  const into = (l: Line, stray: Line, at: number) => {
+    const { page, col, role } = l;
+    out[out.indexOf(l)] = Object.assign(makeLine([...l.items.slice(0, at), ...stray.items, ...l.items.slice(at)], l.sheet), { page, col, role, styled: l.styled });
+    out.splice(out.indexOf(stray), 1);
+  };
+  const isUnderBar = (l: Line) => l.sheet.graphics.some((b) => !b.image && b.y1 - b.y0 < 1.6 && b.x0 < l.x0 + 2 && b.x1 > l.x1 - 2 && b.x1 - b.x0 < l.size * 12 && b.y0 > l.y && b.y0 - l.top < l.size * 0.6);
+  for (const stray of lines.filter((l) => l.role === 'body' && !l.words && l.text.length < 6)) {
+    const near = out.filter((l) => l !== stray && l.role === 'body' && l.col === stray.col && l.words > 1 && stray.size < l.size * 0.88);
+    const note = /^(?:\d{1,2}|[∗*†‡§¶])$/.test(stray.text) && near.find((l) => l.x0 > stray.x1 && l.x0 - stray.x1 < l.size * 2 && stray.y > l.y && stray.y - l.y < l.size * 0.6);
+    const fraction = near.find((l) => stray.x0 > l.x0 && stray.x1 < l.x1 + 3 && stray.y < l.y && stray.top > l.bottom && isUnderBar(stray));
+    if (note) into(note, stray, 0);
+    else if (fraction) into(fraction, stray, fraction.items.filter((it) => it.x < stray.x1).length);
+  }
+  return out;
+}
+
 function markFootnotes(lines: Line[], bodySize: number): void {
   for (const col of [0, 1, 2]) {
     const inCol = lines.filter((l) => l.col === col && l.role !== 'header').sort((a, b) => a.y - b.y);
@@ -306,7 +325,7 @@ function* toBlocks(pages: Line[][], floats: Float[], sizes: PdfPageText[], pageC
       if (l.role === 'heading') {
         const prev = blocks[blocks.length - 1];
         if (!para && !l.runIn && !headingLine?.runIn && prev?.kind === 'heading' && prev.page === l.page && !NUMBERED_HEADING.test(l.text) && !NAMED_HEADING.test(l.text) && !NAMED_HEADING.test(prev.text) && (l.bold || (l.styled && l.font === headingLine?.font && headingLine.y - l.y < l.size * 1.5)) && headingLine && headingStyle(l) === headingStyle(headingLine) && /\p{Ll}/u.test(l.text) === /\p{Ll}/u.test(headingLine.text)) {
-          prev.text = `${prev.text} ${l.text}`;
+          prev.text = append(prev.text, l.text);
           continue;
         }
         flush();

@@ -474,6 +474,19 @@ test('the leading and the font set inside a drawing end with it', async () => {
   assert.deepEqual(read.items.map((it) => it.str), ['A']);
 });
 
+test('the number of a footnote that stands apart from it keeps the note out of the sentence', () => {
+  const note = [item('3', 66, 124.4, 7), ...column([`Honey ${long.slice(0, 80)}`, 'the glass by noon.'], 82, 120, 9)];
+  const doc = readPdfLayout([page([...column(Array.from({ length: 45 }, () => long.slice(0, 98)), 60, 700), ...note]), page(body(40), 2)]);
+  assert.deepEqual(of(doc, 'footnote').map((b) => [b.label, b.text.slice(0, 5)]), [['3', 'Honey']]);
+  assert.equal(of(doc, 'prose').length, 1, 'the sentence goes on overleaf');
+});
+
+test('the second line of a heading stays with it when lines stand wide apart', () => {
+  const bold = (text: string, y: number) => item(text, 60, y, 12, 'Body-Bold');
+  const doc = readPdfLayout([page(body(40)), page([...body(16), bold('1. Slow drops of honey bring their water to', 480), bold('the lower glass by noon', 458), ...body(16, 60, 430)], 2)]);
+  assert.deepEqual(of(doc, 'heading').map((b) => b.text), ['1. Slow drops of honey bring their water to the lower glass by noon']);
+});
+
 test('a heading that ends in a dash is shown without it', () => {
   const section = (title: string, y: number) => [item(`${title}—`, 60, y, 12, 'Body-Bold'), ...body(10, 60, y - 16)];
   const doc = readPdfLayout([page(body(40)), page([...body(12), ...section('1. Glass and water', 530), ...section('2. Results', 370)], 2)]);

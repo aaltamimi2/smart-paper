@@ -56,10 +56,10 @@ export function markHeadings(pages: Line[][], bodySize: number, pageColumns: Col
         return;
       }
       if (inReferences && (l.role === 'body' || l.role === 'equation')) l.role = 'references';
-      // Second line of a long heading
+      // Second line of a long heading; in a manuscript with wide lines only a small letter tells it from the next title
       const prev = lines[i - 1];
       if (prev?.runIn) return;
-      if (prev?.role === 'heading' && l.bold && prev.bold && Math.abs(l.size - prev.size) < 0.4 && prev.y - l.y < l.size * 1.5 && l.text.length < 90 && isOneFace(l) && (l.words > 0 || l.font === prev.font) && (prev.text.length > 40 || l.font === prev.font) && !/^\d/.test(l.text) && !NAMED_HEADING.test(prev.text)) l.role = 'heading';
+      if (prev?.role === 'heading' && l.bold && prev.bold && Math.abs(l.size - prev.size) < 0.4 && prev.y - l.y < l.size * (/^\p{Ll}/u.test(l.text) ? 2.2 : 1.5) && l.text.length < 90 && isOneFace(l) && (l.words > 0 || l.font === prev.font) && (prev.text.length > 40 || l.font === prev.font) && !/^\d/.test(l.text) && !NAMED_HEADING.test(prev.text)) l.role = 'heading';
       else if (prev?.role === 'heading' && !prev.bold && prev.styled && l.role === 'body' && l.font === prev.font && l.styled && l.size === prev.size && prev.y - l.y > 0 && prev.y - l.y < l.size * 1.5 && Math.abs(prev.x0 - l.x0) < l.size * 3 && l.text.length < 90) l.role = 'heading';
     });
   });
