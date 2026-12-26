@@ -212,7 +212,7 @@ browserTests('Projects', () => {
       await page.setViewportSize(size);
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight / 2));
       await page.waitForTimeout(300);
-      const under = await page.locator('.project-ask > .link-field').evaluate((el) => {
+      const under = await page.locator('.project-ask > .pb-compose').evaluate((el) => {
         const { left, width, bottom } = el.getBoundingClientRect();
         const heights = Array.from({ length: Math.floor((innerHeight - bottom) / 4) }, (_, i) => bottom + 2 + i * 4);
         return heights.filter((y) => document.elementFromPoint(left + width / 2, y)?.closest('.ask-list')).length;

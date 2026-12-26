@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { Prose } from '../Prose';
 import type { NoteNews } from '../../lib/annotate/useAnnotations';
+import { useSeenFor } from '../../lib/useSeenFor';
 
 const STAYS_MS = 8000;
 
@@ -28,16 +29,7 @@ export function NoteStrip({ news, onShow, onClose }: { news: NoteNews; onShow: (
     return () => cancelAnimationFrame(frame);
   }, [id, onClose, text, undo]);
 
-  // Time counts only while someone can see it
-  useEffect(() => {
-    let left = STAYS_MS;
-    const timer = window.setInterval(() => {
-      if (document.hidden) return;
-      left -= 500;
-      if (left <= 0) onClose();
-    }, 500);
-    return () => window.clearInterval(timer);
-  }, [news, onClose]);
+  useSeenFor(STAYS_MS, onClose, news);
 
   if (!isShown) return null;
   const words = (

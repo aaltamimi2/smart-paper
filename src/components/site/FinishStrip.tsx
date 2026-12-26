@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { X } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
 import { isReadingUnsent } from '../../lib/paperStore';
+import { useSeenFor } from '../../lib/useSeenFor';
 import { useReading } from './reading';
 import { StarInput } from './Stars';
 
@@ -13,16 +14,8 @@ export function FinishStrip({ paper, onOpen, onClose }: { paper: PaperDocument; 
   const { onChange } = useReading();
   const [isRated, setRated] = useState(false);
 
-  // Time counts only while someone can see it, so it is still there when a locked phone is picked up
-  useEffect(() => {
-    let left = isRated ? STAYS_AFTER_RATING_MS : STAYS_MS;
-    const timer = window.setInterval(() => {
-      if (document.hidden) return;
-      left -= 500;
-      if (left <= 0) onClose();
-    }, 500);
-    return () => window.clearInterval(timer);
-  }, [isRated, onClose, paper.id]);
+  // It is still there when a locked phone is picked up
+  useSeenFor(isRated ? STAYS_AFTER_RATING_MS : STAYS_MS, onClose, paper.id);
 
   return (
     <section className="finish-strip" role="status" aria-label="Finished paper">

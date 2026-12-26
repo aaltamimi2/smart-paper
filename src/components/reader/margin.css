@@ -71,6 +71,23 @@
   }
 }
 
+/* An open chat reaches over the column of the contents. The text keeps its room, so it doesn't move. */
+@media (min-width: 1081px) {
+  .has-wide-chat > .rd-frame {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+  .has-wide-chat .rd-scroll {
+    padding-right: var(--rd-panel);
+  }
+  .has-wide-chat > .companion-panel {
+    grid-area: 1 / 2;
+    visibility: hidden;
+  }
+  .has-wide-chat .rd-chat-rail > .rd-chat {
+    width: calc(var(--rd-note) + 14px + var(--rd-panel));
+  }
+}
+
 .mc {
   display: flex;
   flex: 0 1 auto;
@@ -97,6 +114,16 @@
   width: 32px;
   height: 34px;
   color: var(--rd-soft);
+}
+/* In the text, long answers don't take the way out along */
+.is-under .mc header {
+  position: sticky;
+  z-index: 1;
+  top: calc(64px + env(safe-area-inset-top));
+  margin: 0 -11px 4px;
+  padding: 0 3px 0 11px;
+  border-radius: var(--radius-md);
+  background: var(--rd-paper);
 }
 .mc-place {
   min-width: 0;

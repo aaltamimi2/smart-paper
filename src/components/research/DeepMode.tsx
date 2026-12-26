@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookOpen, ChevronRight, Loader2, TextSearch, X } from 'lucide-react';
+import { BookOpen, ChevronRight, Files, Loader2, TextSearch, X } from 'lucide-react';
 import type { Research } from '../../types/research';
 import { plural } from '../../lib/paperView';
 import { STAGES } from '../../lib/research/found';
@@ -8,13 +8,22 @@ import { go } from '../../lib/route';
 import '../chat.css';
 import './research.css';
 
-/** In the chat's field: whether a question is about what is open or goes to the literature. The reader always says. */
-export function ModeSwitch({ here, mode, onChange }: { here: string; mode: AskMode; onChange: (mode: AskMode) => void }) {
+interface ModeSwitchProps {
+  /** What is open */
+  here: string;
+  /** Questions are about the papers of a search now, and not about what is open */
+  isFound: boolean;
+  mode: AskMode;
+  onChange: (mode: AskMode) => void;
+}
+
+/** In the chat's field: whether a question is about what the reader has or goes to the literature. The reader always says. */
+export function ModeSwitch({ here, isFound, mode, onChange }: ModeSwitchProps) {
   return (
     <div className="ask-mode" role="group" aria-label="Where to look for the answer">
       <button type="button" aria-pressed={mode === 'here'} onClick={() => onChange('here')}>
-        <BookOpen size={15} />
-        {here}
+        {isFound ? <Files size={15} /> : <BookOpen size={15} />}
+        {isFound ? 'Found papers' : here}
       </button>
       <button type="button" aria-pressed={mode === 'deep'} onClick={() => onChange('deep')}>
         <TextSearch size={15} />
@@ -45,11 +54,13 @@ interface DeepStartProps {
   hint?: string;
   /** The searches that the chat shows already */
   shown: string[];
+  /** Nothing was asked yet. Later on the chat doesn't say again what a search does. */
+  isFirst: boolean;
   onAsk: (question: string) => void;
 }
 
 /** What the chat says before a search: what it does, questions to begin with, and the searches made before. */
-export function DeepStart({ literature, from, ideas, hint, shown, onAsk }: DeepStartProps) {
+export function DeepStart({ literature, from, ideas, hint, shown, isFirst, onAsk }: DeepStartProps) {
   if (!literature.canAsk) {
     return (
       <div className="pb-empty rs-start">
@@ -64,16 +75,18 @@ export function DeepStart({ literature, from, ideas, hint, shown, onAsk }: DeepS
   }
   return (
     <>
-      <div className="pb-empty rs-start">
-        <p>
-          Finds papers in Europe PMC, arXiv and Crossref, and knows which ones you have. It takes one to two minutes and less than 1 cent. {hint}
-        </p>
-        {ideas.map((idea) => (
-          <button key={idea} type="button" onClick={() => onAsk(idea)}>
-            {idea}
-          </button>
-        ))}
-      </div>
+      {isFirst && (
+        <div className="pb-empty rs-start">
+          <p>
+            Finds papers in Europe PMC, arXiv and Crossref, and knows which ones you have. It takes one to two minutes and less than 1 cent. {hint}
+          </p>
+          {ideas.map((idea) => (
+            <button key={idea} type="button" onClick={() => onAsk(idea)}>
+              {idea}
+            </button>
+          ))}
+        </div>
+      )}
       <ResearchList literature={literature} from={from} shown={shown} />
     </>
   );

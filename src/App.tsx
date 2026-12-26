@@ -98,6 +98,7 @@ import { FinishStrip } from './components/site/FinishStrip';
 import { HomePage, type AddedPapers } from './components/site/HomePage';
 import { LibraryPage } from './components/site/LibraryPage';
 import { LibraryTrouble } from './components/site/LibraryTrouble';
+import { ResearchNotice } from './components/research/ResearchNotice';
 import { MiniPlayer } from './components/site/MiniPlayer';
 import { NowPlayingContext } from './components/site/nowPlaying';
 import { OpeningSheet } from './components/site/OpeningSheet';
@@ -1874,6 +1875,7 @@ export function App() {
           {!isReading && activePaper && player && routePaper?.id !== activePaper.id && (
             <MiniPlayer paper={activePaper} overTabs={route.screen !== 'paper'} />
           )}
+          {!isReading && <ResearchNotice research={research} />}
           {!isReading && !isPreview && (
             <DropAnywhere
               disabled={isAdding}

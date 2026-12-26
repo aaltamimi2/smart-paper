@@ -1613,6 +1613,15 @@
   background: var(--bg-surface);
 }
 
+/* Away from an open paper: above the small player, which a phone has above the tabs */
+.finish-strip.on-site {
+  bottom: calc(20px + env(safe-area-inset-bottom));
+}
+
+:root:has(.mini-player) .finish-strip.on-site {
+  bottom: calc(108px + env(safe-area-inset-bottom));
+}
+
 /* The lower part of a phone's full screen is for the subtitles and controls */
 .has-theater .finish-strip {
   top: calc(60px + env(safe-area-inset-top));
@@ -3330,34 +3339,6 @@
   overflow-wrap: anywhere;
 }
 
-.project-ask .link-field {
-  flex: none;
-}
-
-/* The words have a line of their own, above the choice of where to look */
-.ask-field {
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 8px;
-  height: auto;
-  padding: 4px 6px 6px 14px;
-  border-radius: var(--radius-lg);
-}
-
-.ask-field:focus-within {
-  outline-offset: -2px;
-}
-
-.ask-field input {
-  flex: 1 0 calc(100% - 60px);
-  height: 46px;
-}
-
-.ask-field .ask-mode {
-  margin: 0 0 2px -8px;
-  background: var(--bg-surface-hover);
-}
-
 .ask-list {
   display: flex;
   flex-direction: column;
@@ -3445,28 +3426,24 @@
   }
 
   /* The field stays in reach however long the conversation is */
-  .project-ask > .link-field {
+  .project-ask > .pb-compose {
     position: sticky;
     z-index: 2;
     bottom: calc(16px + env(safe-area-inset-bottom));
-    box-shadow: 0 0 0 6px var(--bg-surface);
+    box-shadow: 0 0 0 12px var(--bg-surface);
   }
 
   /* Nothing of the answers shows below it */
-  .project-ask > .link-field::after {
+  .project-ask > .pb-compose::after {
     content: '';
     position: absolute;
-    inset: 100% -24px auto;
+    inset: calc(100% + 1px) -24px auto;
     height: 200px;
     background: var(--bg-surface);
   }
 
-  /* Its corners are rounder than the ring of the others is wide */
-  .project-ask > .ask-field {
-    box-shadow: 0 0 0 12px var(--bg-surface);
-  }
 
-  :root:has(.mini-player) .project-ask > .link-field {
+  :root:has(.mini-player) .project-ask > .pb-compose {
     bottom: calc(108px + env(safe-area-inset-bottom));
   }
 
@@ -3530,11 +3507,19 @@
   }
 
   /* Above the tabs, and above the small player */
-  .project-ask > .link-field {
+  .project-ask > .pb-compose {
     bottom: calc(var(--tabs) + 12px);
   }
 
-  :root:has(.mini-player) .project-ask > .link-field {
+  :root:has(.mini-player) .project-ask > .pb-compose {
+    bottom: calc(var(--tabs) + var(--player) + 12px);
+  }
+
+  .finish-strip.on-site {
+    bottom: calc(var(--tabs) + 12px);
+  }
+
+  :root:has(.mini-player) .finish-strip.on-site {
     bottom: calc(var(--tabs) + var(--player) + 12px);
   }
 }
