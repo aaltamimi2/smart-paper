@@ -7,11 +7,11 @@ import { createCloudflareStore, StoreError } from './store.js';
 /** How long somebody who asks waits for news */
 const NEWS_MS = 25_000;
 /** Before it goes on when an AI can't be reached, in case nobody is there to try again. After the last one it gives up. */
-const RESTS_MS = [20_000, 60_000];
-/** Cloudflare ends an alarm after 15 minutes, and a step takes up to 2. After this long, the next one goes on. */
-const LONGEST_RUN_MS = 11 * 60_000;
-/** A film takes 10 to 60. One that never ends would cost money for nothing. */
-const MOST_STEPS = 150;
+const RESTS_MS = [20_000, 60_000, 120_000];
+/** Cloudflare ends an alarm after 15 minutes. What has begun takes up to 2, and a rest as long. After this long, the next one goes on. */
+const LONGEST_RUN_MS = 10 * 60_000;
+/** Answers that a film may take: 50 to 150 are usual. One that never ends would cost money for nothing. */
+const MOST_STEPS = 500;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -85,7 +85,16 @@ export class FilmRoom {
     while (Date.now() < end) {
       if (job.steps++ >= MOST_STEPS) return this.#stop({ status: 502, error: 'It takes much longer than it should. What is done so far is kept.' });
       try {
-        const state = await this.takeStep({ store, ...order, draw: this.draw });
+        const state = await this.takeStep({
+          store,
+          ...order,
+          draw: this.draw,
+          goesOn: () => Date.now() < end && job.steps++ < MOST_STEPS,
+          tell: (state) => {
+            rests = 0;
+            this.#tell({ state });
+          },
+        });
         // Without either, the paper or its film was deleted in the meantime
         if (state.film || !state.progress) return this.#stop({ state });
         this.#tell({ state });

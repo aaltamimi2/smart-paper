@@ -123,6 +123,14 @@ test('when the AI can’t be reached for a while, it goes on by itself', async (
   assert.equal(failures, -1);
 });
 
+test('when the AI stays away, it gives up and says why', async () => {
+  ai = filmAi({ before: ({ step }) => (step === 'study' ? new Response('', { status: 503 }) : undefined) });
+  let answer = await ask();
+  for (let i = 0; answer.status === 200 && i < 50; i++) answer = await ask();
+  assert.equal(answer.status, 502);
+  assert.equal(ai.steps.filter((s) => s.step === 'study').length, 12, 'three tries when it came up, three by themselves, and three after each of two rests');
+});
+
 test('why it stopped is told to whoever asks next, and then it is tried again', async () => {
   ai = filmAi({ before: ({ step }) => (step === 'study' ? new Response('', { status: 402 }) : undefined) });
   await ask();
@@ -198,7 +206,7 @@ test('a film that never ends is stopped', async () => {
   let steps = 0;
   await begin({ takeStep: async () => (steps++, { film: null, progress: { done: 0.5, doing: 'Checking' } }) });
   let answer = await ask();
-  for (let i = 0; answer.status === 200 && i < 400; i++) answer = await ask();
+  for (let i = 0; answer.status === 200 && i < 700; i++) answer = await ask();
   assert.match(answer.error, /much longer/);
-  assert.ok(steps < 200, `${steps} steps`);
+  assert.ok(steps < 600, `${steps} steps`);
 });
