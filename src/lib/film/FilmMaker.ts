@@ -17,7 +17,7 @@ export interface FilmStatus {
   film: Film | null;
   progress: FilmProgress | null;
   problem: string;
-  /** There is no connection just now, and it goes on by itself when there is one */
+  /** There is no connection just now, or it broke off again and again. It tries again by itself. */
   isWaiting: boolean;
 }
 
@@ -34,6 +34,8 @@ interface FirstRequest {
 }
 
 const FIRST_WAIT_MS = 4000;
+/** iPhones let a request fail after half a minute that is sent the moment the app is looked at again */
+const SETTLE_MS = 1000;
 const LAST_WAIT_MS = 30_000;
 /** Between two requests, so that a server that has nothing new isn't asked without a pause */
 const PAUSE_MS = 400;
@@ -89,7 +91,7 @@ export class FilmMaker {
     return edition === this.edition ? answer : this.ask('GET');
   }
 
-  /** Resolves when the signal is back, the phone is unlocked, or `ms` have passed. A phone with one bar says it is online all the time. */
+  /** Resolves when the signal is back, a moment after the phone is unlocked, or when `ms` have passed. A phone with one bar says it is online all the time. */
   private comeBack(ms: number): Promise<void> {
     return new Promise((resolve) => {
       const done = () => {
@@ -98,8 +100,12 @@ export class FilmMaker {
         document.removeEventListener('visibilitychange', look);
         resolve();
       };
-      const look = () => !document.hidden && done();
-      const timer = window.setTimeout(done, ms);
+      const look = () => {
+        if (document.hidden) return;
+        window.clearTimeout(timer);
+        timer = window.setTimeout(done, SETTLE_MS);
+      };
+      let timer = window.setTimeout(done, ms);
       window.addEventListener('online', done);
       document.addEventListener('visibilitychange', look);
       this.hurry = done;
@@ -149,12 +155,14 @@ export class FilmMaker {
   private async work(): Promise<void> {
     let waitMs = FIRST_WAIT_MS;
     let sameAnswers = 0;
+    let breaks = 0;
     for (;;) {
       try {
         const { film, progress, draw } = await this.ask('POST');
         this.first = {};
         this.drawn = {};
         waitMs = FIRST_WAIT_MS;
+        breaks = 0;
         if (film) return this.finish(film);
         sameAnswers = progress && progress.done === this.status.progress?.done ? sameAnswers + 1 : 0;
         if (sameAnswers >= MOST_WITHOUT_PROGRESS) throw new Error('It takes much longer than it should. What is done so far is kept.');
@@ -162,10 +170,12 @@ export class FilmMaker {
         if (draw?.length) this.drawn = await drawFor(this.paperId, draw);
         else await wait(PAUSE_MS);
       } catch (err) {
-        // A phone that is locked breaks requests off, too
         if (!isNoSignal(err)) return this.update({ stage: 'failed', problem: describe(err), isWaiting: false });
-        this.update({ isWaiting: true });
+        // A phone breaks requests off, too, when it is locked or shows another app. So one alone is no reason to worry the reader.
+        breaks += 1;
+        this.update({ isWaiting: !navigator.onLine || breaks > 1 });
         await this.comeBack(waitMs);
+        this.update({ isWaiting: false });
         waitMs = Math.min(waitMs * 2, LAST_WAIT_MS);
       }
     }
