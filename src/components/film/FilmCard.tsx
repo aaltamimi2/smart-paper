@@ -9,6 +9,8 @@ import './film.css';
 const COST = '5 to 15 cents';
 const TIME = '2 to 3 minutes';
 
+const lost = () => (navigator.onLine ? 'The connection broke off.' : 'There is no connection.');
+
 interface FilmCardProps {
   paper: PaperDocument;
   screen: FilmScreen;
@@ -75,7 +77,7 @@ function contentOf(screen: FilmScreen, onOpenSettings: () => void): { title: str
   if (stage === 'unreachable') {
     return {
       title: 'Your library isn’t answering',
-      about: <p role="status">{problem || 'There is no connection. The video comes up by itself when it is back.'}</p>,
+      about: <p role="status">{problem || `${lost()} The video comes up by itself when it is back.`}</p>,
       strip: main('Try again', retry),
     };
   }
@@ -83,10 +85,10 @@ function contentOf(screen: FilmScreen, onOpenSettings: () => void): { title: str
     const done = progress?.done ?? 0;
     return {
       title: 'Making the video',
-      about: <p>It takes {TIME}, and you can read on meanwhile. When you close Smart Paper or lock your phone, it goes on once you open this paper again.</p>,
+      about: <p>It takes {TIME}, and you can read on meanwhile. When you leave Smart Paper or lock your phone, it goes on once you are back in this paper.</p>,
       strip: (
         <div className="fv-making">
-          <p role="status">{isWaiting ? 'There is no connection. It goes on by itself when it is back.' : `${progress?.doing || 'Starting'}…`}</p>
+          <p role="status">{isWaiting ? `${lost()} It goes on by itself when it is back.` : `${progress?.doing || 'Starting'}…`}</p>
           <div className="fv-progress" role="progressbar" aria-label="How far the video is" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(done * 100)}>
             <i style={{ transform: `scaleX(${Math.max(0.02, done)})` }} />
           </div>

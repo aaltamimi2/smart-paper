@@ -31,7 +31,7 @@
 @media (orientation: portrait) {
   .is-app body::before,
   .is-app .rd-frame::after,
-  .is-app .watch-workspace:not(.is-theater) .vd::after {
+  .is-app .watch-workspace:not(.is-theater) :is(.vd, .fv)::after {
     content: '';
     position: fixed;
     z-index: 2;
@@ -44,6 +44,10 @@
   .is-app .rd-frame::after,
   .is-app .watch-workspace:not(.is-theater) .vd::after {
     background-color: var(--rd-paper);
+  }
+
+  .is-app .watch-workspace:not(.is-theater) .fv::after {
+    background-color: #0b100f;
   }
 }
 
