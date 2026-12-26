@@ -62,6 +62,9 @@ browserTests('Moving around', () => {
         await until(async () => isSamePlace(top, await screen.pageTop()), 'the page is at the same place after turning the phone', 3000);
       }
       const computer = await (await reader.device({ desktop: true })).open(paper);
+      // The paper is drawn in steps, and for a moment after each one another block can stand at the top
+      await until(() => computer.page.evaluate(() => !document.querySelector('[data-waits]')), 'the whole paper is drawn');
+      await computer.wait(100);
       const there = await computer.pageTop();
       assert(there.block === top.block || there.isAtEnd, `another device shows ${there.block}, not ${top.block}`);
       await computer.close();
