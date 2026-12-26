@@ -55,7 +55,7 @@ Smart Paper runs on **Cloudflare Pages** (`smart-paper.pages.dev`) with a bundle
 - **Open archives:** `server/` has the routes to arXiv, PubMed Central, Crossref and the other archives, which `cloudflare/worker.js` puts behind the same sign-in, and what the worker and the app both use, such as `server/tableText.js`.
 - **Home page articles:** ChemRxiv's list takes several seconds to arrive, so `server/feed.js` answers with the articles kept in KV (`feed/v1/…`, shared by every instance, gone after 30 days) or with what the quicker archives give. When those are due (2 hours for For you, 6 for a topic), the page shows them and asks once more with `wait` for the newest. Journals and authors are kept one by one (`server/followed.js`, due after 4 hours): Europe PMC gives a first look in a second, and Crossref, one request a second for all of them, the rest. The Journals tab asks for a journal when its row comes near the screen.
 - **Impact factors:** `src/lib/feed/impact.ts` holds them, worked out once from OpenAlex's public works, since the official ones are Clarivate's. A journal added to `journals.ts` needs one there; a test says which are missing.
-- **Videos:** a video takes minutes, longer than a Pages project may work for one request. So it is made by a Worker of its own, `smart-paper-films` (`cloudflare/films.js`, `wrangler.films.toml`), in a Durable Object per paper that goes on without the app (`cloudflare/filmRoom.js`). It has no address, and both Pages projects reach it by their binding `FILMS`. The AI key comes with the app's request and is only held in memory. When the Worker is deployed in the middle of a video, that video goes on where it was once its paper is opened again.
+- **Videos:** a video takes minutes, longer than a Pages project may work for one request. So it is made by a Worker of its own, `smart-paper-films` (`cloudflare/films.js`, `wrangler.films.toml`), in a Durable Object per paper that goes on without the app (`cloudflare/filmRoom.js`). It has no address, and both Pages projects reach it by their binding `FILMS`. The AI key comes with the app's request and is only held in memory. A new version of the Worker stops the video it is at until its paper is opened again, so `scripts/deploy-films.mjs` deploys it only when it has changed, and waits up to 8 minutes for a video that is being made.
 - **Build & deploy:**
 
 ```bash
@@ -65,7 +65,7 @@ npm run typecheck
 npm run test:browser   # needs `npx playwright install chromium` once
 npm run build        # builds Vite SPA into dist/ and bundles dist/_worker.js
 npx --yes wrangler@4 d1 execute smart-paper-db --remote --file=cloudflare/schema.sql --yes   # when schema changes
-npm run deploy          # deploys the Worker for videos (npm run deploy:films), then the primary private site (smart-paper.pages.dev)
+npm run deploy          # deploys the Worker for videos if it has changed (npm run deploy:films), then the primary private site (smart-paper.pages.dev)
 npm run deploy:preview  # deploys token-gated agent mirror (smart-paper-preview.pages.dev)
 ```
 
