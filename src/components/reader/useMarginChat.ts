@@ -114,7 +114,8 @@ export function useChatInSight(scroller: RefObject<HTMLElement | null>, { isOpen
       if (isLeft) return;
       const view = box.getBoundingClientRect();
       const seen = window.visualViewport;
-      const top = view.top + TOP;
+      // The chat's own line with its close button stays above what is said
+      const top = view.top + TOP + (card.querySelector('header')?.clientHeight ?? 0);
       const bottom = Math.min(view.bottom, seen ? seen.offsetTop + seen.height : Infinity) - BELOW;
       // The latest question with its answer, down to where the next one is written
       const from = (start ?? [...all].at(-1) ?? card).getBoundingClientRect().top;
