@@ -246,6 +246,8 @@ browserTests('Opening a paper', () => {
       };
       window.testTops = [];
       const look = () => {
+        // The first frame of a slow machine comes before the page has a body, which nothing can observe
+        if (!document.body) return void requestAnimationFrame(look);
         const line = document.querySelector('.rd-scroll .is-now, .rd-scroll .is-word');
         if (line && document.querySelector('[data-waits]')) window.testTops.push(line.getBoundingClientRect().top);
         requestAnimationFrame(() => {
