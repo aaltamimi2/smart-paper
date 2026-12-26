@@ -215,6 +215,42 @@ CREATE TABLE IF NOT EXISTS research (
 CREATE INDEX IF NOT EXISTS idx_research_owner
   ON research (owner_id, created_at DESC);
 
+-- Lists of papers to read in order
+CREATE TABLE IF NOT EXISTS roadmaps (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  -- What the list says about itself, its parts, and the shorter ways through it
+  about_json TEXT NOT NULL,
+  -- The project that its papers go into
+  project_id TEXT,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_roadmaps_owner
+  ON roadmaps (owner_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS roadmap_steps (
+  roadmap_id TEXT NOT NULL,
+  -- Its place in the list, from 1
+  number INTEGER NOT NULL,
+  owner_id TEXT NOT NULL,
+  -- What the list says of the paper
+  listed_json TEXT NOT NULL,
+  -- Its record in the archives. Empty when they don't have it, and before they were asked.
+  work_json TEXT,
+  looked_at INTEGER,
+  -- The paper of the library that it became
+  paper_id TEXT,
+  -- 1 or 0 when the reader said whether they have read it. Empty when its shelf tells.
+  done INTEGER,
+  skipped INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (roadmap_id, number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_roadmap_steps_owner
+  ON roadmap_steps (owner_id, roadmap_id, number);
+
 -- What is known of the works that a paper cites, and how much they matter in their field. A row comes when the reader
 -- taps a reference or asks for the stars.
 CREATE TABLE IF NOT EXISTS paper_references (

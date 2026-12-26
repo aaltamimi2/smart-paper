@@ -820,9 +820,9 @@
   position: relative;
 }
 
-/* Above what comes after it on the page */
+/* Above what comes after it on the page, a note on what went wrong too */
 .page-menu.is-open {
-  z-index: 3;
+  z-index: 21;
 }
 
 .page-menu-list {
@@ -3480,19 +3480,19 @@
   }
 }
 
-.shelf-tiles.five {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+.shelf-tiles.all {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 
 @media (max-width: 1080px) {
-  .shelf-tiles.five {
+  .shelf-tiles.all {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 760px) {
   /* One row to swipe, so that the papers start on the first screen */
-  .shelf-tiles.five,
+  .shelf-tiles.all,
   .tag-links {
     display: flex;
     flex-wrap: nowrap;
@@ -3504,24 +3504,24 @@
     scrollbar-width: none;
   }
 
-  .shelf-tiles.five > .shelf-tile {
+  .shelf-tiles.all > .shelf-tile {
     flex: 0 0 148px;
     gap: 10px;
     padding: 12px;
     font-size: var(--size-text);
   }
 
-  .shelf-tiles.five .cover {
+  .shelf-tiles.all .cover {
     width: 50px;
     height: 64px;
     padding: 3px;
   }
 
-  .shelf-tiles.five .cover-stack {
+  .shelf-tiles.all .cover-stack {
     height: 64px;
   }
 
-  .shelf-tiles.five .cover:nth-child(n + 2) {
+  .shelf-tiles.all .cover:nth-child(n + 2) {
     height: 54px;
     margin-left: -30px;
   }
@@ -3863,4 +3863,45 @@
 
 .git-line-error {
   color: var(--danger);
+}
+
+/* The line that leads to a roadmap from its papers and its project, and what comes next after one is read */
+.roadmap-line {
+  display: flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: 400 var(--size-text) / 1.4 var(--font-sans);
+  text-align: left;
+}
+
+.roadmap-line > span {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.roadmap-line strong {
+  margin-right: 4px;
+  color: var(--text-primary);
+}
+
+.roadmap-line svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.finish-roadmap {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
 }

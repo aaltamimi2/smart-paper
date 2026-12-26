@@ -9,6 +9,9 @@ export type Route =
   | { screen: 'tag'; tag: string }
   | { screen: 'projects' }
   | { screen: 'project'; projectId: string }
+  | { screen: 'roadmaps' }
+  /** Papers to read in order */
+  | { screen: 'roadmap'; roadmapId: string }
   /** What a search of the literature found */
   | { screen: 'research'; researchId: string }
   | { screen: 'challenge' }
@@ -28,6 +31,8 @@ export function parseRoute(hash: string): Route {
     if (SHELF_IDS.includes(id)) return { screen: 'shelf', shelf: id as Shelf };
     if (id === 'projects') return { screen: 'projects' };
     if (id === 'project' && last) return { screen: 'project', projectId: last };
+    if (id === 'roadmaps') return { screen: 'roadmaps' };
+    if (id === 'roadmap' && last) return { screen: 'roadmap', roadmapId: last };
     if (id === 'tag' && last) {
       try {
         return { screen: 'tag', tag: decodeURIComponent(last) };
@@ -55,6 +60,8 @@ function routeHash(route: Route): string {
   if (route.screen === 'tag') return `#/library/tag/${encodeURIComponent(route.tag)}`;
   if (route.screen === 'projects') return '#/library/projects';
   if (route.screen === 'project') return `#/library/project/${route.projectId}`;
+  if (route.screen === 'roadmaps') return '#/library/roadmaps';
+  if (route.screen === 'roadmap') return `#/library/roadmap/${route.roadmapId}`;
   if (route.screen === 'challenge') return '#/challenge';
   if (route.screen === 'research') return `#/research/${route.researchId}`;
   if (route.screen === 'paper') return `#/paper/${encodeURIComponent(route.paperId)}`;

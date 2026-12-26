@@ -22,10 +22,25 @@ export interface WorkIds {
 
 const FEWEST_WORDS = 5;
 
+/** Long lists are held against a whole library at every change in it, so what was made of a text is kept */
+const MOST_KEPT = 5000;
+function kept<T>(make: (text: string) => T): (text?: string) => T {
+  const known = new Map<string, T>();
+  return (text = '') => {
+    const before = known.get(text);
+    if (before !== undefined) return before;
+    if (known.size >= MOST_KEPT) known.clear();
+    const made = make(text);
+    known.set(text, made);
+    return made;
+  };
+}
+const keyOf = kept(titleKey);
+
 /** The numbers in a title, Roman ones too, which tell the parts of a series apart */
 const numbersIn = (title: string) => (title.toLowerCase().match(/\b(?:\d+|[ivx]+)\b/g) ?? []).sort().join(' ');
 
-const namesIn = (authors = '') => new Set(authors.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().match(/\p{L}{3,}/gu) ?? []);
+const namesIn = kept((authors) => new Set(authors.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().match(/\p{L}{3,}/gu) ?? []));
 
 function shareAnAuthor(a: Work, b: Work): boolean {
   const names = namesIn(a.authors);
@@ -34,7 +49,7 @@ function shareAnAuthor(a: Work, b: Work): boolean {
 }
 
 export function isSameWork(a: Work, b: Work): boolean {
-  const [one, other] = [titleKey(a.title), titleKey(b.title)];
+  const [one, other] = [keyOf(a.title), keyOf(b.title)];
   if (!one || !other || !shareAnAuthor(a, b)) return false;
   if (one === other) return true;
   const isLong = Math.min(one.split(' ').length, other.split(' ').length) >= FEWEST_WORDS;

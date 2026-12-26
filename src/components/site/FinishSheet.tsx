@@ -5,6 +5,7 @@ import { isReadingUnsent } from '../../lib/paperStore';
 import { moveToShelf, toDay } from '../../lib/shelves';
 import { GoalTrack } from './Challenge';
 import { useReading } from './reading';
+import { NextOnRoadmap } from './roadmaps';
 import { Sheet } from './Sheet';
 import { StarInput } from './Stars';
 
@@ -55,6 +56,7 @@ export function FinishSheet({
             <strong>{next.title}</strong>
           </p>
         )}
+        <NextOnRoadmap paper={paper} onGo={onClose} />
         <button type="button" className="btn btn-primary btn-lg" onClick={onClose}>
           Done
         </button>

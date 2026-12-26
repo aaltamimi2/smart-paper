@@ -28,6 +28,8 @@ const MAX_CALL_BYTES = 1_500_000;
 const MAX_FILM_BYTES = 1_500_000;
 /** Searches in the list */
 const MOST_RESEARCH = 100;
+const MOST_ROADMAPS = 50;
+const MAX_ROADMAP_NAME = 160;
 const MAX_MOVES_BYTES = 5 * 1024 * 1024;
 /** A spot saved at the same moment makes a new text start over with it */
 const MOST_ATTEMPTS = 5;
@@ -186,6 +188,31 @@ function cleanNoteOrigin(input) {
   if (json.length > MAX_NOTE_ORIGIN) throw new StoreError(400, 'This note has too many sources to save.');
   return json === '{}' ? null : json;
 }
+
+function cleanRoadmapName(value) {
+  const name = String(value ?? '').replace(/\s+/g, ' ').trim();
+  if (!name) throw new StoreError(400, 'Give the roadmap a name.');
+  if (name.length > MAX_ROADMAP_NAME) throw new StoreError(400, `A roadmap’s name can have up to ${MAX_ROADMAP_NAME} characters.`);
+  return name;
+}
+
+const readRoadmap = (row) => ({
+  id: row.id,
+  name: row.name,
+  ...{ parts: [], paths: [], ...safeJsonParse(row.about_json, {}) },
+  ...(row.project_id ? { projectId: row.project_id } : {}),
+  createdAt: Number(row.created_at),
+});
+
+const readStep = (row) => ({
+  ...safeJsonParse(row.listed_json, {}),
+  number: Number(row.number),
+  work: safeJsonParse(row.work_json, null),
+  isLookedUp: row.looked_at !== null,
+  ...(row.paper_id ? { paperId: row.paper_id } : {}),
+  ...(row.done === null ? {} : { done: Boolean(row.done) }),
+  ...(row.skipped ? { isSkipped: true } : {}),
+});
 
 const readToken = (row) => ({
   token: row.token,
@@ -450,6 +477,12 @@ export function createCloudflareStore(env, ctx) {
       .bind(sanitizeId(projectId, 'project ID'), ownerId)
       .first();
     if (!row) throw new StoreError(404, 'This project no longer exists.');
+    return row;
+  }
+
+  async function requireRoadmap(ownerId, roadmapId) {
+    const row = await db.prepare('SELECT * FROM roadmaps WHERE id = ? AND owner_id = ?').bind(sanitizeId(roadmapId, 'roadmap ID'), ownerId).first();
+    if (!row) throw new StoreError(404, 'This roadmap no longer exists.');
     return row;
   }
 
@@ -1262,6 +1295,7 @@ export function createCloudflareStore(env, ctx) {
         db.prepare('DELETE FROM exchanges WHERE owner_id = ? AND project_id = ?').bind(ownerId, projectId),
         // The notes are taken out of the repository next, so its row stays until then
         db.prepare("UPDATE git_folders SET error = '', tried_at = 0 WHERE project_id = ?").bind(projectId),
+        db.prepare('UPDATE roadmaps SET project_id = NULL WHERE project_id = ?').bind(projectId),
         db.prepare('DELETE FROM projects WHERE id = ?').bind(projectId),
       ]);
       return { deleted: true };
@@ -1770,6 +1804,91 @@ export function createCloudflareStore(env, ctx) {
       await this.deleteExchange(ownerId, researchId);
       await db.prepare('DELETE FROM research WHERE id = ? AND owner_id = ?').bind(sanitizeId(researchId, 'search ID'), ownerId).run();
       return { deleted: true };
+    },
+
+    /* ------------------------------------------------------------ Roadmaps */
+
+    async listRoadmaps(ownerId) {
+      const [roadmaps, steps] = await Promise.all([
+        db.prepare('SELECT * FROM roadmaps WHERE owner_id = ? ORDER BY created_at DESC').bind(ownerId).all(),
+        db.prepare('SELECT * FROM roadmap_steps WHERE owner_id = ? ORDER BY roadmap_id, number').bind(ownerId).all(),
+      ]);
+      return roadmaps.results.map((row) => ({ ...readRoadmap(row), steps: steps.results.filter((s) => s.roadmap_id === row.id).map(readStep) }));
+    },
+
+    async getRoadmap(ownerId, roadmapId) {
+      const { id, ...row } = await requireRoadmap(ownerId, roadmapId);
+      const { results } = await db.prepare('SELECT * FROM roadmap_steps WHERE roadmap_id = ? ORDER BY number').bind(id).all();
+      return { ...readRoadmap({ id, ...row }), steps: results.map(readStep) };
+    },
+
+    /** Saves a list of papers as `readList` reads it */
+    async createRoadmap(ownerId, { id: given, name, projectId, about, parts, paths, papers }) {
+      const id = sanitizeId(given, 'roadmap ID');
+      if (await db.prepare('SELECT id FROM roadmaps WHERE id = ?').bind(id).first()) throw new StoreError(409, 'This roadmap already exists.');
+      const { n } = await db.prepare('SELECT COUNT(*) AS n FROM roadmaps WHERE owner_id = ?').bind(ownerId).first();
+      if (Number(n) >= MOST_ROADMAPS) throw new StoreError(400, `You can have up to ${MOST_ROADMAPS} roadmaps. Delete one that you no longer need.`);
+      const project = projectId ? (await requireProject(ownerId, projectId)).id : null;
+      const rows = papers.map(({ number, isDone, ...listed }) => ({ number, listed, done: isDone ? 1 : null }));
+      await db.batch([
+        db
+          .prepare('INSERT INTO roadmaps (id, owner_id, name, about_json, project_id, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+          .bind(id, ownerId, cleanRoadmapName(name), JSON.stringify({ about, parts, paths }), project, Date.now()),
+        db
+          .prepare(
+            `INSERT INTO roadmap_steps (roadmap_id, number, owner_id, listed_json, done)
+             SELECT ?, json_extract(value, '$.number'), ?, json_extract(value, '$.listed'), json_extract(value, '$.done') FROM json_each(?)`
+          )
+          .bind(id, ownerId, JSON.stringify(rows)),
+      ]);
+      return this.getRoadmap(ownerId, id);
+    },
+
+    /** Renames it, or changes the project that its papers go into */
+    async changeRoadmap(ownerId, roadmapId, input) {
+      const now = await requireRoadmap(ownerId, roadmapId);
+      const name = input?.name === undefined ? now.name : cleanRoadmapName(input.name);
+      const projectId = input?.projectId === undefined ? now.project_id : input.projectId && (await requireProject(ownerId, input.projectId)).id;
+      await db.prepare('UPDATE roadmaps SET name = ?, project_id = ? WHERE id = ?').bind(name, projectId || null, now.id).run();
+      return { name, ...(projectId ? { projectId } : {}) };
+    },
+
+    /** Its papers stay in the library */
+    async deleteRoadmap(ownerId, roadmapId) {
+      const { id } = await requireRoadmap(ownerId, roadmapId);
+      await db.batch([db.prepare('DELETE FROM roadmap_steps WHERE roadmap_id = ?').bind(id), db.prepare('DELETE FROM roadmaps WHERE id = ?').bind(id)]);
+      return { deleted: true };
+    },
+
+    /** What the reader says about a step: that they have read it or not, null for what its shelf says, or to skip it */
+    async changeStep(ownerId, roadmapId, number, { done, isSkipped, paperId } = {}) {
+      const { id } = await requireRoadmap(ownerId, roadmapId);
+      const changes = [
+        ...(done === undefined ? [] : [['done', done === null ? null : done ? 1 : 0]]),
+        ...(isSkipped === undefined ? [] : [['skipped', isSkipped ? 1 : 0]]),
+        ...(paperId === undefined ? [] : [['paper_id', sanitizeId(paperId, 'paper ID')]]),
+      ];
+      if (!changes.length) throw new StoreError(400, 'There is nothing to change.');
+      if (paperId !== undefined) await requirePaperOwner(ownerId, paperId);
+      const row = await db
+        .prepare(`UPDATE roadmap_steps SET ${changes.map(([column]) => `${column} = ?`).join(', ')} WHERE roadmap_id = ? AND number = ? RETURNING *`)
+        .bind(...changes.map(([, value]) => value), id, Number(number))
+        .first();
+      if (!row) throw new StoreError(404, 'This paper is not on the roadmap.');
+      return readStep(row);
+    },
+
+    /** Keeps what the archives said about steps: a record, or null when they have none */
+    async saveStepWorks(ownerId, roadmapId, found) {
+      if (!found.length) return;
+      const { id } = await requireRoadmap(ownerId, roadmapId);
+      await db.batch(
+        found.map(({ number, work }) =>
+          db
+            .prepare('UPDATE roadmap_steps SET work_json = ?, looked_at = ? WHERE roadmap_id = ? AND number = ?')
+            .bind(work && JSON.stringify(work), Date.now(), id, number)
+        )
+      );
     },
 
     /** Saves a call as it stands. The app sends it again whenever something was said or found. */

@@ -17,6 +17,7 @@ import { handleCall } from './call.js';
 import { getFilm, askForFilm } from './film.js';
 import { listReferences, lookAtReferences, takeStarsStep } from './references.js';
 import { getResearch, startResearch, takeResearchStep } from './research.js';
+import { lookAtSteps, startRoadmap } from './roadmaps.js';
 import { readWithFish } from './fishVoice.js';
 import { applyPronunciationGlossary } from './glossary.js';
 import { json, readJsonBody } from './http.js';
@@ -740,6 +741,24 @@ export function createWorkerHandler(options = {}) {
             const body = await readJsonBody(request);
             return json(await store.linkFound(ownerId, segs[2], segs[4], body?.paperId));
           }
+        }
+
+        // /api/roadmaps...
+        if (segs[1] === 'roadmaps') {
+          const { method } = request;
+          const ownerId = user.uid;
+          const [, , id, part, number] = segs;
+          const body = ['POST', 'PATCH'].includes(method) ? await readJsonBody(request) : undefined;
+          if (segs.length === 2 && method === 'GET') return json({ roadmaps: await store.listRoadmaps(ownerId) });
+          if (segs.length === 2 && method === 'POST') return json({ roadmap: await startRoadmap({ store, ownerId, body }) }, 201);
+          if (segs.length === 3 && method === 'PATCH') return json(await store.changeRoadmap(ownerId, id, body));
+          if (segs.length === 3 && method === 'DELETE') return json(await store.deleteRoadmap(ownerId, id));
+          if (segs.length === 4 && part === 'look' && method === 'POST') {
+            const looking = lookAtSteps({ store, ownerId, id, body });
+            ctx?.waitUntil?.(looking.catch(() => {}));
+            return json({ steps: await looking });
+          }
+          if (segs.length === 5 && part === 'steps' && method === 'PATCH') return json({ step: await store.changeStep(ownerId, id, number, body) });
         }
 
         // /api/projects...

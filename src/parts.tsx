@@ -12,6 +12,7 @@ import { parseRoute } from './lib/route';
 const reading = later(() => import('./components/reader/ReadingScreen'));
 const project = later(() => import('./components/site/ProjectPage'));
 const research = later(() => import('./components/research/ResearchPage'));
+const roadmap = later(() => import('./components/roadmap/RoadmapScreen'));
 const follow = later(() => import('./components/site/FollowSheet'));
 const journals = later(() => import('./components/site/JournalsTab'));
 const answer = later(() => import('./components/AnswerText'));
@@ -20,6 +21,7 @@ const tex = later(() => import('./lib/tex'));
 export const ReadingScreen = lazy(async () => ({ default: (await reading()).ReadingScreen }));
 const LazyProjectPage = lazy(async () => ({ default: (await project()).ProjectPage }));
 const LazyResearchPage = lazy(async () => ({ default: (await research()).ResearchPage }));
+const LazyRoadmapScreen = lazy(async () => ({ default: (await roadmap()).RoadmapScreen }));
 const LazyFollowSheet = lazy(async () => ({ default: (await follow()).FollowSheet }));
 const LazyJournalsTab = lazy(async () => ({ default: (await journals()).JournalsTab }));
 const LazyAnswerText = lazy(async () => ({ default: (await answer()).AnswerText }));
@@ -45,6 +47,14 @@ export function ResearchPage(props: ComponentProps<typeof LazyResearchPage>) {
   return (
     <PartBoundary>
       <LazyResearchPage {...props} />
+    </PartBoundary>
+  );
+}
+
+export function RoadmapScreen(props: ComponentProps<typeof LazyRoadmapScreen>) {
+  return (
+    <PartBoundary>
+      <LazyRoadmapScreen {...props} />
     </PartBoundary>
   );
 }
@@ -83,6 +93,7 @@ export function fetchFirstPart(): void {
   if (screen === 'read') reading().catch(() => {});
   if (screen === 'project') project().catch(() => {});
   if (screen === 'research') research().catch(() => {});
+  if (screen === 'roadmaps' || screen === 'roadmap') roadmap().catch(() => {});
 }
 
 let fetching = false;
@@ -97,6 +108,7 @@ export async function fetchLaterParts(canAdd: boolean): Promise<void> {
     await tex();
     await project();
     await research();
+    await roadmap();
     await follow();
     await journals();
     if (canAdd) await importTools();

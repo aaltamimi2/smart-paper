@@ -23,11 +23,12 @@ export const useAllProjects = () => useContext(ProjectsContext);
 interface NameFormProps {
   label: string;
   name?: string;
+  longest?: number;
   onSave: (name: string) => Promise<unknown>;
 }
 
-/** One field for a project's name. It keeps what was typed when saving fails. */
-export function ProjectNameForm({ label, name = '', onSave }: NameFormProps) {
+/** One field for the name of a project or a roadmap. It keeps what was typed when saving fails. */
+export function ProjectNameForm({ label, name = '', longest = MAX_PROJECT_NAME, onSave }: NameFormProps) {
   const [typed, setTyped] = useState(name);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -57,7 +58,7 @@ export function ProjectNameForm({ label, name = '', onSave }: NameFormProps) {
           placeholder={label}
           aria-label={label}
           aria-describedby={failed ? problemId : undefined}
-          maxLength={MAX_PROJECT_NAME}
+          maxLength={longest}
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
         />

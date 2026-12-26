@@ -26,6 +26,7 @@ import { useAllProjects } from './projects';
 import { QueueToggle } from './queue';
 import { useReading } from './reading';
 import { ReadingSheet } from './ReadingSheet';
+import { PaperOnRoadmaps } from './roadmaps';
 import { StarInput } from './Stars';
 import { PaperTrack } from './PaperTrack';
 
@@ -245,6 +246,7 @@ function PaperOverview({
             )}
           </div>
           {isOwn && <YourReading paper={paper} />}
+          {isOwn && <PaperOnRoadmaps paper={paper} />}
           {readAgain && <ReadAgainNote paper={paper} readAgain={readAgain} />}
         </div>
       </div>
