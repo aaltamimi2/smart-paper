@@ -50,6 +50,9 @@
 
   /* The space at the sides of every page, in line with the top bar. Sideways, a phone's camera needs some of it. */
   --gutter: max(clamp(32px, 2.6vw, 64px), env(safe-area-inset-left), env(safe-area-inset-right));
+  /* How high the small player and, on phones, the tabs under it stand at the lower edge */
+  --player: 65px;
+  --tabs: 0px;
 
   /* The six sizes of text, and nothing smaller. A paper's own text has the size that the reader picks. */
   --size-small: 0.8125rem;

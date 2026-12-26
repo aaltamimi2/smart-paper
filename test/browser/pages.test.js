@@ -326,6 +326,25 @@ browserTests('The pages', () => {
     }
   });
 
+  browserTest('the player is a bar at the foot of a computer’s window, and a page ends above it', async (reader) => {
+    const [id, other] = [await reader.addPaper(), await reader.addPaper()];
+    const screen = await (await reader.device({ desktop: true })).open(id);
+    await screen.play();
+    const { page } = screen;
+    for (const [route, last] of [['library', '.paper-tile'], [`paper/${other}`, '.paper-columns > *']]) {
+      await page.evaluate((to) => (location.hash = `#/${to}`), route);
+      const player = await page.waitForSelector('.mini-player').then((el) => el.boundingBox());
+      const { width, height } = page.viewportSize();
+      assert.deepEqual([player.x, player.width, player.y + player.height], [0, width, height], `the player on ${route}`);
+      assert(player.height <= 70, `it is ${player.height} high`);
+      await page.locator(last).last().waitFor();
+      await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+      await page.waitForTimeout(300);
+      const end = await page.locator(last).evaluateAll((all) => Math.max(...all.map((el) => el.getBoundingClientRect().bottom)));
+      assert(end <= player.y, `the end of ${route} is ${end - player.y} pixels under the player`);
+    }
+  });
+
   for (const [name, context] of [['', SIDEWAYS], [' with room for the camera', SIDEWAYS_WIDE]]) {
     browserTest(`the player leaves most of a sideways phone free${name}`, async (reader) => {
       const id = await reader.addPaper();
