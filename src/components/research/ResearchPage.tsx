@@ -172,6 +172,11 @@ function Results({ run, result, found, papers, into, onChangeInto }: ResultsProp
               <span>
                 <strong>{a.file}</strong> {a.label}
               </span>
+              {a.paperId && (
+                <button type="button" className="text-btn" onClick={() => go({ screen: 'paper', paperId: a.paperId! })}>
+                  Open it
+                </button>
+              )}
               {a.label.endsWith('.') && (
                 <button type="button" className="round-btn" onClick={() => found.dismiss(a.id)} aria-label="Dismiss">
                   <X size={16} />
