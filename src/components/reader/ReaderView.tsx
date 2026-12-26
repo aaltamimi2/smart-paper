@@ -1,8 +1,11 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Undo2, X } from 'lucide-react';
 import type { Exchange, PaperAssetRecord, PaperDocument, PaperNote, PaperSegment } from '../../types/paper';
 import { buildReaderBlocks, captionText, equationNumber, figureName, type PlacedSegment, type ReaderBlock } from '../../lib/reader/document';
 import { marksOf, notesByBlock, type Mark, type Marks } from '../../lib/reader/notes';
 import { equationHtml, sentencesHtml, textHtml } from '../../lib/reader/render';
+import type { PaperLinks } from '../../lib/references/cited';
+import { linkText, linkTokens } from '../../lib/references/linkHtml';
 import { activeCue, mapSpokenToDisplay, spokenWords, tokenizeDisplay, type DisplayToken } from '../../lib/reader/wordMap';
 import type { Annotations, PageNote } from '../../lib/annotate/useAnnotations';
 import { threadsAsked, type AskedThread } from '../../lib/reader/asked';
@@ -10,12 +13,16 @@ import type { ChatDoor } from '../../lib/useChatDoor';
 import type { NoteDraft } from '../../lib/useNotebook';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { ShownPlayer } from '../../lib/playback/PaperPlayer';
-import { useCurrentPassage, useCurrentWord, useWordIn } from '../../lib/playback/usePaperPlayer';
+import { useCurrentPassage, useCurrentWord, useIsPlaying, useWordIn } from '../../lib/playback/usePaperPlayer';
 import { AskedCards } from '../annotate/AskedCards';
 import { MarginPen } from '../annotate/MarginPen';
 import { isInSight } from '../annotate/NoteStrip';
 import { PaperNotes, type NotesOnPage } from '../annotate/PaperNotes';
 import { useNoteLayout } from '../annotate/useNoteLayout';
+import { CitedCard } from '../references/CitedCard';
+import type { ReferencesHome } from '../references/SourceDetails';
+import { useCited } from '../references/useCited';
+import { StarsInText } from '../references/Stars';
 import { FinishButton } from '../site/FinishButton';
 import { ReturnButton } from './ReturnButton';
 import { SelectionBar } from './SelectionBar';
@@ -40,8 +47,8 @@ interface ReaderViewProps {
   /** The margin for notes is there from the start, as a new paper takes notes only once the library has it. Else every line would move then. */
   keepsMargin: boolean;
   page: NotesOnPage;
-  /** A passage to show without moving the voice. A new object shows it again. */
-  visit: { at: string } | null;
+  /** A passage to show without moving the voice. A new object shows it again. With `ref`, where it names that source. */
+  visit: { at: string; ref?: number } | null;
   /** Set while the visit is only to look something up, from the film: the words to mark. The page keeps no trace of it. */
   lookedUp?: PaperNote | null;
   chat: ChatDoor;
@@ -49,6 +56,8 @@ interface ReaderViewProps {
   conversation: Exchange[];
   /** Opens the chat about words of the paper */
   onAsk: (about: NoteDraft) => void;
+  /** The works that the paper cites, and what can be done with them */
+  sources: ReferencesHome;
   /** The words of an AI lab's note were tapped, and the note can't be read where the page is now */
   onLabNote: (id: string) => void;
 }
@@ -60,11 +69,23 @@ const NOTE = 'note:';
 export const noteLink = (id: string) => NOTE + id;
 
 /** The whole paper as one page. The part being read is highlighted where it stands. */
-export function ReaderView({ paper, pictures, player, look, annotations, keepsMargin, page: notesPage, visit, lookedUp = null, chat, conversation, onAsk, onLabNote }: ReaderViewProps) {
+export function ReaderView({ paper, pictures, player, look, annotations, keepsMargin, page: notesPage, visit, lookedUp = null, chat, conversation, onAsk, sources, onLabNote }: ReaderViewProps) {
   const segmentIndex = useCurrentPassage(player);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
-  const { away, returnToVoice, playFrom, follow, visit: goTo, hold, makeRoom } = useFollowScroll(scrollRef, player, segmentIndex, { isVisit: lookedUp !== null });
+  const { away, returnToVoice, playFrom, follow, visit: goTo, detour, hold, makeRoom } = useFollowScroll(scrollRef, player, segmentIndex, { isVisit: lookedUp !== null });
+
+  /** Leads back to where the reader was before they looked at a figure or a source elsewhere in the paper */
+  const [wayBack, setWayBack] = useState<{ go: () => void } | null>(null);
+  const showAside = useCallback(
+    (target: HTMLElement) => {
+      const back = detour(target);
+      // Of several steps away, the first knows where the reader was
+      setWayBack((now) => now ?? { go: back });
+      pointOut(target);
+    },
+    [detour]
+  );
 
   useEffect(() => {
     const box = scrollRef.current;
@@ -77,10 +98,11 @@ export function ReaderView({ paper, pictures, player, look, annotations, keepsMa
     // A figure is shown with its picture, and a long paragraph at the words themselves
     const target = words?.closest<HTMLElement>('figure') ?? words ?? passage;
     if (!target) return;
+    if (visit.ref !== undefined) return showAside(target.querySelector<HTMLElement>(`[data-refs~="${visit.ref}"]`) ?? target);
     goTo(target);
     // The words have a colour of their own
     if (!words) pointOut(target);
-  }, [goTo, visit]);
+  }, [goTo, showAside, visit]);
 
   const { enabled: canNote, notes, write } = annotations;
   const [chosen, setChosen] = useState<string | null>(null);
@@ -144,6 +166,22 @@ export function ReaderView({ paper, pictures, player, look, annotations, keepsMa
   const holdsPage = isInText && Boolean(openTopic);
   useLayoutEffect(() => (holdsPage ? hold() : undefined), [hold, holdsPage]);
 
+  const { cited, close: closeCited, choose } = useCited(scrollRef, !lookedUp);
+  // Over the page, the line it is about has to stay in sight
+  const coversPage = cited !== null && !fitsChat;
+  useLayoutEffect(() => (coversPage ? hold() : undefined), [coversPage, hold]);
+  const showFloat = (index: number) => {
+    const figure = scrollRef.current?.querySelector<HTMLElement>(`[data-segment="${index}"]`);
+    closeCited();
+    // Once the card lets go of the page, so that the way back knows whether it followed the voice
+    if (figure) requestAnimationFrame(() => showAside(figure));
+  };
+  const isPlaying = useIsPlaying(player);
+  // Whoever goes on listening has arrived somewhere
+  useEffect(() => {
+    if (isPlaying && !away) setWayBack(null);
+  }, [away, isPlaying]);
+
   useLinkedMarks(scrollRef);
   const drawnIn = useMemo(() => ({ scroller: scrollRef, textSize: look.size }), [look.size]);
 
@@ -169,20 +207,55 @@ export function ReaderView({ paper, pictures, player, look, annotations, keepsMa
     );
   };
 
+  const citedCard = cited && (
+    <CitedCard
+      {...{ paper, cited }}
+      home={sources}
+      isInMargin={fitsChat}
+      pictureOf={(s) => (s.assetKey ? pictures.pictures[s.assetKey] : undefined)}
+      onZoom={setZoomed}
+      onChoose={choose}
+      onShow={showFloat}
+      onClose={closeCited}
+    />
+  );
+
   return (
     <div className="rd-frame" data-theme={look.theme} style={{ '--rd-size': `${look.size}px` } as React.CSSProperties}>
+      <StarsInText references={sources.references} />
       <div className={`rd-scroll${canNote || keepsMargin ? ' can-note' : ''}`} ref={scrollRef} tabIndex={0} aria-label={`Full text of ${paper.title}`}>
         <div className="rd-chat-rail">
           <div ref={setMarginPlace} className="rd-chat" />
+          {cited && fitsChat && <div className="rd-chat rf-rail">{citedCard}</div>}
         </div>
-        <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} notes={notes} lookedUp={lookedUp} page={page} onOpenNote={openNote} under={under} end={<FinishButton paper={paper} />} drawnIn={drawnIn} goesTo={visit?.at}>
-          {hasMargin && cardsOf(threads)}
-        </PaperArticle>
+        <LinksContext value={sources.references.links}>
+          <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} notes={notes} lookedUp={lookedUp} page={page} onOpenNote={openNote} under={under} end={<FinishButton paper={paper} />} drawnIn={drawnIn} goesTo={visit?.at}>
+            {hasMargin && cardsOf(threads)}
+          </PaperArticle>
+        </LinksContext>
         {canNote && <MarginPen scroller={scrollRef} paper={paper} onWrite={write} />}
       </div>
 
       {/* An open chat stands under its paragraph where there is no margin, and has its field there */}
-      {away && !lookedUp && (fitsChat || !chat.isOpen) && <ReturnButton away={away} onClick={returnToVoice} />}
+      {away && !lookedUp && !wayBack && !coversPage && (fitsChat || !chat.isOpen) && <ReturnButton away={away} onClick={returnToVoice} />}
+      {wayBack && !coversPage && (
+        <div className="fv-back-bar rf-back">
+          <button
+            type="button"
+            onClick={() => {
+              setWayBack(null);
+              wayBack.go();
+            }}
+          >
+            <Undo2 size={17} />
+            Back to where you were
+          </button>
+          <button type="button" onClick={() => setWayBack(null)} aria-label="Stay here">
+            <X size={18} />
+          </button>
+        </div>
+      )}
+      {coversPage && citedCard}
       {canNote && (
         <SelectionBar page={scrollRef} paper={paper} annotations={annotations} chosen={notes.find((n) => n.id === chosen)} onAsk={onAsk} onLeave={leaveChosen} />
       )}
@@ -324,8 +397,12 @@ interface BlockProps {
 /** What stands on the page for a block that waits. `data-waits` has the passages that will be in it. */
 const roomFor = (waits: number | undefined, passages: number[] = []) => (waits ? { style: { height: `${waits}em` }, 'data-waits': passages.join(' ') } : {});
 
+/** What the paper's text leads to: its sources and figures. Null where a tap has another meaning, as in the video. */
+export const LinksContext = createContext<PaperLinks | null>(null);
+
 /** Only the blocks the voice enters or leaves are drawn again. */
 const Block = memo(function Block({ block, active, image, missing, player, onPlayFrom, onZoom, onMove, marks, onOpenNote, waits }: BlockProps) {
+  const links = useContext(LinksContext);
   const run = (placed: PlacedSegment, text: string) => (
     <Run
       key={placed.segment.id}
@@ -357,7 +434,8 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
   }
   if (block.kind === 'unread') {
     const { kind, text } = block.block;
-    const html = { __html: waits ? '' : textHtml(text) };
+    const spans = links && (kind === 'prose' || kind === 'footnote') ? links.spansIn(text) : [];
+    const html = { __html: waits ? '' : linkText(text, spans, textHtml) };
     if (kind === 'heading') {
       const isAbstract = /^abstract$/i.test(text.trim());
       return <h2 className={`rd-h rd-h1${isAbstract ? ' rd-abstract-title' : ''}`} data-block={block.key} dangerouslySetInnerHTML={html} />;
@@ -370,6 +448,7 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
         data-block={block.key}
         data-note={mark?.id}
         data-lab={mark?.lab}
+        data-entry={kind === 'reference' ? links?.references.find((r) => r.block === block.key)?.index : undefined}
         onClick={mark ? (() => window.getSelection()?.isCollapsed !== false && onOpenNote?.(mark.id)) : undefined}
         dangerouslySetInnerHTML={html}
       />
@@ -473,8 +552,10 @@ function useLinkedMarks(scroller: React.RefObject<HTMLElement | null>) {
 /** One segment's text. A tap plays from the sentence that was tapped, or opens the highlight there. */
 function Run({ text, placed, isActive, player, onPlayFrom, onMove, marks, onOpenNote }: RunProps) {
   const { segment, index } = placed;
+  const links = useContext(LinksContext);
   const tokens = useMemo(() => tokenizeDisplay(text), [text]);
-  const html = useMemo(() => sentencesHtml(tokens, isActive, marks), [tokens, isActive, marks]);
+  const linked = useMemo(() => linkTokens(text, tokens, links && segment.type !== 'heading' ? links.spansIn(text, index) : []), [index, links, segment.type, text, tokens]);
+  const html = useMemo(() => linked.finish(sentencesHtml(linked.tokens, isActive, marks)), [linked, isActive, marks]);
   const ref = useRef<HTMLSpanElement | null>(null);
 
   const onClick = (e: React.MouseEvent) => {

@@ -444,7 +444,7 @@ browserTests('AI labs', () => {
     reader.services.answers = () => JSON.stringify({ name: 'NMR lab', about: 'Tubes', persona: '## Who they are\nThey run NMR.' });
     for (let i = 0; i < 9; i++) await reader.api('readers', { method: 'POST', body: { description: `Number ${i}`, provider: 'openrouter' } });
     const page = await (await reader.device()).visit('library');
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Account and settings' }).click();
     await page.getByRole('tab', { name: 'AI readers' }).click();
     await page.getByText('You have 12 readers, which is the most there can be.').waitFor();
     assert.equal(await page.getByRole('button', { name: 'Describe a new reader' }).count(), 0);

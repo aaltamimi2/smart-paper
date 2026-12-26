@@ -56,6 +56,12 @@
     padding: 0 5px;
   }
 }
+/* A paper with everything in it has five tabs, which have to stand in the same width */
+.cp-tabs:has(:nth-child(5)) button {
+  padding: 0 3px;
+  font-size: 13px;
+  letter-spacing: -0.02em;
+}
 .cp-tabs [aria-selected='true'] {
   background: var(--chosen);
   color: var(--text-primary);

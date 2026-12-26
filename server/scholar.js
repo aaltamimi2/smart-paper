@@ -8,8 +8,8 @@ import { locatePmcPdf } from './openPaper.js';
 
 const ALL_DAYS = 200 * 365;
 const EUROPE = 'https://www.ebi.ac.uk/europepmc/webservices/rest';
-const CROSSREF = 'https://api.crossref.org/works';
-const CROSSREF_FIELDS = 'DOI,title,author,issued,abstract,container-title,publisher,is-referenced-by-count';
+export const CROSSREF = 'https://api.crossref.org/works';
+export const CROSSREF_FIELDS = 'DOI,title,author,issued,abstract,container-title,publisher,is-referenced-by-count';
 /** An archive that takes longer than this is left out */
 const LONGEST_MS = 25_000;
 /** What one search takes from each archive */
@@ -18,7 +18,7 @@ const PER_ARXIV = 40;
 const PER_CROSSREF = 10;
 
 /** Crossref takes one request a second */
-const CROSSREF_GAP_MS = 1100;
+export const CROSSREF_GAP_MS = 1100;
 
 /** Rejects when a promise takes longer than `ms` */
 export function inTime(promise, ms) {
@@ -50,7 +50,7 @@ const ARXIV_DOI = /^10\.48550\/arxiv\.(.+)$/i;
 
 /** One kind of record for all archives: `arxiv` can be opened, `pmcid` at least read by people, and
  * `epmc` is its place in Europe PMC */
-function toWork({ ref, fullText, pmcid, doi, epmc, title, authors, year, venue, abstract, citations }) {
+export function toWork({ ref, fullText, pmcid, doi, epmc, title, authors, year, venue, abstract, citations }) {
   const fromDoi = doi?.match(ARXIV_DOI)?.[1];
   const arxiv = fromDoi ?? (fullText && !fullText.startsWith('PMC') ? fullText : undefined);
   return Object.fromEntries(
@@ -70,7 +70,7 @@ function toWork({ ref, fullText, pmcid, doi, epmc, title, authors, year, venue, 
 }
 
 /** Papers of Europe PMC, without their abstracts */
-const askEurope = async (query, options, now = Date.now()) =>
+export const askEurope = async (query, options, now = Date.now()) =>
   readEurope(await searchEuropePmc(query, { days: ALL_DAYS, result: 'lite', ...options }, now)).map(toWork);
 
 const arxivWorks = (xml) =>
@@ -189,37 +189,38 @@ async function searchCrossref(words, since) {
 
 const inEurope = (epmc) => `(EXT_ID:${epmc.split('/')[1]} AND SRC:${epmc.split('/')[0]})`;
 
-/** The records of papers known by their DOI, arXiv number or place in Europe PMC */
-async function lookUp({ dois = [], arxiv = [], epmc = [] }) {
-  const europeIds = [...dois.map((d) => `DOI:"${d}"`), ...epmc.map(inEurope)];
-  const europe = europeIds.length ? askEurope(europeIds.join(' OR '), { max: europeIds.length }) : Promise.resolve([]);
-  const rest = europe
-    .catch(() => [])
-    .then(async (known) => {
-      const have = new Set(known.map((w) => w.doi));
-      const missing = dois.filter((d) => !have.has(d) && !d.includes(','));
-      if (!missing.length) return [];
-      const params = new URLSearchParams({
-        filter: missing.map((d) => `doi:${d}`).join(','),
-        rows: String(missing.length),
-        select: CROSSREF_FIELDS,
-      });
-      return readCrossref(await (await getTwice(`${CROSSREF}?${params}`, 1500)).json()).map(toWork);
+/** What one request asks an archive for by number */
+const PER_LOOK_UP = 40;
+const groupsOf = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+
+/** Crossref's records of papers by their DOI. It wants one question at a time, so a long list gives what came in time. */
+async function askCrossref(dois) {
+  const until = Date.now() + LONGEST_MS - 1000;
+  const works = [];
+  for (const [i, group] of groupsOf(dois, PER_LOOK_UP).entries()) {
+    if (i) await pauses.wait(CROSSREF_GAP_MS);
+    const params = new URLSearchParams({ filter: group.map((d) => `doi:${d}`).join(','), rows: String(group.length), select: CROSSREF_FIELDS });
+    const response = await inTime(getTwice(`${CROSSREF}?${params}`, 1500), until - Date.now()).catch((err) => {
+      if (!i) throw err;
     });
+    if (!response) break;
+    works.push(...readCrossref(await response.json()).map(toWork));
+  }
+  return works;
+}
+
+/** The records of papers known by their DOI, arXiv number or place in Europe PMC */
+export async function lookUp({ dois = [], arxiv = [], epmc = [] }) {
+  const europe = groupsOf([...dois.map((d) => `DOI:"${d}"`), ...epmc.map(inEurope)], PER_LOOK_UP).map((ids) => askEurope(ids.join(' OR '), { max: ids.length }));
+  const rest = Promise.all(europe.map((run) => run.catch(() => []))).then((known) => {
+    const have = new Set(known.flat().map((w) => w.doi));
+    const missing = dois.filter((d) => !have.has(d) && !d.includes(','));
+    return missing.length ? askCrossref(missing) : [];
+  });
   const { papers, missed } = await within([
-    { name: 'Europe PMC', run: europe },
+    ...europe.map((run) => ({ name: 'Europe PMC', run })),
     { name: 'Crossref', run: rest },
-    ...(arxiv.length
-      ? [
-          {
-            name: 'arXiv',
-            run: queryArxiv({
-              id_list: arxiv.join(','),
-              max_results: arxiv.length,
-            }),
-          },
-        ]
-      : []),
+    ...(arxiv.length ? [{ name: 'arXiv', run: queryArxiv({ id_list: arxiv.join(','), max_results: arxiv.length }) }] : []),
   ]);
   return { papers: mergeWorks(papers), missed };
 }

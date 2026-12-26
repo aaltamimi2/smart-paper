@@ -109,6 +109,13 @@ test('references are left out, acknowledgements are marked, conversion errors ar
   assert.equal(d.audit.unaccounted, 0);
 });
 
+test('a reference that names its year only in its key keeps it, once', () => {
+  const entry = (year: string, rest: string) =>
+    `<li class="ltx_bibitem"><span class="ltx_tag ltx_bib_author-year">Lee et al. (${year})</span><span class="ltx_bibblock"><span class="ltx_text ltx_bib_author">K. Lee and M. Wu</span> ${rest}</span></li>`;
+  const d = read(`${para('Text.')}<section class="ltx_bibliography"><h2 class="ltx_title">References</h2><ul>${entry('2019b', 'Widgets.')}${entry('2020', 'Drops. J Mem, 2020.')}</ul></section>`);
+  assert.deepEqual(d.references, ['K. Lee and M. Wu (2019b) Widgets.', 'K. Lee and M. Wu Drops. J Mem, 2020.']);
+});
+
 test('a page that is not a paper gives an empty document', () => {
   assert.deepEqual(parseArxivHtml('<body><p>No HTML for this paper</p></body>', parseHtml).blocks, []);
 });

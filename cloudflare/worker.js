@@ -14,6 +14,7 @@ import { askAboutPaper, askAcrossProject } from './ask.js';
 import { admit, allowedEmailsOf, getCookie, NO_OWNER, verifyAccessRequest } from './auth.js';
 import { handleCall } from './call.js';
 import { getFilm, takeFilmStep } from './film.js';
+import { listReferences, lookAtReferences, takeStarsStep } from './references.js';
 import { getResearch, startResearch, takeResearchStep } from './research.js';
 import { readWithFish } from './fishVoice.js';
 import { applyPronunciationGlossary } from './glossary.js';
@@ -636,6 +637,20 @@ export function createWorkerHandler(options = {}) {
             const { answer, cleanUp } = await store.readAgain(user.uid, paperId, await readJsonBody(request));
             await finishLater(cleanUp());
             return json(answer);
+          }
+
+          // The works that the paper cites
+          if (segs.length === 4 && segs[3] === 'references' && request.method === 'GET') {
+            return json({ references: await listReferences({ store, ownerId: user.uid, paperId }) });
+          }
+          if (segs.length === 5 && segs[3] === 'references' && request.method === 'POST') {
+            const asked = { store, ownerId: user.uid, paperId, body: await readJsonBody(request) };
+            const step = segs[4] === 'look' ? lookAtReferences(asked) : segs[4] === 'stars' && takeStarsStep({ ...asked, headers: request.headers, env });
+            // What was paid for is kept, also when the phone is locked meanwhile
+            if (step) {
+              ctx?.waitUntil?.(step.catch(() => {}));
+              return json({ references: await step });
+            }
           }
 
           if (segs.length === 4 && segs[3] === 'original' && request.method === 'GET') {
