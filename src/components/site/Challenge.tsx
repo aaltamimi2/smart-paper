@@ -1,16 +1,13 @@
 import { useState } from 'react';
 import { Minus, Plus, Target } from 'lucide-react';
-import type { PaperDocument } from '../../types/paper';
 import { challengeOf, challengeStart, challengeStatus, challengeYear, readForYear } from '../../lib/challenge';
 import { plural } from '../../lib/paperView';
 import { go } from '../../lib/route';
-import { datesLine, formatDay, toDay } from '../../lib/shelves';
-import { Cover } from './Cover';
+import { formatDay, toDay } from '../../lib/shelves';
 import { BackTitle, ErrorNote } from './PageHead';
+import { PaperRow } from './PaperRow';
 import { useReading } from './reading';
 import { Sheet } from './Sheet';
-import { Stars } from './Stars';
-import { TitleLink } from './PaperCard';
 
 const MAX_BARS = 60;
 const MAX_TARGET = 1000;
@@ -248,11 +245,11 @@ export function ChallengePage({ ready }: { ready: boolean }) {
           <section className="shelf">
             <h2>Read for {year}</h2>
             {readPapers.length > 0 ? (
-              <div className="read-grid">
+              <ul className="shelf-list">
                 {readPapers.map((p) => (
-                  <ReadPaper key={p.id} paper={p} />
+                  <PaperRow key={p.id} paper={p} />
                 ))}
-              </div>
+              </ul>
             ) : (
               <p className="quiet">Papers you finish{upcoming && ' from January 1'} show up here.</p>
             )}
@@ -280,16 +277,5 @@ export function ChallengePage({ ready }: { ready: boolean }) {
         </>
       )}
     </main>
-  );
-}
-
-function ReadPaper({ paper }: { paper: PaperDocument }) {
-  return (
-    <article className="read-paper">
-      <Cover paper={paper} />
-      <TitleLink paper={paper} />
-      {paper.rating && <Stars value={paper.rating} size={16} />}
-      <span className="quiet">{datesLine(paper)}</span>
-    </article>
   );
 }

@@ -1,17 +1,16 @@
-import { memo, useRef } from 'react';
+import { useRef } from 'react';
 import type { PaperDocument } from '../../types/paper';
-import { formatListenTime, plural, shortAuthors } from '../../lib/paperView';
+import { plural } from '../../lib/paperView';
 import type { Route } from '../../lib/route';
-import { datesLine, shelfOf, SHELVES, SORT_LABELS, sortLine, sortPapers, sortsOf, type PaperSort } from '../../lib/shelves';
+import { shelfOf, SHELVES, SORT_LABELS, sortLine, sortPapers, sortsOf, type PaperSort } from '../../lib/shelves';
 import { useSort } from '../../lib/useSort';
-import { Cover } from './Cover';
-import { usePaperPlayback } from './nowPlaying';
 import { BackTitle, ErrorNote } from './PageHead';
-import { listenTime, PlayIcon, TitleLink } from './PaperCard';
-import { QueueToggle } from './queue';
+import { PaperRow } from './PaperRow';
 import { SortRow } from './SortRow';
-import { Stars } from './Stars';
 import { useRows } from './useRows';
+
+/** The day it was read and its rating are in its row anyway */
+const lineFor = (paper: PaperDocument, sort: PaperSort) => (sort === 'finished' || sort === 'rating' ? '' : sortLine(paper, sort));
 
 interface ShelfPageProps {
   papers: PaperDocument[];
@@ -43,7 +42,7 @@ export function ShelfPage({ papers, ready, route }: ShelfPageProps) {
             {sortPapers(inside, choice.sort, choice.reversed)
               .slice(0, count)
               .map((p) => (
-                <ShelfRow key={p.id} paper={p} sort={choice.sort} />
+                <PaperRow key={p.id} paper={p} line={lineFor(p, choice.sort)} />
               ))}
           </ul>
         ) : (
@@ -52,34 +51,3 @@ export function ShelfPage({ papers, ready, route }: ShelfPageProps) {
     </main>
   );
 }
-
-const ShelfRow = memo(function ShelfRow({ paper, sort }: { paper: PaperDocument; sort: PaperSort }) {
-  const playback = usePaperPlayback(paper);
-  const dates = datesLine(paper);
-  // The day it was read and its rating are there anyway
-  const sortedBy = sort === 'finished' || sort === 'rating' ? '' : sortLine(paper, sort);
-  return (
-    <li className="shelf-row">
-      <Cover paper={paper} />
-      <div className="shelf-row-text">
-        <h3>
-          <TitleLink paper={paper} />
-        </h3>
-        <p className="quiet one-line">{shortAuthors(paper.authors)}</p>
-        {paper.rating && <Stars value={paper.rating} />}
-        {dates && <p className="quiet">{dates}</p>}
-        {sortedBy && <p className="quiet">{sortedBy}</p>}
-      </div>
-      <button
-        type="button"
-        className="listen-pill"
-        onClick={() => playback.onListen(paper)}
-        aria-label={`${playback.isPlaying ? 'Pause' : 'Listen to'} ${paper.title}`}
-      >
-        <PlayIcon playing={playback.isPlaying} size={16} />
-        {shelfOf(paper) === 'read' ? formatListenTime(playback.totalMs) : listenTime(playback)}
-      </button>
-      <QueueToggle paper={paper} />
-    </li>
-  );
-});

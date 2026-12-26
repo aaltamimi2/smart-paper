@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bookmark, Check, FolderPlus, ChevronLeft, Ellipsis, ExternalLink, Share2, Trash2, X } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Bookmark, Check, ChevronLeft, CircleCheck, ExternalLink, FolderPlus, Share2, Trash2, X } from 'lucide-react';
 import type { PaperAssetRecord, PaperDocument, PaperSegment } from '../../types/paper';
 import { auth } from '../../lib/session';
 import { pickCover } from '../../lib/covers';
@@ -14,8 +14,8 @@ import type { ReadAgain } from '../../lib/again/useReadAgain';
 import { usePaperPictures, type PaperPictures } from '../../lib/usePaperPictures';
 import { SectionList } from '../contents/SectionList';
 import { Prose } from '../Prose';
-import { useDismiss } from '../useDismiss';
 import { CoverImage, FitMath } from './Cover';
+import { MoreMenu, type MoreAction } from './MoreMenu';
 import { usePaperPlayback } from './nowPlaying';
 import { FinishButton } from './FinishButton';
 import { ErrorNote } from './PageHead';
@@ -120,6 +120,10 @@ function PaperOverview({
     if (list && here) list.scrollTop = here.offsetTop - list.clientHeight / 3;
   }, []);
 
+  const more: MoreAction[] = [];
+  if (page) more.push({ label: `Open at ${paper.sourceType === 'arxiv' ? 'arXiv' : 'PubMed Central'}`, icon: ExternalLink, href: page });
+  if (isOwn) more.push({ label: 'Delete paper', icon: Trash2, onClick: () => onDelete(paper), isDanger: true });
+
   const read = () => go({ screen: 'read', paperId: paper.id });
   const listen = () => {
     playback.onListen(paper);
@@ -163,7 +167,7 @@ function PaperOverview({
               {shareState === 'copied' ? <Check size={20} /> : <Share2 size={20} />}
             </button>
           )}
-          <PageMenu page={page} isArxiv={paper.sourceType === 'arxiv'} onDelete={isOwn ? () => onDelete(paper) : undefined} />
+          <MoreMenu actions={more} />
         </span>
         {shareState !== 'idle' && shareState !== 'working' && (
           <div className="preview-share-note" role="status">
@@ -303,43 +307,6 @@ function PaperOverview({
         </section>
       </div>
     </main>
-  );
-}
-
-/** What is needed now and then, behind one button. */
-function PageMenu({ page, isArxiv, onDelete }: { page: string | null; isArxiv: boolean; onDelete?: () => void }) {
-  const [open, setOpen] = useState(false);
-  const menu = useDismiss<HTMLDivElement>(open, () => setOpen(false));
-  if (!page && !onDelete) return null;
-  return (
-    <div className="page-menu" ref={menu}>
-      <button type="button" className="round-btn" aria-expanded={open} aria-label="More" title="More" onClick={() => setOpen(!open)}>
-        <Ellipsis size={20} />
-      </button>
-      {open && (
-        <div className="page-menu-list">
-          {page && (
-            <a href={page} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(false)}>
-              <ExternalLink size={18} />
-              Open at {isArxiv ? 'arXiv' : 'PubMed Central'}
-            </a>
-          )}
-          {onDelete && (
-            <button
-              type="button"
-              className="is-danger"
-              onClick={() => {
-                setOpen(false);
-                onDelete();
-              }}
-            >
-              <Trash2 size={18} />
-              Delete paper
-            </button>
-          )}
-        </div>
-      )}
-    </div>
   );
 }
 

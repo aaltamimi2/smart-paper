@@ -16,10 +16,11 @@ import { FIRST_ROWS, useRows } from './useRows';
 export const listenTime = ({ state, leftMs, totalMs }: PaperPlayback) =>
   state === 'started' ? `${formatListenTime(leftMs)} left` : formatListenTime(totalMs);
 
-const timeLabel = (paper: PaperDocument, playback: PaperPlayback) =>
-  shelfOf(paper) === 'read' && !playback.isPlaying ? 'Read' : listenTime(playback);
+/** On a play button. A finished paper is heard from its beginning again. */
+export const timeLabel = (paper: PaperDocument, playback: PaperPlayback) =>
+  shelfOf(paper) === 'read' && !playback.isPlaying ? formatListenTime(playback.totalMs) : listenTime(playback);
 
-function listenLabel(paper: PaperDocument, playback: PaperPlayback): string {
+export function listenLabel(paper: PaperDocument, playback: PaperPlayback): string {
   if (playback.isPlaying) return `Pause ${paper.title}`;
   return `${playback.state === 'started' ? 'Resume' : 'Listen to'} ${paper.title}`;
 }
