@@ -104,19 +104,24 @@ browserTests('An explainer film', () => {
     reader.services.filmDelay = 1500;
     await screen.toVideo();
     await screen.card('checks each statement').waitFor();
-    assert.equal(reader.services.filmRequests.length, 0, 'it was made without asking');
+    assert.equal(reader.services.filmSteps, 0, 'it was made without asking');
     await screen.press('Make the video');
     await screen.card('Looking at Figure 1').waitFor();
+    // Ready before Watch is opened again, it would take over from the voice
+    let finish;
+    reader.services.filmHeld = new Promise((done) => (finish = done));
 
     await screen.toRead();
     await screen.tapSentence(6);
     await screen.wait(1200);
     assert(await screen.isPlaying());
     await screen.toVideo();
+    await screen.card('Making the video').waitFor();
+    finish();
     // It doesn't cut the voice off when it is ready
     await screen.card('The video is ready').waitFor();
     assert(await screen.isPlaying(), 'the reading was cut off');
-    assert.equal(reader.services.filmRequests.length, 4);
+    assert.equal(reader.services.filmSteps, 4);
     const first = await screen.firstFilmWordAfter(() => screen.press('Watch the video'));
     assert.equal(first, 0);
     await screen.stage.waitFor();
@@ -133,7 +138,24 @@ browserTests('An explainer film', () => {
     await screen.assertPlace({ beat: 0, word: 0 });
   });
 
-  browserTest('goes on being made after a reload, and without a signal in between', async (reader) => {
+  browserTest('is made while the app is closed, and is there when it is opened again', async (reader) => {
+    const { paper, screen, device } = await openFilm(reader, {}, { film: null, isWatching: false });
+    reader.services.film = FILM;
+    reader.services.filmDelay = 400;
+    await screen.toVideo();
+    await screen.press('Make the video');
+    await screen.card('close Smart Paper').waitFor();
+    await until(() => reader.services.filmSteps > 0, 'it was begun');
+    await screen.page.close();
+    await until(() => reader.services.filmSteps === 4, 'every step is taken without the app');
+
+    const page = await device.visit(`paper/${paper}`);
+    await page.getByRole('button', { name: 'Watch', exact: true }).click();
+    await new FilmScreen(page, device).stage.waitFor();
+    assert.equal(reader.services.filmSteps, 4, 'it was made only once');
+  });
+
+  browserTest('is followed on after a reload, and made without a signal in between', async (reader) => {
     const { screen } = await openFilm(reader, {}, { film: null, isWatching: false });
     reader.services.film = FILM;
     reader.services.filmDelay = 1200;
@@ -141,7 +163,7 @@ browserTests('An explainer film', () => {
     await screen.press('Make the video');
     await screen.card('Looking at Figure 1').waitFor();
     await screen.device.context.setOffline(true);
-    await screen.card('There is no connection').waitFor();
+    await screen.card('There is no connection. The video is being made all the same').waitFor();
     await screen.device.context.setOffline(false);
     // The library says that it was begun
     await screen.page.route('**/film', (route) =>
@@ -150,6 +172,7 @@ browserTests('An explainer film', () => {
     await screen.reload();
     await screen.card('Writing').waitFor();
     await screen.page.getByRole('button', { name: 'Play the video' }).waitFor();
+    assert.equal(reader.services.filmSteps, 4);
   });
 
   browserTest('goes on quietly when the phone broke a request off, as it does while another app is on the screen', async (reader) => {

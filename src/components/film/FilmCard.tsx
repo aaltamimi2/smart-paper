@@ -85,10 +85,10 @@ function contentOf(screen: FilmScreen, onOpenSettings: () => void): { title: str
     const done = progress?.done ?? 0;
     return {
       title: 'Making the video',
-      about: <p>It takes {TIME}, and you can read on meanwhile. When you leave Smart Paper or lock your phone, it goes on once you are back in this paper.</p>,
+      about: <p>It takes {TIME}. Meanwhile you can read on, close Smart Paper or lock your phone. The video is here when you come back.</p>,
       strip: (
         <div className="fv-making">
-          <p role="status">{isWaiting ? `${lost()} It goes on by itself when it is back.` : `${progress?.doing || 'Starting'}…`}</p>
+          <p role="status">{isWaiting ? `${lost()} ${progress ? 'The video is being made all the same.' : 'It goes on by itself when it is back.'}` : `${progress?.doing || 'Starting'}…`}</p>
           <div className="fv-progress" role="progressbar" aria-label="How far the video is" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(done * 100)}>
             <i style={{ transform: `scaleX(${Math.max(0.02, done)})` }} />
           </div>

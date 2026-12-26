@@ -10,7 +10,7 @@ Hear any academic paper (PDF upload or arXiv link) read **word for word**, with 
 - **Synchronized figures & tables** — pulls figures into focus when referenced in prose.
 - **Studio narration with word-by-word sync** — read by Fish Audio S3 Pro through an OpenRouter key, or by ElevenLabs. Each passage is made once, saved with the paper and replayed on every device. The browser's built-in voice takes over when there is no key or the service refuses, and always reads Word files unless ElevenLabs is chosen, because Fish may train on what it is sent.
 - **Read view** — the whole paper as one scrolling page, set like an arXiv paper. The sentence being read is highlighted and its current word is bold, in the text and the captions; a formula lights up as a whole. Tap any sentence to play from there.
-- **Explainer video** — the Watch view explains the paper through its figures: what each one shows, and how the authors arrive at their main claims. The AI writes the video from the paper and checks each statement against it, once you tap **Watch** and **Make the video**. That takes two to three minutes and 5 to 15 cents of your OpenRouter credit, and you can read on meanwhile. How a video is told is written down in [guides](cloudflare/film-guide/README.md), which hold for any paper. The video has a place of its own, kept to the word on each device. Watching never moves your reading spot, and never marks the paper as read. The chip under the picture opens the passage that a sentence rests on, with a button back to the video. Calls, voice notes and the chat know what is on the screen.
+- **Explainer video** — the Watch view explains the paper through its figures: what each one shows, and how the authors arrive at their main claims. The AI writes the video from the paper and checks each statement against it, once you tap **Watch** and **Make the video**. That takes two to three minutes and 5 to 15 cents of your OpenRouter credit, and it goes on when you close the app or lock your phone. How a video is told is written down in [guides](cloudflare/film-guide/README.md), which hold for any paper. The video has a place of its own, kept to the word on each device. Watching never moves your reading spot, and never marks the paper as read. The chip under the picture opens the passage that a sentence rests on, with a button back to the video. Calls, voice notes and the chat know what is on the screen.
 - **Follow the text instead** — in the menu of the Watch view: the whole paper glides past as it is read, word for word. The current sentence is in full ink with its word marked, the text around it stays on the page, and the figure being discussed sits beside it. In white, sepia or dark. The sample paper and shared links have only this one.
 - **Tables the AI can read** — the values of tables in PDFs, arXiv papers and Word files go to the AI as text, each after the heading of its column, in a paper's chat, project questions and calls. Every value is checked against the printed page first. A table that can't be read with certainty is left out, and the AI says so. Readers always see the table as the paper prints it.
 - **Full screen** — press the button; on a phone, the Watch view always fills the window, upright and sideways. When it follows the text, the page lies on a dark stage, and a figure or table takes its place while the sentence that names it is read, with the words under it. iPhones only leave out Safari's own bars when the app is opened from the Home Screen.
@@ -55,6 +55,7 @@ Smart Paper runs on **Cloudflare Pages** (`smart-paper.pages.dev`) with a bundle
 - **Open archives:** `server/` has the routes to arXiv, PubMed Central, Crossref and the other archives, which `cloudflare/worker.js` puts behind the same sign-in, and what the worker and the app both use, such as `server/tableText.js`.
 - **Home page articles:** ChemRxiv's list takes several seconds to arrive, so `server/feed.js` answers with the articles kept in KV (`feed/v1/…`, shared by every instance, gone after 30 days) or with what the quicker archives give. When those are due (2 hours for For you, 6 for a topic), the page shows them and asks once more with `wait` for the newest. Journals and authors are kept one by one (`server/followed.js`, due after 4 hours): Europe PMC gives a first look in a second, and Crossref, one request a second for all of them, the rest. The Journals tab asks for a journal when its row comes near the screen.
 - **Impact factors:** `src/lib/feed/impact.ts` holds them, worked out once from OpenAlex's public works, since the official ones are Clarivate's. A journal added to `journals.ts` needs one there; a test says which are missing.
+- **Videos:** a video takes minutes, longer than a Pages project may work for one request. So it is made by a Worker of its own, `smart-paper-films` (`cloudflare/films.js`, `wrangler.films.toml`), in a Durable Object per paper that goes on without the app (`cloudflare/filmRoom.js`). It has no address, and both Pages projects reach it by their binding `FILMS`. The AI key comes with the app's request and is only held in memory. When the Worker is deployed in the middle of a video, that video goes on where it was once its paper is opened again.
 - **Build & deploy:**
 
 ```bash
@@ -64,7 +65,7 @@ npm run typecheck
 npm run test:browser   # needs `npx playwright install chromium` once
 npm run build        # builds Vite SPA into dist/ and bundles dist/_worker.js
 npx --yes wrangler@4 d1 execute smart-paper-db --remote --file=cloudflare/schema.sql --yes   # when schema changes
-npm run deploy          # deploys primary private site (smart-paper.pages.dev)
+npm run deploy          # deploys the Worker for videos (npm run deploy:films), then the primary private site (smart-paper.pages.dev)
 npm run deploy:preview  # deploys token-gated agent mirror (smart-paper-preview.pages.dev)
 ```
 
@@ -93,7 +94,7 @@ npx wrangler@4 d1 execute smart-paper-db --local --command "INSERT INTO preview_
 npx wrangler@4 pages dev dist --binding AGENT_PREVIEW_HOST=true ALLOWED_EMAILS=me@example.com
 ```
 
-Then open `http://localhost:8788/?preview=only-on-this-computer-0000`. Cloudflare's sign-in doesn't exist there, so a library link that only this computer knows takes its place.
+Then open `http://localhost:8788/?preview=only-on-this-computer-0000`. Cloudflare's sign-in doesn't exist there, so a library link that only this computer knows takes its place. To make videos there too, run `npx wrangler@4 dev --config wrangler.films.toml --port 8790` beside it.
 
 `npm test` runs the unit tests: who may reach what, the worker with its storage, the archives and how papers are read.
 

@@ -1,8 +1,8 @@
 // Explainer films: a paper told by its figures, in the format of src/types/film.ts. The AI plans the film, looks at the
 // figures and writes the whole narration, so that it is one story in one voice. Then it finds the proof for every
 // sentence, chapter by chapter, and checks as a sceptic what came out. Code checks what code can, in
-// src/lib/film/check.ts. The app asks for one step after another, and every step is kept, so a phone that is locked
-// in between loses nothing.
+// src/lib/film/check.ts. It takes minutes, so it doesn't happen in the app's request but in a room of the film's own
+// (filmRoom.js), one step after another. Every step is kept, so one that is cut off goes on where it was.
 
 import { captionOf, isTable, tableForModel } from '../server/tableText.js';
 import { asList, captionScene, checkClaims, checkFilm, checkScenes, cleanBox, cleanText, figuresToShow, isEquation, isPicture, namedIn, SMALLEST_PANEL, withoutFailed } from '../src/lib/film/check.ts';
@@ -13,11 +13,11 @@ import { COVER, EDIT, FIND, GATHER, INSIDE, LOOK, MATCH, MEASURE, MEND, PLAN, RE
 import { numbered } from './labs.js';
 import { StoreError } from './store.js';
 
-/** Cloudflare gives up on a request after 100 seconds, so an answer has to be there before */
+/** An answer that takes longer than this doesn't come any more */
 const LONGEST_ANSWER_MS = 80_000;
 /** After this long a turn is taken to be lost */
 const LONGEST_TURN_MS = 110_000;
-/** How long a request waits for the one that has the turn, and how often it looks */
+/** How long a step waits for the one that has the turn, and how often it looks */
 const WAIT = { most: 25_000, every: 1500 };
 /** Cloudflare allows six connections at once, and one is for saving */
 const AT_ONCE = 5;
@@ -457,7 +457,6 @@ async function look(job, at) {
 
 /** White around a panel that the model measures in, as a share of the picture: its box may cut a little off */
 const AROUND_PANEL = 0.02;
-const MOST_DRAWING = 900_000;
 /** A model is off by some hundredths of what it sees. A spot that is small in its panel is measured once more from closer by. */
 const SMALL_SPOT = 0.3;
 /** So many times its size is seen around it, because the first measure may lie beside it */
@@ -482,39 +481,38 @@ function aroundSpot([x, y, w, h]) {
 
 /** The parts of a figure that a model measures in, each with the spots to look for there: whole panels first, then what is around each small spot */
 function viewsOf({ panels, marks, aim }) {
-  if (aim === 'measure') return panels.map((p) => ({ name: `panel ${p.id}`, crop: cropOf(p.box), spots: marks.filter((m) => m.panel === p.id) })).filter((v) => v.spots.length);
-  return marks.filter(isSmall).map((m) => ({ name: `spot ${marks.indexOf(m) + 1}`, crop: within(panels.find((p) => p.id === m.panel).box, aroundSpot(m.box)), spots: [m] }));
+  if (aim === 'measure') return panels.map((p) => ({ crop: cropOf(p.box), spots: marks.filter((m) => m.panel === p.id) })).filter((v) => v.spots.length);
+  return marks.filter(isSmall).map((m) => ({ crop: within(panels.find((p) => p.id === m.panel).box, aroundSpot(m.box)), spots: [m] }));
 }
 
-/** What has to be drawn for a figure: what is measured in, and then every circle */
-function drawingsFor(paper, work, at) {
+/** What has to be drawn for a figure: the parts of its picture that are measured in, and then every circle, by its box in the whole picture */
+function drawingsFor(work, at) {
   const { panels, marks, aim } = work.looks[at];
-  const asset = paper.segments[at].assetKey;
-  if (aim !== 'circle') return viewsOf(work.looks[at]).map(({ name, crop }) => ({ id: `${at} ${name}`, asset, crop, ring: null }));
-  return marks.map((m, i) => {
+  if (aim !== 'circle') return viewsOf(work.looks[at]).map(({ crop }) => ({ crop, ring: null }));
+  return marks.map((m) => {
     const { box } = panels.find((p) => p.id === m.panel);
-    return { id: `${at} circle ${i + 1}`, asset, crop: cropOf(box), ring: within(box, m.box) };
+    return { crop: cropOf(box), ring: within(box, m.box) };
   });
 }
 
-/** The figures whose drawings can come with the next request, as many as there will be room for */
-const nextDrawings = (paper, work) => (work.plan ? aimed(work).slice(0, Math.max(0, AT_ONCE - storyTasks(work).length)).flatMap((at) => drawingsFor(paper, work, at)) : []);
-
-const isDrawn = (paper, work, at, drawn) => drawingsFor(paper, work, at).every(({ id }) => typeof drawn[id] === 'string');
-
 const jpeg = (name, base64) => ({ name, mimeType: 'image/jpeg', base64 });
 
-/** The drawings of a figure as pictures for the model. Null when one could not be made. */
-function drawnFor({ paper, work, drawn }, at) {
-  const pictures = drawingsFor(paper, work, at).map(({ id }) => drawn[id]);
-  return pictures.every((data) => data && data.length < MOST_DRAWING && /^[A-Za-z0-9+/]+=*$/.test(data)) ? pictures : null;
+/** The drawings of a figure as pictures for the model. Null when they can't be made. */
+async function drawnFor({ store, ownerId, paper, work, draw }, at) {
+  const found = await store.getAssetBinary(ownerId, paper.id, paper.segments[at].assetKey);
+  try {
+    return found && draw(found, drawingsFor(work, at));
+  } catch (err) {
+    console.error('A picture could not be drawn on', err);
+    return null;
+  }
 }
 
 /** Looks for each spot again from close by, where a model measures much better: in its panel, and a small one in what is around it */
 async function measure(job, at) {
   const { work } = job;
   const look = work.looks[at];
-  const pictures = drawnFor(job, at);
+  const pictures = await drawnFor(job, at);
   if (!pictures) return void delete look.aim;
   const views = viewsOf(look);
   const viewWith = (m) => views.findIndex((v) => v.spots.includes(m));
@@ -543,7 +541,7 @@ async function measure(job, at) {
 async function circle(job, at) {
   const { paper, work } = job;
   const look = work.looks[at];
-  const pictures = drawnFor(job, at);
+  const pictures = await drawnFor(job, at);
   if (!pictures) return void delete look.aim;
   const { marks } = look;
   const seen = asList((await ask(job, INSIDE, 'THE PICTURES', { pictures: pictures.map((data, i) => jpeg(`Picture ${i + 1}:`, data)), most: 8000, within: 45_000 })).pictures);
@@ -1419,11 +1417,11 @@ function withCaptions(film, paper, work, leftOut) {
 
 /* ----------------------------------------------------------- The steps */
 
-/** These need drawings from the app */
+/** No circle is worth a film, so these may fail */
 const CIRCLE_STEPS = ['measure', 'closer', 'circle'];
 const DO = { plan, gather, weigh, look, study, tell, edit, cover, measure, closer: measure, circle, write, review, mend, again: reviewAgain };
 
-/** What can be done next, all at the same time. The circles need drawings from the app, and are looked at while the story is written. */
+/** What can be done next, all at the same time. The circles are looked at while the story is written. */
 function nextTasks(work) {
   const aims = work.plan ? aimed(work).map((at) => ({ step: work.looks[at].aim, at, doing: `Pointing at ${work.labels[at]}` })) : [];
   return [...storyTasks(work), ...aims];
@@ -1460,12 +1458,6 @@ function progressOf(work) {
 }
 
 const stateOf = ({ film, work }) => (work ? { film: null, progress: progressOf(work) } : { film, progress: null });
-
-/** The same for the app that makes the film, with what it has to draw for the next step */
-function askingFor(paper, work, drawn) {
-  const draw = drawn ? nextDrawings(paper, work) : [];
-  return { ...stateOf({ work }), ...(draw.length ? { draw } : {}) };
-}
 
 /** Goes up when steps that were kept can't be gone on with any more */
 const FORMAT = 4;
@@ -1504,11 +1496,14 @@ export async function getFilm({ store, ownerId, paperId }) {
   return stateOf(await store.getFilm(ownerId, paperId));
 }
 
-function modelFor(headers, env, wanted) {
-  const model = chooseModel(headers, env, wanted);
-  if (model) return model;
+const isMade = ({ film, work, isBusy }) => film && !work && !isBusy;
+
+/** Before anything of a film is kept, it is still at its beginning */
+const soFar = (now) => (now.work || isMade(now) ? stateOf(now) : { film: null, progress: progressOf({ plan: null }) });
+
+function needsKey(env) {
   const isPreview = String(env?.AGENT_PREVIEW_HOST || '').toLowerCase() === 'true';
-  throw new StoreError(
+  return new StoreError(
     400,
     isPreview
       ? 'Making a video needs an AI key, and this preview has none on purpose. Make the video on the main site, and it shows here too.'
@@ -1516,29 +1511,51 @@ function modelFor(headers, env, wanted) {
   );
 }
 
-/** Another request is at it, so this one waits for what comes of that */
+/**
+ * Has a film made, unless it is there or on its way, and says how far it is as soon as there is something new. The app
+ * sends this again until there is a film. The film doesn't need that: it is made in its room, also when nobody asks.
+ */
+export async function askForFilm({ store, ownerId, paperId, headers, env, body }) {
+  const before = await store.getFilm(ownerId, paperId);
+  if (isMade(before) && body?.again !== true) return stateOf(before);
+  if (!env.FILMS) throw new StoreError(503, 'Videos can’t be made here, because the part of the server that makes them is missing.');
+  const order = { ownerId, paperId, model: chooseModel(headers, env, body?.provider), again: body?.again === true, ownDocument: body?.ownDocument === true };
+  let news = {};
+  try {
+    const room = env.FILMS.get(env.FILMS.idFromName(`${ownerId} ${paperId}`));
+    news = await (await room.fetch('https://films/', { method: 'POST', body: JSON.stringify(order) })).json();
+  } catch (err) {
+    // Its room was just closed, as when a new version goes out. The app asks again, and the film goes on in a new one.
+    console.error('The room of a film did not answer', err);
+  }
+  if (news.needsKey) throw needsKey(env);
+  if (news.error) throw new StoreError(news.status, news.error);
+  return news.state ?? soFar(await store.getFilm(ownerId, paperId));
+}
+
+/** Another room was at it a moment ago, so this one waits for what comes of that */
 async function waitForOthers({ store, ownerId, paperId, wait }) {
   const end = Date.now() + wait.most;
   for (;;) {
     const now = await store.getFilm(ownerId, paperId);
-    // While a film is made again, the old one is still there
-    if (!now.isBusy || Date.now() >= end) return now.work || (now.film && !now.isBusy) ? stateOf(now) : { film: null, progress: progressOf({ plan: null }) };
+    if (!now.isBusy || Date.now() >= end) return soFar(now);
     await new Promise((resolve) => setTimeout(resolve, wait.every));
   }
 }
 
-/** Does the next step of a film, and says how far it is. The app sends this again until there is a film. */
-export async function takeFilmStep({ store, ownerId, paperId, headers, env, body, wait = WAIT }) {
+/**
+ * Does the next step of a film, and says how far it is. `again` makes a film anew that is there. `draw` makes drawings
+ * of a picture (filmDrawings.js), and without it nobody checks the circles.
+ */
+export async function takeFilmStep({ store, ownerId, paperId, model, again = false, ownDocument = false, draw, wait = WAIT }) {
   const before = await store.getFilm(ownerId, paperId);
-  if (before.film && !before.work && !before.isBusy && body?.again !== true) return stateOf(before);
-  const model = modelFor(headers, env, body?.provider);
+  if (isMade(before) && !again) return stateOf(before);
   const [paper] = await store.getPapersById(ownerId, [paperId]);
   if (!paper) throw new StoreError(404, 'Paper not found in your library.');
   // The app asks the reader first, and says that it did
-  if (!before.work && !hasPages(paper) && body?.ownDocument !== true) {
+  if (!before.work && !hasPages(paper) && !ownDocument) {
     throw new StoreError(403, 'This is your own document. It is sent to an AI only when you say so.');
   }
-  const drawn = body?.drawn && typeof body.drawn === 'object' ? body.drawn : null;
   const turn = await store.beginFilmTurn(ownerId, paper.id, LONGEST_TURN_MS);
   if (!turn) return waitForOthers({ store, ownerId, paperId, wait });
 
@@ -1548,9 +1565,9 @@ export async function takeFilmStep({ store, ownerId, paperId, headers, env, body
     if (turn.film && !turn.work && !before.film) return stateOf(turn);
     const isUsable = turn.work?.format === FORMAT && turn.work.passages === paper.segments.length;
     const work = isUsable ? turn.work : newWork(paper, model);
-    const isOurs = await takeSteps({ store, ownerId, paper, model, work, drawn, turn: turn.turn });
+    const isOurs = await takeSteps({ store, ownerId, paper, model, work, draw, turn: turn.turn });
     if (!isOurs) return stateOf(await store.getFilm(ownerId, paper.id));
-    if (nextTasks(work).length) return askingFor(paper, work, drawn);
+    if (nextTasks(work).length) return stateOf({ work });
     try {
       film = finishFilm(paper, work);
     } catch (err) {
@@ -1569,25 +1586,23 @@ export async function takeFilmStep({ store, ownerId, paperId, headers, env, body
 }
 
 /** Does what can be done now, and keeps each result as it comes. False when the turn was lost in the meantime. */
-async function takeSteps({ store, ownerId, paper, model, work, drawn, turn }) {
+async function takeSteps({ store, ownerId, paper, model, work, draw, turn }) {
   let isOurs = true;
   let saving = Promise.resolve();
   const save = () => (saving = saving.then(async () => (isOurs &&= await store.saveFilmWork(ownerId, paper.id, turn, work))));
-  // Whoever can't draw, such as an app from before, gets a film whose circles weren't looked at
-  if (!drawn) for (const look of Object.values(work.looks)) delete look.aim;
-  const tasks = nextTasks(work).filter(({ step, at }) => !CIRCLE_STEPS.includes(step) || isDrawn(paper, work, at, drawn)).slice(0, AT_ONCE);
+  if (!draw) for (const look of Object.values(work.looks)) delete look.aim;
+  const tasks = nextTasks(work).slice(0, AT_ONCE);
   const done = await Promise.allSettled(
     tasks.map(async ({ step, at }) => {
       const key = `${step} ${at ?? ''}`.trim();
       try {
-        await DO[step]({ store, ownerId, paper, model, work, drawn, tries: work.tries[key] ?? 0 }, at);
+        await DO[step]({ store, ownerId, paper, model, work, draw, tries: work.tries[key] ?? 0 }, at);
       } catch (err) {
         if (!err.isChance) throw err;
         const isCircle = CIRCLE_STEPS.includes(step);
         const tries = (work.tries[key] ?? 0) + 1;
         if (tries < MOST_TRIES) work.tries[key] = tries;
         else delete work.tries[key];
-        // No circle is worth a film
         if (isCircle && tries >= MOST_TRIES) Object.assign(work.looks[at], { marks: [], aim: undefined });
         await save();
         if (tries >= MOST_TRIES && !isCircle) throw err;
@@ -1599,7 +1614,7 @@ async function takeSteps({ store, ownerId, paper, model, work, drawn, turn }) {
   );
   await saving;
   const failure = done.find((d) => d.status === 'rejected');
-  // What another step came to is kept, and the one that failed is tried again with the next request
+  // What another step came to is kept, and the one that failed is tried again with the next step
   if (failure && done.every((d) => d.status === 'rejected')) throw failure.reason;
   return isOurs;
 }

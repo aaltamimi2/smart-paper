@@ -46,6 +46,8 @@ browserTests('Coming back to a paper', () => {
     await screen.tapSentence(20);
     for (let i = 0; i < 3; i++) {
       await screen.wait(reader.random(2500, 5000));
+      // The voice stops with the page, but on a busy machine it says some more words before the page is gone
+      await screen.page.evaluate(() => (window.testSilent = true));
       const last = (await screen.said({ passage: 20, word: 0 })).at(-1);
       if (i % 2 === 0) {
         // The phone ends the app, so nothing in it runs any more
