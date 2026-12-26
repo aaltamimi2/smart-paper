@@ -108,14 +108,15 @@ export function createAnswers(keepMs, entries) {
   };
 }
 
-/** Runs the searches side by side. One archive being down only leaves its papers out. */
-export async function gather(searches) {
+/** Runs the searches side by side. One archive being down only leaves its papers out, and `names` tell which one it was. */
+export async function gather(searches, names = []) {
   const settled = await Promise.allSettled(searches);
   const failures = settled.filter((s) => s.status === 'rejected');
   for (const f of failures) console.warn('A search of the archives failed:', f.reason?.message);
   return {
     papers: mergeByRef(settled.flatMap((s) => (s.status === 'fulfilled' ? s.value : []))),
     complete: failures.length === 0,
+    missed: names.filter((_name, i) => settled[i].status === 'rejected'),
   };
 }
 

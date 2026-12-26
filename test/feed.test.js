@@ -134,6 +134,13 @@ test('a busy archive is asked a second time, after a pause', async (t) => {
   assert.deepEqual(asked, ['www.ebi.ac.uk', 'pause of 800 ms', 'www.ebi.ac.uk']);
 });
 
+test('the answer on a topic names the archives that were down', async () => {
+  down.add('api.crossref.org');
+  const { complete, missed } = await (await post('topic', { topic: 'lipid rafts', wait: true })).json();
+  assert.equal(complete, false);
+  assert.deepEqual(missed, ['ChemRxiv']);
+});
+
 const isDue = (response) => response.headers.get('X-Feed-Due') === '1';
 
 test('an article with a public PDF opens here and shows its first figure', async () => {

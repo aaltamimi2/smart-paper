@@ -10,14 +10,14 @@ const FRESH_MS = 2 * 3600_000;
 const KEEP_MS = 3 * 86_400_000;
 /** The hot ones and every topic */
 const MAX_KEPT = MAX_TOPICS + 1;
-/** How long the page says that the slower archives are still answering. What they bring later still shows. */
-const SEARCHING_MS = 5000;
 
 interface Answer {
   at: number;
   articles: Article[];
   /** The words a topic was searched as, such as "molecular dynamics" for "MD" */
   searchedAs?: string;
+  /** The archives that did not answer */
+  missed?: string[];
 }
 
 type Kept = Record<string, Answer>;
@@ -65,6 +65,7 @@ interface Found {
   papers: Article[];
   complete: boolean;
   searchedAs?: string;
+  missed?: string[];
 }
 
 /**
@@ -81,10 +82,11 @@ async function ask(key: Key, wait: boolean): Promise<{ answer: Answer; due: bool
   const before = found.complete ? [] : (earlier()[key]?.articles ?? []);
   const refs = new Set(found.papers.map((p) => p.ref));
   const answer: Answer = {
-    // Kept as one that is over its time already, so that a later visit shows it and asks for newer ones
-    at: Date.now() - (due ? FRESH_MS : 0),
+    // One without every archive is kept as over its time already, so that a later visit shows it and asks again
+    at: Date.now() - (due || found.missed?.length ? FRESH_MS : 0),
     articles: [...found.papers, ...before.filter((a) => !refs.has(a.ref))],
     searchedAs: found.searchedAs,
+    ...(found.missed?.length && { missed: found.missed }),
   };
   keep(key, answer);
   return { answer, due };
@@ -127,7 +129,7 @@ function load(key: Key): Load {
 
 export interface Feed {
   /** The articles of each key that has arrived */
-  found: { key: Key; articles: Article[]; searchedAs?: string }[];
+  found: ({ key: Key } & Pick<Answer, 'articles' | 'searchedAs' | 'missed'>)[];
   /** Still on their way, with nothing to show yet */
   loading: Key[];
   /** Nothing was found so far, and the slower archives have yet to answer */
@@ -157,18 +159,18 @@ export function useFeed(keys: Key[]): Feed {
       const stored = earlier()[key];
       if (stored && !shown.current[key]) setAnswers((a) => ({ ...a, [key]: stored }));
       if (stored && Date.now() - stored.at < FRESH_MS) continue;
+      if (stored && !stored.articles.length) setSearching((s) => [...s, key]);
       const show = (answer: Answer) => {
         // Replacing the list under a reader who has scrolled into it would lose their place
         if (current && (!shown.current[key] || window.scrollY < 200)) setAnswers((a) => ({ ...a, [key]: answer }));
       };
+      const done = () => current && setSearching((s) => s.filter((k) => k !== key));
       const { first, newest } = load(key);
       first.then(
         (answer) => {
           show(answer);
           const hasNone = current && answer.articles.length === 0;
           if (hasNone) setSearching((s) => [...s, key]);
-          if (hasNone) window.setTimeout(() => done(), SEARCHING_MS);
-          const done = () => current && setSearching((s) => s.filter((k) => k !== key));
           newest.then(
             (latest) => {
               if (latest !== answer) show(latest);
@@ -181,7 +183,10 @@ export function useFeed(keys: Key[]): Feed {
             }
           );
         },
-        () => current && !shown.current[key] && setFailed((f) => [...f, key])
+        () => {
+          if (current && !shown.current[key]?.articles.length) setFailed((f) => [...f, key]);
+          done();
+        }
       );
     }
     return () => {
@@ -192,7 +197,7 @@ export function useFeed(keys: Key[]): Feed {
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   // Apart from the rest, because a new `found` has the articles ranked again
   const found = useMemo(
-    () => (wanted ? wanted.split('\n') : []).flatMap((key) => (answers[key] ? [{ key, articles: answers[key].articles, searchedAs: answers[key].searchedAs }] : [])),
+    () => (wanted ? wanted.split('\n') : []).flatMap((key) => (answers[key] ? [{ key, ...answers[key] }] : [])),
     [answers, wanted]
   );
   return useMemo(() => {

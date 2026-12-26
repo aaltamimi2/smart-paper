@@ -382,24 +382,27 @@ browserTests('The pages', () => {
     await page.getByRole('button', { name: 'Following', exact: true }).click();
     await page.fill('.topic-form input', 'zzqx wibble');
     await page.getByRole('button', { name: 'Follow', exact: true }).click();
-    await page.getByText('Nothing so far').waitFor();
+    await page.getByText('Still searching').waitFor();
+    // Longer than the page once waited before it said that there was nothing
+    await page.waitForTimeout(6000);
+    assert.equal(await page.getByText('Nothing new here').count(), 0);
     answer();
     // Searches of arXiv take turns, three seconds apart
     await page.getByText('Nothing new here').waitFor({ timeout: 60_000 });
-    await until(async () => (await page.getByText('Nothing so far').count()) === 0, 'the first message goes');
+    await until(async () => (await page.getByText('Still searching').count()) === 0, 'the first message goes');
   });
 
-  browserTest('a topic that nothing matches has an answer in time, though an archive never does', async (reader) => {
-    let answer;
-    const never = new Promise((resolve) => (answer = resolve));
-    reader.services.outside = (url) => (url.startsWith('https://api.crossref.org/') ? never.then(() => Response.json({})) : undefined);
+  browserTest('a topic that nothing matches names the archive that did not answer, which can be asked again', async (reader) => {
+    reader.services.outside = (url) => (url.startsWith('https://api.crossref.org/') ? new Response('', { status: 404 }) : undefined);
     const page = await (await reader.device()).visit();
     await page.getByRole('button', { name: 'Following', exact: true }).click();
     await page.fill('.topic-form input', 'zzqy wobble');
     await page.getByRole('button', { name: 'Follow', exact: true }).click();
-    await page.getByText('Nothing new here').waitFor({ timeout: 14_000 });
-    // The archive takes one request at a time, and the next test has some too
-    answer();
+    await page.getByText('Nothing found so far, but ChemRxiv did not answer.').waitFor({ timeout: 60_000 });
+    assert.equal(await page.getByText('Nothing new here').count(), 0);
+    const again = page.waitForRequest((request) => request.url().endsWith('/api/feed/topic'));
+    await page.getByRole('button', { name: 'Try again' }).click();
+    assert.equal((await again).postDataJSON().wait, true);
   });
 
   browserTest('a paper whose screen is still on its way shows its title', async (reader) => {
