@@ -357,6 +357,27 @@ test('a fraction in a sentence keeps its line together', () => {
   assert.match(at([{ ...roman('100', 115, 655, 7), width: 12 }]), /so that \$r=(?:\$ \$)?\\frac\{1\}\{100\}\$ holds for every drop\./);
 });
 
+test('a line with large brackets around its fractions stays text', () => {
+  const bracket = (str: string, x: number) => ({ ...item(str, x, 657, 20.6), width: 6 });
+  const small = (str: string, x: number, y: number) => ({ ...math(str, x, y, 7), width: 4 });
+  const { blocks } = readPdfLayout([sheet([
+    ...filler(720, 4), item('with', 60, 660), math('r', 84, 660), roman('=', 92, 660), bracket('(', 102), small('a', 110, 664), small('b', 110, 655), bracket(')', 117), item('being the size of every drop', 126, 660), ...filler(646, 18),
+  ], [line(109, 115, 662.6)])]);
+  assert.match(blocks[0].text, / being the size of every drop the sample/);
+});
+
+test('a fraction set hardly smaller than its line is one', () => {
+  const { blocks } = readPdfLayout([sheet([
+    ...filler(720, 4), item('so that', 60, 660), math('r', 96, 660, 9), { ...roman('=', 104, 660, 9), width: 10 }, { ...roman('1', 114, 665, 8), width: 4 }, { ...roman('2', 114, 655.5, 8), width: 4 }, math('q', 119, 660, 9), item('holds for every drop.', 136, 660), ...filler(640, 18),
+  ], [line(113.5, 118.5, 662.2)])]);
+  assert.match(blocks[0].text, /so that \$r=\\frac\{1\}\{2\}q\$ holds/);
+});
+
+test('bold words in a formula are words', () => {
+  const bold = [...'MeanDropSize'].map((str, i) => glyph(str, 20 + i * 5, 100, 10, 'CMBX10', 5));
+  assert.equal(layoutTex([glyph('v', 0), glyph('=', 8, 100, 10, 'CMR10'), ...bold], []), 'v=\\textbf{Mean Drop Size}');
+});
+
 test('a sign over another one is one sign', async () => {
   const { items } = await readSheet([{ str: 'L', x: 60, y: 700 }, { str: '>', x: 70, y: 703, width: 7 }, { str: '∼', x: 70, y: 697, width: 7 }, { str: '5', x: 82, y: 700 }], [], {});
   assert.deepEqual(items.map((it) => it.str), ['L', '≳', '5']);

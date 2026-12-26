@@ -177,17 +177,17 @@ export function buildLines(page: PdfPageText): Line[] {
       const after = page.items[page.items.indexOf(it) + 1];
       const filled = small && gap > 0 && gap < ref * 1.5 && after?.str.trim() && after.size === it.size && after.x > base.end - 2 && after.x + after.width < it.x + 1;
       // A short numerator over the middle of its bar, which begins right behind the line so far
-      const overBar = small && gap > 0 && it.y > base.y && fractions.some((b) => b.x0 - end < ref * 0.7 && b.x0 > end - 2 && it.x > b.x0 - 1 && it.x + it.width < b.x1 + 1 && b.y0 < it.y && b.y0 > level);
+      const overBar = it.size < base.size * 0.95 && gap > -1 && it.y > base.y && fractions.some((b) => b.x0 - end < ref * 0.7 && b.x0 > end - 2 && it.x > b.x0 - 1 && it.x + it.width < b.x1 + 1 && b.y0 < it.y && b.y0 > level);
       // Some manuscripts set a power hardly smaller than its letter
       const isPower = it.size < base.size * 0.95 && it.y > base.y && dy < ref * 0.6 && Math.abs(gap) < ref * 0.12 && /^(?:\d{1,2})?$/.test(it.str.trim());
-      const script = (small && dy < ref * 0.95 && gap > -ref * 1.3 && (gap < ref * 0.7 || filled || overBar)) || isPower;
-      const stacked = small && dy < ref * 0.95 && it.x > mainEnd - 1.5 && gap < 0;
+      const script = (small && dy < ref * 0.95 && gap > -ref * 1.3 && (gap < ref * 0.7 || filled)) || (overBar && dy < ref * 0.95) || isPower;
+      const stacked = (small || (sizes.has(cur) && it.size < base.size * 0.95)) && dy < ref * 0.95 && it.x > mainEnd - 1.5 && gap < 0;
       if (it.size > base.size * 0.88 && it.str.trim()) mainEnd = -Infinity;
       if (sameLine || script || stacked) {
         cur.push(it);
-        if (overBar) sizes.set(cur, base.size);
+        if (overBar) sizes.set(cur, Math.max(...cur.filter((o) => /[\p{L}\p{N}]/u.test(o.str) && !BIG_FONT.test(o.font)).map((o) => o.size)));
         base.end = Math.max(base.end, isOverNext(it) ? it.x : it.x + it.width);
-        if (!small && it.str.trim()) mainEnd = it.x + it.width;
+        if (!small && !overBar && it.str.trim()) mainEnd = it.x + it.width;
         else if (mainEnd === -Infinity) mainEnd = it.x;
         if (sameLine && it.str.trim() && !isOverNext(it) && it.size >= base.size * 0.95) {
           base.y = it.y;
@@ -238,7 +238,8 @@ export function makeLine(raw: PdfTextItem[], sheet: PdfPageText, known?: number)
   while (items.length && !items[items.length - 1].str.trim()) items.pop();
   const chars = (it: PdfTextItem) => it.str.trim().length;
   // Of two sizes as common, the larger
-  const size = (known && Math.round(known * 2) / 2) || mostOf([...items].sort((a, b) => b.size - a.size), (it) => Math.round(it.size * 2) / 2, chars) || 10;
+  const common = mostOf([...items].sort((a, b) => b.size - a.size), (it) => Math.round(it.size * 2) / 2, chars) || 10;
+  const size = known && common < known * 0.8 ? Math.round(known * 2) / 2 : common;
   const level = items.filter((it) => it.size > size * 0.9 && it.str.trim() && !BIG_FONT.test(it.font) && !/^√/.test(it.str));
   const main = level.length ? level : items;
   const y = mostOf(main, (it) => it.y, chars)!;

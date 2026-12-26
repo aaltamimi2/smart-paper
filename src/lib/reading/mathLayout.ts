@@ -215,12 +215,16 @@ export function layoutTex(glyphs: Glyph[], bars: Bar[], base?: { size: number; y
     if (limits && limits[1].split('\\\\').some((row) => row.trim() === limits[2].slice(1, -1))) return null;
     if (!tex || !balanced(tex) || (!base && !pairsUp(tex)) || isDoubtful(tex, base !== undefined)) return null;
     // A star set as a full-size sign is a superscript too
-    return tex.replace(/([A-Za-z])\*_(\{[^{}]*\})(?!\^)/g, '$1_$2^{*}');
+    return joinBold(tex.replace(/([A-Za-z])\*_(\{[^{}]*\})(?!\^)/g, '$1_$2^{*}'));
   } catch (e) {
     if (e instanceof Unreadable) return null;
     throw e;
   }
 }
+
+/** Bold words whose letters are stored one by one, without the spaces between them */
+const joinBold = (tex: string) =>
+  tex.replace(/(?:\\mathbf\{[A-Za-z]\}){8,}/g, (letters) => `\\textbf{${letters.replace(/\\mathbf\{(.)\}/g, '$1').replace(/(?<=\p{Ll})(?=\p{Lu})/gu, ' ')}}`);
 
 /** An equation's number that stands apart, behind it or in a row of its own */
 function withoutNumber(tex: string): string {
