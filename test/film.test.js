@@ -368,6 +368,59 @@ test('a film doesn’t wait for circles that nobody can draw', async () => {
   assert.deepEqual(pointsOf((await makeDrawing()).film).map((p) => p.length), [0, 0], 'and one that can’t be judged isn’t shown');
 });
 
+test('a slow answer holds up only what needs it', async () => {
+  await addPaper();
+  let release;
+  const slow = new Promise((resolve) => (release = resolve));
+  const answer = globalThis.fetch;
+  let isHeld = false;
+  globalThis.fetch = async (...request) => {
+    const response = await answer(...request);
+    if (ai.steps.at(-1).step === 'measure' && !isHeld) {
+      isHeld = true;
+      await slow;
+    }
+    return response;
+  };
+  const heard = [];
+  const making = step({ draw: (_, parts) => parts.map(() => 'QUJD'), goesOn: () => true, tell: ({ progress }) => heard.push(progress.done) });
+  const written = () => stepsOf('write').map((s) => s.text.match(/WRITE CHAPTER (\d)/)[1]).sort();
+  for (let i = 0; i < 400 && stepsOf('review').length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  // One picture has no circles yet, so its chapter waits. The others are written and checked.
+  assert.deepEqual([written(), stepsOf('review').length], [['1', '3'], 2]);
+  release();
+  const { film: made } = await making;
+  assert.equal(made.scenes.length, 8);
+  assert.deepEqual(written(), ['1', '2', '3']);
+  assert.ok(heard.length > 10, 'it says how far it is after every answer');
+});
+
+test('no more than five questions are out at once', async () => {
+  await addPaper();
+  const answer = globalThis.fetch;
+  let [now, most] = [0, 0];
+  globalThis.fetch = async (...request) => {
+    most = Math.max(most, ++now);
+    await new Promise((resolve) => setTimeout(resolve, 3));
+    now--;
+    return answer(...request);
+  };
+  assert.ok((await step({ draw: (_, parts) => parts.map(() => 'QUJD'), goesOn: () => true })).film);
+  assert.ok(most > 2 && most <= 5, `${most} at once`);
+});
+
+test('a film that takes long keeps its turn for as long as results come', async () => {
+  await addPaper();
+  const store = createCloudflareStore(env);
+  const { turn } = await store.beginFilmTurn('me@x.y', 'gel', 20);
+  const next = await store.saveFilmWork('me@x.y', 'gel', turn, {}, 60_000);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(await store.beginFilmTurn('me@x.y', 'gel', 20), null, 'nobody else may go on with it');
+  assert.equal(await store.saveFilmWork('me@x.y', 'gel', turn, {}, 60_000), null, 'the old turn is over');
+  await store.endFilmTurn('me@x.y', 'gel', next);
+  assert.ok(await store.beginFilmTurn('me@x.y', 'gel', 20));
+});
+
 test('the narration is written as a whole, and every chapter gets its own part of it', async () => {
   await addPaper();
   await make();

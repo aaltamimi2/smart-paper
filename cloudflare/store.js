@@ -1610,15 +1610,16 @@ export function createCloudflareStore(env, ctx) {
       return row ? { ...readFilm(row), turn: row.busy_until } : null;
     },
 
-    /** Keeps what a step came to. False when the turn went to someone else or the film was deleted in the meantime. */
-    async saveFilmWork(ownerId, paperId, turn, work) {
+    /** Keeps what a step came to, and gives the turn that goes on from now. Null when it went to someone else or the film was deleted in the meantime. */
+    async saveFilmWork(ownerId, paperId, turn, work, longest) {
       const text = JSON.stringify(work);
       if (new TextEncoder().encode(text).byteLength > MAX_FILM_BYTES) throw new StoreError(413, 'This video is too long to save.');
+      const now = Date.now();
       const { meta } = await db
-        .prepare('UPDATE paper_films SET work_json = ?, updated_at = ? WHERE paper_id = ? AND owner_id = ? AND busy_until = ?')
-        .bind(text, Date.now(), paperId, ownerId, turn)
+        .prepare('UPDATE paper_films SET work_json = ?, updated_at = ?, busy_until = ? WHERE paper_id = ? AND owner_id = ? AND busy_until = ?')
+        .bind(text, now, now + longest, paperId, ownerId, turn)
         .run();
-      return meta.changes > 0;
+      return meta.changes > 0 ? now + longest : null;
     },
 
     /** Ends a turn, with the finished film if it is. The recordings of the film before it go then. */

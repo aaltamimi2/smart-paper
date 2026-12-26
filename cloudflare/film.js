@@ -15,11 +15,11 @@ import { StoreError } from './store.js';
 
 /** An answer that takes longer than this doesn't come any more */
 const LONGEST_ANSWER_MS = 80_000;
-/** After this long a turn is taken to be lost */
+/** After this long without a result, a turn is taken to be lost */
 const LONGEST_TURN_MS = 110_000;
 /** How long a step waits for the one that has the turn, and how often it looks */
 const WAIT = { most: 25_000, every: 1500 };
-/** Cloudflare allows six connections at once, and one is for saving */
+/** Cloudflare lets six requests at once wait for an answer, and one is for saving */
 const AT_ONCE = 5;
 /** Tries for an answer that can't be read or doesn't come, before the reader is told */
 const MOST_TRIES = 3;
@@ -1438,11 +1438,14 @@ function storyTasks(work) {
   if (!work.told) return [{ step: 'tell', doing: 'Writing the story' }];
   if (!work.isEdited) return work.plan.chapters.flatMap((c, at) => (work.edited[at] ? [] : [{ step: 'edit', at, doing: `Reading “${c.name}” aloud` }]));
   if (!work.isCovered) return [{ step: 'cover', doing: 'Looking for what is still missing' }];
-  // The writer has to know what can be pointed at
-  if (aimed(work).length) return [];
+  const pointedAt = aimed(work);
   const name = (i) => `“${work.plan.chapters[i].name}”`;
   const doing = { write: 'Finding the proof for', review: 'Checking', mend: 'Correcting', again: 'Checking' };
-  return work.chapters.flatMap(({ stage }, i) => (stage === 'done' ? [] : [{ step: stage, at: i, doing: `${doing[stage]} ${name(i)}` }]));
+  return work.chapters.flatMap(({ stage }, i) => {
+    // The writer has to know what can be pointed at in the figures of the chapter
+    const isEarly = stage === 'write' && figuresOf(work.plan.chapters[i]).some((at) => pointedAt.includes(at));
+    return stage === 'done' || isEarly ? [] : [{ step: stage, at: i, doing: `${doing[stage]} ${name(i)}` }];
+  });
 }
 
 const STAGES = { write: 0, review: 0.5, mend: 0.7, again: 0.85, done: 1 };
@@ -1544,10 +1547,12 @@ async function waitForOthers({ store, ownerId, paperId, wait }) {
 }
 
 /**
- * Does the next step of a film, and says how far it is. `again` makes a film anew that is there. `draw` makes drawings
- * of a picture (filmDrawings.js), and without it nobody checks the circles.
+ * Does what can be done now of a film, and says how far it is. `again` makes a film anew that is there. `draw` makes
+ * drawings of a picture (filmDrawings.js), and without it nobody checks the circles. `goesOn` is asked whenever
+ * something is done: as long as it says so, what has become possible by that begins at once, and doesn't wait for the
+ * rest. `tell` hears then how far the film is.
  */
-export async function takeFilmStep({ store, ownerId, paperId, model, again = false, ownDocument = false, draw, wait = WAIT }) {
+export async function takeFilmStep({ store, ownerId, paperId, model, again = false, ownDocument = false, draw, wait = WAIT, goesOn = () => false, tell = () => {} }) {
   const before = await store.getFilm(ownerId, paperId);
   if (isMade(before) && !again) return stateOf(before);
   const [paper] = await store.getPapersById(ownerId, [paperId]);
@@ -1565,7 +1570,7 @@ export async function takeFilmStep({ store, ownerId, paperId, model, again = fal
     if (turn.film && !turn.work && !before.film) return stateOf(turn);
     const isUsable = turn.work?.format === FORMAT && turn.work.passages === paper.segments.length;
     const work = isUsable ? turn.work : newWork(paper, model);
-    const isOurs = await takeSteps({ store, ownerId, paper, model, work, draw, turn: turn.turn });
+    const isOurs = await takeSteps({ store, ownerId, paper, model, work, draw, turn, goesOn, tell });
     if (!isOurs) return stateOf(await store.getFilm(ownerId, paper.id));
     if (nextTasks(work).length) return stateOf({ work });
     try {
@@ -1573,7 +1578,7 @@ export async function takeFilmStep({ store, ownerId, paperId, model, again = fal
     } catch (err) {
       work.told = null;
       work.chapters = freshChapters(work.plan);
-      await store.saveFilmWork(ownerId, paper.id, turn.turn, work);
+      turn.turn = (await store.saveFilmWork(ownerId, paper.id, turn.turn, work, LONGEST_TURN_MS)) ?? turn.turn;
       throw err;
     }
     return { film, progress: null };
@@ -1585,36 +1590,61 @@ export async function takeFilmStep({ store, ownerId, paperId, model, again = fal
   }
 }
 
-/** Does what can be done now, and keeps each result as it comes. False when the turn was lost in the meantime. */
-async function takeSteps({ store, ownerId, paper, model, work, draw, turn }) {
+/**
+ * Does what can be done, a few things at the same time, and keeps each result as it comes. False when the turn was lost
+ * in the meantime. Each result that is kept makes `turn` last longer.
+ */
+async function takeSteps({ store, ownerId, paper, model, work, draw, turn, goesOn, tell }) {
   let isOurs = true;
   let saving = Promise.resolve();
-  const save = () => (saving = saving.then(async () => (isOurs &&= await store.saveFilmWork(ownerId, paper.id, turn, work))));
+  const save = () =>
+    (saving = saving.then(async () => {
+      if (!isOurs) return;
+      const next = await store.saveFilmWork(ownerId, paper.id, turn.turn, work, LONGEST_TURN_MS);
+      if (next) turn.turn = next;
+      else isOurs = false;
+    }));
   if (!draw) for (const look of Object.values(work.looks)) delete look.aim;
-  const tasks = nextTasks(work).slice(0, AT_ONCE);
-  const done = await Promise.allSettled(
-    tasks.map(async ({ step, at }) => {
-      const key = `${step} ${at ?? ''}`.trim();
-      try {
-        await DO[step]({ store, ownerId, paper, model, work, draw, tries: work.tries[key] ?? 0 }, at);
-      } catch (err) {
-        if (!err.isChance) throw err;
-        const isCircle = CIRCLE_STEPS.includes(step);
-        const tries = (work.tries[key] ?? 0) + 1;
-        if (tries < MOST_TRIES) work.tries[key] = tries;
-        else delete work.tries[key];
-        if (isCircle && tries >= MOST_TRIES) Object.assign(work.looks[at], { marks: [], aim: undefined });
-        await save();
-        if (tries >= MOST_TRIES && !isCircle) throw err;
-        return;
-      }
-      delete work.tries[key];
+
+  let hasResult = false;
+  const take = async ({ step, at }, key) => {
+    try {
+      await DO[step]({ store, ownerId, paper, model, work, draw, tries: work.tries[key] ?? 0 }, at);
+    } catch (err) {
+      if (!err.isChance) throw err;
+      const isCircle = CIRCLE_STEPS.includes(step);
+      const tries = (work.tries[key] ?? 0) + 1;
+      if (tries < MOST_TRIES) work.tries[key] = tries;
+      else delete work.tries[key];
+      if (isCircle && tries >= MOST_TRIES) Object.assign(work.looks[at], { marks: [], aim: undefined });
       await save();
-    })
-  );
-  await saving;
-  const failure = done.find((d) => d.status === 'rejected');
+      if (tries >= MOST_TRIES && !isCircle) throw err;
+      return;
+    }
+    delete work.tries[key];
+    await save();
+    hasResult = true;
+  };
+
+  const running = new Map();
+  let failure = null;
+  const begin = () => {
+    for (const task of nextTasks(work)) {
+      if (running.size >= AT_ONCE) return;
+      const key = `${task.step} ${task.at ?? ''}`.trim();
+      if (running.has(key)) continue;
+      const done = take(task, key).catch((err) => (failure ??= err));
+      running.set(key, done.finally(() => running.delete(key)));
+    }
+  };
+  begin();
+  while (running.size) {
+    await Promise.race(running.values());
+    if (failure || !isOurs || !goesOn()) continue;
+    begin();
+    if (running.size && hasResult) tell(stateOf({ work }));
+  }
   // What another step came to is kept, and the one that failed is tried again with the next step
-  if (failure && done.every((d) => d.status === 'rejected')) throw failure.reason;
+  if (failure && !hasResult) throw failure;
   return isOurs;
 }
