@@ -2,6 +2,7 @@
 // Everything is listed, also articles behind a paywall. Only the open ones can be added with one tap.
 import { json } from '../cloudflare/http.js';
 import {
+  abstractText,
   ask,
   DAY_MS,
   day,
@@ -13,7 +14,6 @@ import {
   popularPapers,
   searchArxiv,
   searchEuropePmc,
-  shorten,
   withPmcFiles,
 } from './archives.js';
 
@@ -94,7 +94,7 @@ const inJournals = (issns) => `(${issns.map((i) => `ISSN:${i}`).join(' OR ')})`;
 export function readChemrxiv(data) {
   return (data?.message?.items ?? []).flatMap((item) => {
     const title = plainText([item.title].flat()[0]);
-    const abstract = plainText(item.abstract).replace(/^abstract\s+/i, '');
+    const abstract = abstractText(plainText(item.abstract));
     const [y, m = 1, d = 1] = (item.posted ?? item.published ?? item.created)?.['date-parts']?.[0] ?? [];
     if (!title || !item.DOI || !y) return [];
     return {
@@ -104,7 +104,7 @@ export function readChemrxiv(data) {
       doi: String(item.DOI).toLowerCase(),
       title,
       authors: (item.author ?? []).map((a) => a.name ?? [a.given, a.family].filter(Boolean).join(' ')).map(plainText).join(', '),
-      abstract: shorten(abstract),
+      abstract,
       publishedOn: [y, m, d].map((n) => String(n).padStart(2, '0')).join('-'),
       venue: 'ChemRxiv',
       citations: Number(item['is-referenced-by-count']) || 0,

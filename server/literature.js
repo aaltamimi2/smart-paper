@@ -1,5 +1,5 @@
 // Finds papers of any age on a question, for checking a claim against other work.
-import { DAY_MS, europeRecord, gather, getTwice, plainText, searchArxiv, searchEuropePmc, shorten } from './archives.js';
+import { abstractText, DAY_MS, europeRecord, gather, getTwice, plainText, searchArxiv, searchEuropePmc } from './archives.js';
 
 const LONGEST_MS = 12_000;
 const AFTER_FIRST_MS = 4_000;
@@ -57,7 +57,7 @@ export function readCrossref(data) {
       authors: (item.author ?? []).map((a) => a.name ?? [a.given, a.family].filter(Boolean).join(' ')).map(plainText).join(', '),
       year: item.issued?.['date-parts']?.[0]?.[0] || undefined,
       venue: plainText([item['container-title']].flat()[0] ?? item.publisher ?? ''),
-      abstract: shorten(plainText(item.abstract).replace(/^abstract\s+/i, '')),
+      abstract: abstractText(plainText(item.abstract)),
       citations: Number(item['is-referenced-by-count']) || 0,
       doi,
       url: `https://doi.org/${doi}`,

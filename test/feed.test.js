@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, mock, test } from 'node:test';
 import { createWorkerHandler } from '../cloudflare/worker.js';
-import { gatherSoon, getTwice, pauses, plainTex } from '../server/archives.js';
+import { gatherSoon, getTwice, pauses, plainTex, abstractText } from '../server/archives.js';
 import { readPmcFiles } from '../server/openPaper.js';
 import { firstFigure, onTopic, readArticles, readChemrxiv, readTopic, topicTerms, venueName } from '../server/feed.js';
 import { createBlobs, createDatabase } from './support/storage.js';
@@ -99,6 +99,16 @@ test('leftover TeX becomes the characters it stands for, and formulas stay', () 
   assert.equal(plainTex("``quoted'' \\emph{words}, 5\\%, run --flag"), '“quoted” words, 5%, run --flag');
   assert.equal(plainTex('It {\\em really} works, {\\bf twice}'), 'It really works, twice');
   assert.equal(plainTex('where $x--y^\\circ$ holds'), 'where $x--y^\\circ$ holds');
+});
+
+test('a long abstract ends with a whole sentence, and none starts with its own title', () => {
+  const sentence = 'We simulate lipid membranes in water for 2.5 ms. ';
+  const cut = abstractText(sentence.repeat(60).trim());
+  assert.ok(cut.length < 2100);
+  assert.match(cut, /for 2\.5 ms\. …$/);
+  assert.equal(abstractText(sentence), sentence);
+  for (const title of ['Abstract ', 'ABSTRACT: ', 'Abstract. ', 'Abstract—']) assert.equal(abstractText(title + sentence), sentence);
+  assert.equal(abstractText('Abstract reasoning is hard.'), 'Abstract reasoning is hard.');
 });
 
 test('a topic can’t carry search syntax', () => {
