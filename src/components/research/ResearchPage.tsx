@@ -154,7 +154,7 @@ function Results({ run, result, found, papers, into, onChangeInto }: ResultsProp
   const owned = result.papers.map((p) => ownedAs(papers, run, p));
   const count = owned.filter(Boolean).length;
   return (
-    <>
+    <div className="rs-results">
       <section className="rs-answer" aria-label="Summary">
         <AnswerText answer={result.answer} sources={sources} onOpenSource={showPaper} hideSources />
         <p className="quiet">
@@ -164,7 +164,7 @@ function Results({ run, result, found, papers, into, onChangeInto }: ResultsProp
         </p>
       </section>
       {result.papers.length > 0 && (
-        <>
+        <div className="rs-found">
           <Destination project={project} onChange={onChangeInto} />
           {loose.map((a) => (
             <p key={a.id} className={`rs-loose${a.failed ? ' has-failed' : ''}`} role="status">
@@ -189,9 +189,9 @@ function Results({ run, result, found, papers, into, onChangeInto }: ResultsProp
               <FoundCard key={paper.key} {...{ run, paper, project, found }} number={i + 1} owned={owned[i]} isShown={shown === paper.key} />
             ))}
           </ul>
-        </>
+        </div>
       )}
-    </>
+    </div>
   );
 }
 
