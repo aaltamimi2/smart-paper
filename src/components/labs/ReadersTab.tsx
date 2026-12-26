@@ -175,12 +175,12 @@ export function ReadersTab({ readers, labs, editing, onEdit, hasKey, onUnsaved, 
           onCancel={() => show(null)}
           onAdd={(description) => run(async () => show(await add(description)))}
         />
+      ) : list.length < MOST_READERS ? (
+        <button type="button" className="btn btn-primary" onClick={() => (show(null), setAdding(true))}>
+          <Plus size={18} /> Describe a new reader
+        </button>
       ) : (
-        list.length < MOST_READERS && (
-          <button type="button" className="btn btn-primary" onClick={() => (show(null), setAdding(true))}>
-            <Plus size={18} /> Describe a new reader
-          </button>
-        )
+        <p className="quiet">You have {MOST_READERS} readers, which is the most there can be. Remove one to describe a new one.</p>
       )}
       <ul className="readers-list">
         {list.map(({ id, name, about }) => (
