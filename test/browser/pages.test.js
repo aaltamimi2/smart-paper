@@ -374,6 +374,44 @@ browserTests('The pages', () => {
     assert.equal(await page.locator('.answer code').textContent(), 'n2');
   });
 
+  browserTest('the papers of the library start on a phone’s first screen, and their lines fit it', async (reader) => {
+    for (let i = 0; i < 3; i++) await reader.addPaper(longPaper, { tags: ['polymers', 'lipids', 'machine learning', 'force fields'], authors: 'Bartholomew Longfellow-Smithson, Alexandrina Featherstonehaugh, C. Three, D. Four' });
+    const page = await (await reader.device({ viewport: { width: 320, height: 640 } })).visit('library');
+    await page.setViewportSize({ width: 390, height: 760 });
+    const card = await boxOf(page, '.paper-grid > *');
+    assert(card.y < 760 - 90, `the first paper starts at ${card.y}`);
+    await page.setViewportSize({ width: 320, height: 640 });
+    const more = page.getByText('+2', { exact: true }).first();
+    for (const [what, box] of [['the order', await boxOf(page, '.sort-row .btn')], ['the number of further authors', await more.boundingBox()]]) {
+      assert(box.width > 10 && box.x + box.width <= 320 - 12, `${what} ends at ${box.x + box.width}`);
+    }
+  });
+
+  browserTest('a search of the library that finds nothing goes on to new articles', async (reader) => {
+    await reader.addPaper();
+    const page = await (await reader.device()).visit('library');
+    await page.getByRole('textbox', { name: /search/i }).or(page.getByRole('searchbox')).first().fill('zzqx wibble');
+    await page.getByRole('button', { name: 'Find new articles on “zzqx wibble”' }).click();
+    await page.getByRole('heading', { name: 'New articles on “zzqx wibble”' }).waitFor();
+  });
+
+  browserTest('Home leaves the open paper to the small player', async (reader) => {
+    const id = await reader.addPaper(longPaper, { title: 'Honey flows', shelf: 'reading' });
+    await reader.addPaper(longPaper, { title: 'Lipids mix', shelf: 'reading' });
+    const { page } = await (await reader.device()).open(id);
+    await page.evaluate(() => (location.hash = '#/'));
+    await page.locator('.mini-player', { hasText: 'Honey flows' }).waitFor();
+    const rail = page.locator('.rail');
+    await rail.getByText('Lipids mix').waitFor();
+    assert.equal(await rail.getByText('Honey flows').count(), 0);
+  });
+
+  browserTest('the page of a deleted project leads to the others', async (reader) => {
+    const page = await (await reader.device()).visit('library/project/gone');
+    await page.getByRole('button', { name: 'See all projects' }).click();
+    await page.getByRole('heading', { name: 'Projects', exact: true }).waitFor();
+  });
+
   browserTest('a topic that nothing matches says so while the slow archives are still answering', async (reader) => {
     let answer;
     const slow = new Promise((resolve) => (answer = resolve));
