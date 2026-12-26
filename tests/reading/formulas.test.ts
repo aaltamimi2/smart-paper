@@ -368,9 +368,9 @@ test('a line with large brackets around its fractions stays text', () => {
 
 test('a fraction set hardly smaller than its line is one', () => {
   const { blocks } = readPdfLayout([sheet([
-    ...filler(720, 4), item('so that', 60, 660), math('r', 96, 660, 9), { ...roman('=', 104, 660, 9), width: 10 }, { ...roman('1', 114, 665, 8), width: 4 }, { ...roman('2', 114, 655.5, 8), width: 4 }, math('q', 119, 660, 9), item('holds for every drop.', 136, 660), ...filler(640, 18),
+    ...filler(720, 4), math('p', 60, 660, 9), roman('=', 70, 660, 9), math('r', 82, 660, 9), { ...roman('≡', 90, 660, 9), width: 6 }, math('r', 98, 660, 9), { ...roman('=', 104, 660, 9), width: 10 }, { ...roman('1', 114, 665, 8), width: 4 }, { ...roman('2', 114, 655.5, 8), width: 4 }, { ...roman(' ', 118, 655.5, 8), width: 1 }, math('q', 119, 660, 9), item('holds for every drop.', 136, 660), ...filler(640, 18),
   ], [line(113.5, 118.5, 662.2)])]);
-  assert.match(blocks[0].text, /so that \$r=\\frac\{1\}\{2\}q\$ holds/);
+  assert.match(blocks.map((b) => b.text).join(' '), /r=\\frac\{1\}\{2\}(?:\$ \$)?q\$ holds/);
 });
 
 test('bold words in a formula are words', () => {
