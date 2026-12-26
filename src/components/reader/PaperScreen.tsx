@@ -118,8 +118,8 @@ export function PaperScreen({ paper, pictures, audioMap, player, onJump, noteboo
   const { shown } = labs;
   const annotations = useMemo(() => ({ ...allAnnotations, notes: shown(allAnnotations.notes) }), [allAnnotations, shown]);
   const { notes, write, notice, dismissNotice, news, dismissNews } = annotations;
-  /** A film has room for the reader's own notes only */
-  const filmNotes = useMemo(() => notes.filter((n) => !n.lab && !n.replyTo), [notes]);
+  /** The video has no room for what was answered */
+  const filmNotes = useMemo(() => notes.filter((n) => !n.replyTo), [notes]);
   const listed = useMemo(() => ({ ...notebook, notes: shown(notebook.notes) }), [notebook, shown]);
   const [visit, setVisit] = useState<{ at: string } | null>(null);
   const show = useCallback((at: string) => {
@@ -232,7 +232,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, onJump, noteboo
         <VideoView
           {...{ paper, pictures, player, look, subtitles, isTheater, extras }}
           notes={filmNotes}
-          page={{ ...page, write: writeAt }}
+          page={{ ...page, write: writeAt, onLabNote: setTappedNote }}
           panelOpen={hasPanel}
           onStage={isFull}
         />

@@ -16,6 +16,8 @@ export interface NotesOnPage extends Pick<Annotations, 'jot' | 'finish' | 'remov
   onOpenSource: (source: ExchangeSource) => void;
   /** A note that was asked for, with its answers. A new object opens it again. */
   opened?: { id: string } | null;
+  /** Where there is room for one line of an AI reader's note only: shows the whole of it */
+  onLabNote?: (id: string) => void;
   figureAt?: FigureAt;
 }
 
@@ -28,7 +30,9 @@ export function PaperNotes({ notes, page }: { notes?: PageNote[]; page?: NotesOn
   return (
     <div className="rd-notes">
       {threadsOf(notes).map((thread) =>
-        thread.root.lab || thread.replies.length ? (
+        thread.root.lab && page.onLabNote ? (
+          <LabLine key={thread.root.id} note={thread.root} onOpen={page.onLabNote} />
+        ) : thread.root.lab || thread.replies.length ? (
           <Discussion key={thread.root.id} {...thread} page={page} />
         ) : (
           <PaperNote key={thread.root.id} note={thread.root} page={page} />
@@ -41,6 +45,15 @@ export function PaperNotes({ notes, page }: { notes?: PageNote[]; page?: NotesOn
 const listed = new Intl.ListFormat('en-GB');
 
 const nameOf = (note: PageNote) => (note.forAgents ? 'For your coding agents' : note.lab ? labName(note) : note.by === 'ai' ? 'AI note' : 'You');
+
+/** Who wrote something here and how it begins, in one line. */
+function LabLine({ note, onOpen }: { note: PageNote; onOpen: (id: string) => void }) {
+  return (
+    <button type="button" className="rd-note lab-line" data-lab={note.lab} aria-label={`Note by ${nameOf(note)}`} onClick={() => onOpen(note.id)}>
+      <strong>{nameOf(note)}</strong> <span dangerouslySetInnerHTML={{ __html: textHtml(note.note.replaceAll('**', '')) }} />
+    </button>
+  );
+}
 
 function PaperNote({ note, page }: { note: PageNote; page: NotesOnPage }) {
   const isByAi = note.by === 'ai';

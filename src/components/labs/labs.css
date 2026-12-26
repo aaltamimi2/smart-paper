@@ -285,6 +285,44 @@
   background: var(--bg-surface-2);
 }
 
+/* On a phone the video has controls of its own, which the strip leaves free */
+.is-theater .lab-strip {
+  bottom: calc(54px + env(safe-area-inset-bottom));
+}
+@media (orientation: portrait) {
+  .is-theater .lab-strip {
+    bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+}
+
+/* In the video a note is one line that opens in the strip */
+.lab-line {
+  display: block;
+  overflow: hidden;
+  width: 100%;
+  border: 0;
+  border-left: 2px solid color-mix(in srgb, var(--rd-pen) 60%, transparent);
+  background: none;
+  font: 400 0.72em / 1.5 var(--font-sans);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lab-line strong {
+  font-weight: 600;
+}
+.rd-note + .lab-line {
+  margin-top: 0.3em;
+}
+.lab-line:hover {
+  background: color-mix(in srgb, var(--rd-pen) 8%, transparent);
+}
+@media (pointer: coarse) {
+  .lab-line {
+    min-height: 40px;
+  }
+}
+
 /* In lists of notes */
 .note-lab {
   color: var(--rd-pen);

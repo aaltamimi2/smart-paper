@@ -284,6 +284,29 @@ browserTests('AI labs', () => {
     assert(!(await wide.isPlaying()));
   });
 
+  browserTest('have their notes in Watch too, a line each, that open there', async (reader) => {
+    const labs = lively();
+    reader.services.answers = labs.answers;
+    const paper = await reader.addPaper();
+    const screen = await (await reader.device(ON)).open(paper);
+    const { page } = screen;
+    await page.locator('.rd-thread').first().waitFor();
+    await untilQuiet(labs);
+    await screen.show('Watch');
+    const lines = page.locator('.vd .lab-line');
+    assert.equal(await lines.count(), 6);
+    assert.equal(await page.locator('.vd mark[data-lab="dft"]').first().innerText(), quoteOf(12));
+    assert.equal(await page.locator('.vd').getByText('answers, turn').count(), 0, 'what they answered each other has no room');
+    const line = page.locator('.vd .lab-line[data-lab="vanlehn"]').first();
+    assert.match(await line.innerText(), /^Van Lehn lab Van Lehn lab doubts passage 2/);
+    await line.click();
+    const strip = page.getByRole('region', { name: 'What the AI readers wrote here' });
+    await strip.getByText('Van Lehn lab doubts passage 2').waitFor();
+    assert.equal(await page.locator('.vd-scroll').count(), 1, 'it left the video');
+    const [box, controls] = [await strip.boundingBox(), await page.locator('.vd-controls').boundingBox()];
+    assert(box.y + box.height <= controls.y, 'it lies over the controls');
+  });
+
   browserTest('have a menu that fits on a phone on its side', async (reader) => {
     const labs = lively();
     reader.services.answers = labs.answers;

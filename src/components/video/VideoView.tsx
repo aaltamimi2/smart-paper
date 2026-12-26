@@ -86,13 +86,14 @@ export function VideoView({ paper, pictures, player, look, subtitles, notes, pag
     // Only when one of them comes or goes
   }, [Boolean(figure), panelOpen]);
 
-  const write = page?.write;
+  const { write, onLabNote } = page ?? {};
   const openNote = useCallback(
     (id: string) => {
       const note = notes?.find((n) => n.id === id);
-      if (note) write?.(note);
+      if (note?.lab) onLabNote?.(id);
+      else if (note) write?.(note);
     },
-    [notes, write]
+    [notes, onLabNote, write]
   );
 
   const segment = paper.segments[segmentIndex];
