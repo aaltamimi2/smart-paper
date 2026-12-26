@@ -143,8 +143,9 @@ export function ProjectAsk({ project, papers, notebook, setup, literature, mode,
     }
   };
 
-  const removeSearch = async (id: string) => {
-    if (!window.confirm('Delete this search? Papers that you added stay in your library.')) return;
+  const removeSearch = async (run: Research) => {
+    if (!window.confirm(sureToRemove(run))) return;
+    const { id } = run;
     try {
       await literature.remove(id);
       changeExchanges((now) => now.filter((e) => e.id !== id));
@@ -192,7 +193,7 @@ export function ProjectAsk({ project, papers, notebook, setup, literature, mode,
                 <article key={id} className="exchange">
                   <div className="ask-question">
                     <h3>{run.question}</h3>
-                    <button type="button" className="exchange-remove" aria-label="Delete this search" onClick={() => void removeSearch(id)}>
+                    <button type="button" className="exchange-remove" aria-label={run.isDone ? 'Delete this search' : 'Stop this search'} onClick={() => void removeSearch(run)}>
                       <Trash2 size={15} />
                     </button>
                   </div>

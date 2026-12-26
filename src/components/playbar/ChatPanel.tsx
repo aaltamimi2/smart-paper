@@ -285,8 +285,8 @@ export function ChatPanel({ paper, player, notebook, door, sent: allSent, setSen
                     )}
                     {e && <CopyAnswer {...e} />}
                     <RemoveButton
-                      label="Delete this search"
-                      onClick={() => removeTurn('Delete this search? Papers that you added stay in your library.', () => literature.remove(id))}
+                      label={run.isDone ? 'Delete this search' : 'Stop this search'}
+                      onClick={() => removeTurn(sureToRemove(run), () => literature.remove(id))}
                     />
                   </ResearchAnswer>
                 </div>

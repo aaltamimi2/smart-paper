@@ -86,13 +86,16 @@ function Going({ run, literature, children }: { run: Research; literature: Liter
     );
   }
   return (
-    <p className="rs-going" role="status">
+    <div className="rs-going">
       <Loader2 size={17} className="spin" />
-      <span>
+      <span role="status">
         {STAGES[stage]}…
-        <small>{looked ? `${plural(looked, 'paper')} looked at so far. ` : ''}You can go on reading meanwhile.</small>
+        <small>
+          {looked ? `${plural(looked, 'paper')} looked at so far. ` : ''}You can go on reading meanwhile.
+        </small>
       </span>
-    </p>
+      {children}
+    </div>
   );
 }
 

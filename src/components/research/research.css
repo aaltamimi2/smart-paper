@@ -74,6 +74,29 @@
   color: var(--text-secondary);
   font-size: var(--size-small);
 }
+.rs-going .pb-remove {
+  flex: none;
+  margin: -4px 0 0 auto;
+}
+.rs-where {
+  margin: 14px 0 0;
+  color: var(--text-secondary);
+  font-size: var(--size-small);
+}
+.rs-where + .rs-briefs {
+  margin-top: 8px;
+}
+.rs-placed {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.rs-placed svg {
+  flex: none;
+  color: var(--accent);
+}
 .rs-briefs {
   display: grid;
   gap: 10px;

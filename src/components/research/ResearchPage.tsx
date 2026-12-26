@@ -5,6 +5,7 @@ import type { FoundPaper, Research, ResearchStage } from '../../types/research';
 import { plural } from '../../lib/paperView';
 import { Authors } from '../site/Authors';
 import { linkOf, ownedAs, ROLES, STAGES } from '../../lib/research/found';
+import { sureToRemove } from '../../lib/research/literature';
 import type { FoundPapers } from '../../lib/research/useFoundPapers';
 import type { DeepResearch } from '../../lib/research/useResearch';
 import { go, goBack, type Route } from '../../lib/route';
@@ -48,7 +49,7 @@ export function ResearchPage({ researchId, research, onRemove, found, papers, re
 
   const origin: Route = run ? originOf(run) : { screen: 'library' };
   const remove = () => {
-    if (!window.confirm('Delete this search? Papers that you added stay in your library.')) return;
+    if (!run || !window.confirm(sureToRemove(run))) return;
     onRemove(researchId).then(() => goBack(origin), () => tell('This search could not be deleted. Check your connection and try again.'));
   };
 
@@ -56,7 +57,7 @@ export function ResearchPage({ researchId, research, onRemove, found, papers, re
     <main className="page rs-page">
       <BackTitle title="Deep research" fallback={origin}>
         {run && (
-          <button type="button" className="round-btn" onClick={remove} aria-label="Delete search">
+          <button type="button" className="round-btn" onClick={remove} aria-label={run.isDone ? 'Delete search' : 'Stop this search'}>
             <Trash2 size={18} />
           </button>
         )}
