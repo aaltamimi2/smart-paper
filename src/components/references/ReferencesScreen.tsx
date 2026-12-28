@@ -261,6 +261,7 @@ function OpenReferences({ paper, at, literature, ai, onChangeInto, dropRef }: Om
               links={map.links}
               isPicked={(i) => items[i].isPicked}
               isDone={(i) => items[i].isDone}
+              isOwned={(i) => Boolean(items[i].owned)}
               chosen={shown.index}
               names={[shown, ...mine.filter((i) => i !== shown)].map(({ index }) => ({ at: index, text: nameOf(index) }))}
               number={number}
@@ -294,6 +295,9 @@ function OpenReferences({ paper, at, literature, ai, onChangeInto, dropRef }: Om
               <i className="is-picked" /> Picked
             </span>
             <span>
+              <i className="is-owned" /> In your library
+            </span>
+            <span>
               <i className="is-done" /> Read
             </span>
             <p>
@@ -314,7 +318,7 @@ function OpenReferences({ paper, at, literature, ai, onChangeInto, dropRef }: Om
                 <li
                   key={index}
                   id={`ref-${index}`}
-                  className={`rm-step${isDone ? ' is-done' : isPicked ? ' is-picked' : ''}${item === next ? ' is-next' : ''}${isOpened || item === shown ? ' is-shown' : ''}`}
+                  className={`rm-step${isDone ? ' is-done' : isPicked ? ' is-picked' : ''}${item.owned ? ' is-owned' : ''}${item === next ? ' is-next' : ''}${isOpened || item === shown ? ' is-shown' : ''}`}
                 >
                   <button type="button" className="rm-tick" aria-pressed={isDone} aria-label={`${isDone ? 'Read' : 'Mark as read'}: ${title}`} onClick={() => onTick(item)}>
                     <span>{isDone ? <Check size={18} /> : list[index].label || index + 1}</span>

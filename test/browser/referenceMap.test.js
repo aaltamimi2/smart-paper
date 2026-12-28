@@ -270,6 +270,14 @@ browserTests('The map of references', () => {
     await card(page).getByRole('heading', { name: TITLES[3] }).waitFor();
     await card(page).getByRole('button', { name: 'In your library' }).waitFor();
     assert.equal(await card(page).getByRole('button', { name: 'Add the PDF' }).count(), 0);
+    assert.match(await row(page, 4).getAttribute('class'), /is-owned/);
+    assert.match(await work(page, 4).getAttribute('class'), /is-owned/);
+    // It is read from here, and going back leads here again
+    await card(page).getByRole('button', { name: 'Read now' }).click();
+    await page.locator('.rd-run').first().waitFor();
+    assert.match(page.url(), /\/read$/);
+    await page.goBack();
+    await card(page).getByRole('heading', { name: TITLES[3] }).waitFor();
   });
 
   browserTest('while reading, a tapped reference is picked beside its line', async (reader) => {
