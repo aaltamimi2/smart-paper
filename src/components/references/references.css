@@ -159,6 +159,10 @@
   padding: 8px 0 4px;
   background: var(--bg-surface);
 }
+.rf-pick[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
 .rf-details .rs-into label {
   flex-wrap: nowrap;
   width: 100%;
@@ -330,6 +334,9 @@
   display: grid;
   gap: 10px;
   padding: 2px 0 10px;
+}
+.rf-tools > .btn {
+  justify-self: start;
 }
 .rf-filter {
   display: flex;

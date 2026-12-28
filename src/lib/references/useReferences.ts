@@ -29,8 +29,8 @@ export interface Rating {
   /** What is being done: the works are looked up first, then weighed */
   step: 'find' | 'rate' | null;
   problem: string | null;
-  /** Gives stars to the whole list. With `again` the AI is asked and paid once more. */
-  start: (again?: boolean) => void;
+  /** Gives stars to the whole list, and says whether that worked. With `again` the AI is asked and paid once more. */
+  start: (again?: boolean) => Promise<boolean>;
 }
 
 interface Options {
@@ -41,7 +41,7 @@ interface Options {
 }
 
 const NOTHING: KnownReferences = {};
-const messageOf = (err: unknown) => (err instanceof Error && err.message) || 'This did not work. Try again in a moment.';
+export const messageOf = (err: unknown) => (err instanceof Error && err.message) || 'This did not work. Try again in a moment.';
 
 export function useReferences(paper: PaperDocument, { papers, enabled, provider, keys }: Options): References {
   const { segments, unread } = paper;
@@ -109,7 +109,7 @@ export function useReferences(paper: PaperDocument, { papers, enabled, provider,
   const isRating = useRef(false);
   const start = useCallback(
     async (again = false) => {
-      if (isRating.current) return;
+      if (isRating.current) return false;
       isRating.current = true;
       const { path: of, provider, keys } = latest.current;
       const show = (next: Rating['step']) => of === latest.current.path && setStep(next);
@@ -119,9 +119,12 @@ export function useReferences(paper: PaperDocument, { papers, enabled, provider,
         // Without the archives the stars go by what the model knows
         if (!again) await ask('stars', { step: 'find' }).catch((err) => console.warn('Some works could not be looked up', err));
         show('rate');
-        if (of === latest.current.path) await ask('stars', { step: 'rate', provider, again }, keys);
+        if (of !== latest.current.path) return false;
+        await ask('stars', { step: 'rate', provider, again }, keys);
+        return true;
       } catch (err) {
         if (of === latest.current.path) setProblem(messageOf(err));
+        return false;
       } finally {
         isRating.current = false;
         show(null);

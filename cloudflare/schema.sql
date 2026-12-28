@@ -276,6 +276,33 @@ CREATE TABLE IF NOT EXISTS paper_references (
 CREATE INDEX IF NOT EXISTS idx_paper_references_work
   ON paper_references (owner_id, work_id);
 
+-- Which references of a paper cite each other, and the order in which they are worth reading
+CREATE TABLE IF NOT EXISTS reference_maps (
+  paper_id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  -- [[citing, cited], …] by the keys of the references. Empty before the archives were asked.
+  links_json TEXT,
+  -- [{key, why}, …], the most important first. Empty before the reader asked for it.
+  order_json TEXT,
+  -- The model that gave the order, or 'counts' when it goes by what can be counted
+  ranked_by TEXT,
+  updated_at INTEGER NOT NULL
+);
+
+-- The references that the reader picked to read
+CREATE TABLE IF NOT EXISTS reference_picks (
+  owner_id TEXT NOT NULL,
+  paper_id TEXT NOT NULL,
+  ref_key TEXT NOT NULL,
+  -- Its place in the list, from 0, and the entry as it is printed
+  place INTEGER NOT NULL,
+  entry TEXT NOT NULL,
+  -- 1 or 0 when the reader said whether they have read it. Empty when its shelf tells.
+  done INTEGER,
+  picked_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, paper_id, ref_key)
+);
+
 -- Questions and the answers they got, asked about one paper or across one project.
 CREATE TABLE IF NOT EXISTS exchanges (
   id TEXT PRIMARY KEY,

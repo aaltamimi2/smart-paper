@@ -41,6 +41,7 @@ import { moveToShelf, shelfOf, toDay } from './lib/shelves';
 import { useProjects } from './lib/useProjects';
 import { asRun, roadmapIn } from './lib/roadmap/steps';
 import { useRoadmaps } from './lib/roadmap/useRoadmaps';
+import { usePicks } from './lib/references/usePicks';
 import { pause, useHeldPapers, type HeldPaper } from './lib/useHeldPapers';
 import { claimPaper, forgetUnfinished, keepUnfinished, STILL_ADDED, takeOutPictures, unfinishedPapers, unlessItCrashes, type UnfinishedPaper } from './lib/unfinishedPapers';
 import type { CompileParams } from './lib/pdfProcessor';
@@ -56,7 +57,7 @@ import { go, goBack, openSource, useRoute } from './lib/route';
 import { NoFileError, type PaperFile } from './lib/oldTables';
 import { useOldTables } from './lib/useOldTables';
 import { isWordFile } from './lib/wordFile';
-import { fetchLaterParts, importTools, ProjectPage, ReadingScreen, ResearchPage, ReadingWorkspace, RoadmapScreen } from './parts';
+import { fetchLaterParts, importTools, ProjectPage, ReadingScreen, ResearchPage, ReadingWorkspace, ReferencesScreen, RoadmapScreen } from './parts';
 import { forgetKeptNotes } from './lib/annotate/keptNotes';
 import { useAnnotations } from './lib/annotate/useAnnotations';
 import { forgetPaperTexts } from './lib/paperTexts';
@@ -109,6 +110,7 @@ import { ErrorContext } from './components/site/PageHead';
 import { PaperPage } from './components/site/PaperPage';
 import { ProjectsPage } from './components/site/ProjectsPage';
 import { ProjectsContext } from './components/site/projects';
+import { PicksContext } from './components/site/picks';
 import { RoadmapsContext } from './components/site/roadmaps';
 import { QueueContext, type AddingPaper, type QueueItem } from './components/site/queue';
 import { QueueSheet } from './components/site/QueueSheet';
@@ -1263,6 +1265,11 @@ export function App() {
     isNeeded: !['home', 'challenge'].includes(route.screen),
     onSaveFailed: () => alsoSay('That change to your roadmap could not be saved. Check your connection and try again.'),
   });
+  const picks = usePicks({
+    ownerId: isPreview ? null : (user?.uid ?? null),
+    isNeeded: !['home', 'challenge'].includes(route.screen),
+    onSaveFailed: () => alsoSay('That change to your references could not be saved. Check your connection and try again.'),
+  });
   const openRoadmap = route.screen === 'roadmap' ? roadmaps.roadmaps.find((r) => r.id === route.roadmapId) : undefined;
 
   const research = useResearch({
@@ -1700,7 +1707,7 @@ export function App() {
   const canTrack = Boolean(user) || !libraryReady;
   // Without the library there is nothing to show, but it must not look as if the papers are gone.
   const noLibrary = !libraryReady && !routePaper && (user ? libraryFailed : sessionUnknown && !previewToken);
-  const isShelf = ['shelf', 'tag', 'projects', 'project', 'roadmaps', 'roadmap', 'research'].includes(route.screen);
+  const isShelf = ['shelf', 'tag', 'projects', 'project', 'roadmaps', 'roadmap', 'references', 'research'].includes(route.screen);
 
   const exitPreview = useCallback(() => {
     clearPreviewToken();
@@ -1715,6 +1722,7 @@ export function App() {
       <ErrorContext.Provider value={problem}>
       <ProjectsContext.Provider value={projects}>
       <RoadmapsContext.Provider value={roadmaps}>
+      <PicksContext.Provider value={picks}>
       <NowPlayingContext.Provider value={nowPlaying}>
         <ArticleAddingContext.Provider value={articleAdding}>
         <QueueContext.Provider value={queueValue}>
@@ -1875,6 +1883,17 @@ export function App() {
               found={found}
             />
           )}
+          {!noLibrary && route.screen === 'references' && canTrack && (
+            <ReferencesScreen
+              key={route.paperId}
+              paper={routePaper}
+              ready={libraryReady}
+              at={route.at}
+              literature={literature}
+              ai={{ provider: settings.llmProvider, keys: askKeys }}
+              onChangeInto={(id, projectId) => setFoundInto((now) => ({ ...now, [id]: projectId }))}
+            />
+          )}
           {!noLibrary && route.screen === 'research' && canTrack && (
             <ResearchPage
               key={route.researchId}
@@ -1992,6 +2011,7 @@ export function App() {
         </QueueContext.Provider>
         </ArticleAddingContext.Provider>
       </NowPlayingContext.Provider>
+      </PicksContext.Provider>
       </RoadmapsContext.Provider>
       </ProjectsContext.Provider>
       </ErrorContext.Provider>

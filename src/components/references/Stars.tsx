@@ -28,8 +28,8 @@ export function StarsInText({ references: { list, known } }: { references: Refer
 }
 
 /** How much one work matters in its field, or the way to find out for the whole list */
-export function StarsOfWork({ references, known }: { references: References; known?: KnownReference }) {
-  if (known?.stars === undefined) return <RateButton references={references} />;
+export function StarsOfWork({ references, known, asks = true }: { references: References; known?: KnownReference; asks?: boolean }) {
+  if (known?.stars === undefined) return asks ? <RateButton references={references} /> : null;
   const { stars, why, ratedBy } = known;
   return (
     <p className={`rf-verdict${stars ? '' : ' is-none'}`}>

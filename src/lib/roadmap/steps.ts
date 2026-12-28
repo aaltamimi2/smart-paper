@@ -75,13 +75,15 @@ export const stepOf = ({ steps }: Roadmap, paper: PaperDocument): RoadmapStep | 
 const INITIALS = /^(?:\p{Lu}[.\s-]*){1,4}$/u;
 
 /** "Marrink 2007", from names in any of the usual forms */
-export function shortName({ step: { authors, year }, found }: StepView): string {
-  const first = (authors ?? found.authors ?? '').split(/;|&|\band\b|\bet al\b/)[0];
+export function nameAndYear(authors = '', year?: number): string {
+  const first = authors.split(/;|&|\band\b|\bet al\b/)[0];
   const [name = '', initials = ''] = first.split(',').map((part) => part.trim());
   const words = name.split(/\s+/).filter((w) => !INITIALS.test(w));
   const surname = INITIALS.test(initials) ? words.join(' ') : words.at(-1);
-  return [surname, year ?? found.year].filter(Boolean).join(' ');
+  return [surname, year].filter(Boolean).join(' ');
 }
+
+export const shortName = ({ step, found }: StepView): string => nameAndYear(step.authors ?? found.authors, step.year ?? found.year);
 
 /** The authors, as "S. J. Marrink, D. P. Tieleman" also where the list has "Marrink, S. J.; Tieleman, D. P." */
 export function authorsOf({ step, found }: StepView): string {

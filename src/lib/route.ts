@@ -16,6 +16,8 @@ export type Route =
   | { screen: 'research'; researchId: string }
   | { screen: 'challenge' }
   | { screen: 'paper'; paperId: string }
+  /** The map of what a paper cites. `at` is the key of a reference to show first. */
+  | { screen: 'references'; paperId: string; at?: string }
   /** `at` is a passage to show first: a segment's number, or the key of a block */
   | { screen: 'read'; paperId: string; at?: string };
 
@@ -45,8 +47,8 @@ export function parseRoute(hash: string): Route {
   if (first === 'paper' && id) {
     try {
       const paperId = decodeURIComponent(id);
-      if (last !== 'read') return { screen: 'paper', paperId };
-      return { screen: 'read', paperId, ...(at ? { at: decodeURIComponent(at) } : {}) };
+      if (last !== 'read' && last !== 'references') return { screen: 'paper', paperId };
+      return { screen: last, paperId, ...(at ? { at: decodeURIComponent(at) } : {}) };
     } catch {
       return { screen: 'home' };
     }
@@ -65,9 +67,9 @@ function routeHash(route: Route): string {
   if (route.screen === 'challenge') return '#/challenge';
   if (route.screen === 'research') return `#/research/${route.researchId}`;
   if (route.screen === 'paper') return `#/paper/${encodeURIComponent(route.paperId)}`;
-  if (route.screen === 'read') {
+  if (route.screen === 'read' || route.screen === 'references') {
     const at = route.at ? `/${encodeURIComponent(route.at)}` : '';
-    return `#/paper/${encodeURIComponent(route.paperId)}/read${at}`;
+    return `#/paper/${encodeURIComponent(route.paperId)}/${route.screen}${at}`;
   }
   return '#/';
 }

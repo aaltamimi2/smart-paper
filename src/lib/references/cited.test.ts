@@ -84,3 +84,29 @@ test('an entry finds its paper in the library by the title in it or its arXiv nu
   const [one, two, three] = referencesOf({ unread: list('Marrink SJ. The MARTINI force field: coarse-grained model. JPCB 2007.', 'Lee K. Lipids and drops. 2001.', 'Wu. New name. arXiv:2101.00001, 2021.') });
   assert.deepEqual([one, two, three].map((r) => find(r)?.id), ['a', undefined, 'c']);
 });
+
+test('entries that the end of a page cut in two are one again, under the key of their first part', () => {
+  const entries = [
+    'ABEL , A., CONRAD , F. M. & LEE , J. C.',
+    '(1987). Drops in water. J Mem 90, 23–24.',
+    'BROWN , B. M. (1998). Binding of drops.',
+    'Journal of Drops 76, 26–33.',
+    'HOLM , H. (unpublished data).',
+    'VAN DER POE , H. (2001). Oil and wine. J Mem 1, 2.',
+    'WU, K. (2004). Nets. J Mem 3, 4.',
+    'YOUNG, P. (2005). More nets. J Mem 5, 6.',
+  ];
+  const list = (texts: string[]) => texts.map((text) => ({ kind: 'reference' as const, text, afterSegmentIndex: 0 }));
+  const more = Array.from({ length: 6 }, (_, i) => `ZIMM, B. (${2006 + i}). Chains, part ${i}. J Mem 9, 1.`);
+  const refs = referencesOf({ unread: list([...entries, ...more]) });
+  assert.deepEqual(refs.map((r) => r.index), Array.from({ length: 12 }, (_, i) => i));
+  assert.equal(refs[0].text, `${entries[0]} ${entries[1]}`);
+  assert.equal(refs[1].text, `${entries[2]} ${entries[3]}`);
+  assert.deepEqual([refs[1].block, refs[1].more], ['unread_2', ['unread_3']]);
+  assert.equal(keyOf(refs[1]), keyOf({ text: entries[2] }), 'what is known of it stays');
+  assert.equal(refs[2].text, entries[4]);
+  // Not in a list that has another form
+  const plain = ['Lee K. Drops. J Mem 2001;1:2.', 'Journal of Drops 76, 26–33.', 'Wu M. Nets. 2004.'];
+  assert.equal(referencesOf({ unread: list(plain) }).length, 3);
+  assert.equal(referencesOf({ unread: list(['[1] Lee, K. (2001). Drops.', '[2] J Mem 1, 2.', '[3] Wu, M. (2004). Nets.']) }).length, 3);
+});

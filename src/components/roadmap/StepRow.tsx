@@ -24,10 +24,12 @@ interface StepRowProps {
   isShown: boolean;
   onTick: (view: StepView) => void;
   onShow: (view: StepView) => void;
+  /** The picked references of its paper */
+  branch?: ReactNode;
   children?: ReactNode;
 }
 
-export function StepRow({ view, isNext, isShown, onTick, onShow, children }: StepRowProps) {
+export function StepRow({ view, isNext, isShown, onTick, onShow, branch, children }: StepRowProps) {
   const { step, isDone } = view;
   const title = titleOf(step);
   const state = `${isDone ? ' is-done' : ''}${isNext ? ' is-next' : ''}${isShown ? ' is-shown' : ''}${step.isSkipped && !isDone ? ' is-skipped' : ''}`;
@@ -45,6 +47,7 @@ export function StepRow({ view, isNext, isShown, onTick, onShow, children }: Ste
           {[shortName(view), standing(view)].filter(Boolean).join(' · ')}
         </span>
       </button>
+      {branch}
       {children}
     </li>
   );

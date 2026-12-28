@@ -2,7 +2,7 @@ import type { RoadmapPart } from '../../types/roadmap';
 import type { StepView } from '../../lib/roadmap/steps';
 
 /** How much of a roadmap was read, with a bar for each of its parts */
-export function RoadmapTrack({ parts, steps }: { parts: RoadmapPart[]; steps: StepView[] }) {
+export function RoadmapTrack({ parts, steps, more }: { parts: RoadmapPart[]; steps: StepView[]; more?: string }) {
   const read = steps.filter((s) => s.isDone).length;
   const bars = [undefined, ...parts.keys()].map((part) => steps.filter((s) => s.step.part === part)).filter((inside) => inside.length > 0);
   return (
@@ -11,7 +11,7 @@ export function RoadmapTrack({ parts, steps }: { parts: RoadmapPart[]; steps: St
         <strong>
           {read} of {steps.length}
         </strong>{' '}
-        read
+        read{more && ` · ${more}`}
       </p>
       <div className="rm-bars" aria-hidden="true">
         {bars.map((inside, i) => (

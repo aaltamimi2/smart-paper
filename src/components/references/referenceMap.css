@@ -1,0 +1,238 @@
+/* The references of a paper: their map, and the list to read from. Columns, rows and ticks are those of a roadmap. */
+.rx-of {
+  display: grid;
+  justify-items: start;
+  margin-top: -14px;
+}
+.rx-paper-link {
+  max-width: 100%;
+  min-height: 44px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: 500 var(--size-lead) / 1.35 var(--font-sans);
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.rx-paper-link:hover {
+  color: var(--text-primary);
+}
+.rx-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+.rx-rank {
+  display: flex;
+  flex: 1 1 320px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.rx-rank .quiet {
+  flex: 1 1 240px;
+}
+.rx-rank .rs-problem {
+  flex-basis: 100%;
+  margin: 0;
+}
+.rx-page .rf-rating {
+  min-height: 44px;
+  margin: 0;
+}
+
+/* The map */
+.rx-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.rx-map {
+  position: relative;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.rx-map svg[role='img'] {
+  display: block;
+  width: 100%;
+  height: min(100vw - 2 * var(--gutter), max(280px, 46dvh));
+  cursor: pointer;
+  /* One finger scrolls the page, until there is something to move around in */
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.rx-map svg.is-zoomed {
+  cursor: grab;
+  touch-action: none;
+}
+.rx-zoom {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  gap: 8px;
+}
+.rx-zoom .round-btn:disabled {
+  opacity: 0.35;
+}
+.rx-rings circle {
+  fill: none;
+  stroke: var(--border-subtle);
+  stroke-dasharray: 2 5;
+}
+.rx-link {
+  fill: none;
+  stroke: var(--chosen);
+  stroke-width: 1;
+}
+.rx-link.is-own {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  opacity: 0.7;
+}
+.rx-work circle {
+  fill: var(--bg-surface);
+  stroke: var(--border-strong);
+  stroke-width: 2;
+}
+.rx-work.is-near circle {
+  stroke: color-mix(in srgb, var(--accent) 55%, var(--bg-surface));
+}
+.rx-work.is-picked circle,
+.rx-work.is-chosen circle {
+  stroke: var(--accent);
+}
+.rx-work.is-chosen circle {
+  fill: var(--accent-soft);
+}
+.rx-work.is-done circle {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+.rx-work .rx-halo.rx-halo {
+  fill: none;
+  stroke: var(--accent-line);
+  stroke-width: 3;
+}
+@media (hover: hover) {
+  .rx-work:hover circle {
+    stroke: var(--accent);
+  }
+}
+.rx-paper circle {
+  fill: var(--accent);
+}
+.rx-paper text {
+  fill: var(--on-accent);
+  font: 700 17px var(--font-sans);
+  text-anchor: middle;
+}
+.rx-paper svg {
+  color: var(--on-accent);
+}
+.rx-names text {
+  fill: var(--text-primary);
+  stroke: var(--bg-surface);
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  text-anchor: middle;
+  pointer-events: none;
+}
+.rx-names .is-chosen {
+  fill: var(--accent);
+}
+.rx-about {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 16px 24px 24px;
+}
+.rx-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  color: var(--text-secondary);
+  font-size: var(--size-small);
+}
+.rx-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.rx-key i {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border-strong);
+  border-radius: 50%;
+}
+.rx-key .is-picked {
+  border-color: var(--accent);
+}
+.rx-key .is-done {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.rx-key p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* The list */
+.rx-list .rm-step {
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+}
+.rm-step.is-picked .rm-tick span {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.rx-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.rx-list .rm-title > .quiet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+}
+.rx-list .rm-title > .quiet strong {
+  margin-right: 0;
+}
+.rx-list .rm-title > .quiet:not(:has(> :not(:empty))) {
+  display: none;
+}
+.rx-pick {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+}
+.rx-pick:hover {
+  background: var(--bg-surface-2);
+}
+.rx-pick[aria-pressed='true'] {
+  color: var(--accent);
+}
+.rx-note {
+  font-size: var(--size-small);
+}
+@media (max-width: 480px) {
+  .rx-about {
+    padding: 14px 16px 18px;
+  }
+  .rx-card .btn {
+    padding-inline: 14px;
+  }
+}

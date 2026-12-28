@@ -448,7 +448,7 @@ const Block = memo(function Block({ block, active, image, missing, player, onPla
         data-block={block.key}
         data-note={mark?.id}
         data-lab={mark?.lab}
-        data-entry={kind === 'reference' ? links?.references.find((r) => r.block === block.key)?.index : undefined}
+        data-entry={kind === 'reference' ? links?.references.find((r) => r.block === block.key || r.more?.includes(block.key))?.index : undefined}
         onClick={mark ? (() => window.getSelection()?.isCollapsed !== false && onOpenNote?.(mark.id)) : undefined}
         dangerouslySetInnerHTML={html}
       />

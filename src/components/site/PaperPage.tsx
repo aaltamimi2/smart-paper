@@ -22,6 +22,7 @@ import { FinishButton } from './FinishButton';
 import { ErrorNote } from './PageHead';
 import { ReadAgainNote } from './ReadAgainNote';
 import { listenTime, PlayIcon } from './PaperCard';
+import { ReferencesLine } from './picks';
 import { useAllProjects } from './projects';
 import { QueueToggle } from './queue';
 import { useReading } from './reading';
@@ -247,6 +248,7 @@ function PaperOverview({
           </div>
           {isOwn && <YourReading paper={paper} />}
           {isOwn && <PaperOnRoadmaps paper={paper} />}
+          {isOwn && hasPages(paper) && <ReferencesLine paper={paper} />}
           {readAgain && <ReadAgainNote paper={paper} readAgain={readAgain} />}
         </div>
       </div>

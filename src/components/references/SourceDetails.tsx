@@ -1,16 +1,18 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ExternalLink, Loader2 } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Bookmark, ExternalLink, Loader2, Waypoints } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
 import type { Literature } from '../../lib/research/literature';
 import type { References } from '../../lib/references/useReferences';
 import { plural, shortAuthors } from '../../lib/paperView';
 import { proseToHtml } from '../../lib/prose';
+import { hasReferences } from '../../lib/references/branch';
 import { asFound, asSearch, linkOfEntry } from '../../lib/references/shelf';
 import { linkOf } from '../../lib/research/found';
 import { go } from '../../lib/route';
 import { Prose } from '../Prose';
 import { AddFoot, OwnedFoot } from '../research/FoundActions';
 import { Destination } from '../research/Destination';
+import { useAllPicks } from '../site/picks';
 import { QueueToggle } from '../site/queue';
 import { StarsOfWork } from './Stars';
 import './references.css';
@@ -23,15 +25,28 @@ export interface ReferencesHome {
   onChangeInto: (projectId: string | null) => void;
 }
 
+interface SourceDetailsProps {
+  paper: PaperDocument;
+  index: number;
+  home: ReferencesHome;
+  /** The map of the references has the ways to rate the list and to pick a work itself */
+  isOnMap?: boolean;
+  /** What else is known of the work */
+  children?: ReactNode;
+}
+
 /** One work that the paper cites: what it is, how much it matters, and the ways to have it. */
-export function SourceDetails({ paper, index, home }: { paper: PaperDocument; index: number; home: ReferencesHome }) {
+export function SourceDetails({ paper, index, home, isOnMap = false, children }: SourceDetailsProps) {
   const { references, literature, onChangeInto } = home;
+  const picks = useAllPicks();
   const { look } = references;
   useEffect(() => {
     look(index);
   }, [index, look]);
 
   const entry = references.list[index];
+  const key = references.keyOf(index);
+  const isPicked = picks.of(paper.id).some((p) => p.key === key);
   const known = references.known(index);
   const owned = references.owned(index);
   const problem = references.problemWith(index);
@@ -39,7 +54,7 @@ export function SourceDetails({ paper, index, home }: { paper: PaperDocument; in
   const project = literature.projectFor(run);
   const work = known?.work;
   const isLooking = references.enabled && !problem && !known?.isLookedUp;
-  const found = work ? asFound(work, references.keyOf(index)) : undefined;
+  const found = work ? asFound(work, key) : undefined;
   /** Whether it is known by now if the app can get the paper by itself */
   const isReady = Boolean(work?.open || known?.isDetailed || problem);
   const { url, label } = found ? linkOf(found) : linkOfEntry(entry);
@@ -73,7 +88,8 @@ export function SourceDetails({ paper, index, home }: { paper: PaperDocument; in
           </button>
         </p>
       )}
-      <StarsOfWork references={references} known={known} />
+      <StarsOfWork references={references} known={known} asks={!isOnMap} />
+      {children}
       {work?.abstract && <Abstract key={index} text={work.abstract} />}
       <AlsoIn paperIds={known?.alsoIn ?? []} papers={literature.papers} />
       {found && isReady && !owned && (
@@ -87,6 +103,12 @@ export function SourceDetails({ paper, index, home }: { paper: PaperDocument; in
           <>
             <OwnedFoot owned={owned} project={project} />
             <QueueToggle paper={owned} />
+            {hasReferences(owned) && (
+              <button type="button" className="btn" onClick={() => go({ screen: 'references', paperId: owned.id })}>
+                <Waypoints size={18} />
+                Its references
+              </button>
+            )}
           </>
         ) : found && isReady ? (
           <AddFoot run={run} paper={found} project={project} found={literature.found} />
@@ -97,6 +119,17 @@ export function SourceDetails({ paper, index, home }: { paper: PaperDocument; in
               Looking for a free copy
             </span>
           )
+        )}
+        {picks.enabled && references.enabled && !isOnMap && (
+          <button
+            type="button"
+            className="btn rf-pick"
+            aria-pressed={isPicked}
+            onClick={() => picks.change(paper.id, [{ key, place: index, entry: entry.text }], { isPicked: !isPicked })}
+          >
+            <Bookmark size={18} fill={isPicked ? 'currentColor' : 'none'} />
+            {isPicked ? 'Picked' : 'Pick to read'}
+          </button>
         )}
         <a className="rs-link" href={url} target="_blank" rel="noopener noreferrer">
           <ExternalLink size={16} />

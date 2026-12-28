@@ -15,6 +15,7 @@ import { askAboutPaper, askAcrossProject } from './ask.js';
 import { admit, allowedEmailsOf, getCookie, NO_OWNER, verifyAccessRequest } from './auth.js';
 import { handleCall } from './call.js';
 import { getFilm, askForFilm } from './film.js';
+import { pickReferences, takeMapStep } from './referenceMap.js';
 import { listReferences, lookAtReferences, takeStarsStep } from './references.js';
 import { getResearch, startResearch, takeResearchStep } from './research.js';
 import { lookAtSteps, startRoadmap } from './roadmaps.js';
@@ -642,6 +643,17 @@ export function createWorkerHandler(options = {}) {
           if (segs.length === 4 && segs[3] === 'references' && request.method === 'GET') {
             return json({ references: await listReferences({ store, ownerId: user.uid, paperId }) });
           }
+          if (segs.length === 5 && segs[3] === 'references' && segs[4] === 'map' && request.method === 'GET') {
+            return json({ map: await store.getReferenceMap(user.uid, paperId) });
+          }
+          if (segs.length === 5 && segs[3] === 'references' && segs[4] === 'map' && request.method === 'POST') {
+            const step = takeMapStep({ store, ownerId: user.uid, paperId, body: await readJsonBody(request), headers: request.headers, env });
+            ctx?.waitUntil?.(step.catch(() => {}));
+            return json({ map: await step });
+          }
+          if (segs.length === 5 && segs[3] === 'references' && segs[4] === 'picks' && request.method === 'PATCH') {
+            return json({ picks: await pickReferences({ store, ownerId: user.uid, paperId, body: await readJsonBody(request) }) });
+          }
           if (segs.length === 5 && segs[3] === 'references' && request.method === 'POST') {
             const asked = { store, ownerId: user.uid, paperId, body: await readJsonBody(request) };
             const step = segs[4] === 'look' ? lookAtReferences(asked) : segs[4] === 'stars' && takeStarsStep({ ...asked, headers: request.headers, env });
@@ -741,6 +753,11 @@ export function createWorkerHandler(options = {}) {
             const body = await readJsonBody(request);
             return json(await store.linkFound(ownerId, segs[2], segs[4], body?.paperId));
           }
+        }
+
+        // The references that the reader picked, of all papers
+        if (segs[1] === 'picks' && segs.length === 2 && request.method === 'GET') {
+          return json({ picks: await store.listPicks(user.uid) });
         }
 
         // /api/roadmaps...

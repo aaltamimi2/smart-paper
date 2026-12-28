@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { BookOpen, Check, ExternalLink, SkipForward, Undo2 } from 'lucide-react';
+import { BookOpen, Check, ExternalLink, SkipForward, Undo2, Waypoints } from 'lucide-react';
 import type { PaperDocument, Project } from '../../types/paper';
 import type { Research } from '../../types/research';
 import { plural } from '../../lib/paperView';
+import { hasReferences } from '../../lib/references/branch';
 import type { FoundPapers } from '../../lib/research/useFoundPapers';
 import { authorsOf, linkOfStep, titleOf, type StepView } from '../../lib/roadmap/steps';
 import { go } from '../../lib/route';
@@ -88,6 +89,12 @@ function OwnedActions({ paper }: { paper: PaperDocument }) {
         <BookOpen size={18} />
         Open
       </button>
+      {hasReferences(paper) && (
+        <button type="button" className="btn" onClick={() => go({ screen: 'references', paperId: paper.id })}>
+          <Waypoints size={18} />
+          References
+        </button>
+      )}
       <QueueToggle paper={paper} />
     </>
   );
