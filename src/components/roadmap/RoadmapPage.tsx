@@ -3,6 +3,9 @@ import { ChevronDown, ChevronLeft, ChevronRight, ListPlus, Pencil, Trash2, Troph
 import type { Roadmap, RoadmapPart } from '../../types/roadmap';
 import type { FoundPapers } from '../../lib/research/useFoundPapers';
 import { asRun, nextOf, stepsOn, type StepView } from '../../lib/roadmap/steps';
+import { plural } from '../../lib/paperView';
+import { branchOf, keptOrder } from '../../lib/references/branch';
+import { libraryFinder } from '../../lib/references/shelf';
 import { goBack, useLeftView, type Route } from '../../lib/route';
 import { shelfOf } from '../../lib/shelves';
 import { AnswerText } from '../AnswerText';
@@ -11,11 +14,13 @@ import { Destination } from '../research/Destination';
 import { LooseArrivals } from '../research/LooseArrivals';
 import { MoreMenu } from '../site/MoreMenu';
 import { BackTitle, ErrorContext, ErrorNote } from '../site/PageHead';
+import { useAllPicks } from '../site/picks';
 import { ProjectNameForm, useAllProjects } from '../site/projects';
 import { useQueue } from '../site/queue';
 import { useReading } from '../site/reading';
 import { useAllRoadmaps, useSteps } from '../site/roadmaps';
 import { Sheet } from '../site/Sheet';
+import { Branch } from './Branch';
 import { LONGEST_NAME } from './NewRoadmapSheet';
 import { RoadmapTrack } from './RoadmapTrack';
 import { StepCard, type StepActions } from './StepCard';
@@ -54,13 +59,30 @@ const shortPath = (name: string) => name.split(/\s+[—–-]\s+|:\s/)[0];
 export function RoadmapPage({ roadmap, found }: { roadmap: Roadmap; found: FoundPapers }) {
   const { change, remove, setStep, lookUp } = useAllRoadmaps();
   const { projects } = useAllProjects();
-  const { onFinish } = useReading();
+  const { papers, onFinish } = useReading();
+  const picks = useAllPicks();
   const { tell } = useContext(ErrorContext);
   const queue = useQueue();
   const [path, setPath] = usePath(roadmap);
   const all = useSteps(roadmap);
   const steps = useMemo(() => stepsOn(roadmap, all, path), [all, path, roadmap]);
   const next = nextOf(steps);
+
+  const { reload } = picks;
+  // The archives may know more of them since they were picked
+  useEffect(() => reload(), [reload]);
+  /** The picked references of the papers, by their steps */
+  const branches = useMemo(() => {
+    const find = libraryFinder(papers);
+    const order = keptOrder();
+    return new Map(
+      steps.flatMap(({ step, owned }) => {
+        const branch = owned ? branchOf(owned, picks.of(owned.id), find, order) : [];
+        return branch.length ? [[step.number, branch] as const] : [];
+      })
+    );
+  }, [papers, picks, steps]);
+  const along = [...branches.values()].flat();
 
   const left: LeftView | null = useLeftView<LeftView>((): LeftView => ({ chosen, opened, folded, page: window.scrollY }));
   /** The step in the card at the top. Null follows the next one. */
@@ -120,6 +142,7 @@ export function RoadmapPage({ roadmap, found }: { roadmap: Roadmap; found: Found
         isNext={view === next}
         isShown={isOpened || view === shown}
         onTick={actions.onTick}
+        branch={view.owned && branches.has(number) && <Branch paper={view.owned} steps={branches.get(number)!} />}
         onShow={() => (window.matchMedia(WIDE).matches ? show(view) : setOpened(isOpened ? null : number))}
       >
         {isOpened && (
@@ -143,7 +166,7 @@ export function RoadmapPage({ roadmap, found }: { roadmap: Roadmap; found: Found
         />
       </BackTitle>
       <ErrorNote />
-      <RoadmapTrack parts={roadmap.parts} steps={steps} />
+      <RoadmapTrack parts={roadmap.parts} steps={steps} more={along.length > 0 ? `${along.filter((s) => s.isDone).length} of ${plural(along.length, 'picked reference')}` : undefined} />
       {roadmap.paths.length > 0 && (
         <div className="rm-paths">
           <div className="tag-list" role="group" aria-label="Way through the list">

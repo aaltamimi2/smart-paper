@@ -18,6 +18,10 @@ export interface Reference {
   text: string;
   /** The key of its block on the page */
   block: string;
+  /** The blocks of its other parts, where the end of a page or column cut it */
+  more?: string[];
+  /** Its first part then, which its key is made from */
+  head?: string;
 }
 
 /** A stretch of a text that leads somewhere, from one character up to another */
@@ -49,21 +53,45 @@ export function referencesOf({ unread = [] }: Pick<PaperDocument, 'unread'>): Re
   const isLabelled = labels.filter(Boolean).length > entries.length * 0.6;
   // "2015. Journal" at the start of a line is no label
   const isCounting = numbers.filter((n, i) => n > (numbers[i - 1] || 0) && n <= entries.length + 20).length > entries.length * 0.5;
-  return entries.map(({ text, block }, index) => {
+  const list = entries.map(({ text, block }, index) => {
     const m = labels[index];
     const isLabel = m && isLabelled && (isCounting || m[1]);
     const rest = isLabel ? text.slice(m[0].length) : text;
     return { index, label: isLabel ? m.slice(1).find(Boolean)! : '', text: rest.replace(NAMED, '').trim(), block };
   });
+  return isLabelled ? list : withoutCuts(list);
+}
+
+/** A year as lists by authors have it, after the names */
+const DATED = new RegExp(`\\(${YEAR}[a-z]?\\)`);
+/** How such an entry begins: "Marrink, S. J." or "VAN DER BERG , H." */
+const BEGINS = /^(?:\p{Lu}|(?:van|von|de|den|der|del|di|da|la|le|ten|ter)\s)[\p{L}'’\s.-]{0,40},\s*\p{Lu}\s?\./u;
+const MOSTLY = 0.7;
+
+/**
+ * Joins the entries that the end of a page or column cut in two, as in "Lee, K. (2001). On drops." and "J. Mem. 3, 4."
+ * Only in lists where nearly every entry begins with its authors and has its year in brackets, which tells a part.
+ */
+function withoutCuts(list: Reference[]): Reference[] {
+  if (list.filter(({ text }) => DATED.test(text) && BEGINS.test(text)).length < list.length * MOSTLY) return list;
+  const whole: Reference[] = [];
+  for (const entry of list) {
+    const { text, block } = entry;
+    const before = whole.at(-1);
+    const isPart = DATED.exec(text)?.index === 0 || /^&\s/.test(text) || (!DATED.test(text) && !BEGINS.test(text));
+    if (!before || !isPart) whole.push({ ...entry, index: whole.length });
+    else whole[whole.length - 1] = { ...before, text: `${before.text} ${text}`, head: before.head ?? before.text, more: [...(before.more ?? []), block] };
+  }
+  return whole;
 }
 
 /**
  * A short name for an entry, made from its letters and numbers. What is known of the entry is kept under it, also when
  * the paper is read again and its list has other places. (The hash is cyrb53.)
  */
-export function keyOf({ text }: Pick<Reference, 'text'>): string {
+export function keyOf({ text, head = text }: Pick<Reference, 'text' | 'head'>): string {
   let [a, b] = [0xdeadbeef, 0x41c6ce57];
-  for (const letter of (bare(text).match(/[\p{L}\p{N}]/gu) ?? []).join('')) {
+  for (const letter of (bare(head).match(/[\p{L}\p{N}]/gu) ?? []).join('')) {
     const code = letter.codePointAt(0)!;
     a = Math.imul(a ^ code, 2654435761);
     b = Math.imul(b ^ code, 1597334677);

@@ -25,3 +25,31 @@ export interface KnownReference {
 
 /** By the key of the entry, as `keyOf` makes it */
 export type KnownReferences = Record<string, KnownReference>;
+
+/** How the references of a paper hang together, and the order in which they are worth reading */
+export interface ReferenceMap {
+  /** Which cites which, by their keys. Null before the archives were asked. */
+  links: [citing: string, cited: string][] | null;
+  /** The most important first. Null before the reader asked for it. */
+  order: { key: string; why?: string }[] | null;
+  /** The model that gave the order, or "counts" when it goes by what can be counted */
+  rankedBy?: string;
+}
+
+/** A reference that the reader picked to read */
+export interface ReferencePick {
+  /** The paper that cites it */
+  paperId: string;
+  key: string;
+  /** Its place in the list, from 0 */
+  place: number;
+  /** The entry as it is printed */
+  entry: string;
+  work: CitedWork | null;
+  stars?: Stars;
+  /** Its place by importance, from 0, once the list was put in order */
+  rank?: number;
+  /** What the reader said. Without it the paper's shelf tells whether it was read. */
+  done?: boolean;
+  pickedAt: number;
+}

@@ -191,7 +191,7 @@ const inEurope = (epmc) => `(EXT_ID:${epmc.split('/')[1]} AND SRC:${epmc.split('
 
 /** What one request asks an archive for by number */
 const PER_LOOK_UP = 40;
-const groupsOf = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+export const groupsOf = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 
 /** Crossref's records of papers by their DOI. It wants one question at a time, so a long list gives what came in time. */
 async function askCrossref(dois) {
@@ -248,15 +248,18 @@ export async function addAbstracts(works) {
 }
 
 /** The archives' record of a paper that is known by its title, or null */
-export async function findWork(paper) {
+export const findWork = async (paper) => (await searchWork(paper)).work;
+
+/** The same, and whether every archive answered. One that didn't may have it. */
+export async function searchWork(paper) {
   const title = cleanTitle(paper.title);
   const known = paper.arxiv ? [toWork({ ...paper, ref: paper.arxiv, fullText: paper.arxiv })] : [];
-  if (title.split(' ').length < 3) return known[0] ?? null;
-  const { papers } = await within([
+  if (title.split(' ').length < 3) return { work: known[0] ?? null, isComplete: true };
+  const { papers, missed } = await within([
     { name: 'Europe PMC', run: askEurope(`TITLE:"${title}"`, { max: 5 }) },
     { name: 'Crossref', run: searchCrossref(title) },
   ]);
-  return mergeWorks([...known, ...papers.filter((w) => isSameWork(w, paper))])[0] ?? null;
+  return { work: mergeWorks([...known, ...papers.filter((w) => isSameWork(w, paper))])[0] ?? null, isComplete: !missed.length };
 }
 
 /* ------------------------------------------- references and citations */

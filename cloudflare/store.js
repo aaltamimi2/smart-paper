@@ -35,7 +35,7 @@ const MAX_MOVES_BYTES = 5 * 1024 * 1024;
 const MOST_ATTEMPTS = 5;
 
 /** What goes with a paper besides its pictures and recordings, which also have files */
-const OF_A_PAPER = ['preview_tokens', 'project_papers', 'paper_notes', 'paper_labs', 'paper_films', 'exchanges', 'calls', 'paper_files', 'paper_references'];
+const OF_A_PAPER = ['preview_tokens', 'project_papers', 'paper_notes', 'paper_labs', 'paper_films', 'exchanges', 'calls', 'paper_files', 'paper_references', 'reference_maps', 'reference_picks'];
 
 const VALID_SHELVES = new Set(['want', 'reading', 'read', 'dropped']);
 const VALID_RATINGS = new Set([0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]);
@@ -255,6 +255,17 @@ const readReference = (row) => ({
   isLookedUp: row.looked_at !== null,
   isDetailed: row.detailed_at !== null,
   ...(row.stars !== null && { stars: Number(row.stars), why: row.why || undefined, ratedBy: row.rated_by ?? undefined }),
+});
+
+const readPick = (row) => ({
+  paperId: row.paper_id,
+  key: row.ref_key,
+  place: Number(row.place),
+  entry: row.entry,
+  work: safeJsonParse(row.work_json, null),
+  ...(row.stars !== null && { stars: Number(row.stars) }),
+  ...(row.done !== null && { done: Boolean(row.done) }),
+  pickedAt: Number(row.picked_at),
 });
 
 const readFilm = (row) => ({
@@ -1712,6 +1723,76 @@ export function createCloudflareStore(env, ctx) {
            ON CONFLICT(owner_id, paper_id, ref_key) DO UPDATE SET ${columns.map((c) => `${c} = COALESCE(excluded.${c}, ${c})`).join(', ')}`
         )
         .bind(ownerId, paperId, JSON.stringify(rows))
+        .run();
+    },
+
+    /** How a paper's references hang together, `[citing, cited]` by their keys, and the order to read them in */
+    async getReferenceMap(ownerId, paperId) {
+      const row = await db
+        .prepare('SELECT * FROM reference_maps WHERE owner_id = ? AND paper_id = ?')
+        .bind(ownerId, sanitizeId(paperId, 'paper ID'))
+        .first();
+      return {
+        links: safeJsonParse(row?.links_json, null),
+        order: safeJsonParse(row?.order_json, null),
+        ...(row?.ranked_by && { rankedBy: row.ranked_by }),
+      };
+    },
+
+    /** What isn't given stays as it was */
+    async saveReferenceMap(ownerId, paperId, { links, order, rankedBy }) {
+      await requirePaperOwner(ownerId, sanitizeId(paperId, 'paper ID'));
+      await db
+        .prepare(
+          `INSERT INTO reference_maps (paper_id, owner_id, links_json, order_json, ranked_by, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(paper_id) DO UPDATE SET links_json = COALESCE(excluded.links_json, links_json),
+             order_json = COALESCE(excluded.order_json, order_json), ranked_by = COALESCE(excluded.ranked_by, ranked_by), updated_at = excluded.updated_at`
+        )
+        .bind(paperId, ownerId, links ? JSON.stringify(links) : null, order ? JSON.stringify(order) : null, rankedBy ?? null, Date.now())
+        .run();
+    },
+
+    /** The references that the reader picked to read, of all papers. `rank` is there where the list was put in order. */
+    async listPicks(ownerId) {
+      const [picks, maps] = await db.batch([
+        db
+          .prepare(
+            `SELECT p.*, r.work_json, r.stars FROM reference_picks AS p
+             LEFT JOIN paper_references AS r ON r.owner_id = p.owner_id AND r.paper_id = p.paper_id AND r.ref_key = p.ref_key
+             WHERE p.owner_id = ? ORDER BY p.paper_id, p.place`
+          )
+          .bind(ownerId),
+        db
+          .prepare(
+            `SELECT paper_id, order_json FROM reference_maps
+             WHERE owner_id = ? AND order_json IS NOT NULL AND paper_id IN (SELECT paper_id FROM reference_picks WHERE owner_id = ?)`
+          )
+          .bind(ownerId, ownerId),
+      ]);
+      const ranks = new Map(maps.results.map((row) => [row.paper_id, new Map(safeJsonParse(row.order_json, []).map(({ key }, i) => [key, i]))]));
+      return picks.results.map((row) => {
+        const rank = ranks.get(row.paper_id)?.get(row.ref_key);
+        return { ...readPick(row), ...(rank !== undefined && { rank }) };
+      });
+    },
+
+    /** `done` is true or false when the reader said so, and null to go by the shelf again. Without it that stays. */
+    async savePicks(ownerId, paperId, picks, done) {
+      await requirePaperOwner(ownerId, sanitizeId(paperId, 'paper ID'));
+      await db
+        .prepare(
+          `INSERT INTO reference_picks (owner_id, paper_id, ref_key, place, entry, done, picked_at)
+           SELECT ?, ?, json_extract(value, '$.key'), json_extract(value, '$.place'), json_extract(value, '$.entry'), ?, ? FROM json_each(?) WHERE true
+           ON CONFLICT(owner_id, paper_id, ref_key) DO UPDATE SET place = excluded.place, entry = excluded.entry${done === undefined ? '' : ', done = excluded.done'}`
+        )
+        .bind(ownerId, paperId, done === undefined || done === null ? null : done ? 1 : 0, Date.now(), JSON.stringify(picks))
+        .run();
+    },
+
+    async dropPicks(ownerId, paperId, keys) {
+      await db
+        .prepare('DELETE FROM reference_picks WHERE owner_id = ? AND paper_id = ? AND ref_key IN (SELECT value FROM json_each(?))')
+        .bind(ownerId, sanitizeId(paperId, 'paper ID'), JSON.stringify(keys))
         .run();
     },
 

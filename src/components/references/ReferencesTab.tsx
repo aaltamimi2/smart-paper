@@ -1,8 +1,10 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Star } from 'lucide-react';
+import { Check, ChevronDown, Star, Waypoints } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
 import { shortAuthors } from '../../lib/paperView';
 import { proseToHtml } from '../../lib/prose';
+import { placesOf } from '../../lib/references/order';
+import { go } from '../../lib/route';
 import { Prose } from '../Prose';
 import { SourceDetails, type ReferencesHome } from './SourceDetails';
 import { RateButton, StarMark } from './Stars';
@@ -35,15 +37,7 @@ export function ReferencesTab({ paper, home, onShowCited }: ReferencesTabProps) 
     panel.scrollBy({ top: by - 8, behavior: 'auto' });
   }, [open]);
 
-  const places = useMemo(() => {
-    const at = new Map<number, number[]>();
-    paper.segments.forEach((s, i) => {
-      if (s.type === 'equation' || s.type === 'heading') return;
-      const named = new Set(links.spansIn(s.figureCaption || s.displayText, i).flatMap((span) => ('refs' in span ? span.refs : [])));
-      named.forEach((ref) => at.set(ref, [...(at.get(ref) ?? []), i]));
-    });
-    return at;
-  }, [links, paper.segments]);
+  const places = useMemo(() => placesOf(paper.segments, links), [links, paper.segments]);
 
   const starred = list.filter((r) => known(r.index)?.stars);
   const mine = list.filter((r) => owned(r.index));
@@ -53,6 +47,12 @@ export function ReferencesTab({ paper, home, onShowCited }: ReferencesTabProps) 
   return (
     <>
       <div className="rf-tools">
+        {references.enabled && (
+          <button type="button" className="btn" onClick={() => go({ screen: 'references', paperId: paper.id })}>
+            <Waypoints size={18} />
+            Map and reading order
+          </button>
+        )}
         {!stars.isDone && <RateButton references={references} />}
         {(starred.length > 0 || mine.length > 0) && (
           <div className="rf-filter" role="group" aria-label="Which references to show">

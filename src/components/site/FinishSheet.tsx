@@ -1,9 +1,10 @@
 import type { PaperDocument, ReadingPatch } from '../../types/paper';
 import { challengeOf, challengeStatus, readForYear } from '../../lib/challenge';
-import { plural } from '../../lib/paperView';
+import { hasPages, plural } from '../../lib/paperView';
 import { isReadingUnsent } from '../../lib/paperStore';
 import { moveToShelf, toDay } from '../../lib/shelves';
 import { GoalTrack } from './Challenge';
+import { ReferencesButton } from './picks';
 import { useReading } from './reading';
 import { NextOnRoadmap } from './roadmaps';
 import { Sheet } from './Sheet';
@@ -57,6 +58,7 @@ export function FinishSheet({
           </p>
         )}
         <NextOnRoadmap paper={paper} onGo={onClose} />
+        {hasPages(paper) && <ReferencesButton paper={paper} onGo={onClose} />}
         <button type="button" className="btn btn-primary btn-lg" onClick={onClose}>
           Done
         </button>

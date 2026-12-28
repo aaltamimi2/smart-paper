@@ -332,6 +332,88 @@
     background: var(--bg-surface-2);
   }
 }
+/* The branch of a paper runs across, on a line like the one that runs down */
+.rm-list .rm-branch {
+  display: flex;
+  grid-column: 2 / -1;
+  min-width: 0;
+  margin: 0 0 14px;
+  padding: 2px 0 4px 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.rm-branch li {
+  position: relative;
+  flex: none;
+}
+.rm-branch li::before {
+  position: absolute;
+  top: 17px;
+  left: -50%;
+  width: 100%;
+  height: 2px;
+  background: var(--border-subtle);
+  content: '';
+}
+.rm-branch li:first-child::before {
+  left: 0;
+  width: 50%;
+}
+.rm-branch button {
+  position: relative;
+  /* Over the line that comes from the next one */
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 6px;
+  width: 92px;
+  min-height: 60px;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  font: 400 var(--size-small) / 1.25 var(--font-sans);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.rm-branch button:hover {
+  color: var(--text-primary);
+}
+.rm-leaf {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--bg-surface);
+  color: var(--accent);
+  font-weight: 600;
+}
+.rm-branch .is-done .rm-leaf {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+/* The way to the whole list stays in sight, however long the branch is */
+.rm-branch .is-more {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  background: linear-gradient(to right, transparent, var(--bg-surface) 24px);
+}
+.rm-branch .is-more::before {
+  left: 0;
+  width: 50%;
+}
+.rm-branch .is-more .rm-leaf {
+  border-color: var(--border-strong);
+}
+.rm-branch :is(.is-next, .is-more) button {
+  color: var(--accent);
+  font-weight: 600;
+}
 .rm-opened {
   position: relative;
   grid-column: 1 / -1;

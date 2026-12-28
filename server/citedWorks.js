@@ -5,9 +5,11 @@ import { doisIn, doisOf } from '../src/lib/published.ts';
 import { fetchArxivHtml } from './arxivSource.js';
 import { getTwice, pauses, plainText } from './archives.js';
 import { readCrossref } from './literature.js';
-import { addAbstracts, askEurope, CROSSREF, CROSSREF_FIELDS, CROSSREF_GAP_MS, findCopies, findWork, inTime, lookUp, mergeWorks, toWork } from './scholar.js';
+import { addAbstracts, askEurope, CROSSREF, CROSSREF_FIELDS, CROSSREF_GAP_MS, findCopies, findWork, groupsOf, inTime, lookUp, mergeWorks, searchWork, toWork } from './scholar.js';
 
 const LIST_MS = 15_000;
+/** For the records of a list that has numbers alone */
+const RECORDS_MS = 25_000;
 const DETAILS_MS = 20_000;
 /** Characters of an entry that Crossref is asked for */
 const LONGEST_ENTRY = 400;
@@ -71,20 +73,57 @@ export function matchPublisherList(list, entries) {
   );
 }
 
-/** The works that a paper's entries name, as far as arXiv or its publisher tells: a list of ids and gaps */
+/** The same by the archives' records of the works, for a list that has their numbers alone */
+export function matchRecords(works, entries) {
+  const known = works
+    .map((work) => ({ id: idOf(work), words: [...wordsOf(work.title)].filter((w) => w.length > 1), author: [...wordsOf(surnameOf(work.authors))], year: String(work.year ?? '') }))
+    .filter(({ id, words }) => id && words.length >= 3)
+    // The title of one work can be the beginning of another's
+    .sort((a, b) => b.words.length - a.words.length);
+  return entries.map(
+    (entry) =>
+      known.find(({ words, author, year }) => {
+        if (!entry.has(year) && !(author.length && author.every((w) => entry.has(w)))) return false;
+        let misses = words.length * 0.15;
+        return words.every((w) => entry.has(w) || --misses >= 0);
+      })?.id
+  );
+}
+
+/**
+ * The works that a paper's entries name, as far as arXiv or its publisher tells: `ids` with gaps, and the records that
+ * came along as `works`. `isComplete` is false when the list couldn't be read, and may be there after all.
+ */
 export async function identify(paper, texts) {
   const entries = texts.map(wordsOf);
   const own = texts.map(workIdIn);
-  if (own.every(Boolean)) return own;
-  const read = async () => {
-    if (paper.sourceType === 'arxiv') return matchArxivList((await fetchArxivHtml(withoutVersion(paper.sourceRef))).toString('utf8'), entries);
-    const doi = doisOf(paper)[0] ?? (await findWork({ title: paper.title, authors: paper.authors }))?.doi;
-    if (!doi) return [];
+  let works = new Map();
+  if (own.every(Boolean)) return { ids: own, works, isComplete: true };
+  const readList = async () => {
+    if (paper.sourceType === 'arxiv') return { ids: matchArxivList((await fetchArxivHtml(withoutVersion(paper.sourceRef))).toString('utf8'), entries) };
+    let [doi] = doisOf(paper);
+    if (!doi) {
+      const { work, isComplete } = await searchWork({ title: paper.title, authors: paper.authors });
+      if (!work && !isComplete) return null;
+      doi = work?.doi;
+    }
+    if (!doi) return { ids: [] };
     const { message } = await (await getTwice(`${CROSSREF}/${encodeURIComponent(doi)}`, 1500)).json();
-    return matchPublisherList(message?.reference ?? [], entries);
+    const list = message?.reference ?? [];
+    // Many publishers leave the words out where they give the DOI
+    const bare = list.filter((r) => r.DOI && !r.unstructured && !r['article-title'] && !r['volume-title'] && !r.author);
+    return { ids: matchPublisherList(list, entries), bare: bare.map((r) => String(r.DOI).toLowerCase()) };
   };
-  const listed = await inTime(read(), LIST_MS).catch(() => []);
-  return own.map((id, i) => id ?? listed[i]);
+  const listed = await inTime(readList(), LIST_MS).catch(() => null);
+  let isComplete = listed !== null;
+  let records = [];
+  if (listed?.bare?.length) {
+    const found = await inTime(lookUpIds(listed.bare.map((doi) => `doi:${doi}`)), RECORDS_MS).catch(() => null);
+    isComplete = Boolean(found?.isComplete);
+    works = found?.works ?? works;
+    records = matchRecords([...new Set(works.values())], entries);
+  }
+  return { ids: own.map((id, i) => id ?? listed?.ids[i] ?? records[i]), works, isComplete };
 }
 
 export const idOf = ({ doi, arxiv }) => (doi ? `doi:${doi}` : arxiv && `arxiv:${arxiv}`);
@@ -103,6 +142,40 @@ export async function lookUpIds(ids) {
     if (work.epmc?.startsWith('MED/')) works.set(`pmid:${work.epmc.slice(4)}`, work);
   }
   return { works, isComplete: !missed.length };
+}
+
+/** Papers whose reference lists one request brings. Each list can have hundreds of entries. */
+const PER_LISTS = 20;
+const LISTS_MS = 75_000;
+
+/**
+ * Which of these works cite which others of them, as pairs of DOIs, as far as their publishers gave their lists to
+ * Crossref. Old papers often have none there.
+ */
+export async function citationsAmong(dois) {
+  // A comma would end the DOI in the question
+  const wanted = new Set(dois.map((d) => d.toLowerCase()).filter((d) => !d.includes(',')));
+  const until = Date.now() + LISTS_MS;
+  const pairs = new Map();
+  let hasAnswered = false;
+  for (const [i, group] of groupsOf([...wanted], PER_LISTS).entries()) {
+    if (i) await pauses.wait(CROSSREF_GAP_MS);
+    if (Date.now() >= until) break;
+    const params = new URLSearchParams({ filter: group.map((d) => `doi:${d}`).join(','), rows: String(group.length), select: 'DOI,reference' });
+    const read = getTwice(`${CROSSREF}?${params}`, 1500).then((response) => response.json());
+    const answer = await inTime(read, until - Date.now()).catch(() => null);
+    if (!answer) continue;
+    hasAnswered = true;
+    for (const { DOI, reference } of answer.message?.items ?? []) {
+      const from = String(DOI).toLowerCase();
+      for (const { DOI: cited } of reference ?? []) {
+        const to = String(cited ?? '').toLowerCase();
+        if (wanted.has(from) && wanted.has(to) && from !== to) pairs.set(`${from} ${to}`, [from, to]);
+      }
+    }
+  }
+  if (!hasAnswered && wanted.size) throw new Error('Crossref did not answer.');
+  return [...pairs.values()];
 }
 
 const KINDS = ['journal-article', 'posted-content', 'proceedings-article', 'book', 'monograph', 'edited-book', 'book-chapter', 'reference-book'];
