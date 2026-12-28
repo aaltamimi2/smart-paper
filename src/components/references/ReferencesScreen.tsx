@@ -1,11 +1,11 @@
-import { useLayoutEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Bookmark, Check, ChevronLeft, ChevronRight, ListOrdered, ListPlus, Loader2, RotateCcw, Waypoints } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
 import { plural } from '../../lib/paperView';
 import { proseToHtml } from '../../lib/prose';
 import { MOST_RANKED } from '../../lib/references/order';
 import { hasReferences, keepOrder, keptOrder, wasRead, type ReadingOrder } from '../../lib/references/branch';
-import { asSearch, authorAndYear } from '../../lib/references/shelf';
+import { asFound, asSearch, authorAndYear } from '../../lib/references/shelf';
 import { linesToDraw, TOP } from '../../lib/references/layout';
 import { useReferenceMap, type MappedReferences } from '../../lib/references/useReferenceMap';
 import { useReferences } from '../../lib/references/useReferences';
@@ -14,6 +14,7 @@ import { stepOf } from '../../lib/roadmap/steps';
 import { go, useLeftView, type Route } from '../../lib/route';
 import { shelfOf } from '../../lib/shelves';
 import { Prose } from '../Prose';
+import { LooseArrivals } from '../research/LooseArrivals';
 import { MoreMenu } from '../site/MoreMenu';
 import { BackTitle, ErrorNote } from '../site/PageHead';
 import { useAllPicks } from '../site/picks';
@@ -41,6 +42,8 @@ interface ReferencesScreenProps {
   /** Who gives the stars and the order, and the reader's own keys for them */
   ai: { provider: string; keys: Record<string, string> };
   onChangeInto: (id: string, projectId: string | null) => void;
+  /** Gets what takes the files that are dropped on the page while it is open */
+  dropRef: RefObject<((files: File[]) => void) | null>;
 }
 
 /** What a paper cites: a map of it, and the works to read from there */
@@ -86,7 +89,7 @@ interface LeftView {
   page: number;
 }
 
-function OpenReferences({ paper, at, literature, ai, onChangeInto }: Omit<ReferencesScreenProps, 'paper' | 'ready'> & { paper: PaperDocument }) {
+function OpenReferences({ paper, at, literature, ai, onChangeInto, dropRef }: Omit<ReferencesScreenProps, 'paper' | 'ready'> & { paper: PaperDocument }) {
   const picks = useAllPicks();
   const queue = useQueue();
   const { onFinish } = useReading();
@@ -155,6 +158,29 @@ function OpenReferences({ paper, at, literature, ai, onChangeInto }: Omit<Refere
   };
   const unpicked = inOrder.filter((i) => !i.isPicked);
   const first = inOrder.slice(0, FIRST).filter((i) => !i.isPicked);
+
+  /** A dropped PDF goes to the work that is open, when it is that one, or to the one of the list that it is */
+  const run = asSearch(paper);
+  const takeFiles = (files: File[]) => {
+    const found = (index: number) => {
+      const work = known(index)?.work;
+      return work ? [asFound(work, references.keyOf(index))] : [];
+    };
+    const papers = list.flatMap(({ index }) => found(index));
+    const looksAt = window.matchMedia(WIDE).matches ? shown : items[opened ?? shown.index];
+    const wanted = files.length === 1 && !looksAt.owned ? (found(looksAt.index)[0] ?? null) : null;
+    literature.found.addFiles({ ...run, result: { answer: '', papers, looked: 0, missed: [] } }, files, wanted, literature.projectFor(run)?.id ?? null);
+    // How far it is, or a question about it, comes where the PDF can be added
+    if (wanted) requestAnimationFrame(() => document.querySelector('.rx-about .rf-foot')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  };
+  const latest = useRef(takeFiles);
+  latest.current = takeFiles;
+  useEffect(() => {
+    dropRef.current = (files) => latest.current(files);
+    return () => {
+      dropRef.current = null;
+    };
+  }, [dropRef]);
 
   const rankAgain = () => {
     const cost = literature.canAsk && costFor(ai.provider);
@@ -259,6 +285,7 @@ function OpenReferences({ paper, at, literature, ai, onChangeInto }: Omit<Refere
               <Work item={shown} paper={paper} home={home} map={map} onPick={onPick} onTick={onTick} />
             </div>
           </article>
+          <LooseArrivals run={run} found={literature.found} />
           <div className="rx-key">
             <span>
               <i /> Not picked

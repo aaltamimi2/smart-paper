@@ -1,12 +1,27 @@
 // The map of a paper's references: ranked when the reader asks, picked and ticked off, and across on the roadmap.
 
 import assert from 'node:assert/strict';
-import { browserTest, browserTests, until } from './support/app.js';
+import { browserTest, browserTests, makePdf, until } from './support/app.js';
 import { longPaper, shortPaper } from './support/paper.js';
 
 const COUNT = 14;
 const NAMES = ['Lee', 'Poe', 'Ray', 'Kim', 'Holm', 'Diaz', 'Okoro', 'Berg', 'Sato', 'Novak', 'Reyes', 'Lind', 'Marsh', 'Chen'];
-const TITLES = NAMES.map((name) => `What ${name} found about drops of oil in water`);
+const TITLES = [
+  'How drops of oil float in still water',
+  'Rafts in the sea of membrane lipids',
+  'Learned nets that catch very small bubbles',
+  'On the shape of a falling honey drop',
+  'Why wine climbs the wall of its glass',
+  'Counting the bubbles in a glass of beer',
+  'Foam that lasts longer than the coffee',
+  'Soap films on a square of thin wire',
+  'The slow rain inside a closed bottle',
+  'Milk and vinegar as a model of clouds',
+  'Heat that moves a droplet over steel',
+  'Salt crystals in a drying ocean spray',
+  'Ink spreading through three kinds of paper',
+  'What ants do with a drop of syrup',
+];
 const PAPER = 'Everything that is known about small drops';
 /** The order that the AI answers with */
 const ORDER = [5, 2, 9, 1];
@@ -195,6 +210,66 @@ browserTests('The map of references', () => {
     await row(page, 2).locator('.rm-title').click();
     await card(page).getByRole('button', { name: 'Its references' }).click();
     await page.getByRole('button', { name: TITLES[1], exact: true }).waitFor();
+  });
+
+  browserTest('a PDF that is dropped on the page goes to its reference, and the page stays', async (reader) => {
+    openServices(reader);
+    const id = await reader.addPaper(citing);
+    const page = await visitMap(await reader.device({ desktop: true }), id);
+    await rank(page);
+    const drop = async (pdf, name = 'main.pdf') => {
+      await page.evaluate(({ data, name }) => {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], name, { type: 'application/pdf' }));
+        for (const type of ['dragenter', 'dragover', 'drop']) window.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }));
+      }, { data: Buffer.from(pdf).toString('base64'), name });
+    };
+    const choose = async (n) => {
+      await row(page, n).locator('.rm-title').click();
+      await card(page).getByRole('heading', { name: TITLES[n - 1] }).waitFor();
+    };
+    const isOwned = (n) => row(page, n).getByText('In your library').waitFor({ timeout: 40_000 });
+    const library = async () => (await reader.api('papers?fields=summary')).papers.map((p) => p.title);
+    const stays = () => assert.match(page.url(), /\/references$/);
+
+    // The one that is open
+    await choose(3);
+    await drop(await makePdf(TITLES[2]));
+    await isOwned(3);
+    await card(page).getByRole('button', { name: 'In your library' }).waitFor();
+    stays();
+    // Another one of the list
+    await choose(4);
+    await drop(await makePdf(TITLES[6]));
+    await isOwned(7);
+    stays();
+    // One that can't be told from its text is what the reader says
+    await choose(5);
+    await drop(await makePdf('Baking bread with yeast at home'));
+    await card(page).getByText('This PDF seems to be another paper').waitFor({ timeout: 40_000 });
+    await card(page).getByRole('button', { name: 'It is this one' }).click();
+    await isOwned(5);
+    // With nothing to go to it is added all the same
+    await drop(await makePdf('Growing tomatoes on a small balcony'), 'tomatoes.pdf');
+    await page.getByText('tomatoes.pdf').waitFor();
+    await page.getByText('Added to your library.').waitFor({ timeout: 40_000 });
+    stays();
+    assert.deepEqual((await library()).toSorted(), [PAPER, TITLES[2], TITLES[4], TITLES[6], 'Growing tomatoes on a small balcony'].toSorted());
+  });
+
+  browserTest('a scan in the library whose title was read wrong is known by its first page', async (reader) => {
+    openServices(reader);
+    const id = await reader.addPaper(citing);
+    await reader.addPaper((own) => {
+      const made = shortPaper(own, { title: 'Jornal of Dr0ps, 41 (1975) 2-9', authors: 'ALAN KIM, BETTY POE' });
+      const first = ['JD 1234', `${TITLES[3].toUpperCase()} ALAN KIM and BETTY POE* Department of Drops (Received March 3rd, 1974)`];
+      return { ...made, segments: made.segments.map((s, i) => (first[i] ? { ...s, displayText: first[i] } : s)) };
+    });
+    const page = await visitMap(await reader.device({ desktop: true }), id);
+    await row(page, 4).locator('.rm-title').click();
+    await card(page).getByRole('heading', { name: TITLES[3] }).waitFor();
+    await card(page).getByRole('button', { name: 'In your library' }).waitFor();
+    assert.equal(await card(page).getByRole('button', { name: 'Add the PDF' }).count(), 0);
   });
 
   browserTest('while reading, a tapped reference is picked beside its line', async (reader) => {

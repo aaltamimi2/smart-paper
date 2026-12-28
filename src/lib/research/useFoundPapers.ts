@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import type { CompileProgress, PaperAssetRecord, PaperDocument } from '../../types/paper';
 import type { FoundPaper, Research } from '../../types/research';
 import { titleKey } from '../recommend/rank';
+import { isReferenceList } from '../references/shelf';
 import { isWordFile } from '../wordFile';
 import { matchFound } from './found';
 import { findInLibrary } from './sameWork';
@@ -17,7 +18,8 @@ export interface Arrival {
   /** The paper that a file became which is none of those found */
   paperId?: string;
   /** Its file is of another paper. The reader says whether they want that one. */
-  other?: { title: string; keep: () => void; drop: () => void };
+  /** `isIt` says that it is the wanted one all the same, as with a scan whose title was read wrong */
+  other?: { title: string; isIt: () => void; keep: () => void; drop: () => void };
 }
 
 export interface FoundPapers {
@@ -81,8 +83,10 @@ export function useFoundPapers(options: Options): FoundPapers {
       try {
         tell({ label: 'Reading the PDF' });
         const { paper, assets } = await compile(file, (progress) => progress.label && tell({ label: progress.label }));
-        const found = matchFound(paper, wanted ? [wanted] : (run.result?.papers ?? []));
-        const add = async () => {
+        const listed = run.result?.papers ?? [];
+        // A PDF that was dropped on a list of references is most likely the open one, and else another of them
+        const match = (wanted && matchFound(paper, [wanted])) ?? (!wanted || isReferenceList(run.id) ? matchFound(paper, listed) : undefined);
+        const add = async (found: FoundPaper | undefined) => {
           try {
             const owned = findInLibrary(papers(), paper) ?? (found && findInLibrary(papers(), found));
             if (!owned) {
@@ -95,13 +99,13 @@ export function useFoundPapers(options: Options): FoundPapers {
             const paperId = (owned ?? paper).id;
             if (found) dismiss(id);
             else if (owned) tell({ label: 'This one was in your library already.', paperId });
-            else tell({ label: wanted ? 'Added to your library.' : 'Added to your library. It is not one of the papers in this list.', paperId });
+            else tell({ label: wanted || isReferenceList(run.id) ? 'Added to your library.' : 'Added to your library. It is not one of the papers in this list.', paperId });
           } catch (err) {
             tell({ label: err instanceof Error ? err.message : 'It could not be saved. Try again in a moment.', failed: true });
           }
         };
-        if (!wanted || found) return await add();
-        tell({ label: 'This PDF seems to be another paper.', other: { title: paper.title, keep: () => void add(), drop: () => dismiss(id) } });
+        if (!wanted || match) return await add(match);
+        tell({ label: 'This PDF seems to be another paper.', other: { title: paper.title, isIt: () => void add(wanted), keep: () => void add(undefined), drop: () => dismiss(id) } });
       } catch (err) {
         tell({ label: err instanceof Error ? err.message : 'This PDF could not be read.', failed: true });
       }

@@ -5,7 +5,7 @@ import { bracketed, cut } from '../cloudflare/found.js';
 import { createWorkerHandler } from '../cloudflare/worker.js';
 import { pauses } from '../server/archives.js';
 import { cleanSearches, mergeWorks, paragraphsOf, readArxivReferences } from '../server/scholar.js';
-import { findInLibrary, isSameWork } from '../src/lib/research/sameWork.ts';
+import { beginsAs, findInLibrary, isSameWork } from '../src/lib/research/sameWork.ts';
 import { askAi, askArchives, stepOf, TITLES } from './support/literature.js';
 import { createBlobs, createDatabase } from './support/storage.js';
 
@@ -292,4 +292,18 @@ test('a search for a project knows its papers, and is part of its conversation u
 
   await send('DELETE', '/api/research/r1');
   assert.ok(!(await inProject()).some((e) => e.id === 'r1'));
+});
+
+test('a scan whose title was read wrong is known by the title and author that it begins with', () => {
+  const scan = (title, ...texts) => ({ id: 's', title, authors: 'KIM LEE', sourceRef: 'scan.pdf', segments: texts.map((displayText) => ({ displayText })) });
+  const work = { title: 'The settling of drops in still water', authors: 'Lee K, Wu M' };
+  const misread = scan('Jornal of Dr0ps, 41 (1975) 2-9', 'JD 1234', 'THE SETTLING OF DROPS IN STILL WATER KIM LEE and MAY WU* Department of Drops', 'I. SCOPE Drops settle.');
+  assert.ok(beginsAs(misread, work));
+  assert.equal(findInLibrary([misread], work), misread);
+  assert.ok(beginsAs({ ...scan('Jornal 4', 'I. SCOPE Drops settle.'), authors: 'THE SETTLING OF DROPS IN STILL WATER K. LEE' }, work), 'taken for its authors');
+  assert.ok(!beginsAs(misread, { ...work, authors: 'Poe E' }), 'of somebody else');
+  assert.ok(!beginsAs(misread, { ...work, title: 'The settling of drops' }), 'too short to be sure');
+  assert.ok(!beginsAs(scan('Jornal 4', 'Comment on "The settling of drops in still water" by K. Lee'), work), 'only about it');
+  assert.ok(!beginsAs(scan('Another view of drops at rest', 'Another view of drops at rest. K. LEE. In The settling of drops in still water we said'), work), 'its own title was read right');
+  assert.ok(!beginsAs(scan('Jornal 4', 'word '.repeat(200), 'THE SETTLING OF DROPS IN STILL WATER KIM LEE'), work), 'named later on');
 });

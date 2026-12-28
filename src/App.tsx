@@ -1270,6 +1270,8 @@ export function App() {
     isNeeded: !['home', 'challenge'].includes(route.screen),
     onSaveFailed: () => alsoSay('That change to your references could not be saved. Check your connection and try again.'),
   });
+  /** Takes files that are dropped on the references of a paper, while that page is open */
+  const dropOnReferences = useRef<((files: File[]) => void) | null>(null);
   const openRoadmap = route.screen === 'roadmap' ? roadmaps.roadmaps.find((r) => r.id === route.roadmapId) : undefined;
 
   const research = useResearch({
@@ -1892,6 +1894,7 @@ export function App() {
               literature={literature}
               ai={{ provider: settings.llmProvider, keys: askKeys }}
               onChangeInto={(id, projectId) => setFoundInto((now) => ({ ...now, [id]: projectId }))}
+              dropRef={dropOnReferences}
             />
           )}
           {!noLibrary && route.screen === 'research' && canTrack && (
@@ -1937,11 +1940,13 @@ export function App() {
               disabled={isAdding}
               onUploadFile={(file) => uploadFile(file, openProject?.id)}
               onUploadFiles={
-                openRoadmap
-                  ? (files) => found.addFiles(asRun(openRoadmap), files, null, openRoadmap.projectId ?? null)
-                  : openResearch?.result?.papers.length
-                    ? (files) => found.addFiles(openResearch, files, null, intoOfSearch)
-                    : undefined
+                route.screen === 'references' && routePaper
+                  ? (files) => (dropOnReferences.current ? dropOnReferences.current(files) : uploadFile(files[0]))
+                  : openRoadmap
+                    ? (files) => found.addFiles(asRun(openRoadmap), files, null, openRoadmap.projectId ?? null)
+                    : openResearch?.result?.papers.length
+                      ? (files) => found.addFiles(openResearch, files, null, intoOfSearch)
+                      : undefined
               }
               onRefuse={setErrorMessage}
             />
