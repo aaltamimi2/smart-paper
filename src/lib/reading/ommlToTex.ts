@@ -18,15 +18,15 @@ const SYMBOLS: Record<string, string> = {
   '\u00a0': '\\ ', '\u2001': '\\quad', '\u2003': '\\quad', '\u2000': '\\ ', '\u2002': '\\ ', '\u2009': '\\,', '\u200a': '\\,', '\u2005': '\\ ', '\u205f': '\\ ', '\u2061': '', '\u2062': '', '\u2063': '', '\u200b': '',
 };
 const DOUBLE_STRUCK: Record<string, string> = { ℝ: 'R', ℂ: 'C', ℕ: 'N', ℤ: 'Z', ℚ: 'Q', ℙ: 'P', '𝔼': 'E', '𝔽': 'F', '𝕀': 'I', '𝟙': '1' };
-const FUNCTIONS = /^(?:arccos|arcsin|arctan|arg|cosh?|coth?|csc|deg|det|dim|exp|gcd|inf|ker|lg|lim|liminf|limsup|ln|log|max|min|Pr|sec|sinh?|sup|tanh?)$/;
-const ACCENTS: Record<string, string> = {
+export const FUNCTIONS = /^(?:arccos|arcsin|arctan|arg|cosh?|coth?|csc|deg|det|dim|exp|gcd|inf|ker|lg|lim|liminf|limsup|ln|log|max|min|Pr|sec|sinh?|sup|tanh?)$/;
+export const ACCENTS: Record<string, string> = {
   ...ACCENT,
   '\u0305': 'bar', '\u20db': 'dddot', '→': 'vec', '\u20d6': 'overleftarrow', '\u20e1': 'overleftrightarrow', '\u0306': 'breve', '\u0301': 'acute', '\u0300': 'grave', '\u030a': 'mathring', '\u0332': 'underline',
 };
 const LARGE = /^[()[\]|./]$|^\\(?:[{}|]|langle|rangle|[lr]floor|[lr]ceil)$/;
 
 /** Characters as TeX, with a space after each command so that it doesn't run into the next letter */
-function characters(text: string): string {
+export function characters(text: string): string {
   let out = '';
   for (const ch of text) {
     if (DOUBLE_STRUCK[ch]) {
@@ -40,7 +40,7 @@ function characters(text: string): string {
   return out;
 }
 
-const plainText = (text: string) => `\\text{${text.replace(/[\\{}^~$]/g, '').replace(/[%#&_]/g, '\\$&')}}`;
+export const plainText = (text: string) => `\\text{${text.replace(/[\\{}^~$]/g, '').replace(/[%#&_]/g, '\\$&')}}`;
 
 function run(n: Element): string {
   const properties = child(n, 'rPr');
@@ -67,7 +67,7 @@ function run(n: Element): string {
 const inner = (n: Element | undefined): string => (n ? kids(n).map(convert).join('') : '');
 const part = (n: Element, name: string) => inner(child(n, name)).trim();
 /** One letter or command can carry a script as it is; anything longer needs braces */
-const base = (tex: string) => (/^(?:[A-Za-z0-9]|\\[a-zA-Z]+|\\(?:mathbf|mathbb|mathcal|operatorname|text|hat|bar|tilde|vec|dot)\{[^{}]*\})$/.test(tex) ? tex : `{${tex}}`);
+export const base = (tex: string) => (/^(?:[A-Za-z0-9]|\\[a-zA-Z]+|\\(?:mathbf|mathbb|mathcal|operatorname|text|hat|bar|tilde|vec|dot)\{[^{}]*\})$/.test(tex) ? tex : `{${tex}}`);
 
 function delimiter(raw: string | null, standard: string): string {
   const ch = raw ?? standard;

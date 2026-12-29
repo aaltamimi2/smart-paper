@@ -2,6 +2,7 @@ import { createContext, useContext, useRef, useState, type ReactNode } from 'rea
 import { flushSync } from 'react-dom';
 import type { User } from '../../lib/session';
 import { ArrowRight, ChevronLeft, Search, X } from 'lucide-react';
+import { readLink } from '../../lib/links';
 import { plural, readArxivIds, readChemrxivLink } from '../../lib/paperView';
 import { goBack, type Route } from '../../lib/route';
 import { ChemrxivHint } from './ChemrxivHint';
@@ -19,12 +20,12 @@ interface PageHeadProps {
   folds?: boolean;
   /** One more button beside the title on phones */
   action?: ReactNode;
-  onImportArxiv: (input: string) => void;
+  onImportLink: (input: string) => void;
   onOpenSettings: () => void;
   onSignIn: () => void;
 }
 
-/** A page title and one field that both searches the library and takes arXiv links. */
+/** A page title and one field that both searches the library and takes links. */
 export function PageHead({
   title,
   user,
@@ -33,7 +34,7 @@ export function PageHead({
   onSearch,
   folds = false,
   action,
-  onImportArxiv,
+  onImportLink,
   onOpenSettings,
   onSignIn,
 }: PageHeadProps) {
@@ -48,14 +49,14 @@ export function PageHead({
   };
   const chemrxiv = readChemrxivLink(query);
   const arxivIds = chemrxiv ? [] : readArxivIds(query);
-  const isLink = arxivIds.length > 0;
+  const isLink = arxivIds.length > 0 || (!chemrxiv && readLink(query) !== null);
   return (
     <div className={`page-head ${folds && !isOpen ? 'is-folded' : ''}`}>
       <div className="page-title">
         <h1>{title}</h1>
         <span className="only-phone head-actions">
           {folds && (
-            <button type="button" className="round-btn" aria-expanded={isOpen} aria-label={isOpen ? 'Close search' : 'Search or paste an arXiv link'} onClick={toggle}>
+            <button type="button" className="round-btn" aria-expanded={isOpen} aria-label={isOpen ? 'Close search' : 'Search or paste a link'} onClick={toggle}>
               {isOpen ? <X size={20} /> : <Search size={20} />}
             </button>
           )}
@@ -71,7 +72,7 @@ export function PageHead({
           e.preventDefault();
           if (!isLink) return onSearch?.();
           onQuery('');
-          onImportArxiv(query.trim());
+          onImportLink(query.trim());
         }}
       >
         <label className="search-field">
@@ -81,8 +82,8 @@ export function PageHead({
             type="text"
             autoCapitalize="off"
             autoCorrect="off"
-            placeholder="Search or paste an arXiv link"
-            aria-label="Search your papers or paste an arXiv link"
+            placeholder="Search or paste a link"
+            aria-label="Search your papers or paste a link"
             value={query}
             onChange={(e) => onQuery(e.target.value)}
           />
@@ -94,7 +95,7 @@ export function PageHead({
         </label>
         {isLink && (
           <button type="submit" className="btn btn-primary">
-            Add {arxivIds.length > 1 ? plural(arxivIds.length, 'paper') : arxivIds[0]}
+            Add {arxivIds.length > 1 ? plural(arxivIds.length, 'paper') : (arxivIds[0] ?? 'this link')}
             <ArrowRight size={18} />
           </button>
         )}

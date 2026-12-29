@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { PaperAudioRecord, PaperDocument } from '../../types/paper';
 import { editionOf } from '../again/version';
-import { hasPages } from '../paperView';
+import { isOwnDocument as isOwn } from '../paperView';
 import type { PaperPlayer } from '../playback/PaperPlayer';
 import { usePaperPlayer } from '../playback/usePaperPlayer';
 import { devicePosition, keepOnDevice, SpotKeeper } from '../position';
@@ -84,7 +84,7 @@ export function useFilm(paper: PaperDocument, { isPossible, isSaved, provider, k
   }, [isOnStage, player]);
 
   const guide = useMemo(() => (film && player ? new FilmGuide(film, paper, player) : null), [film, paperId, player, segments]);
-  const isOwnDocument = !hasPages(paper);
+  const isOwnDocument = isOwn(paper);
   const first = isOwnDocument ? { ownDocument: true as const } : {};
   const make = () => maker.make(first);
   const makeAgain = () => maker.make({ again: true, ...first });

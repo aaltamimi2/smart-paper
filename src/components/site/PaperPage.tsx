@@ -5,9 +5,10 @@ import { auth } from '../../lib/session';
 import { abstractOf } from '../../lib/abstract';
 import { pickCover } from '../../lib/covers';
 import { createOrRotatePreviewLink } from '../../lib/previewClient';
+import { linkHost } from '../../lib/links';
 import { sourceLine } from '../../lib/paperName';
 import { formatPublished, publishedOf } from '../../lib/published';
-import { countKinds, hasPages, plural } from '../../lib/paperView';
+import { countKinds, hasPages, isOwnDocument, isWebPage, plural } from '../../lib/paperView';
 import { equationNumber } from '../../lib/reader/document';
 import { go, goBack } from '../../lib/route';
 import { datesLine, formatDay, shelfLabel, shelfOf } from '../../lib/shelves';
@@ -49,7 +50,9 @@ interface PaperPageProps {
 }
 
 /** Where it was published, for a paper that came from there */
-function pageOfPaper({ sourceType, sourceRef }: PaperDocument): string | null {
+function pageOfPaper(paper: PaperDocument): string | null {
+  const { sourceType, sourceRef } = paper;
+  if (isWebPage(paper)) return sourceRef;
   if (sourceType === 'arxiv') return `https://arxiv.org/abs/${sourceRef}`;
   return /^PMC\d+$/i.test(sourceRef) ? `https://pmc.ncbi.nlm.nih.gov/articles/${sourceRef}/` : null;
 }
@@ -126,7 +129,7 @@ function PaperOverview({
   }, []);
 
   const more: MoreAction[] = [];
-  if (page) more.push({ label: `Open at ${paper.sourceType === 'arxiv' ? 'arXiv' : 'PubMed Central'}`, icon: ExternalLink, href: page });
+  if (page) more.push({ label: `Open at ${paper.sourceType === 'arxiv' ? 'arXiv' : isWebPage(paper) ? linkHost(paper.sourceRef) : 'PubMed Central'}`, icon: ExternalLink, href: page });
   if (isOwn) more.push({ label: 'Delete paper', icon: Trash2, onClick: () => onDelete(paper), isDanger: true });
 
   const read = () => go({ screen: 'read', paperId: paper.id });
@@ -248,7 +251,7 @@ function PaperOverview({
           </div>
           {isOwn && <YourReading paper={paper} />}
           {isOwn && <PaperOnRoadmaps paper={paper} />}
-          {isOwn && hasPages(paper) && <ReferencesLine paper={paper} />}
+          {isOwn && !isOwnDocument(paper) && <ReferencesLine paper={paper} />}
           {readAgain && <ReadAgainNote paper={paper} readAgain={readAgain} />}
         </div>
       </div>

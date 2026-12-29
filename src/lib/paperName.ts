@@ -3,6 +3,7 @@ import type { PaperDocument } from '../types/paper';
 type Source = Pick<PaperDocument, 'title' | 'sourceType' | 'sourceRef'>;
 
 const PMC_ID = /^PMC\d+$/i;
+const LINK = /^https?:\/\//i;
 const WORD_ENDING = /\.do[ct][xm]?$/i;
 
 /** Lower-case words joined by hyphens, cut after a whole word where there is one */
@@ -21,11 +22,11 @@ export function slug(text: string, fallback: string, longest = 60): string {
 export const paperSlug = (title: string) => slug(title, 'paper', 100);
 
 /**
- * What a paper came from: its number at arXiv or PubMed Central, or else a file named after its title.
+ * What a paper came from: its number at arXiv or PubMed Central, its address on the web, or else a file named after its title.
  * The name that an uploaded file had, such as main.pdf, says nothing about the paper.
  */
 export function sourceRefOf({ title, sourceType, sourceRef }: Source): string {
-  if (sourceType === 'arxiv' || PMC_ID.test(sourceRef)) return sourceRef;
+  if (sourceType === 'arxiv' || PMC_ID.test(sourceRef) || LINK.test(sourceRef)) return sourceRef;
   return `${paperSlug(title)}${sourceRef.match(WORD_ENDING)?.[0].toLowerCase() ?? '.pdf'}`;
 }
 
@@ -33,6 +34,7 @@ export function sourceRefOf({ title, sourceType, sourceRef }: Source): string {
 export function sourceLine({ sourceType, sourceRef }: Source): string {
   if (sourceType === 'arxiv') return `arXiv ${sourceRef}`;
   if (PMC_ID.test(sourceRef)) return sourceRef;
+  if (LINK.test(sourceRef)) return new URL(sourceRef).hostname.replace(/^www\./, '');
   return WORD_ENDING.test(sourceRef) ? 'Word document' : 'PDF';
 }
 

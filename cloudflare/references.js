@@ -5,7 +5,7 @@
 import { CROSSREF_GAP_MS, inTime } from '../server/scholar.js';
 import { idOf, identify, lookUpIds, searchEntry, withDetails, workIdIn } from '../server/citedWorks.js';
 import { pauses } from '../server/archives.js';
-import { hasPages } from '../src/lib/paperView.ts';
+import { isOwnDocument } from '../src/lib/paperView.ts';
 import { keyOf, referencesOf } from '../src/lib/references/cited.ts';
 import { askModel, chooseModel, readJson } from './ask.js';
 import { StoreError } from './store.js';
@@ -36,7 +36,7 @@ export async function openList(store, ownerId, paperId) {
   const [paper] = await store.getPapersById(ownerId, [paperId]);
   if (!paper) throw new StoreError(404, 'Paper not found in your library.');
   // The reader's own documents are nobody else's business, and what they cite may not be out yet
-  if (!hasPages(paper)) throw new StoreError(400, 'References are looked up for published papers only.');
+  if (isOwnDocument(paper)) throw new StoreError(400, 'References are looked up for published papers only.');
   const entries = new Map(referencesOf(paper).map((r) => [keyOf(r), r]));
   return { paper, entries };
 }

@@ -6,6 +6,7 @@
 import { arxivRoutes } from '../server/arxivSource.js';
 import { feedRoutes } from '../server/feed.js';
 import { followedRoutes } from '../server/followed.js';
+import { linkRoutes } from '../server/linkSource.js';
 import { openPaperRoutes } from '../server/openPaper.js';
 import { publishedRoutes } from '../server/published.js';
 import { createDrawings } from '../server/structures.js';
@@ -106,7 +107,7 @@ function sanitizeAssetForPreview(asset) {
 }
 
 /** By method and path, each a function of `{ params, body, store }` that gives a Response */
-const ARCHIVE_ROUTES = { ...arxivRoutes, ...openPaperRoutes, ...publishedRoutes, ...suggestionRoutes, ...feedRoutes, ...followedRoutes };
+const ARCHIVE_ROUTES = { ...arxivRoutes, ...openPaperRoutes, ...linkRoutes, ...publishedRoutes, ...suggestionRoutes, ...feedRoutes, ...followedRoutes };
 
 const KEEP_FEED_SECONDS = 30 * 86_400;
 

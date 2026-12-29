@@ -3,7 +3,7 @@ import type { PaperDocument } from '../types/paper';
 import { importTools } from '../parts';
 import { NoFileError, type PaperFile } from './oldTables';
 import { updatePaperReading } from './paperStore';
-import { hasPages } from './paperView';
+import { isOwnDocument } from './paperView';
 import { doisOf, findPublished } from './published';
 
 const FIRST_WAIT_MS = 5000;
@@ -44,7 +44,7 @@ export function usePublished(options: Options): void {
     const tried = new Set<string>();
     const next = async () => {
       const { papers, isPlaying } = latest.current;
-      const paper = papers.find((p) => p.publishedOn === undefined && !p.isSample && hasPages(p) && !tried.has(p.id));
+      const paper = papers.find((p) => p.publishedOn === undefined && !p.isSample && !isOwnDocument(p) && !tried.has(p.id));
       if (paper && !document.hidden && !isPlaying()) {
         tried.add(paper.id);
         try {

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { ArrowRight, FileUp } from 'lucide-react';
 import type { Project, UserSettings } from '../../types/paper';
+import { readLink } from '../../lib/links';
 import { plural, readArxivIds, readChemrxivLink } from '../../lib/paperView';
 import { ChemrxivHint } from './ChemrxivHint';
 import { PAPER_ACCEPT } from '../../lib/wordFile';
@@ -12,14 +13,11 @@ interface AddSheetProps {
   project?: Project;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
   onUploadFile: (file: File, projectId: string | null) => void;
-  onImportArxiv: (input: string, projectId: string | null) => void;
+  onImportLink: (input: string, projectId: string | null) => void;
   onClose: () => void;
 }
 
-/** A web address or a DOI, and not a title */
-const isLink = (text: string) => /^\s*(https?:\/\/|www\.|doi:|10\.\d{4,}\/)|^\s*[\w-]+(\.[\w-]+)+\/\S*\s*$/i.test(text);
-
-export function AddSheet({ settings, project, onUpdateSettings, onUploadFile, onImportArxiv, onClose }: AddSheetProps) {
+export function AddSheet({ settings, project, onUpdateSettings, onUploadFile, onImportLink, onClose }: AddSheetProps) {
   const fileInput = useRef<HTMLInputElement | null>(null);
   const [link, setLink] = useState('');
   const [problem, setProblem] = useState('');
@@ -31,16 +29,16 @@ export function AddSheet({ settings, project, onUpdateSettings, onUploadFile, on
   const submitLink = (e: React.FormEvent) => {
     e.preventDefault();
     if (chemrxiv) return;
-    if (arxivIds.length === 0) {
+    if (arxivIds.length === 0 && !readLink(link)) {
       setProblem(
-        isLink(link)
-          ? 'Only arXiv papers can be added by their link. Open the page, save the paper’s PDF, then add that file below.'
-          : 'That is not an arXiv link or number. Paste one like 1706.03762, or save the paper’s PDF and add that file below.'
+        /https?:\/\//i.test(link)
+          ? 'Paste one link at a time. Only arXiv links can be added several at once.'
+          : 'That is not a link. Paste the address of an article or a PDF, or an arXiv number like 1706.03762.'
       );
       return;
     }
     onClose();
-    onImportArxiv(link.trim(), into);
+    onImportLink(link.trim(), into);
   };
 
   return (
@@ -52,8 +50,8 @@ export function AddSheet({ settings, project, onUpdateSettings, onUploadFile, on
           inputMode="url"
           autoCapitalize="off"
           autoCorrect="off"
-          placeholder="Paste arXiv links or IDs"
-          aria-label="arXiv links or IDs"
+          placeholder="Paste a link to an article or PDF"
+          aria-label="Link to an article or PDF"
           aria-describedby={problem ? 'arxiv-problem' : undefined}
           value={link}
           onChange={(e) => {
@@ -61,7 +59,7 @@ export function AddSheet({ settings, project, onUpdateSettings, onUploadFile, on
             setProblem('');
           }}
         />
-        <button type="submit" className="round-btn round-accent" disabled={!link.trim() || !!chemrxiv} aria-label="Add from arXiv">
+        <button type="submit" className="round-btn round-accent" disabled={!link.trim() || !!chemrxiv} aria-label="Add from this link">
           <ArrowRight size={20} />
         </button>
       </form>

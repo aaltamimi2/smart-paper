@@ -320,7 +320,7 @@ export function TopicSearch({ words, asked, onAsk, ownerId }: TopicSearchProps) 
   const { topics, change } = useTopics(ownerId);
   const [topic] = addTopics([], words) ?? [];
   // A link or a DOI is no topic either
-  if (!topic) return /\w\/\w/.test(words) ? null : <p className="quiet topic-search">To add a paper, paste its arXiv link above.</p>;
+  if (!topic) return /\w\/\w/.test(words) ? null : <p className="quiet topic-search">To add a paper or an article, paste its link above.</p>;
   const next = addTopics(topics, topic);
   const isFollowed = next?.length === topics.length;
   return (

@@ -4,6 +4,7 @@ import type { PaperDocument } from '../types/paper';
 import { importTools } from '../parts';
 import { readKept, writeKept } from './kept';
 import { saveTables } from './paperStore';
+import type { PageSource } from './links';
 
 const TRIED_KEY = 'smart_paper_tables_tried_v1';
 const MOST_TRIES = 3;
@@ -12,6 +13,8 @@ export interface PaperFile {
   pdfBytes: ArrayBuffer;
   sourceType: 'pdf' | 'arxiv';
   sourceRef: string;
+  /** The bytes are of a web page or a plain text */
+  page?: PageSource;
 }
 
 /** The file isn't there to be had, so trying again is no use */

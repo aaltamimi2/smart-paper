@@ -1,6 +1,6 @@
 import type { PaperDocument } from '../../types/paper';
 import type { KnownReference, ReferencePick } from '../../types/references';
-import { hasPages } from '../paperView.ts';
+import { isOwnDocument } from '../paperView.ts';
 import { shelfOf } from '../shelves.ts';
 import { keyOf, referencesOf, type Reference } from './cited.ts';
 
@@ -30,7 +30,7 @@ export const wasRead = (pick: Pick<ReferencePick, 'done'> | undefined, owned: Pa
   pick?.done ?? (owned !== undefined && shelfOf(owned) === 'read');
 
 /** Whether a paper has references that can be looked up. Documents of the reader's own have none. */
-export const hasReferences = (paper: PaperDocument): boolean => !paper.isSample && hasPages(paper) && Boolean(paper.unread?.some((u) => u.kind === 'reference'));
+export const hasReferences = (paper: PaperDocument): boolean => !paper.isSample && !isOwnDocument(paper) && Boolean(paper.unread?.some((u) => u.kind === 'reference'));
 
 const lists = new WeakMap<object, Map<string, Reference>>();
 /** The list of a paper by the keys of its entries. A paper that was read again has a new one. */

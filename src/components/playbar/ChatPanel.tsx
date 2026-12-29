@@ -6,7 +6,7 @@ import type { Research } from '../../types/research';
 import type { Reading } from '../../lib/playback/PaperPlayer';
 import { usePassageInView } from '../../lib/playback/usePaperPlayer';
 import { describeFailure } from '../../lib/noSignal';
-import { hasPages } from '../../lib/paperView';
+import { isOwnDocument } from '../../lib/paperView';
 import { readQuestion, withQuote } from '../../lib/question';
 import { topicKey, topicOf, type AskedTopic } from '../../lib/reader/asked';
 import { textHtml } from '../../lib/reader/render';
@@ -358,8 +358,8 @@ export function ChatPanel({ paper, player, notebook, door, sent: allSent, setSen
               literature={literature}
               from={{ paperId: paper.id }}
               // The archives never hear of the reader's own documents, so "this paper" would mean nothing to them
-              ideas={hasPages(paper) && !paper.isSample ? IDEAS : []}
-              hint={hasPages(paper) ? undefined : 'This is your own document, so only your question goes to the archives.'}
+              ideas={!isOwnDocument(paper) && !paper.isSample ? IDEAS : []}
+              hint={!isOwnDocument(paper) ? undefined : 'This is your own document, so only your question goes to the archives.'}
               shown={turns.map((t) => t.id)}
               isFirst={isEmpty}
               onAsk={(idea) => void search(idea)}

@@ -1,6 +1,6 @@
 import type { PaperDocument, ReadingPatch } from '../../types/paper';
 import { challengeOf, challengeStatus, readForYear } from '../../lib/challenge';
-import { hasPages, plural } from '../../lib/paperView';
+import { isOwnDocument, plural } from '../../lib/paperView';
 import { isReadingUnsent } from '../../lib/paperStore';
 import { moveToShelf, toDay } from '../../lib/shelves';
 import { GoalTrack } from './Challenge';
@@ -58,7 +58,7 @@ export function FinishSheet({
           </p>
         )}
         <NextOnRoadmap paper={paper} onGo={onClose} />
-        {hasPages(paper) && <ReferencesButton paper={paper} onGo={onClose} />}
+        {!isOwnDocument(paper) && <ReferencesButton paper={paper} onGo={onClose} />}
         <button type="button" className="btn btn-primary btn-lg" onClick={onClose}>
           Done
         </button>

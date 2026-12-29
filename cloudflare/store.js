@@ -327,7 +327,7 @@ function aboutText(row) {
   return { rev, edition, readBy };
 }
 
-const READ_FROM = new Set(['html', 'pdf', 'word']);
+const READ_FROM = new Set(['html', 'pdf', 'word', 'web']);
 /** What a text was read from, and by which version of the app */
 const cleanReadBy = (input) =>
   READ_FROM.has(input?.from) && Number.isInteger(input.version) && input.version > 0 ? { from: input.from, version: input.version } : null;

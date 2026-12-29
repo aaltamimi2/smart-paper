@@ -47,7 +47,7 @@ async function addNew(page, project, { file, link }) {
   }
   if (file) return page.setInputFiles('#paper-file-input', file);
   await page.fill('#arxiv-url-input', link);
-  await page.getByRole('button', { name: 'Add from arXiv' }).click();
+  await page.getByRole('button', { name: 'Add from this link' }).click();
 }
 
 const opened = (page) => page.waitForFunction(() => location.hash.startsWith('#/paper/'), null, { timeout: 30_000 });

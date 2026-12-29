@@ -12,6 +12,7 @@ export const READING_VERSION: Record<ReadBy['from'], number> = {
   html: 3,
   pdf: 4,
   word: 3,
+  web: 1,
 };
 
 /** Whether the paper would come out better if it were read today. Papers from before versions were kept count as old. */

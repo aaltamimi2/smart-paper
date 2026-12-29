@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Trash2 } from 'lucide-react';
 import type { Exchange, ExchangeSource, PaperDocument, Project } from '../../types/paper';
 import type { Research } from '../../types/research';
-import { hasPages } from '../../lib/paperView';
+import { isOwnDocument } from '../../lib/paperView';
 import { describeFailure } from '../../lib/noSignal';
 import { countFound, searchMeant, sureToRemove, turnsOf, type AskMode, type Literature } from '../../lib/research/literature';
 import { deleteExchange } from '../../lib/useNotebook';
@@ -254,7 +254,7 @@ export function ProjectAsk({ project, papers, notebook, setup, literature, mode,
               literature={literature}
               from={{ projectId: project.id }}
               // Without a paper that others know there is nothing that "these" could mean
-              ideas={papers.some(hasPages) ? IDEAS : []}
+              ideas={papers.some((p) => !isOwnDocument(p)) ? IDEAS : []}
               hint={isBare ? 'What you add goes into this project, and then you can ask about it.' : undefined}
               shown={turns.map((t) => t.id)}
               isFirst={turns.length === 0}
