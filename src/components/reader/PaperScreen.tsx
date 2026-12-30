@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { createPortal } from 'react-dom';
 import { Captions, Clapperboard, Gauge, ListMusic, Maximize2, Minimize2, Play, RefreshCw, Text, X } from 'lucide-react';
 import type { ExchangeSource, PaperAudioRecord, PaperDocument, PaperNote } from '../../types/paper';
-import { hasPages } from '../../lib/paperView';
+import { isOwnDocument } from '../../lib/paperView';
 import { passageAt } from '../../lib/reader/document';
 import type { FilmScreen } from '../../lib/film/useFilmScreen';
 import { placeKey, spokenWordAt } from '../../lib/reader/notes';
@@ -79,7 +79,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, onJump, noteboo
   const queue = useQueue();
   const { research } = literature;
   const isSaved = queue.enabled && !paper.isSample && literature.papers.some((p) => p.id === paper.id);
-  const references = useReferences(paper, { papers: literature.papers, enabled: isSaved && hasPages(paper), ...ai });
+  const references = useReferences(paper, { papers: literature.papers, enabled: isSaved && !isOwnDocument(paper), ...ai });
   const sources: ReferencesHome = { references, literature, onChangeInto: (projectId) => onChangeInto(asSearch(paper).id, projectId) };
   // The video starts with the whole screen to itself
   const [panelOpen, setPanelOpen] = useState(() => ({ read: window.matchMedia(WIDE_SCREEN).matches, video: false }));

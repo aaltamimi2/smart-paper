@@ -20,7 +20,7 @@ async function addFile(page, file) {
 async function addLink(page, link) {
   await pressAdd(page);
   await page.fill('#arxiv-url-input', link);
-  await page.getByRole('button', { name: 'Add from arXiv' }).click();
+  await page.getByRole('button', { name: 'Add from this link' }).click();
 }
 
 /** Something that a test holds back until it calls `release` */

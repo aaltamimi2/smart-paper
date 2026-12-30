@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PaperDocument, PaperNote, UserSettings } from '../../types/paper';
 import { describeFailure } from '../noSignal';
-import { hasPages } from '../paperView';
+import { isOwnDocument as isOwn } from '../paperView';
 import { apiJson } from '../paperStore';
 import type { LabTurn, PaperNotebook } from '../useNotebook';
 import type { AiReader, LabId } from './roster';
@@ -57,7 +57,7 @@ export function useLabs({ paper, notebook, readers, settings, onChange, keys, ha
   const [failure, setFailure] = useState({ paperId, why: '' });
   const problem = failure.paperId === paperId ? failure.why : listStatus === 'error' ? 'Your AI readers could not be loaded.' : '';
   const [allowed, setAllowed] = useState('');
-  const isOwnDocument = Boolean(paper && !hasPages(paper)) && allowed !== paperId && !states.some((s) => s.readAt);
+  const isOwnDocument = Boolean(paper && isOwn(paper)) && allowed !== paperId && !states.some((s) => s.readAt);
 
   const isReady = Boolean(paperId && enabled && hasKey);
   const isWorking = on && isReady && status === 'ready' && listStatus === 'ready' && !isOwnDocument && !problem;

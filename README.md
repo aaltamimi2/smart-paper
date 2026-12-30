@@ -1,9 +1,10 @@
 # Smart Paper
 
-Hear any academic paper (PDF upload or arXiv link) read **word for word**, with its **equations spoken the way a professor would** and its **figures and tables** shown as they come up, on desktop and phone.
+Hear any academic paper or article (a PDF, or a link to one) read **word for word**, with its **equations spoken the way a professor would** and its **figures and tables** shown as they come up, on desktop and phone.
 
 ## Features
 
+- **Paste any link** — to a PDF, an article or an arXiv paper, in the search field or under **Add a paper**. A web page is stripped of its menus and ads and read as an article, with its headings, pictures, tables, formulas and sources; Wikipedia, blogs, encyclopedias and Project Gutenberg work well. A page about a paper gives the paper's PDF. Where a publisher refuses, the app looks for a free copy at PubMed Central or arXiv, and else says so: then save the page as a PDF and drop that. Pages that need a sign-in or are filled by a script can't be read. `server/linkSource.js` fetches links, only from public sites, and `src/lib/webProcessor.ts` reads the pages, with Mozilla's Readability.
 - **Drag & drop a PDF or Word file, or paste an arXiv URL** — column-aware PDF parsing and high-DPI figure cropping right from the source pages.
 - **A home page of new articles** — For you searches journals, arXiv, bioRxiv and ChemRxiv for what is new on the subjects of your library, and says which paper each article is there for. Every third article is one of the hottest new ones of all, and what you follow counts too. Following lists the latest on topics that you tag yourself, in journals that you pick from a list, and by authors, with people of one name told apart. Journals shows all 179 of the list one below the other, each with its newest articles in a row and a button to follow it, the highest impact factor first; its name leads to the journal's own website. An article that only its publisher has shows its abstract, a button to its page there, and takes the PDF that you bring back, also dropped on its card.
 - **Professor-style equation narration** — translates LaTeX formulas into natural spoken research language, and lights up the formula while it is said.

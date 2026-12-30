@@ -1,7 +1,7 @@
 import type { CallPlace, PaperCall } from '../../types/call';
 import type { Exchange, ExchangeSource, PaperDocument, PaperNote, PaperSegment } from '../../types/paper';
 import { withoutPictures } from '../answer.ts';
-import { hasPages } from '../paperView.ts';
+import { hasPages, isOwnDocument } from '../paperView.ts';
 import { labName } from '../readers/roster.ts';
 import { inPaperOrder, placeKey } from '../reader/notes.ts';
 import type { NoteConversation, NoteMessage, NotePlace, NoteSource, ProjectNotes } from './notesFolder.ts';
@@ -51,7 +51,7 @@ type PaperSource = Pick<CitedPaper, 'id' | 'sourceType' | 'sourceRef'>;
 /** The papers of a project that anyone may read. Word files are the reader's own writing, and may not be published yet. */
 function openPapers({ paperIds }: Pick<SavedNotebook, 'paperIds'>, papers: PaperSource[]) {
   const own = paperIds.flatMap((id) => papers.find((p) => p.id === id) ?? []);
-  const open = new Set(own.filter(hasPages).map((p) => p.id));
+  const open = new Set(own.filter((p) => !isOwnDocument(p)).map((p) => p.id));
   const citesOpen = (sources?: ExchangeSource[]) => (sources ?? []).every((s) => !s.paperId || open.has(s.paperId));
   return { open, isAllOpen: open.size === own.length, citesOpen };
 }

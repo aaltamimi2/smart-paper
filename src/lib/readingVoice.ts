@@ -1,5 +1,5 @@
 import type { PaperDocument, ServerKeyStatus, UserSettings } from '../types/paper';
-import { hasPages } from './paperView.ts';
+import { isOwnDocument } from './paperView.ts';
 
 /** The recorded voice of a paper */
 export interface ReadingVoice {
@@ -25,6 +25,6 @@ export function readingVoiceFor(
   if (settings.readingVoice === 'elevenlabs') {
     return { service: 'elevenlabs', voiceId: settings.elevenLabsVoiceId, modelId: settings.elevenLabsModelId, canMake: hasElevenLabs };
   }
-  if (!hasPages(paper)) return null;
+  if (isOwnDocument(paper)) return null;
   return { service: 'fish', voiceId: settings.fishVoiceId, modelId: 's3-pro', canMake: hasOpenRouter };
 }

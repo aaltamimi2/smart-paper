@@ -27,7 +27,7 @@ interface HomePageProps {
   compileProgress: CompileProgress | null;
   added: AddedPapers | null;
   onDismissAdded: () => void;
-  onImportArxiv: (input: string) => void;
+  onImportLink: (input: string) => void;
   onAdd: () => void;
   onOpenSettings: () => void;
   onSignIn: () => void;
@@ -143,7 +143,7 @@ function SharedPapers({ papers }: { papers: PaperDocument[] }) {
   );
 }
 
-function FirstSteps({ user, compileProgress, onAdd, onImportArxiv }: HomePageProps) {
+function FirstSteps({ user, compileProgress, onAdd, onImportLink }: HomePageProps) {
   return (
     <>
       <p className="intro">Hear any paper read in full, with its equations and figures.</p>
@@ -157,7 +157,7 @@ function FirstSteps({ user, compileProgress, onAdd, onImportArxiv }: HomePagePro
           type="button"
           className="btn btn-lg"
           disabled={compileProgress !== null}
-          onClick={() => onImportArxiv(SAMPLE_PAPER.sourceRef)}
+          onClick={() => onImportLink(SAMPLE_PAPER.sourceRef)}
         >
           Try a sample paper
         </button>

@@ -15,7 +15,7 @@ const boxOf = (page, selector) => page.locator(selector).first().boundingBox();
 async function addFromLibraryPage(page, link) {
   await page.getByRole('button', { name: /^add/i }).first().click();
   await page.fill('#arxiv-url-input', link);
-  await page.getByRole('button', { name: 'Add from arXiv' }).click();
+  await page.getByRole('button', { name: 'Add from this link' }).click();
 }
 
 browserTests('The pages', () => {

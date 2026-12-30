@@ -52,7 +52,8 @@ import {
   fetchPreviewPapers,
   getActivePreviewToken,
 } from './lib/previewClient';
-import { ownedCopy, paperProgress, readArxivId, readArxivIds, withoutVersion } from './lib/paperView';
+import { addedFrom, cleanLink, fetchLink, linkHost, pmcIdIn, readLink } from './lib/links';
+import { isWebPage, ownedCopy, paperProgress, readArxivId, readArxivIds, withoutVersion } from './lib/paperView';
 import { go, goBack, openSource, useRoute } from './lib/route';
 import { NoFileError, type PaperFile } from './lib/oldTables';
 import { useOldTables } from './lib/useOldTables';
@@ -164,8 +165,13 @@ function describeVoiceFailure(status: number, detail: string): AudioUnavailableE
   return new AudioUnavailableError('The studio voice could not read this passage.', false);
 }
 
-/** Fetches an open-access PDF by its arXiv link or ID, or its PubMed Central ID, such as PMC1234567. */
+/** Fetches an open-access PDF by its arXiv link or ID, or its PubMed Central ID, such as PMC1234567, or an article by its address. */
 async function downloadPaper(ref: string): Promise<PaperFile> {
+  if (/^https?:\/\//i.test(ref)) {
+    const found = await fetchLink(ref);
+    if (found.kind !== 'page') throw new Error('There is no article at this link any more.');
+    return { pdfBytes: found.bytes, sourceType: 'pdf', sourceRef: ref, page: found.page };
+  }
   const isPmc = /^PMC\d+$/i.test(ref);
   const resp = await fetch(isPmc ? '/api/fetch-open-paper' : '/api/fetch-arxiv', {
     method: 'POST',
@@ -192,7 +198,7 @@ async function downloadAgain(paper: PaperDocument): Promise<PaperFile> {
 }
 
 /** Whether the paper can be had from where it was published */
-const isPublished = ({ sourceType, sourceRef }: PaperDocument) => sourceType === 'arxiv' || /^PMC\d+$/i.test(sourceRef);
+const isPublished = ({ sourceType, sourceRef }: PaperDocument) => sourceType === 'arxiv' || /^(?:PMC\d+$|https?:\/\/)/i.test(sourceRef);
 
 /** The PDF or Word file as it was uploaded */
 async function uploadOf({ id, sourceRef }: PaperDocument): Promise<File> {
@@ -593,6 +599,7 @@ export function App() {
         onProgress,
       };
       if (file && isWordFile(file)) return tools.compileWordIntoPaper({ ...options, bytes: source.pdfBytes, filename: file.name });
+      if (source.page) return tools.compileWebPageIntoPaper({ ...options, bytes: source.pdfBytes, page: source.page, sourceRef: source.sourceRef });
       return tools.compilePdfIntoPaper({ ...options, ...source, ...more });
     },
     [settings.skipBoilerplate]
@@ -639,7 +646,7 @@ export function App() {
     // A file from arXiv says which paper it is, and a second copy would have its own reading spot and notes
     const opensOwn = (paper: PaperDocument) => {
       const all = [...papersRef.current, ...heldNow().flatMap((h) => (h.isJoining ? [h.paper] : []))];
-      const owned = paper.sourceType === 'arxiv' ? ownedCopy(all, paper.sourceRef) : undefined;
+      const owned = paper.sourceType === 'arxiv' ? ownedCopy(all, paper.sourceRef) : isWebPage(paper) ? all.find((p) => p.sourceRef === paper.sourceRef) : undefined;
       if (!owned) return false;
       setCompileProgress(null);
       putInProject.current(owned.id, projectId);
@@ -1682,7 +1689,43 @@ export function App() {
     void Promise.all([forgetUnfinished(), forgetHeldPictures(), forgetKeptNotes(), forgetPaperTexts(), forgetCachedAudio()]).then(signOut);
   }, [heldNow, waiting.clear]);
 
-  const importArxiv = (input: string, projectId: string | null = null) => {
+  /** Brings in what a link leads to: a file as if it was uploaded, or the article on a page */
+  const importFromWeb = async (link: string, projectId: string | null) => {
+    if (!(await signInToAdd())) return;
+    const pmcId = pmcIdIn(link);
+    setCompileProgress({ label: 'Opening the link', detail: linkHost(link), percent: 5 });
+    try {
+      const found = pmcId ? { kind: 'open' as const, ref: pmcId } : await fetchLink(link);
+      if (found.kind === 'open') {
+        setCompileProgress({ label: 'Getting the free copy', detail: /^PMC/i.test(found.ref) ? `PubMed Central, ${found.ref}` : `arXiv ${found.ref}`, percent: 8 });
+        await runCompilationPipeline(await downloadPaper(found.ref), projectId);
+      } else if (found.kind === 'page') {
+        // A short link is kept as the address that it leads to
+        const sourceRef = cleanLink(found.page.url);
+        await runCompilationPipeline({ pdfBytes: found.bytes, sourceType: 'pdf', sourceRef, page: found.page }, projectId);
+      } else {
+        const { file } = found;
+        await runCompilationPipeline({ pdfBytes: await file.arrayBuffer(), sourceType: 'pdf', sourceRef: file.name }, projectId, file);
+      }
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'This link could not be opened.');
+      setCompileProgress(null);
+    }
+  };
+
+  const importLink = (input: string, projectId: string | null = null) => {
+    const link = readLink(input);
+    if (link) {
+      const owned = addedFrom(papersRef.current, link);
+      if (owned) {
+        putInProject.current(owned.id, projectId);
+        go({ screen: 'paper', paperId: owned.id });
+        return;
+      }
+      goToProgress();
+      void importFromWeb(link, projectId);
+      return;
+    }
     const ids = readArxivIds(input);
     if (ids.length > 1) {
       goToProgress();
@@ -1837,7 +1880,7 @@ export function App() {
               compileProgress={compileProgress}
               added={added}
               onDismissAdded={() => setAdded(null)}
-              onImportArxiv={importArxiv}
+              onImportLink={importLink}
               onAdd={() => setAddOpen(true)}
               onOpenSettings={openSettings}
               onSignIn={() => void signIn()}
@@ -1849,7 +1892,7 @@ export function App() {
               notesWaitingIn={annotations.waitingIn}
               ready={libraryReady}
               user={user}
-              onImportArxiv={importArxiv}
+              onImportLink={importLink}
               onAdd={() => setAddOpen(true)}
               onOpenSettings={openSettings}
               onSignIn={() => void signIn()}
@@ -1990,7 +2033,7 @@ export function App() {
               project={openProject}
               onUpdateSettings={updateSettings}
               onUploadFile={uploadFile}
-              onImportArxiv={importArxiv}
+              onImportLink={importLink}
               onClose={() => setAddOpen(false)}
             />
           )}

@@ -139,8 +139,8 @@ export interface PaperReading {
 export type ReadingPatch = { [K in keyof PaperReading | 'publishedOn']?: PaperDocument[K] | null };
 
 export interface ReadBy {
-  /** arXiv's web page, a PDF or a Word file */
-  from: 'html' | 'pdf' | 'word';
+  /** arXiv's web page, a PDF, a Word file, or an article on any other web page */
+  from: 'html' | 'pdf' | 'word' | 'web';
   version: number;
 }
 

@@ -161,6 +161,7 @@ export function nested(text: string): string {
 
 function paperLink({ sourceType, sourceRef }: NotePaper): string | null {
   if (sourceType === 'arxiv') return `https://arxiv.org/abs/${sourceRef}`;
+  if (/^https?:\/\//i.test(sourceRef)) return sourceRef;
   return /^PMC\d+$/.test(sourceRef) ? `https://europepmc.org/article/PMC/${sourceRef}` : null;
 }
 

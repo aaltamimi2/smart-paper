@@ -1,9 +1,9 @@
 import type { CompileProgress, PaperAssetRecord, PaperDocument } from '../types/paper';
 import { READING_VERSION } from './again/version';
 import { release, startOfPaper, toPicture, type Picture } from './pdfProcessor';
-import type { ReadingBlock, TableCells } from './reading/blocks';
+import type { ReadingBlock, ReadingDocument, TableCells } from './reading/blocks';
 import { cellsOfWordTable, openWordParts, readDocx, type CellRun, type TableCell, type WordImage, type WordTable } from './reading/docx';
-import { buildScript, planCrops } from './reading/script';
+import { buildScript, planCrops, type Crop, type PaperScript } from './reading/script';
 import { openZip, type ZipFiles } from './reading/zip';
 
 export interface CompileWordParams {
@@ -28,17 +28,9 @@ export async function compileWordIntoPaper(params: CompileWordParams): Promise<{
   report('Building the script', 'Working out headings, paragraphs, equations and figures…', 35);
   const { doc, pictures } = readDocx(parts);
 
-  // A long table becomes several pictures, each with its header row
-  const tables = new Map<ReadingBlock, HTMLCanvasElement>();
-  doc.blocks = doc.blocks.flatMap((block) => {
+  const tables = drawTables(doc, (block) => {
     const picture = pictures.get(block);
-    if (picture?.kind !== 'table') return [block];
-    return drawTable(picture.table).map(({ canvas, cells }, i) => {
-      const name = block.label ?? 'Table';
-      const part: ReadingBlock = { ...block, cells, ...(i ? { text: `${name}, continued`, label: `${name} (continued)` } : {}) };
-      tables.set(part, canvas);
-      return part;
-    });
+    return picture?.kind === 'table' ? picture.table : undefined;
   });
 
   const script = buildScript(doc, { skipBackMatter: params.skipBoilerplate });
@@ -46,11 +38,7 @@ export async function compileWordIntoPaper(params: CompileWordParams): Promise<{
 
   const assets: PaperAssetRecord[] = [];
   const crops = [...planCrops(doc)];
-  for (const [block, { assetKey }] of crops) {
-    const table = script.segments.find((s) => s.assetKey === assetKey)?.table;
-    // The picture is the whole canvas, so the bands need no change
-    if (table && block.cells?.pageBands) table.rowBands = block.cells.pageBands;
-  }
+  placeRows(script, crops);
   const unshown = new Set<string>();
   for (const [i, [block, { assetKey, kind }]] of crops.entries()) {
     report(`Preparing picture ${i + 1} of ${crops.length}`, 'Getting figures and tables ready…', 45 + Math.round((i / crops.length) * 50));
@@ -87,6 +75,31 @@ export async function compileWordIntoPaper(params: CompileWordParams): Promise<{
 }
 
 /* ---------------------------------------------------------------- drawing */
+
+/** Draws the tables of a document. A long one becomes several pictures, each with its header row, and as many blocks. */
+export function drawTables(doc: ReadingDocument, tableOf: (block: ReadingBlock) => WordTable | undefined): Map<ReadingBlock, HTMLCanvasElement> {
+  const tables = new Map<ReadingBlock, HTMLCanvasElement>();
+  doc.blocks = doc.blocks.flatMap((block) => {
+    const table = tableOf(block);
+    if (!table) return [block];
+    return drawTable(table).map(({ canvas, cells }, i) => {
+      const name = block.label ?? 'Table';
+      const part: ReadingBlock = { ...block, cells, ...(i ? { text: `${name}, continued`, label: `${name} (continued)` } : {}) };
+      tables.set(part, canvas);
+      return part;
+    });
+  });
+  return tables;
+}
+
+/** Tells the passages of drawn tables where their rows are in the picture */
+export function placeRows(script: PaperScript, crops: [ReadingBlock, Crop][]): void {
+  for (const [block, { assetKey }] of crops) {
+    const table = script.segments.find((s) => s.assetKey === assetKey)?.table;
+    // The picture is the whole canvas, so the bands need no change
+    if (table && block.cells?.pageBands) table.rowBands = block.cells.pageBands;
+  }
+}
 
 const WIDTH = 1600;
 const FONT = '"Helvetica Neue", Arial, sans-serif';

@@ -9,7 +9,7 @@
 
 import { addAbstracts, cleanSearches, findCopies, findWork, followWorks, mergeWorks, searchWorks } from '../server/scholar.js';
 import { isQuoted, passageLabel, passageText } from '../src/lib/call/passages.ts';
-import { hasPages, withoutVersion } from '../src/lib/paperView.ts';
+import { isOwnDocument, withoutVersion } from '../src/lib/paperView.ts';
 import { withQuote } from '../src/lib/question.ts';
 import { findInLibrary, isSameWork } from '../src/lib/research/sameWork.ts';
 import { searchWords } from '../src/lib/searchWords.ts';
@@ -244,7 +244,7 @@ export const getResearch = async ({ store, ownerId, id }) => describe(await stor
 async function tellProject(store, ownerId, projectId) {
   const [projects, library] = await Promise.all([store.listProjects(ownerId), store.listPaperSummaries(ownerId)]);
   const project = projects.find((p) => p.id === projectId);
-  const titles = library.filter((p) => project?.paperIds.includes(p.id) && hasPages(p)).map((p) => p.title);
+  const titles = library.filter((p) => project?.paperIds.includes(p.id) && !isOwnDocument(p)).map((p) => p.title);
   return titles.length ? { name: project.name, titles: titles.slice(0, MOST_TOLD) } : undefined;
 }
 
@@ -277,7 +277,7 @@ export async function startResearch({ store, ownerId, body }) {
   if (question.length > MAX_QUESTION) throw new StoreError(400, 'This question is too long.');
   const [paper] = body?.paperId ? await store.getPapersById(ownerId, [String(body.paperId)]) : [];
   // The reader's own documents are nobody else's business, so not even their title goes to the archives
-  const from = paper && hasPages(paper) ? paper : null;
+  const from = paper && !isOwnDocument(paper) ? paper : null;
   const at = paper ? await store.passageNow(ownerId, paper, body.edition, body.segmentIndex) : undefined;
   const passage = paper?.segments?.[at];
   const quote = cleanText(body?.quote).slice(0, MAX_QUOTE);

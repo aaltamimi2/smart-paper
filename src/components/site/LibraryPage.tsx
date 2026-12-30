@@ -18,7 +18,7 @@ interface LibraryPageProps {
   notesWaitingIn: string[];
   ready: boolean;
   user: User | null;
-  onImportArxiv: (input: string) => void;
+  onImportLink: (input: string) => void;
   onAdd: () => void;
   onOpenSettings: () => void;
   onSignIn: () => void;
@@ -76,7 +76,7 @@ export function LibraryPage(props: LibraryPageProps) {
           <h2>{user ? 'No papers yet' : 'Your papers live here'}</h2>
           <p className="quiet">
             {user
-              ? 'Add an arXiv link, a PDF or a Word file, and it stays here on all your devices.'
+              ? 'Add a link to an article, a PDF or a Word file, and it stays here on all your devices.'
               : 'Sign in to see them on your phone and your computer.'}
           </p>
           <button type="button" className="btn btn-primary btn-lg" onClick={user ? onAdd : onSignIn}>

@@ -161,13 +161,21 @@ function rank(segment: PaperSegment): number {
   return { words: 0, equation: 1, figure: 2 }[trackKind(segment)];
 }
 
-/** A Word document has no pages until Word lays it out, so its page numbers mean nothing. */
-export const hasPages = (paper: Pick<PaperDocument, 'sourceType' | 'sourceRef'>) => paper.sourceType === 'arxiv' || !/\.do[ct][xm]?$/i.test(paper.sourceRef);
+type Source = Pick<PaperDocument, 'sourceType' | 'sourceRef'>;
+
+/** An article that was added by its link, which is its reference then */
+export const isWebPage = ({ sourceType, sourceRef }: Source): boolean => sourceType === 'pdf' && /^https?:\/\//i.test(sourceRef);
+
+/** The reader's own work, which may not be out yet: a Word file. What it says goes to no archive, and to an AI only when they ask. */
+export const isOwnDocument = (paper: Source): boolean => paper.sourceType !== 'arxiv' && !isWebPage(paper) && /\.do[ct][xm]?$/i.test(paper.sourceRef);
+
+/** Whether a paper has page numbers. Word lays out its pages only when it opens a file, and a web page is one long one. */
+export const hasPages = (paper: Source): boolean => !isOwnDocument(paper) && !isWebPage(paper);
 
 /** Papers whose title, authors, venue or tags hold every word typed, or null when nothing was typed. */
 export function searchPapers(papers: PaperDocument[], query: string): PaperDocument[] | null {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0 || readArxivIds(query).length > 0) return null;
+  if (words.length === 0 || readArxivIds(query).length > 0 || /^\s*https?:\/\/\S+\s*$/i.test(query)) return null;
   return papers.filter((paper) => {
     const text = `${paper.title} ${paper.authors} ${paper.venue} ${(paper.tags ?? []).join(' ')}`.toLowerCase();
     return words.every((word) => text.includes(word));

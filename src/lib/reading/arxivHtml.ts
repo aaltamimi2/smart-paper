@@ -118,7 +118,7 @@ export function cleanTex(raw: string): string {
 /** The functions KaTeX already sets upright, so they keep their own command */
 const KNOWN_OPERATOR = /^(?:arc(?:cos|sin|tan)|arg|cosh?|cot|coth|csc|deg|det|dim|exp|gcd|hom|inf|ker|lim|lim(?:inf|sup)|log|max|min|sec|sinh?|sup|tanh?|mod|bmod|pmod|text)$/;
 
-function texOf(math: Node): string {
+export function texOf(math: Node): string {
   const alt = attr(math, 'alttext');
   if (alt) {
     // An operator the authors declared (\diag, \colim) is unknown to KaTeX, but the page's own

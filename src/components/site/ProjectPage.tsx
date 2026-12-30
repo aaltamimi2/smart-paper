@@ -1,7 +1,7 @@
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, FolderMinus, FolderOpen, Pencil, Plus, TextSearch, Trash2 } from 'lucide-react';
 import type { Exchange, PaperDocument, Project } from '../../types/paper';
-import { hasPages, plural, searchPapers } from '../../lib/paperView';
+import { isOwnDocument, plural, searchPapers } from '../../lib/paperView';
 import { inPaperOrder } from '../../lib/reader/notes';
 import { notesWith } from '../../lib/readers/threads';
 import { go, goBack, openSource, useLeftView, type Route } from '../../lib/route';
@@ -122,7 +122,7 @@ function OpenProject({
       </BackTitle>
       <ErrorNote />
 
-      <GitFolderLine projectId={project.id} hasWordFile={inside.some((p) => !hasPages(p))} />
+      <GitFolderLine projectId={project.id} hasWordFile={inside.some(isOwnDocument)} />
       <ProjectRoadmaps projectId={project.id} />
 
       <div className="pill-switch project-tabs" role="group" aria-label="Part of the project">

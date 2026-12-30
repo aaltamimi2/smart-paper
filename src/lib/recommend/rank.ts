@@ -1,5 +1,5 @@
 import type { PaperDocument } from '../../types/paper';
-import { hasPages, withoutVersion } from '../paperView.ts';
+import { isOwnDocument, withoutVersion } from '../paperView.ts';
 import { atOnce, type Steps } from '../steps.ts';
 import { shelfOf } from '../shelves.ts';
 
@@ -208,7 +208,7 @@ export function* searchPhrases(paper: PaperDocument): Steps<string[]> {
  */
 export function* searchGroups(papers: PaperDocument[], now = Date.now()): Steps<string[][]> {
   const groups: string[][] = [];
-  for (const paper of yield* seedPapers(papers.filter(hasPages), now)) groups.push(yield* searchPhrases(paper));
+  for (const paper of yield* seedPapers(papers.filter((p) => !isOwnDocument(p)), now)) groups.push(yield* searchPhrases(paper));
   return groups.filter((phrases) => phrases.length > 0);
 }
 

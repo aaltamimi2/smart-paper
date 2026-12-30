@@ -7,7 +7,7 @@
 import { captionOf, isTable, tableForModel } from '../server/tableText.js';
 import { asList, captionScene, checkClaims, checkFilm, checkScenes, cleanBox, cleanText, figuresToShow, isEquation, isPicture, namedIn, SMALLEST_PANEL, withoutFailed } from '../src/lib/film/check.ts';
 import { within } from '../src/lib/film/state.ts';
-import { hasPages } from '../src/lib/paperView.ts';
+import { isOwnDocument } from '../src/lib/paperView.ts';
 import { askModel, chooseModel, readJson, unreadable } from './ask.js';
 import { COVER, EDIT, FIND, GATHER, INSIDE, LOOK, MATCH, MEASURE, MEND, PLAN, REVIEW, STUDY, TELL, WEIGH, WRITE } from './filmPrompts.js';
 import { numbered } from './labs.js';
@@ -1558,7 +1558,7 @@ export async function takeFilmStep({ store, ownerId, paperId, model, again = fal
   const [paper] = await store.getPapersById(ownerId, [paperId]);
   if (!paper) throw new StoreError(404, 'Paper not found in your library.');
   // The app asks the reader first, and says that it did
-  if (!before.work && !hasPages(paper) && !ownDocument) {
+  if (!before.work && isOwnDocument(paper) && !ownDocument) {
     throw new StoreError(403, 'This is your own document. It is sent to an AI only when you say so.');
   }
   const turn = await store.beginFilmTurn(ownerId, paper.id, LONGEST_TURN_MS);

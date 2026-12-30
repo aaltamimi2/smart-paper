@@ -3,7 +3,7 @@
 
 import { inTime, readWork } from '../server/scholar.js';
 import { findPassages, isQuoted } from '../src/lib/call/passages.ts';
-import { hasPages } from '../src/lib/paperView.ts';
+import { isOwnDocument } from '../src/lib/paperView.ts';
 import { linkOf } from '../src/lib/research/found.ts';
 import { findInLibrary } from '../src/lib/research/sameWork.ts';
 import { searchWords } from '../src/lib/searchWords.ts';
@@ -49,7 +49,7 @@ async function readOpen(store, ref, isNew) {
  */
 export async function readFound({ store, ownerId, papers, most, within, isNew = false }) {
   const owned = await store.getPapersById(ownerId, papers.flatMap((p) => p.paperId ?? []));
-  const library = new Map(owned.filter(hasPages).map((p) => [p.id, p]));
+  const library = new Map(owned.filter((p) => !isOwnDocument(p)).map((p) => [p.id, p]));
   const canRead = papers.filter((p) => library.has(p.paperId) || p.open).slice(0, most);
   const texts = await Promise.all(
     canRead.map((p) => {

@@ -1,4 +1,4 @@
-// A PDF, a Word file or an arXiv link becomes a paper in the library that can be listened to.
+// A PDF, a Word file or a link becomes a paper in the library that can be listened to.
 
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -451,10 +451,10 @@ browserTests('Adding a paper', () => {
     const page = await (await reader.device()).visit();
     await openAddSheet(page);
     await page.fill('#arxiv-url-input', 'not a link');
-    await page.getByRole('button', { name: 'Add from arXiv' }).click();
+    await page.getByRole('button', { name: 'Add from this link' }).click();
     await page.waitForSelector('#arxiv-problem');
     await page.fill('#arxiv-url-input', 'https://arxiv.org/abs/2501.10000');
-    await page.getByRole('button', { name: 'Add from arXiv' }).click();
+    await page.getByRole('button', { name: 'Add from this link' }).click();
     await assertListens(reader, page, 'first paragraph of this paper');
   });
 
@@ -464,7 +464,7 @@ browserTests('Adding a paper', () => {
     const page = await (await reader.device()).visit();
     await openAddSheet(page);
     await page.fill('#arxiv-url-input', 'https://arxiv.org/abs/2501.10000');
-    await page.getByRole('button', { name: 'Add from arXiv' }).click();
+    await page.getByRole('button', { name: 'Add from this link' }).click();
     const paper = await assertListens(reader, page, 'Paragraph 1 ');
     // Behind the cover the text begins on page 2, and the drawing on page 4 is white on white
     assert.deepEqual(paper.segments.filter((s) => s.type === 'figure').map((s) => [s.pageNumber, s.assetKey]), [[4, 'page_4'], [5, 'figure_2']]);
@@ -526,12 +526,76 @@ browserTests('Adding a paper', () => {
     await page.waitForFunction(() => location.hash === '#/library/want');
   });
 
-  browserTest('from a journal, whose link says what to do instead', async (reader) => {
+  /** Adds a link with the sheet, and answers where that led */
+  const addLink = async (page, link) => {
+    await openAddSheet(page);
+    await page.fill('#arxiv-url-input', link);
+    await page.getByRole('button', { name: 'Add from this link' }).click();
+  };
+  const HTML = { headers: { 'content-type': 'text/html; charset=utf-8' } };
+
+  browserTest('from a link to a PDF anywhere on the web', async (reader) => {
+    const pdf = await makePdf();
+    reader.services.outside = (url) => (url === 'https://drops.example.org/course/reading.pdf' ? new Response(pdf, { headers: { 'content-type': 'application/pdf' } }) : undefined);
+    const page = await (await reader.device()).visit();
+    await addLink(page, 'https://drops.example.org/course/reading.pdf');
+    const paper = await assertListens(reader, page, 'first paragraph of this paper');
+    assert.equal(paper.readBy.from, 'pdf');
+  });
+
+  browserTest('from a link to an article, with its picture and without the menu, and once', async (reader) => {
+    const words = 'Drops of oil float in water for as long as anybody has watched them, and nobody has seen one sink by itself. ';
+    const article = `<!DOCTYPE html><html><head><title>Why drops float | Drops Weekly</title><meta property="og:site_name" content="Drops Weekly"><meta name="author" content="Ann Lee"><meta property="article:published_time" content="2020-03-04T10:00:00Z"></head>
+      <body><nav><a href="/">Home</a> <a href="/more">Menu of the site</a></nav><article><h1>Why drops float</h1><p>${words.repeat(3)}</p><h2>The first reason</h2><p>${words.repeat(3)}</p>
+      <figure><img src="/drop.svg" alt="A drop"><figcaption>Figure 1. A drop in a glass.</figcaption></figure><h2>The second reason</h2><p>Its energy is \\(E = mc^2\\) at least. ${words.repeat(3)}</p></article>
+      <script>document.title = 'It ran'</script><footer>Subscribe to our letter</footer></body></html>`;
+    const drop = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="teal"/></svg>';
+    let pages = 0;
+    reader.services.outside = (url) => {
+      if (url.startsWith('https://drops.example.org/float')) return ++pages && new Response(article, HTML);
+      if (url === 'https://drops.example.org/drop.svg') return new Response(drop, { headers: { 'content-type': 'image/svg+xml' } });
+    };
+    const page = await (await reader.device({ desktop: true })).visit();
+    await addLink(page, 'https://drops.example.org/float?utm_source=mail');
+    const paper = await assertListens(reader, page, 'Drops of oil float in water');
+    assert.deepEqual([paper.title, paper.authors, paper.venue, paper.publishedOn, paper.sourceRef], ['Why drops float', 'Ann Lee', 'Drops Weekly', '2020-03-04', 'https://drops.example.org/float']);
+    assert.deepEqual(paper.segments.filter((s) => s.type === 'heading').map((s) => s.displayText), ['The first reason', 'The second reason']);
+    const all = paper.segments.map((s) => s.displayText).join(' ');
+    assert.ok(all.includes('$E = mc^2$') && !/Menu of the site|Subscribe/.test(all), all);
+    const { assets } = await until(async () => {
+      const kept = await reader.api(`papers/${paper.id}/assets`);
+      return Object.keys(kept.assets).length > 0 && kept;
+    }, 'its picture is in the library');
+    assert.deepEqual(Object.keys(assets), ['figure_1']);
+    await page.goto(`${new URL(page.url()).origin}/#/paper/${paper.id}`);
+    await page.getByText('drops.example.org, published').waitFor();
+    assert.equal(await page.getByText(/^\d+ pages?$/).count(), 0);
+
+    // The same link again opens it, and nothing is fetched
+    await page.goto(`${new URL(page.url()).origin}/#/library`);
+    await page.fill('.search-field input', 'https://drops.example.org/float#second');
+    await page.getByRole('button', { name: 'Add this link' }).click();
+    await page.waitForURL(new RegExp(`paper/${paper.id}`));
+    assert.equal(pages, 1);
+    assert.equal((await reader.api('papers?fields=summary')).papers.length, 1);
+  });
+
+  browserTest('from a site that refuses, or a page without an article: it says what to do instead', async (reader) => {
+    reader.services.outside = (url) => {
+      if (url.startsWith('https://closed.example.org')) return new Response('No', { status: 403, ...HTML });
+      if (url.startsWith('https://empty.example.org')) return new Response('<html><body><div id="root"></div></body></html>', HTML);
+    };
     const page = await (await reader.device()).visit();
     await openAddSheet(page);
-    await page.fill('#arxiv-url-input', 'https://www.nature.com/articles/s41586-021-03819-2');
-    await page.getByRole('button', { name: 'Add from arXiv' }).click();
-    assert.match(await page.locator('#arxiv-problem').innerText(), /save the paper’s PDF/);
+    await page.fill('#arxiv-url-input', 'https://a.example.org/1 https://a.example.org/2');
+    await page.getByRole('button', { name: 'Add from this link' }).click();
+    assert.match(await page.locator('#arxiv-problem').innerText(), /one link at a time/);
+    await page.fill('#arxiv-url-input', 'https://closed.example.org/essay');
+    await page.getByRole('button', { name: 'Add from this link' }).click();
+    await page.getByText('closed.example.org does not let apps fetch this').waitFor();
+    await addLink(page, 'https://empty.example.org/app');
+    await page.getByText('No article could be read on this page').waitFor();
+    assert.equal((await reader.api('papers?fields=summary')).papers.length, 0);
   });
 
   browserTest('a dropped file of another kind is refused with words', async (reader) => {
