@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Bookmark, ExternalLink, Loader2, Waypoints } from 'lucide-react';
+import { BookOpen, Bookmark, ExternalLink, Loader2, Waypoints } from 'lucide-react';
 import type { PaperDocument } from '../../types/paper';
 import type { Literature } from '../../lib/research/literature';
 import type { References } from '../../lib/references/useReferences';
@@ -101,6 +101,12 @@ export function SourceDetails({ paper, index, home, isOnMap = false, children }:
       <div className="rf-foot">
         {owned ? (
           <>
+            {isOnMap && (
+              <button type="button" className="btn btn-primary" onClick={() => go({ screen: 'read', paperId: owned.id })}>
+                <BookOpen size={18} />
+                Read now
+              </button>
+            )}
             <OwnedFoot owned={owned} project={project} />
             <QueueToggle paper={owned} />
             {hasReferences(owned) && (

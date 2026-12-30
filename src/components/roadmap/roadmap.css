@@ -392,6 +392,9 @@
   color: var(--accent);
   font-weight: 600;
 }
+.rm-branch .is-owned .rm-leaf {
+  background: var(--accent-soft);
+}
 .rm-branch .is-done .rm-leaf {
   background: var(--accent);
   color: var(--on-accent);

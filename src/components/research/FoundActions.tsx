@@ -39,12 +39,15 @@ export function AddFoot({ run, paper, project, found }: AddFootProps) {
   const input = useRef<HTMLInputElement | null>(null);
   const projectId = project?.id ?? null;
   if (arrival?.other) {
-    const { title, keep, drop } = arrival.other;
+    const { title, isIt, keep, drop } = arrival.other;
     return (
       <div className="rs-other" role="alert">
         <p>
           This PDF seems to be another paper: <strong>{title}</strong>
         </p>
+        <button type="button" className="btn btn-sm" onClick={isIt}>
+          It is this one
+        </button>
         <button type="button" className="btn btn-sm" onClick={keep}>
           Add it anyway
         </button>
