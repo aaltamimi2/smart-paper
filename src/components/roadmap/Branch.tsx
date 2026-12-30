@@ -16,12 +16,12 @@ export function Branch({ paper, steps }: { paper: PaperDocument; steps: BranchSt
   }, [next]);
   return (
     <ol ref={line} className="rm-branch" aria-label={`Picked references of ${paper.title}`}>
-      {steps.map(({ entry, key, pick, isDone }, i) => {
+      {steps.map(({ entry, key, pick, owned, isDone }, i) => {
         const name = authorAndYear(entry, pick.work);
         const title = pick.work?.title ?? entry.text;
         return (
-          <li key={key} className={`${isDone ? 'is-done' : ''}${i === next ? ' is-next' : ''}`}>
-            <button type="button" title={title} aria-label={`${isDone ? 'Read' : i === next ? 'Next' : 'To read'}: ${title}`} onClick={() => go({ screen: 'references', paperId: paper.id, at: key })}>
+          <li key={key} className={`${isDone ? 'is-done' : owned ? 'is-owned' : ''}${i === next ? ' is-next' : ''}`}>
+            <button type="button" title={title} aria-label={`${isDone ? 'Read' : i === next ? 'Next' : 'To read'}: ${title}${owned ? ', in your library' : ''}`} onClick={() => go({ screen: 'references', paperId: paper.id, at: key })}>
               <span className="rm-leaf">{isDone ? <Check size={15} /> : entry.label || entry.index + 1}</span>
               <span>{name}</span>
             </button>

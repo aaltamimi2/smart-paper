@@ -45,6 +45,35 @@ browserTests('While the voice reads', () => {
     });
   }
 
+  // It goes to Bluetooth headphones too, and some of them stutter with it
+  browserTest('the lock screen is told only what its own clock can’t know', async (reader) => {
+    reader.services.studio = true;
+    const screen = await (await reader.device({ settings: { playbackRate: 2 } })).open(await reader.addPaper());
+    const { page } = screen;
+    await screen.tapSentence(2);
+    await until(async () => (await screen.spot()).word > 1, 'the voice reads');
+    // The first file has one passage, and the next one has all that arrived meanwhile
+    await until(async () => (await screen.spot()).passage > 3, 'the voice is past the first files', 60_000);
+    await page.evaluate(() => {
+      const { mediaSession } = navigator;
+      const told = (window.told = { places: 0, names: 0, files: 0 });
+      const tell = mediaSession.setPositionState.bind(mediaSession);
+      mediaSession.setPositionState = (place) => (told.places++, tell(place));
+      const { get, set } = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(mediaSession), 'metadata');
+      Object.defineProperty(mediaSession, 'metadata', { get: () => get.call(mediaSession), set: (about) => (told.names++, set.call(mediaSession, about)) });
+      document.querySelector('audio').addEventListener('playing', () => told.files++);
+    });
+    const { passage } = await screen.spot();
+    await screen.wait(6000);
+    await until(async () => (await screen.spot()).passage > passage, 'another passage begins', 60_000);
+    const { places, names, files } = await page.evaluate(() => window.told);
+    // Once more with each new file, and when the length has changed enough
+    assert(places <= files + 2, `the place was told ${places} times, with ${files} new files`);
+    assert(names <= files + 1, `the name was told ${names} times, with ${files} new files`);
+    await screen.pause();
+    assert.equal(await page.evaluate(() => navigator.mediaSession.playbackState), 'paused');
+  });
+
   browserTest('the right word is lit as soon as the app is back on the screen', async (reader) => {
     const device = await reader.device({ reportsWords: false, settings: { playbackRate: 0.5 } });
     const screen = await device.open(await reader.addPaper());

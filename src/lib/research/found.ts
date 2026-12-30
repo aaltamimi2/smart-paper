@@ -2,7 +2,7 @@ import type { ExchangeSource, PaperDocument } from '../../types/paper';
 import type { FoundPaper, FoundRole, Research, ResearchStage } from '../../types/research';
 import { publisherOf } from '../feed/articles.ts';
 import { doisOf } from '../published.ts';
-import { findInLibrary, isSameWork } from './sameWork.ts';
+import { beginsAs, findInLibrary, isSameWork } from './sameWork.ts';
 
 export const STAGES: Record<ResearchStage, string> = {
   plan: 'Thinking of ways to search',
@@ -49,5 +49,5 @@ export const foundSources = (papers: PaperDocument[], run: Pick<Research, 'added
 /** Which of the found papers a file turned out to be */
 export function matchFound(paper: PaperDocument, found: FoundPaper[]): FoundPaper | undefined {
   const [doi] = doisOf(paper);
-  return found.find((f) => isSameWork(f, paper)) ?? found.find((f) => f.doi && f.doi === doi);
+  return found.find((f) => isSameWork(f, paper)) ?? found.find((f) => f.doi && f.doi === doi) ?? found.find((f) => beginsAs(paper, f));
 }

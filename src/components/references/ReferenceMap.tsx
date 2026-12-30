@@ -24,6 +24,8 @@ interface ReferenceMapProps {
   links: [citing: number, cited: number][];
   isPicked: (index: number) => boolean;
   isDone: (index: number) => boolean;
+  /** Whether the library has it */
+  isOwned: (index: number) => boolean;
   chosen: number | null;
   /** The names to show, the chosen one's first */
   names: { at: number; text: string }[];
@@ -43,7 +45,7 @@ function pathOf(a: MapPoint, b: MapPoint): string {
  * The works that a paper cites, around it. The list beside it has the same works for the keyboard and for readers who
  * can't see it, so this is one picture to them.
  */
-export function ReferenceMap({ ranks, links, isPicked, isDone, chosen, names, number, label, onChoose }: ReferenceMapProps) {
+export function ReferenceMap({ ranks, links, isPicked, isDone, isOwned, chosen, names, number, label, onChoose }: ReferenceMapProps) {
   const layout = useMemo(() => layOutMap(ranks), [ranks]);
   const { points, reach, middle } = layout;
   const svg = useRef<SVGSVGElement | null>(null);
@@ -169,7 +171,7 @@ export function ReferenceMap({ ranks, links, isPicked, isDone, chosen, names, nu
         <path className="rx-link" d={others} />
         {own.length > 0 && <path className="rx-link is-own" d={own.join('')} />}
         {points.map(({ x, y, size }, i) => (
-          <g key={i} data-ref={i} className={`rx-work${isDone(i) ? ' is-done' : isPicked(i) ? ' is-picked' : ''}${near.has(i) ? ' is-near' : ''}${i === chosen ? ' is-chosen' : ''}`}>
+          <g key={i} data-ref={i} className={`rx-work${isDone(i) ? ' is-done' : isPicked(i) ? ' is-picked' : ''}${isOwned(i) ? ' is-owned' : ''}${near.has(i) ? ' is-near' : ''}${i === chosen ? ' is-chosen' : ''}`}>
             {i === chosen && <circle className="rx-halo" cx={x} cy={y} r={size + 4} />}
             <circle cx={x} cy={y} r={size} />
           </g>

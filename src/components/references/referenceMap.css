@@ -108,6 +108,9 @@
 .rx-work.is-chosen circle {
   fill: var(--accent-soft);
 }
+.rx-work.is-owned circle {
+  fill: var(--accent-soft);
+}
 .rx-work.is-done circle {
   fill: var(--accent);
   stroke: var(--accent);
@@ -173,6 +176,9 @@
 .rx-key .is-picked {
   border-color: var(--accent);
 }
+.rx-key .is-owned {
+  background: var(--accent-soft);
+}
 .rx-key .is-done {
   border-color: var(--accent);
   background: var(--accent);
@@ -189,6 +195,9 @@
 .rm-step.is-picked .rm-tick span {
   border-color: var(--accent);
   color: var(--accent);
+}
+.rx-list .rm-step.is-owned:not(.is-done) .rm-tick span {
+  background: var(--accent-soft);
 }
 .rx-title {
   display: -webkit-box;

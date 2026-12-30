@@ -537,7 +537,8 @@ browserTests('The pages', () => {
     browserTest(`a large library opens with its first papers, and going back leads to the same ones, on a ${desktop ? 'computer' : 'phone'}`, async (reader) => {
       for (let i = 0; i < 70; i++) await reader.addPaper(shortPaper, { title: `Paper ${i}`, createdAt: 1000 - i });
       const page = await (await reader.device({ desktop })).visit('challenge');
-      await page.getByRole('heading', { name: 'Reading challenge' }).waitFor();
+      // Towards the end of a year there is a heading for the challenge of the next one too
+      await page.getByRole('heading', { name: 'Reading challenge', exact: true }).waitFor();
       await page.waitForFunction(() => !document.querySelector('.skeleton'));
       const first = await page.evaluate(async () => {
         [...document.querySelectorAll('nav button')].find((b) => b.textContent.trim() === 'Library').click();
