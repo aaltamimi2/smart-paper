@@ -1,8 +1,21 @@
 import type { PaperDocument } from '../../types/paper';
-import { isAppleMobile } from './appleMobile';
+import { isAppleMobile } from './appleMobile.ts';
 import type { PaperPlayer } from './PaperPlayer';
 
 export const SKIP_MS = 15_000;
+
+/*
+ * What the lock screen is told also goes to Bluetooth headphones and cars, and some of them stutter when they are told
+ * something every second. The lock screen has a clock of its own, so it only hears of what that can't know.
+ */
+
+/** How far its clock may be off before it is told the place again */
+const OFF_BY_MS = 2500;
+/** A paper gets a little longer or shorter with every recording that arrives */
+const LENGTH_OFF_BY_MS = 15_000;
+/** Its clock runs on while the voice waits for a recording */
+const WAITING_EVERY_MS = 10_000;
+const LOOK_EVERY_MS = 1000;
 
 /** Whose the lock screen is. The one that lets go of it must not take it from the one that came after. */
 let holder: PaperPlayer | null = null;
@@ -44,45 +57,61 @@ export function bindMediaSession(
     }
   };
 
-  let shownIndex = -1;
-  let lastPosition = 0;
-  let lastPlaying: boolean | null = null;
+  let shownArtist: string | null = null;
+  let lookedAt = -Infinity;
+  let told: { at: number; currentMs: number; totalMs: number; rate: number; isPlaying: boolean } | null = null;
   const sync = () => {
-    const snap = player.getSnapshot();
-    if (snap.segmentIndex !== shownIndex) {
-      shownIndex = snap.segmentIndex;
+    const { segmentIndex, isPlaying, isBuffering } = player.getSnapshot();
+    // Most passages are in the same section as the one before
+    const artist = paper.segments[segmentIndex]?.chapterTitle || paper.authors;
+    if (artist !== shownArtist) {
+      shownArtist = artist;
       session.metadata = new MediaMetadata({
         title: paper.title,
-        artist: paper.segments[shownIndex]?.chapterTitle || paper.authors,
+        artist,
         album: 'Smart Paper',
         artwork: [{ src: '/icon-512.png', sizes: '512x512', type: 'image/png' }],
       });
     }
     const now = performance.now();
-    if (snap.isPlaying === lastPlaying && now - lastPosition < 1000) return;
-    lastPosition = now;
-    lastPlaying = snap.isPlaying;
-    session.playbackState = snap.isPlaying ? 'playing' : 'paused';
+    const { rate } = player;
+    const isAsTold = told?.isPlaying === isPlaying && told.rate === rate;
+    if (isAsTold && isPlaying && now - lookedAt < LOOK_EVERY_MS) return;
+    lookedAt = now;
     const { currentMs, totalMs } = player.getTimeline();
+    if (told && isAsTold) {
+      const since = now - told.at;
+      const isOff = Math.abs(currentMs - told.currentMs - (isPlaying ? since * rate : 0)) > OFF_BY_MS && !(isBuffering && since < WAITING_EVERY_MS);
+      if (!isOff && Math.abs(totalMs - told.totalMs) < LENGTH_OFF_BY_MS) return;
+    }
+    if (told?.isPlaying !== isPlaying) session.playbackState = isPlaying ? 'playing' : 'paused';
+    told = { at: now, currentMs, totalMs, rate, isPlaying };
     try {
       session.setPositionState({
         duration: totalMs / 1000,
         position: Math.min(currentMs, totalMs) / 1000,
-        playbackRate: player.rate,
+        playbackRate: rate,
       });
     } catch {
       // Older browsers have no position on the lock screen.
     }
   };
 
+  /** With a new file a phone may forget what it was told, and that comes once in some minutes */
+  const tellAgain = () => {
+    register();
+    shownArtist = told = null;
+    sync();
+  };
+
   register();
   sync();
-  audio.addEventListener('playing', register);
+  audio.addEventListener('playing', tellAgain);
   const unsubscribe = player.subscribe(sync);
 
   return () => {
     unsubscribe();
-    audio.removeEventListener('playing', register);
+    audio.removeEventListener('playing', tellAgain);
     if (holder !== player) return;
     holder = null;
     const actions: MediaSessionAction[] = [
