@@ -36,12 +36,13 @@ export function readPosition(value: unknown): ReadingPosition | null {
   if (!p || typeof p !== 'object' || !isCount(p.segmentIndex) || !isCount(p.word) || !isCount(p.at)) return null;
   const page = p.page;
   const isPage = page && typeof page.block === 'string' && Number.isFinite(page.offset);
+  const sheet = isPage && Array.isArray(page.sheet) && page.sheet.length === 3 && page.sheet.every(Number.isFinite) ? page.sheet : undefined;
   const leftAt = readLeftPlace(p.leftAt);
   return {
     segmentIndex: p.segmentIndex,
     word: p.word,
     at: p.at,
-    ...(isPage ? { page: { block: page.block, offset: page.offset } } : {}),
+    ...(isPage ? { page: { block: page.block, offset: page.offset, ...(sheet && { sheet }) } } : {}),
     ...(leftAt ? { leftAt } : {}),
     ...(isCount(p.edition) && p.edition > 1 ? { edition: p.edition } : {}),
   };
@@ -181,7 +182,8 @@ export class SpotKeeper {
   /** The reader scrolled away from the voice to `page`, or came back to it (null). */
   lookAt(page: PagePlace | null): void {
     const old = this.position.page;
-    if (page ? old && old.block === page.block && Math.abs(old.offset - page.offset) < 0.001 : !old) return;
+    const isSame = page && old?.block === page.block && Math.abs(old.offset - page.offset) < 0.001 && String(old.sheet) === String(page.sheet);
+    if (page ? isSame : !old) return;
     this.change({ page: page ?? undefined });
     this.writeWhenDue(this.wasPlaying);
   }

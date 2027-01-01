@@ -36,12 +36,16 @@ import type { BarExtra } from '../playbar/PlayBar';
 import { useDownloads } from '../video/useDownloads';
 import { useTheater } from '../video/useTheater';
 import { VideoView } from '../video/VideoView';
-import { ReaderToolbar, NARROW_SCREEN, useReaderLook, WIDE_SCREEN } from './ReaderToolbar';
+import { ReaderToolbar, NARROW_SCREEN, useReaderLayout, useReaderLook, WIDE_SCREEN } from './ReaderToolbar';
 import { LOOKED_UP, noteLink, ReaderView } from './ReaderView';
+import { SheetsWait } from './SheetsWait';
+import { useSheets, type PdfSource } from './useSheets';
 
 export interface PaperScreenProps {
   paper: PaperDocument;
   pictures: PaperPictures;
+  /** The paper's PDF. Null for one that never had any. */
+  pdf: PdfSource | null;
   audioMap: Record<string, PaperAudioRecord>;
   player: PaperPlayer;
   /** Reads on from another passage */
@@ -73,7 +77,7 @@ export interface PaperScreenProps {
 }
 
 /** An open paper: the full text by default, or its film, or its text as a video, with contents and notes beside it. */
-export function PaperScreen({ paper, pictures, audioMap, player, onJump, notebook, annotations: allAnnotations, labs, literature, ai, onChangeInto, onOpenSettings, onOpenReaders, extras, showAt, chat, playbackRate, onChangePlaybackRate, screen, saidIn, onBack }: PaperScreenProps) {
+export function PaperScreen({ paper, pictures, pdf, audioMap, player, onJump, notebook, annotations: allAnnotations, labs, literature, ai, onChangeInto, onOpenSettings, onOpenReaders, extras, showAt, chat, playbackRate, onChangePlaybackRate, screen, saidIn, onBack }: PaperScreenProps) {
   const { shown: drawn, changeView: setView, isOn: isFilm, open: lookUp, visit: lookUpAt } = screen;
   const view = drawn === 'read' ? 'read' : 'video';
   const queue = useQueue();
@@ -87,6 +91,10 @@ export function PaperScreen({ paper, pictures, audioMap, player, onJump, noteboo
   const { captions, setCaptions } = screen;
   const looks = { read: useReaderLook('read'), video: useReaderLook('video') };
   const [look, changeLook] = looks[view];
+  const [layout, changeLayout] = useReaderLayout();
+  const isPdf = layout.isPdf && pdf !== null;
+  const { state: pages, retry: openPdfAgain, choose: choosePdf } = useSheets(paper, pdf, isPdf && view === 'read');
+  const sheets = isPdf && pages.step === 'ready' ? pages.sheets : undefined;
   const [subtitles, setSubtitles] = useState(true);
   const [labsOpen, setLabsOpen] = useState(false);
   const downloads = useDownloads({ paper, pictures, audioMap, player, theme: looks.video[0].theme });
@@ -251,8 +259,11 @@ export function PaperScreen({ paper, pictures, audioMap, player, onJump, noteboo
           panelOpen={hasPanel}
           onStage={isFull}
         />
+      ) : isPdf && pages.step !== 'ready' ? (
+        <SheetsWait state={pages} look={look} onRetry={openPdfAgain} onChoose={choosePdf} onReadText={() => changeLayout({ isPdf: false })} />
       ) : (
-        <ReaderView {...{ paper, pictures, player, look, annotations, page, chat, sources }} keepsMargin={queue.enabled && !paper.isSample} visit={lookedUp ?? visit} lookedUp={lookedUp?.words} conversation={notebook.conversation} onAsk={askAbout} onLabNote={setTappedNote} />
+        // Another layout is another page, which finds the reader's spot as when the paper is opened
+        <ReaderView key={sheets ? 'pdf' : 'text'} {...{ paper, pictures, player, look, annotations, page, chat, sources, sheets }} zoom={layout.zoom} onPinch={(zoom) => changeLayout({ zoom }, false)} keepsMargin={queue.enabled && !paper.isSample} visit={lookedUp ?? visit} lookedUp={lookedUp?.words} conversation={notebook.conversation} onAsk={askAbout} onLabNote={setTappedNote} />
       )}
       {!isVideo && (screen.wanted === 'film' || (isPhone && screen.wanted === 'text')) && <div className="vd-curtain" />}
       {lookUpAt && !isVideo && (
@@ -273,6 +284,7 @@ export function PaperScreen({ paper, pictures, audioMap, player, onJump, noteboo
         hasLook={drawn !== 'film'}
         look={look}
         onChangeLook={changeLook}
+        layout={isVideo ? undefined : { ...layout, isPossible: pdf !== null, onChange: changeLayout }}
         panelOpen={panelOpen[view] && !isChatWide}
         onTogglePanel={() => (isChatWide ? chat.close() : showPanel(!panelOpen[view]))}
         menuRows={

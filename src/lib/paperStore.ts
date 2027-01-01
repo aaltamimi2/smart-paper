@@ -10,6 +10,7 @@ import type {
 } from '../types/paper';
 import type { NextEdition } from './again/edition';
 import { editionOf } from './again/version';
+import { forgetPdfs } from './sheets/keptPdfs';
 import { forgetPaperTexts, keepPaperTexts, keptPaperTexts, textOf, type PaperSummary, type PaperText } from './paperTexts';
 import { deviceStore } from './deviceStore';
 import type { FollowedSources } from './feed/following';
@@ -947,6 +948,7 @@ export async function deletePaperCascade(ownerId: string, paperId: string): Prom
   void forgetHeldPictures(paperId);
   forgetOnDevice(paperId);
   void forgetPaperTexts(paperId);
+  void forgetPdfs(paperId);
   void forgetCachedAudio(paperId);
   if (cachedPapersOwner === ownerId) {
     emitPapers(

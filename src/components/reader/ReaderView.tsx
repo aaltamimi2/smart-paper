@@ -1,19 +1,19 @@
-import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Undo2, X } from 'lucide-react';
 import type { Exchange, PaperAssetRecord, PaperDocument, PaperNote, PaperSegment } from '../../types/paper';
 import { buildReaderBlocks, captionText, equationNumber, figureName, type PlacedSegment, type ReaderBlock } from '../../lib/reader/document';
-import { marksOf, notesByBlock, type Mark, type Marks } from '../../lib/reader/notes';
-import { equationHtml, sentencesHtml, textHtml } from '../../lib/reader/render';
-import type { PaperLinks } from '../../lib/references/cited';
-import { linkText, linkTokens } from '../../lib/references/linkHtml';
-import { activeCue, mapSpokenToDisplay, spokenWords, tokenizeDisplay, type DisplayToken } from '../../lib/reader/wordMap';
+import { marksOf, notesByBlock, type Marks } from '../../lib/reader/notes';
+import { equationHtml, textHtml } from '../../lib/reader/render';
+import { linkText } from '../../lib/references/linkHtml';
+import { spokenWords } from '../../lib/reader/wordMap';
+import type { Sheets } from '../../lib/sheets/openSheets';
 import type { Annotations, PageNote } from '../../lib/annotate/useAnnotations';
 import { threadsAsked, type AskedThread } from '../../lib/reader/asked';
 import type { ChatDoor } from '../../lib/useChatDoor';
 import type { NoteDraft } from '../../lib/useNotebook';
 import type { PaperPictures } from '../../lib/usePaperPictures';
 import type { ShownPlayer } from '../../lib/playback/PaperPlayer';
-import { useCurrentPassage, useCurrentWord, useIsPlaying, useWordIn } from '../../lib/playback/usePaperPlayer';
+import { useCurrentPassage, useCurrentWord, useIsPlaying } from '../../lib/playback/usePaperPlayer';
 import { AskedCards } from '../annotate/AskedCards';
 import { MarginPen } from '../annotate/MarginPen';
 import { isInSight } from '../annotate/NoteStrip';
@@ -25,7 +25,10 @@ import { useCited } from '../references/useCited';
 import { StarsInText } from '../references/Stars';
 import { FinishButton } from '../site/FinishButton';
 import { ReturnButton } from './ReturnButton';
+import { Callout, LinksContext, Run, useCue, type RunProps } from './Run';
 import { SelectionBar } from './SelectionBar';
+import { SheetArticle } from './SheetArticle';
+import { SheetView } from './SheetView';
 import { EQUATIONS_FITTED, useDrawnBlocks, type DrawnIn } from './useDrawnBlocks';
 import { useFollowScroll } from './useFollowScroll';
 import { useMargin } from './useMargin';
@@ -60,7 +63,14 @@ interface ReaderViewProps {
   sources: ReferencesHome;
   /** The words of an AI lab's note were tapped, and the note can't be read where the page is now */
   onLabNote: (id: string) => void;
+  /** The pages of the PDF, to show the paper on them. Else it is set as a text. */
+  sheets?: Sheets;
+  /** How much larger or smaller than by themselves those pages are, and what the reader's fingers made of that */
+  zoom?: number;
+  onPinch?: (zoom: number) => void;
 }
+
+const nothingChanges = () => () => {};
 
 /** Marks the words that were looked up, in place of a note's id */
 export const LOOKED_UP = 'film-source';
@@ -69,11 +79,15 @@ const NOTE = 'note:';
 export const noteLink = (id: string) => NOTE + id;
 
 /** The whole paper as one page. The part being read is highlighted where it stands. */
-export function ReaderView({ paper, pictures, player, look, annotations, keepsMargin, page: notesPage, visit, lookedUp = null, chat, conversation, onAsk, sources, onLabNote }: ReaderViewProps) {
+export function ReaderView({ paper, pictures, player, look, annotations, keepsMargin, page: notesPage, visit, lookedUp = null, chat, conversation, onAsk, sources, onLabNote, sheets, zoom = 1, onPinch }: ReaderViewProps) {
   const segmentIndex = useCurrentPassage(player);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null);
-  const { away, returnToVoice, playFrom, follow, visit: goTo, detour, hold, makeRoom } = useFollowScroll(scrollRef, player, segmentIndex, { isVisit: lookedUp !== null });
+  const takesNotes = annotations.enabled || keepsMargin;
+  const view = useMemo(() => (sheets ? new SheetView(sheets, takesNotes) : null), [sheets, takesNotes]);
+  /** A large page can take the place of the margin */
+  const hasRoom = useSyncExternalStore(view?.subscribe ?? nothingChanges, () => view?.getSize().hasRoom ?? true);
+  const { away, returnToVoice, playFrom, follow, visit: goTo, detour, hold, makeRoom } = useFollowScroll(scrollRef, player, segmentIndex, { isVisit: lookedUp !== null, camera: view?.camera, places: view?.places });
 
   /** Leads back to where the reader was before they looked at a figure or a source elsewhere in the paper */
   const [wayBack, setWayBack] = useState<{ go: () => void } | null>(null);
@@ -145,7 +159,9 @@ export function ReaderView({ paper, pictures, player, look, annotations, keepsMa
   const [marginPlace, setMarginPlace] = useState<HTMLDivElement | null>(null);
   const [textPlace, setTextPlace] = useState<HTMLDivElement | null>(null);
   const { setPlace, close: closeChat } = chat;
-  useLayoutEffect(() => setPlace(canNote, fitsChat ? marginPlace : textPlace), [canNote, fitsChat, marginPlace, setPlace, textPlace]);
+  // Nothing can stand between the lines of a PDF's page, so without a margin the play bar has the chat
+  const canHoldChat = canNote && (!sheets || fitsChat);
+  useLayoutEffect(() => setPlace(canHoldChat, fitsChat ? marginPlace : textPlace), [canHoldChat, fitsChat, marginPlace, setPlace, textPlace]);
   const wasOnPage = useRef(false);
   wasOnPage.current = chat.isOnPage;
   // It is a part of this page, so it doesn't go on in the play bar when the page is left for the video
@@ -158,7 +174,7 @@ export function ReaderView({ paper, pictures, player, look, annotations, keepsMa
   );
   useMarginChat(scrollRef, paper.segments, chat, fitsChat, segmentIndex);
   const openTopic = chat.isOpen ? chat.topic : null;
-  const isInText = canNote && !fitsChat;
+  const isInText = canNote && !fitsChat && !sheets;
   const chatInText = isInText && chat.isOpen ? chat.place : null;
   useLayoutEffect(() => (chatInText ? makeRoom(chatInText) : undefined), [chatInText, makeRoom]);
   useChatInSight(scrollRef, chat, isInText);
@@ -207,6 +223,13 @@ export function ReaderView({ paper, pictures, player, look, annotations, keepsMa
     );
   };
 
+  // The foot of a page can be far from the words that a note is about, so one that is being written stands over the page
+  const inHand = useMemo(() => {
+    if (!sheets || hasMargin) return NO_NOTES;
+    const active = notes.filter((n) => n.state === 'writing' || n.state === 'listening');
+    return active.length ? notes.filter((n) => active.some((a) => a.id === n.id || a.replyTo === n.id || (a.replyTo && a.replyTo === n.replyTo))) : NO_NOTES;
+  }, [hasMargin, notes, sheets]);
+
   const citedCard = cited && (
     <CitedCard
       {...{ paper, cited }}
@@ -221,17 +244,21 @@ export function ReaderView({ paper, pictures, player, look, annotations, keepsMa
   );
 
   return (
-    <div className="rd-frame" data-theme={look.theme} style={{ '--rd-size': `${look.size}px` } as React.CSSProperties}>
+    <div className={`rd-frame${sheets ? ' has-sheets' : ''}`} data-theme={look.theme} style={{ '--rd-size': `${look.size}px` } as React.CSSProperties}>
       <StarsInText references={sources.references} />
-      <div className={`rd-scroll${canNote || keepsMargin ? ' can-note' : ''}`} ref={scrollRef} tabIndex={0} aria-label={`Full text of ${paper.title}`}>
+      <div className={`rd-scroll${takesNotes && hasRoom ? ' can-note' : ''}`} ref={scrollRef} tabIndex={0} aria-label={`Full text of ${paper.title}`}>
         <div className="rd-chat-rail">
           <div ref={setMarginPlace} className="rd-chat" />
           {cited && fitsChat && <div className="rd-chat rf-rail">{citedCard}</div>}
         </div>
         <LinksContext value={sources.references.links}>
-          <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} notes={notes} lookedUp={lookedUp} page={page} onOpenNote={openNote} under={under} end={<FinishButton paper={paper} />} drawnIn={drawnIn} goesTo={visit?.at}>
-            {hasMargin && cardsOf(threads)}
-          </PaperArticle>
+          {sheets && view ? (
+            <SheetArticle {...{ paper, pictures, player, segmentIndex, sheets, view, zoom, onPinch, notes, lookedUp, page, hasMargin, threads, cardsOf, inHand }} isDark={look.theme === 'dark'} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} onOpenNote={openNote} end={<FinishButton paper={paper} />} />
+          ) : (
+            <PaperArticle {...{ paper, pictures, player, segmentIndex }} onPlayFrom={playFrom} onZoom={setZoomed} onMove={follow} notes={notes} lookedUp={lookedUp} page={page} onOpenNote={openNote} under={under} end={<FinishButton paper={paper} />} drawnIn={drawnIn} goesTo={visit?.at}>
+              {hasMargin && cardsOf(threads)}
+            </PaperArticle>
+          )}
         </LinksContext>
         {canNote && <MarginPen scroller={scrollRef} paper={paper} onWrite={write} />}
       </div>
@@ -256,6 +283,11 @@ export function ReaderView({ paper, pictures, player, look, annotations, keepsMa
         </div>
       )}
       {coversPage && citedCard}
+      {inHand.length > 0 && (
+        <div className="pl-hand">
+          <PaperNotes notes={inHand} page={page} />
+        </div>
+      )}
       {canNote && (
         <SelectionBar page={scrollRef} paper={paper} annotations={annotations} chosen={notes.find((n) => n.id === chosen)} onAsk={onAsk} onLeave={leaveChosen} />
       )}
@@ -383,10 +415,9 @@ interface BlockProps {
   /** Stands where the picture belongs while there is none */
   missing?: ReactNode;
   player: ShownPlayer;
-  /** Plays the words from `word` up to `end`, and on from there */
-  onPlayFrom: (index: number, word: number, end: number) => void;
+  onPlayFrom: RunProps['onPlayFrom'];
   onZoom: (image: { src: string; alt: string }) => void;
-  onMove: (spoken: HTMLElement, block?: HTMLElement | null) => void;
+  onMove: RunProps['onMove'];
   /** Given only when the block has a highlight */
   marks?: Marks;
   onOpenNote?: (id: string) => void;
@@ -396,9 +427,6 @@ interface BlockProps {
 
 /** What stands on the page for a block that waits. `data-waits` has the passages that will be in it. */
 const roomFor = (waits: number | undefined, passages: number[] = []) => (waits ? { style: { height: `${waits}em` }, 'data-waits': passages.join(' ') } : {});
-
-/** What the paper's text leads to: its sources and figures. Null where a tap has another meaning, as in the video. */
-export const LinksContext = createContext<PaperLinks | null>(null);
 
 /** Only the blocks the voice enters or leaves are drawn again. */
 const Block = memo(function Block({ block, active, image, missing, player, onPlayFrom, onZoom, onMove, marks, onOpenNote, waits }: BlockProps) {
@@ -508,20 +536,6 @@ function MissingPicture({ status, retry }: Pick<PaperPictures, 'status' | 'retry
   );
 }
 
-/** The voice always reads this, also where it leaves out so many citations that few printed words are said. */
-const isBodyText = (segment: PaperSegment) => segment.type === 'prose' || segment.type === 'heading';
-
-interface RunProps {
-  text: string;
-  placed: PlacedSegment;
-  isActive: boolean;
-  player: ShownPlayer;
-  onPlayFrom: BlockProps['onPlayFrom'];
-  onMove: BlockProps['onMove'];
-  marks?: Mark[];
-  onOpenNote: BlockProps['onOpenNote'];
-}
-
 /** Lights the text a note is about while the pointer is on either of them. */
 function useLinkedMarks(scroller: React.RefObject<HTMLElement | null>) {
   useEffect(() => {
@@ -547,78 +561,6 @@ function useLinkedMarks(scroller: React.RefObject<HTMLElement | null>) {
       box.removeEventListener('pointerleave', out);
     };
   }, [scroller]);
-}
-
-/** One segment's text. A tap plays from the sentence that was tapped, or opens the highlight there. */
-function Run({ text, placed, isActive, player, onPlayFrom, onMove, marks, onOpenNote }: RunProps) {
-  const { segment, index } = placed;
-  const links = useContext(LinksContext);
-  const tokens = useMemo(() => tokenizeDisplay(text), [text]);
-  const linked = useMemo(() => linkTokens(text, tokens, links && segment.type !== 'heading' ? links.spansIn(text, index) : []), [index, links, segment.type, text, tokens]);
-  const html = useMemo(() => linked.finish(sentencesHtml(linked.tokens, isActive, marks)), [linked, isActive, marks]);
-  const ref = useRef<HTMLSpanElement | null>(null);
-
-  const onClick = (e: React.MouseEvent) => {
-    if (window.getSelection()?.isCollapsed === false) return;
-    const noteId = (e.target as Element).closest<HTMLElement>('[data-note]')?.dataset.note;
-    if (noteId && onOpenNote) return onOpenNote(noteId);
-    const first = Number((e.target as Element).closest<HTMLElement>('[data-s]')?.dataset.s ?? 0);
-    const { tokenOf, isReading } = mapSpokenToDisplay(spokenWords(segment.spokenText), tokens);
-    if (!isReading && !isBodyText(segment)) return onPlayFrom(index, 0, Infinity);
-    const next = tokens.findIndex((t, i) => i > first && t.startsSentence);
-    const end = next < 0 ? -1 : tokenOf.findIndex((t) => t >= next);
-    onPlayFrom(index, Math.max(0, tokenOf.findIndex((t) => t >= first)), end < 0 ? Infinity : end);
-  };
-
-  return (
-    <>
-      <span ref={ref} className="rd-run" data-segment={index} onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />{' '}
-      {isActive && <Highlight container={ref} html={html} segment={segment} index={index} tokens={tokens} player={player} onMove={onMove} />}
-    </>
-  );
-}
-
-/** Moves the highlight by changing classes on the page, so nothing is laid out again. */
-function Highlight(props: {
-  container: React.RefObject<HTMLSpanElement | null>;
-  /** What the container shows. New HTML has to be marked again. */
-  html: string;
-  segment: PaperSegment;
-  index: number;
-  tokens: DisplayToken[];
-  player: ShownPlayer;
-  onMove: BlockProps['onMove'];
-}) {
-  const { container, html, segment, index, tokens, player, onMove } = props;
-  const word = useWordIn(player, index);
-  const map = useMemo(() => mapSpokenToDisplay(spokenWords(segment.spokenText), tokens), [segment.spokenText, tokens]);
-  const shown = useRef<{ lit: HTMLElement[]; token: HTMLElement | null }>({ lit: [], token: null });
-
-  /** Leaves alone what stays lit, since taking a class off and on again styles the whole sentence anew. */
-  const show = (lit: HTMLElement[], token: HTMLElement | null) => {
-    const old = shown.current;
-    shown.current = { lit, token };
-    old.lit.forEach((s) => !lit.includes(s) && s.classList.remove('is-now'));
-    if (old.token !== token) old.token?.classList.remove('is-word');
-    lit.forEach((s) => s.classList.add('is-now'));
-    token?.classList.add('is-word');
-  };
-  useLayoutEffect(() => () => show([], null), []);
-
-  useLayoutEffect(() => {
-    const root = container.current;
-    if (!root) return;
-    const figure = root.closest<HTMLElement>('figure');
-    // A voice that comments on a figure has no word of the caption to point at
-    const token = (map.isReading || isBodyText(segment)) && word >= 0 ? root.querySelector<HTMLElement>(`[data-w="${map.tokenOf[word] ?? 0}"]`) : null;
-    const sentence = token?.closest<HTMLElement>('.rd-sentence');
-    const lit = sentence ? [sentence] : [...root.querySelectorAll<HTMLElement>('.rd-sentence')];
-    show(lit, token);
-    // Before the first word, the page stays at the title
-    if (index > 0 || word >= 0) onMove(token ?? lit[0] ?? root, figure);
-  }, [container, html, index, map, onMove, segment, word]);
-
-  return null;
 }
 
 type EquationProps = Omit<BlockProps, 'block' | 'onZoom'> & { placed: PlacedSegment; blockKey: string };
@@ -744,16 +686,4 @@ function PanWithVoice({ target, segment, index, player }: { target: React.RefObj
     if (el) el.scrollTo({ left: progress * (el.scrollWidth - el.clientWidth), behavior: 'smooth' });
   }, [progress, target]);
   return null;
-}
-
-function Callout({ segment, index, player }: { segment: PaperSegment; index: number; player: ShownPlayer }) {
-  const callout = segment.callouts?.[useCue(segment.callouts, segment, index, player)];
-  if (!callout) return null;
-  const [left, top, width, height] = callout.box.map((v) => `${v * 100}%`);
-  return <span className="rd-callout" style={{ left, top, width, height }} />;
-}
-
-export function useCue(cues: { spokenCue?: string }[] | undefined, segment: PaperSegment, index: number, player: ShownPlayer): number {
-  const spoken = useMemo(() => spokenWords(segment.spokenText), [segment.spokenText]);
-  return activeCue(spoken, cues, useWordIn(player, index));
 }

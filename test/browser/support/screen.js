@@ -69,10 +69,11 @@ export class Screen {
   spot() {
     return this.page.evaluate(() => {
       const word = document.querySelector('.is-word');
-      const lit = word ?? document.querySelector('.rd-run .is-now, .rd-equation.is-active');
+      const lit = word ?? document.querySelector('.rd-run .is-now, .rd-equation.is-active, .pl-equation.is-active');
       const passage = lit?.closest('[data-segment]');
       const view = document.querySelector('.rd-scroll, .vd-scroll').getBoundingClientRect();
-      const box = lit?.getBoundingClientRect();
+      // On a PDF's page the words have boxes of their own
+      const box = (lit?.querySelector('.pl-b') ?? lit)?.getBoundingClientRect();
       return {
         passage: passage ? Number(passage.dataset.segment) : -1,
         word: word ? Number(word.dataset.w) : -1,

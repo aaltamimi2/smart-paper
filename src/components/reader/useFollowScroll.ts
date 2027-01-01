@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { ShownPlayer } from '../../lib/playback/PaperPlayer';
+import { placeOn } from '../../lib/reader/lines';
 import type { PagePlace } from '../../types/paper';
 import { BAR_RESIZED } from '../playbar/useBarHeight';
 
@@ -11,7 +12,7 @@ const REST = 0.2;
 // Readers look here, rather than at the very top of the page
 const EYES = 0.3;
 // The floating buttons cover the top of the page (--rd-bar)
-const BAR = 64;
+export const BAR = 64;
 
 type Away = 'above' | 'below' | null;
 
@@ -23,10 +24,22 @@ export interface Camera {
   holdsLine?: boolean;
   /** Lets go of the page, because the reader took hold of it */
   release?: () => void;
+  /** Turns to where a part of the paper stands, before the page is scrolled to it */
+  turnTo?: (el: HTMLElement) => void;
+}
+
+/** How a place on the page is read, and shown again. The pages of a PDF have their own way. */
+export interface PlaceReader {
+  /** What is at the top of the view, or so many pixels lower */
+  read: (box: HTMLElement, down?: number) => PagePlace | null;
+  /** Answers whether the paper has that place */
+  show: (box: HTMLElement, place: PagePlace) => boolean;
+  /** Shows the place where the page already is, after everything changed its size */
+  keep: (box: HTMLElement, place: PagePlace) => boolean;
 }
 
 /** The part of the scroller that isn't behind the play bar. Its scroll padding says how much is. */
-function freeView(box: HTMLElement) {
+export function freeView(box: HTMLElement) {
   const { top, bottom } = box.getBoundingClientRect();
   const style = getComputedStyle(box);
   const from = top + (parseFloat(style.scrollPaddingTop) || 0);
@@ -34,30 +47,36 @@ function freeView(box: HTMLElement) {
   return { top: from, bottom: to, height: to - from };
 }
 
+/** How far the page has to go for a line, or for the figure it is about */
+export function pageTurn(view: ReturnType<typeof freeView>, line: DOMRect, block: DOMRect | undefined, force: boolean): number {
+  const top = line.top - view.top;
+  const bottom = line.bottom - view.top;
+  let target = 0;
+  if (block) {
+    // A figure and its caption are shown together, or as much of the figure as fits
+    const room = view.height - BAR;
+    const inView = block.top >= view.top + BAR && block.bottom <= view.bottom;
+    if (block.height <= room) {
+      if (!inView || force) target = block.top - view.top - BAR - (room - block.height) / 2;
+    } else if (force || top < BAR || bottom > view.height) target = bottom - view.height * 0.94;
+  } else if (force || top < BAR || bottom > view.height * BOTTOM) {
+    target = top - Math.max(BAR + 8, view.height * REST);
+  }
+  return Math.abs(target) < 2 ? 0 : target;
+}
+
+/** Whether the page glides there or is simply there, as it is for readers who asked for less motion */
+export function glideOver(view: ReturnType<typeof freeView>, by: number): ScrollBehavior {
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return calm || Math.abs(by) > view.height * 2 ? 'auto' : 'smooth';
+}
+
 const pageTurner: Camera = {
   holdsLine: true,
   frame(box, spoken, figure, { force }) {
     const view = freeView(box);
-    const line = spoken.getBoundingClientRect();
-    const block = figure?.getBoundingClientRect();
-    const top = line.top - view.top;
-    const bottom = line.bottom - view.top;
-
-    let target: number | null = null;
-    if (block) {
-      // A figure and its caption are shown together, or as much of the figure as fits
-      const room = view.height - BAR;
-      const inView = block.top >= view.top + BAR && block.bottom <= view.bottom;
-      if (block.height <= room) {
-        if (!inView || force) target = block.top - view.top - BAR - (room - block.height) / 2;
-      } else if (force || top < BAR || bottom > view.height) target = bottom - view.height * 0.94;
-    } else if (force || top < BAR || bottom > view.height * BOTTOM) {
-      target = top - Math.max(BAR + 8, view.height * REST);
-    }
-    if (target === null || Math.abs(target) < 2) return;
-    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const far = Math.abs(target) > view.height * 2;
-    box.scrollTo({ top: box.scrollTop + target, behavior: calm || far ? 'auto' : 'smooth' });
+    const by = pageTurn(view, spoken.getBoundingClientRect(), figure?.getBoundingClientRect(), force);
+    if (by) box.scrollTo({ top: box.scrollTop + by, behavior: glideOver(view, by) });
   },
 };
 
@@ -105,7 +124,9 @@ function placeOf(box: HTMLElement, block: HTMLElement): PagePlace {
   return { block: block.dataset.block!, offset };
 }
 
-const topIn = (box: HTMLElement, line: HTMLElement) => line.getBoundingClientRect().top - box.getBoundingClientRect().top;
+const inText: PlaceReader = { read: readPlace, show: showPlace, keep: showPlace };
+
+const topIn = (box: HTMLElement, line: HTMLElement) => placeOn(line).top - box.getBoundingClientRect().top;
 
 /**
  * Puts the page back so that a line stands where it was seen, when a picture has come in above it. Safari doesn't do
@@ -127,7 +148,7 @@ export function useFollowScroll(
   player: ShownPlayer,
   /** The passage being read */
   segmentIndex: number,
-  { camera = pageTurner, isVisit = false }: { camera?: Camera; /** The page only looks something up, so where it is put is not kept */ isVisit?: boolean } = {}
+  { camera = pageTurner, places = inText, isVisit = false }: { camera?: Camera; places?: PlaceReader; /** The page only looks something up, so where it is put is not kept */ isVisit?: boolean } = {}
 ) {
   const following = useRef(true);
   const spoken = useRef<{ line: HTMLElement; block?: HTMLElement | null } | null>(null);
@@ -178,11 +199,11 @@ export function useFollowScroll(
     // In a paper that hasn't been played there is no word yet, but still a passage where the voice would start
     const voice = line?.isConnected ? line : box.querySelector(`[data-segment="${player.getSnapshot().segmentIndex}"]`);
     const view = box.getBoundingClientRect();
-    const at = voice?.getBoundingClientRect();
+    const at = voice && placeOn(voice);
     const now = !at ? null : at.bottom < view.top + BAR ? 'above' : at.top > view.bottom ? 'below' : null;
     setAway(voice === line ? now : null);
-    player.sees(now && readPlace(box, freeView(box).height * EYES));
-  }, [player, scroller, seeLine]);
+    player.sees(now && places.read(box, freeView(box).height * EYES));
+  }, [places, player, scroller, seeLine]);
   useEffect(() => () => player.sees(null), [player]);
 
   const follow = useCallback(
@@ -202,7 +223,7 @@ export function useFollowScroll(
   }, [player, updateAway]);
 
   const isVoiceInView = useCallback(() => {
-    const line = spoken.current?.line.getBoundingClientRect();
+    const line = spoken.current && placeOn(spoken.current.line);
     const view = scroller.current?.getBoundingClientRect();
     return Boolean(line && view && line.top >= view.top && line.bottom <= view.bottom);
   }, [scroller]);
@@ -244,13 +265,14 @@ export function useFollowScroll(
       camera.release?.();
       following.current = false;
       isRestored.current = true;
+      camera.turnTo?.(passage);
       const view = box.getBoundingClientRect();
-      const top = passage.getBoundingClientRect().top - view.top;
+      const top = placeOn(passage).top - view.top;
       box.scrollTo({ top: box.scrollTop + top - Math.max(BAR + 12, view.height * REST), behavior: 'auto' });
-      held.current = readPlace(box);
+      held.current = places.read(box);
       updateAway();
     },
-    [camera, scroller, updateAway]
+    [camera, places, scroller, updateAway]
   );
 
   /** Shows a passage like `visit`, and gives the way back to where the reader was, with the voice or without it */
@@ -258,10 +280,10 @@ export function useFollowScroll(
     (passage: HTMLElement) => {
       const box = scroller.current;
       const wasFollowing = following.current;
-      const was = box && readPlace(box);
+      const was = box && places.read(box);
       visit(passage);
       return () => {
-        if (!box || !was || !showPlace(box, was)) return;
+        if (!box || !was || !places.show(box, was)) return;
         held.current = was;
         isRestored.current = true;
         // The voice may have gone on meanwhile
@@ -269,7 +291,7 @@ export function useFollowScroll(
         else updateAway();
       };
     },
-    [returnToVoice, scroller, updateAway, visit]
+    [places, returnToVoice, scroller, updateAway, visit]
   );
 
   /** Keeps the page still, as while a note is being typed. The function it gives lets the page go on. */
@@ -321,7 +343,7 @@ export function useFollowScroll(
     if (!box) return;
     let wasPlaying = player.getSnapshot().isPlaying;
     const restore = (page: PagePlace) => {
-      if (!showPlace(box, page)) return;
+      if (!places.show(box, page)) return;
       camera.release?.();
       following.current = false;
       held.current = page;
@@ -347,7 +369,7 @@ export function useFollowScroll(
       }
       wasPlaying = now.isPlaying;
     });
-  }, [camera, place, player, resume, scroller, updateAway]);
+  }, [camera, place, places, player, resume, scroller, updateAway]);
 
   // Only a person's own scrolling stops the page from following. The page's own moves don't.
   useEffect(() => {
@@ -383,7 +405,7 @@ export function useFollowScroll(
       updateAway();
       // Read at every step: where the page was a moment ago is far from here in a fast scroll, and a
       // block that changes its height just then would take the page back there
-      if (!isRestored.current && box.scrollTop !== putAt) held.current = readPlace(box);
+      if (!isRestored.current && box.scrollTop !== putAt) held.current = places.read(box);
       const chat = inserted.current?.chat.getBoundingClientRect();
       const top = box.getBoundingClientRect().top + BAR;
       if (chat) inserted.current!.isInside = chat.top < top && chat.bottom > top;
@@ -408,7 +430,7 @@ export function useFollowScroll(
       if (following.current) {
         if (!isKept) place(false, true);
       } else if (held.current) {
-        showPlace(box, held.current);
+        places.keep(box, held.current);
         putAt = box.scrollTop;
       }
     });
@@ -436,7 +458,7 @@ export function useFollowScroll(
       box.removeEventListener('keydown', onKey);
       box.removeEventListener('scroll', onScroll);
     };
-  }, [camera, isVoiceInView, place, player, resume, scroller, seeLine, updateAway]);
+  }, [camera, isVoiceInView, place, places, player, resume, scroller, seeLine, updateAway]);
 
   return { away, returnToVoice, playFrom, follow, visit, detour, hold, makeRoom };
 }

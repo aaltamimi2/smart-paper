@@ -53,7 +53,7 @@ import {
   getActivePreviewToken,
 } from './lib/previewClient';
 import { addedFrom, cleanLink, fetchLink, linkHost, pmcIdIn, readLink } from './lib/links';
-import { isWebPage, ownedCopy, paperProgress, readArxivId, readArxivIds, withoutVersion } from './lib/paperView';
+import { hasPages, isWebPage, ownedCopy, paperProgress, readArxivId, readArxivIds, withoutVersion } from './lib/paperView';
 import { go, goBack, openSource, useRoute } from './lib/route';
 import { NoFileError, type PaperFile } from './lib/oldTables';
 import { useOldTables } from './lib/useOldTables';
@@ -62,6 +62,7 @@ import { fetchLaterParts, importTools, ProjectPage, ReadingScreen, ResearchPage,
 import { forgetKeptNotes } from './lib/annotate/keptNotes';
 import { useAnnotations } from './lib/annotate/useAnnotations';
 import { forgetPaperTexts } from './lib/paperTexts';
+import { forgetPdfs } from './lib/sheets/keptPdfs';
 import { pagesNeeded, picturesThatFit } from './lib/pictureKeys';
 import { SAMPLE_PAPER } from './lib/samplePaper';
 import { forgetHeldPictures } from './lib/unsavedPictures';
@@ -91,6 +92,7 @@ import { describeFailure, noAnswer, NO_SIGNAL } from './lib/noSignal';
 import { useChatDoor } from './lib/useChatDoor';
 import type { Sent } from './components/playbar/ChatPanel';
 import type { PaperView } from './components/reader/ReaderToolbar';
+import type { PdfSource } from './components/reader/useSheets';
 import { VoiceNoteButton, VoiceNoteStrip } from './components/annotate/VoiceNote';
 import { LabPens } from './components/labs/LabPens';
 import { SettingsModal, type SettingsTab } from './components/SettingsModal';
@@ -199,6 +201,18 @@ async function downloadAgain(paper: PaperDocument): Promise<PaperFile> {
 
 /** Whether the paper can be had from where it was published */
 const isPublished = ({ sourceType, sourceRef }: PaperDocument) => sourceType === 'arxiv' || /^(?:PMC\d+$|https?:\/\/)/i.test(sourceRef);
+
+/** The PDF of a paper, also of one that isn't in the library yet. Null where there never was one. */
+function pdfOf(paper: PaperDocument): PdfSource | null {
+  if (paper.isSample || !hasPages(paper)) return null;
+  return {
+    get: async () => {
+      const unfinished = (await unfinishedPapers(paper.ownerId)).find((u) => u.paper.id === paper.id);
+      return unfinished ? unfinished.pdf.slice().buffer : (await downloadAgain(paper)).pdfBytes;
+    },
+    keep: (file) => void (!isPublished(paper) && saveOriginal(paper.id, file)),
+  };
+}
 
 /** The PDF or Word file as it was uploaded */
 async function uploadOf({ id, sourceRef }: PaperDocument): Promise<File> {
@@ -1149,6 +1163,8 @@ export function App() {
     });
   }, [activeId, handleStarted, player]);
 
+  const pdfSource = useMemo(() => (activePaper ? pdfOf(activePaper) : null), [activePaper]);
+
   // Downloads the recommended paper that is next once its turn comes near. The others stay online.
   const toDownload = nextItem && !nextItem.paper && !nextItem.adding ? nextItem.pick : undefined;
   const background = {
@@ -1686,7 +1702,7 @@ export function App() {
     forgetUnsent();
     forgetLeftInVideo();
     go({ screen: 'home' });
-    void Promise.all([forgetUnfinished(), forgetHeldPictures(), forgetKeptNotes(), forgetPaperTexts(), forgetCachedAudio()]).then(signOut);
+    void Promise.all([forgetUnfinished(), forgetHeldPictures(), forgetKeptNotes(), forgetPaperTexts(), forgetPdfs(), forgetCachedAudio()]).then(signOut);
   }, [heldNow, waiting.clear]);
 
   /** Brings in what a link leads to: a file as if it was uploaded, or the article on a page */
@@ -1813,6 +1829,7 @@ export function App() {
               <ReadingScreen
                 paper={activePaper}
                 pictures={pictures}
+                pdf={pdfSource}
                 player={player}
                 annotations={annotations}
                 notebook={notebook}
