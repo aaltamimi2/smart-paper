@@ -1,5 +1,6 @@
 import { useLayoutEffect, type RefObject } from 'react';
 import type { PageNote } from '../../lib/annotate/useAnnotations';
+import { linesOf } from '../../lib/reader/lines';
 import { stackNotes } from '../../lib/reader/notes';
 
 const GAP = 14;
@@ -11,6 +12,13 @@ interface MarginCards {
   hasMargin: boolean;
   /** The note that was asked for, which gets its own line */
   shown?: string;
+}
+
+/** The block that a note without words of its own belongs to. On a PDF's page the notes are kept apart from the blocks. */
+function blockOf(page: HTMLElement, card: HTMLElement): Element | null {
+  const key = card.closest<HTMLElement>('[data-at]')?.dataset.at;
+  if (key === undefined) return card.parentElement!.previousElementSibling;
+  return page.querySelector(key ? `[data-block="${CSS.escape(key)}"]` : '.pl-sheet');
 }
 
 /**
@@ -30,9 +38,9 @@ export function useNoteLayout(scroller: RefObject<HTMLElement | null>, notes: Pa
       const placed = cards.map((card, order) => {
         const id = CSS.escape(card.dataset.noteId!);
         const isAsked = card.classList.contains('rd-asked');
-        const line = isAsked ? null : (page.querySelector(`[data-note="${id}"]`) ?? card.parentElement!.previousElementSibling);
+        const line = isAsked ? null : (page.querySelector(`[data-note="${id}"]`) ?? blockOf(page, card));
         // Of a highlight over several lines, the first one
-        const box = isAsked ? lineOf(page, card.dataset.noteId!) : (line?.getClientRects()[0] ?? line?.getBoundingClientRect());
+        const box = isAsked ? lineOf(page, card.dataset.noteId!) : line && (linesOf(line)[0] ?? line.getBoundingClientRect());
         return { card, order, anchor: (box?.top ?? top) - top, height: card.offsetHeight };
       });
       placed.sort((a, b) => a.anchor - b.anchor || a.order - b.order);

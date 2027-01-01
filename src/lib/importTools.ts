@@ -2,3 +2,4 @@ export { compilePdfIntoPaper, cutKeptPictures, firstDois, readTablesAgain } from
 export { nextEdition } from './again/edition';
 export { compileWordIntoPaper } from './wordProcessor';
 export { compileWebPageIntoPaper } from './webProcessor';
+export { openSheets } from './sheets/openSheets';

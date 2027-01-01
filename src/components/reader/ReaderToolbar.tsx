@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AArrowDown, AArrowUp, ChevronLeft, Ellipsis, Type } from 'lucide-react';
+import { AArrowDown, AArrowUp, ChevronLeft, Ellipsis, FileText, Type } from 'lucide-react';
 import { readKept, writeKept } from '../../lib/kept';
 import { ContentsIcon } from '../playbar/icons';
 import { useDismiss } from '../useDismiss';
@@ -44,6 +44,33 @@ export function useReaderLook(view: PaperView): [ReaderLook, (patch: Partial<Rea
   return [look, change];
 }
 
+const LAYOUT_KEY = 'smart_paper_reader_layout_v1';
+
+/** How the paper is laid out in Read */
+export interface ReaderLayout {
+  /** On the pages of its PDF, instead of as a text */
+  isPdf: boolean;
+  /** How much larger or smaller than by themselves those pages are */
+  zoom: number;
+}
+
+/** The layout that papers open in, kept on this device. What fingers did to the size counts only for now. */
+export function useReaderLayout(): [ReaderLayout, (patch: Partial<ReaderLayout>, isKept?: boolean) => void] {
+  const [layout, setLayout] = useState<ReaderLayout>(() => {
+    const { isPdf, zoom } = readKept<Partial<ReaderLayout>>(LAYOUT_KEY, {});
+    return { isPdf: isPdf === true, zoom: typeof zoom === 'number' && zoom > 0 ? zoom : 1 };
+  });
+  const change = (patch: Partial<ReaderLayout>, isKept = true) => {
+    const next = { ...layout, ...patch };
+    setLayout(next);
+    if (isKept) writeKept(LAYOUT_KEY, next);
+  };
+  return [layout, change];
+}
+
+const ZOOM_STEP = 1.12;
+const ZOOMS = { least: 0.4, most: 4 };
+
 interface ReaderToolbarProps {
   onBack: () => void;
   view: PaperView;
@@ -54,6 +81,12 @@ interface ReaderToolbarProps {
   onTogglePanel: () => void;
   /** False where text size and page colour change nothing */
   hasLook: boolean;
+  /** Missing where the paper is always shown in the same way */
+  layout?: ReaderLayout & {
+    /** False for papers that have no PDF */
+    isPossible: boolean;
+    onChange: (patch: Partial<ReaderLayout>) => void;
+  };
   /** More rows for the menu, which then is about more than the look */
   menuRows: ReactNode;
   /** Rows below those that have their say on the page, so the menu makes way for it */
@@ -69,13 +102,19 @@ interface ReaderToolbarProps {
 /** Below this width the bar has no room for words beside the icons */
 const WORDS_FIT = 860;
 
-export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, panelOpen, onTogglePanel, hasLook, menuRows, fileRows, buttons, wordRows, news }: ReaderToolbarProps) {
+export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, panelOpen, onTogglePanel, hasLook, layout, menuRows, fileRows, buttons, wordRows, news }: ReaderToolbarProps) {
   const [lookOpen, setLookOpen] = useState(false);
   const bar = useRef<HTMLDivElement | null>(null);
   const [isTight, setTight] = useState(() => window.innerWidth < WORDS_FIT);
   const extraRows = isTight && wordRows;
-  const menuName = menuRows ? 'Watch options' : extraRows ? 'More' : 'Text size and page colour';
+  const menuName = menuRows ? 'Watch options' : extraRows ? 'More' : layout?.isPdf && layout.isPossible ? 'Page size and colour' : 'Text size and page colour';
   const { min, max } = LOOKS[view];
+  const isPdf = Boolean(layout?.isPdf && layout.isPossible);
+  const zoomBy = (factor: number) => {
+    const zoom = layout!.zoom * factor;
+    // Back at the usual size, it is exactly that
+    layout!.onChange({ zoom: Math.abs(zoom - 1) < 0.04 ? 1 : Math.min(ZOOMS.most, Math.max(ZOOMS.least, zoom)) });
+  };
   const menu = useDismiss<HTMLDivElement>(lookOpen, () => setLookOpen(false));
 
   // The menu can lead to the contents or the other view, and has done its work then
@@ -110,14 +149,37 @@ export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, 
             <div className="rd-look-menu">
               {hasLook && (
                 <>
-                  <div className="rd-look-row">
-                    <button type="button" className="btn" aria-label="Smaller text" disabled={look.size <= min} onClick={() => onChangeLook({ size: look.size - 1 })}>
-                      <AArrowDown size={18} />
-                    </button>
-                    <button type="button" className="btn" aria-label="Larger text" disabled={look.size >= max} onClick={() => onChangeLook({ size: look.size + 1 })}>
-                      <AArrowUp size={18} />
-                    </button>
-                  </div>
+                  {layout && (isTight || !layout.isPossible) && (
+                    <label className="vd-switch rd-layout">
+                      <span>
+                        PDF layout
+                        {!layout.isPossible && <small>This paper has no PDF</small>}
+                      </span>
+                      <input type="checkbox" role="switch" checked={isPdf} disabled={!layout.isPossible} onChange={(e) => layout.onChange({ isPdf: e.target.checked })} />
+                    </label>
+                  )}
+                  {isPdf && layout ? (
+                    <div className="rd-look-row">
+                      <button type="button" className="btn" aria-label="Smaller pages" disabled={layout.zoom <= ZOOMS.least} onClick={() => zoomBy(1 / ZOOM_STEP)}>
+                        <AArrowDown size={18} />
+                      </button>
+                      <button type="button" className="btn" aria-label="Fit the pages to the screen" disabled={layout.zoom === 1} onClick={() => layout.onChange({ zoom: 1 })}>
+                        Fit
+                      </button>
+                      <button type="button" className="btn" aria-label="Larger pages" disabled={layout.zoom >= ZOOMS.most} onClick={() => zoomBy(ZOOM_STEP)}>
+                        <AArrowUp size={18} />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="rd-look-row">
+                      <button type="button" className="btn" aria-label="Smaller text" disabled={look.size <= min} onClick={() => onChangeLook({ size: look.size - 1 })}>
+                        <AArrowDown size={18} />
+                      </button>
+                      <button type="button" className="btn" aria-label="Larger text" disabled={look.size >= max} onClick={() => onChangeLook({ size: look.size + 1 })}>
+                        <AArrowUp size={18} />
+                      </button>
+                    </div>
+                  )}
                   <div className="rd-look-row">
                     {THEMES.map((t) => (
                       <button key={t.id} type="button" className="rd-swatch" data-theme={t.id} aria-pressed={look.theme === t.id} onClick={() => onChangeLook({ theme: t.id })}>
@@ -137,6 +199,12 @@ export function ReaderToolbar({ onBack, view, onChangeView, look, onChangeLook, 
             </div>
           )}
         </div>
+        {layout?.isPossible && !isTight && (
+          <button type="button" className="rd-round rd-worded rd-layout-button" aria-pressed={isPdf} title="Read on the pages of the PDF" onClick={() => layout.onChange({ isPdf: !isPdf })}>
+            <FileText size={18} />
+            PDF layout
+          </button>
+        )}
         {buttons(isTight)}
         <button type="button" className="rd-round rd-contents" aria-pressed={panelOpen} aria-label="Contents and notes" title="Contents and notes" onClick={onTogglePanel}>
           <ContentsIcon />

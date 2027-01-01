@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, type RefObject } from 'react';
 import type { PaperSegment } from '../../types/paper';
 import { shownText } from '../../lib/reader/notes';
 import { topicKey, wordsOf, type AskedThread, type AskedTopic } from '../../lib/reader/asked';
+import { linesOf } from '../../lib/reader/lines';
 import { rangeOfWords } from '../../lib/reader/wordRange';
 import type { ChatDoor } from '../../lib/useChatDoor';
 
@@ -15,7 +16,7 @@ function lineOf(page: HTMLElement, segments: PaperSegment[], topic: AskedTopic, 
   const range = run && words && rangeOfWords(run, shownText(segments[at]), words.from[1], words.to[0] === at ? words.to[1] : Infinity);
   // A paragraph that isn't drawn yet has no passages
   const place = range ?? run ?? page.querySelector(`[data-segment="${at}"], [data-waits~="${at}"]`);
-  return place?.getClientRects()[0] ?? undefined;
+  return place ? (range ? [...range.getClientRects()] : linesOf(place as Element))[0] : undefined;
 }
 
 /** Where the cards with questions belong on the page, for the layout of the margin. */
@@ -44,7 +45,8 @@ export function useMarginChat(scroller: RefObject<HTMLElement | null>, segments:
     const view = box.getBoundingClientRect();
     const inView = (line?: DOMRect) => (line && line.bottom > view.top + TOP && line.top < view.bottom ? line : undefined);
     // Of a passage that began above the page, the sentence that is being read
-    const spoken = topic.text ? undefined : page.querySelector(`[data-segment="${topic.segmentIndex}"] .is-now`)?.getClientRects()[0];
+    const sentence = topic.text ? null : page.querySelector(`[data-segment="${topic.segmentIndex}"] .is-now`);
+    const spoken = sentence ? linesOf(sentence)[0] : undefined;
     const line = inView(spoken) ?? inView(lineOf(page, segments, topic, wordsOf(topic, segments)));
     place.style.setProperty('--rd-chat-down', `${Math.round(Math.max(0, line ? line.top - view.top - 14 - TOP : 0))}px`);
     // Only a new topic moves it, not the page that scrolls under it

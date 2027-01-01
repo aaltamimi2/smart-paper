@@ -3,6 +3,16 @@
 
 const BLOCKS = 'p, li, h1, h2, h3, h4, blockquote, tr';
 
+/** From a PDF's page, whose words are in boxes that browsers would put on a line each */
+function copySheet(copied: DocumentFragment, event: ClipboardEvent): void {
+  for (const formula of copied.querySelectorAll<HTMLElement>('[data-tex]')) formula.textContent = `${formula.dataset.tex} `;
+  for (const unseen of copied.querySelectorAll('.pl-lost:not(.is-read), .pl-term, .rd-notes')) unseen.remove();
+  const blocks = [...copied.querySelectorAll('[data-block]')].map((b) => b.textContent ?? '');
+  const text = (blocks.length ? blocks : [copied.textContent ?? '']).map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  event.clipboardData!.setData('text/plain', text.join('\n'));
+  event.preventDefault();
+}
+
 const formulaOf = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest('.katex');
 
 function onCopy(event: ClipboardEvent): void {
@@ -15,6 +25,7 @@ function onCopy(event: ClipboardEvent): void {
   if (first) range.setStartBefore(first);
   if (last) range.setEndAfter(last);
   const copied = range.cloneContents();
+  if (copied.querySelector('.pl-b, .pl-box, .pl-run')) return copySheet(copied, event);
   const formulas = copied.querySelectorAll('.katex');
   if (!formulas.length) return;
   for (const formula of formulas) {

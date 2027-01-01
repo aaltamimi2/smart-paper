@@ -1,0 +1,309 @@
+/*
+ * A paper on the pages of its PDF. Everything on a page is placed in thousandths of its width (--u, which SheetView
+ * sets), so the pages grow and shrink as one. From the bottom up: the paper, the boxes of the words with the marks
+ * on them, and the print as a picture that lets those marks through.
+ */
+.rd-frame.has-sheets {
+  --rd-desk: color-mix(in srgb, var(--rd-ink) 9%, var(--rd-paper));
+  background: var(--rd-desk);
+}
+.rd-frame.has-sheets[data-theme='dark'] {
+  --rd-desk: #0b0c0e;
+  --rd-paper: #1a1b1f;
+}
+.rd-frame.has-sheets::before {
+  height: calc(var(--rd-bar) - 2px);
+  background: linear-gradient(var(--rd-desk) 82%, transparent);
+}
+.has-sheets .rd-scroll {
+  overflow: auto;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  /* Two fingers make the pages larger, and not the app around them */
+  touch-action: pan-x pan-y;
+}
+.rd-page.pl-page {
+  position: relative;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+  padding: calc(var(--rd-bar) + 4px) 0 45vh;
+}
+@container rd-scroll (min-width: 44em) {
+  .has-sheets .can-note > :is(.rd-page, .rd-chat-rail, .rd-pen) {
+    --rd-text: calc(var(--u) * 1000);
+  }
+  .has-sheets .can-note > .rd-page {
+    padding-right: calc(100cqw - var(--rd-left) - var(--rd-text));
+    padding-left: var(--rd-left);
+  }
+}
+.pl-stack {
+  position: relative;
+  width: calc(var(--u) * 1000);
+  margin: 0 auto;
+  isolation: isolate;
+  line-height: 0;
+}
+.pl-sheet,
+.pl-ink,
+.pl-foot,
+.pl-b,
+.pl-box,
+.pl-picture,
+.pl-term,
+.pl-lost {
+  position: absolute;
+}
+.pl-sheet {
+  background: var(--rd-paper);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.16), 0 4px 18px rgb(0 0 0 / 0.07);
+}
+.pl-ink {
+  overflow: hidden;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+.pl-ink.is-dark {
+  mix-blend-mode: screen;
+}
+.pl-ink canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.pl-ink span {
+  display: block;
+  margin-top: 40%;
+  color: var(--rd-soft);
+  font: 500 var(--size-text) / 1.4 var(--font-sans);
+  text-align: center;
+}
+
+/* The words. Nobody sees their letters, which only have to reach from one side of their box to the other. */
+.pl-stack :is([data-block], .pl-cover, figcaption) {
+  contain: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: inherit;
+}
+.pl-b {
+  overflow: visible;
+  color: transparent;
+  font-family: 'Times New Roman', Times, serif;
+  font-style: normal;
+  font-weight: 400;
+  font-kerning: auto;
+  hyphens: manual;
+  text-align: left;
+  text-indent: 0;
+  white-space: pre;
+}
+.pl-none {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  color: transparent;
+  font-size: 1px;
+  white-space: pre;
+}
+.pl-stack ::selection {
+  background: color-mix(in srgb, #2f7cf6 32%, transparent);
+  color: transparent;
+}
+.pl-stack :is(.pl-foot, .pl-lost) ::selection {
+  color: inherit;
+}
+
+/* The marks of the text, on the boxes of their words */
+.pl-run :is(.rd-sentence.is-now, .is-word, [data-w]),
+.pl-stack .rd-mark {
+  background: none;
+  box-shadow: none;
+  -webkit-text-stroke: 0;
+}
+.pl-run .is-now .pl-b {
+  background-color: var(--rd-now);
+}
+.pl-run .is-word .pl-b {
+  border-radius: 2px;
+  background-color: var(--rd-word);
+}
+.pl-stack .rd-mark .pl-b,
+.pl-equation.rd-mark {
+  --tint: color-mix(in srgb, var(--rd-pen) 20%, transparent);
+  background-image: linear-gradient(var(--tint), var(--tint));
+  cursor: pointer;
+}
+.pl-stack .rd-mark.has-words .pl-b {
+  background-image: none;
+  box-shadow: inset 0 -2px color-mix(in srgb, var(--rd-pen) 65%, transparent);
+}
+.pl-stack .rd-mark.is-linked .pl-b {
+  --tint: color-mix(in srgb, var(--rd-pen) 32%, transparent);
+  background-image: linear-gradient(var(--tint), var(--tint));
+}
+.pl-stack .rd-cite {
+  margin: 0;
+  padding: 0;
+  color: transparent;
+}
+.pl-unread[data-entry] {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .pl-unread[data-entry]:hover .pl-b {
+    background-color: color-mix(in srgb, var(--rd-cite) 12%, transparent);
+  }
+}
+
+.pl-equation {
+  overflow: hidden;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.pl-equation i {
+  color: transparent;
+  font: 400 calc(var(--u) * 10) / 1.2 'Times New Roman', serif;
+}
+.pl-equation.is-active {
+  background-color: var(--rd-now);
+  box-shadow: 0 0 0 2px var(--rd-word);
+}
+.pl-ring {
+  border-radius: 3px;
+  pointer-events: none;
+}
+.is-active > .pl-ring {
+  box-shadow: 0 0 0 2px var(--rd-word);
+}
+.pl-picture {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.pl-picture:disabled {
+  cursor: auto;
+}
+
+/* Over the print: what it doesn't say itself */
+.pl-term,
+.pl-lost {
+  z-index: 2;
+  box-sizing: border-box;
+  border: 1px solid var(--rd-line);
+  border-radius: var(--radius-sm);
+  background: var(--rd-paper);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.16);
+  color: var(--rd-ink);
+}
+.pl-term {
+  padding: 3px 9px;
+  font-size: 16px;
+  line-height: 1.5;
+  pointer-events: none;
+}
+.pl-term .katex-display {
+  margin: 0;
+}
+.pl-lost {
+  overflow-x: auto;
+  padding: 8px 12px;
+  font-size: max(15px, calc(var(--u) * 17));
+  line-height: 1.45;
+  /* Kept in its place while it isn't read, as notes look for the place of their words */
+  visibility: hidden;
+  pointer-events: none;
+}
+.pl-lost.is-read {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+/* Notes: beside the pages, or under the page that they are about */
+.pl-beside {
+  display: contents;
+}
+.pl-foot {
+  z-index: 1;
+  line-height: 1.5;
+}
+.pl-foot > div {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  width: min(100cqw, 44em);
+  max-width: 100%;
+  padding: 0.6em 1.25em 1.1em;
+}
+.pl-foot .rd-notes {
+  margin: 0.4em 0 0;
+}
+.pl-hand {
+  position: absolute;
+  z-index: 30;
+  right: 0;
+  bottom: calc(var(--transport-height, 0px) + 10px);
+  left: 0;
+  max-width: 560px;
+  max-height: 46dvh;
+  margin: 0 auto;
+  padding: 0 10px;
+  font: 500 var(--rd-size) / 1.5 'CMU Serif', Georgia, serif;
+}
+.pl-hand > .rd-notes {
+  max-height: inherit;
+  margin: 0;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 1px solid var(--rd-line);
+  border-radius: var(--radius-md);
+  background: var(--rd-paper);
+  box-shadow: 0 8px 30px rgb(0 0 0 / 0.2);
+}
+.pl-page .rd-end {
+  position: sticky;
+  left: 0;
+  width: min(100cqw, 100%);
+}
+
+/* While there are no pages to show */
+.pl-wait {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  color: var(--rd-soft);
+  font: 400 var(--size-text) / 1.5 var(--font-sans);
+  text-align: center;
+}
+.pl-wait h2 {
+  margin: 0;
+  color: var(--rd-ink);
+  font: 600 var(--size-lead) / 1.4 var(--font-sans);
+}
+.pl-wait p {
+  max-width: 34em;
+  margin: 0;
+}
+.pl-wait > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* The switch in the menu */
+.rd-layout small {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--size-small);
+}

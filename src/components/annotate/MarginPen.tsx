@@ -7,6 +7,7 @@ import type { NoteDraft } from '../../lib/useNotebook';
 /** Lines are looked for so far above and below the pointer, in steps smaller than a line. */
 const REACH_PX = 480;
 const STEP_PX = 9;
+const ON_SHEET = [0.9, 0.86, 0.8, 0.7, 0.6, 0.45, 0.35, 0.25, 0.15, 0.1];
 
 /** What stands nearest to a height of the window, for the title and the gaps between lines and paragraphs. */
 function nearestLine(page: HTMLElement, paper: PaperDocument, y: number): NoteDraft | null {
@@ -19,10 +20,11 @@ function nearestLine(page: HTMLElement, paper: PaperDocument, y: number): NoteDr
 
 /** The sentence, equation, caption or reference on the page's line at a height of the window. */
 function lineAt(page: HTMLElement, paper: PaperDocument, y: number): NoteDraft | null {
-  const text = page.querySelector('.rd-p')?.getBoundingClientRect();
+  const text = page.querySelector('.pl-stack, .rd-p')?.getBoundingClientRect();
   if (!text) return null;
   // The end of the line is nearest to the margin. A short last line has its words further to the left.
-  for (const share of [0.96, 0.75, 0.5, 0.25, 0.04]) {
+  // On a PDF's page there is nothing between its columns and beside them.
+  for (const share of page.matches('.pl-page') ? ON_SHEET : [0.96, 0.75, 0.5, 0.25, 0.04]) {
     const found = document.elementsFromPoint(text.left + text.width * share, y);
     const run = found.find((el) => el.closest('.rd-page') === page && el.closest('[data-segment]'))?.closest<HTMLElement>('[data-segment]');
     if (run) {

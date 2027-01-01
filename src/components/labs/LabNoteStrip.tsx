@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { Play, X } from 'lucide-react';
 import type { PaperNote } from '../../types/paper';
 import { plural } from '../../lib/paperView';
+import { boxesOf, linesOf } from '../../lib/reader/lines';
 import { labNotesOn } from '../../lib/reader/notes';
 import { labName } from '../../lib/readers/roster';
 import { AnswerText } from '../AnswerText';
@@ -26,7 +27,7 @@ const LOW = 112;
 
 /** Where the strip leaves the tapped words in sight: at its usual place or right above them, as high as there is room. */
 function besideWords(strip: HTMLElement, id: string): { strip: CSSProperties; notes: CSSProperties; isLow: boolean } | null {
-  const words = [...document.querySelectorAll(`.rd-scroll [data-note="${CSS.escape(id)}"]`)].map((el) => el.getBoundingClientRect());
+  const words = [...document.querySelectorAll(`.rd-scroll [data-note="${CSS.escape(id)}"]`)].flatMap((el) => (boxesOf(el).length ? linesOf(el) : [el.getBoundingClientRect()]));
   const frame = strip.offsetParent?.getBoundingClientRect();
   if (!words.length || !frame) return null;
   const box = strip.getBoundingClientRect();

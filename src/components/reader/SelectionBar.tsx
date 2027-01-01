@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { Highlighter, MessageCircle, Mic, NotebookPen, Trash2 } from 'lucide-react';
 import type { NoteSpot, PaperDocument } from '../../types/paper';
 import { MAX_QUOTE, quoteBetween, shownText, wordsBetween } from '../../lib/reader/notes';
+import { linesOf } from '../../lib/reader/lines';
 import { wordEnds } from '../../lib/reader/wordRange';
 import type { Annotations, PageNote } from '../../lib/annotate/useAnnotations';
 import type { NoteDraft } from '../../lib/useNotebook';
@@ -29,7 +30,7 @@ function readSelection(page: HTMLElement, paper: PaperDocument): NoteDraft | nul
   const touched = [...page.querySelectorAll<HTMLElement>('.rd-run')].flatMap((run): { first: NoteSpot; last: NoteSpot }[] => {
     if (!range.intersectsNode(run)) return [];
     const index = Number(run.dataset.segment);
-    const words = wordEnds(shownText(paper.segments[index]));
+    const words = wordEnds(run, shownText(paper.segments[index]));
     const start = run.contains(range.startContainer) ? offsetIn(run, range.startContainer, range.startOffset) : 0;
     const end = run.contains(range.endContainer) ? offsetIn(run, range.endContainer, range.endOffset) : Infinity;
     const held = wordsBetween(words, start, end);
@@ -42,14 +43,14 @@ function readSelection(page: HTMLElement, paper: PaperDocument): NoteDraft | nul
   }
 
   const start = elementAt(range.startContainer);
-  const equation = start?.closest<HTMLElement>('.rd-equation')?.dataset.segment;
+  const equation = start?.closest<HTMLElement>('.rd-equation, .pl-equation')?.dataset.segment;
   if (equation) {
     const spot: NoteSpot = [Number(equation), 0];
     return { quote: quoteBetween(paper.segments, spot, spot), note: '', place: { from: spot, to: spot } };
   }
 
   // References and other parts that aren't read aloud
-  const quote = selection.toString().replace(/\s+/g, ' ').trim().slice(0, MAX_QUOTE);
+  const quote = (page.querySelector('.pl-page') ? range : selection).toString().replace(/\s+/g, ' ').trim().slice(0, MAX_QUOTE);
   const block = start?.closest<HTMLElement>('[data-block]')?.dataset.block;
   return quote ? { quote, note: '', ...(block ? { place: { block } } : {}) } : null;
 }
@@ -126,8 +127,9 @@ export function SelectionBar({ page, paper, annotations, chosen, onAsk, onLeave 
   useLayoutEffect(() => {
     const box = page.current;
     if (!chosenId || !box) return;
-    const mark = box.querySelector(`[data-note="${CSS.escape(chosenId)}"]`)?.getClientRects()[0];
-    setChosenSpot(mark && spotFor(box.getBoundingClientRect(), mark));
+    const mark = box.querySelector(`[data-note="${CSS.escape(chosenId)}"]`);
+    const [line] = mark ? linesOf(mark) : [];
+    setChosenSpot(line && spotFor(box.getBoundingClientRect(), line));
     box.addEventListener('scroll', onLeave, { passive: true });
     return () => box.removeEventListener('scroll', onLeave);
   }, [chosenId, onLeave, page]);

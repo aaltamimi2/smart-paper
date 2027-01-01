@@ -96,6 +96,8 @@ export interface PagePlace {
   block: string;
   /** How far down that block the top of the view is, where 1 is the block's end */
   offset: number;
+  /** The same on the pages of the PDF: the page, how far down it in widths of the page, and what is at the left edge */
+  sheet?: [page: number, y: number, x: number];
 }
 
 /** A distant place in a paper that the reader can still go to */

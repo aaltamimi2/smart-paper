@@ -109,6 +109,16 @@ class Reader {
     return paper.id;
   }
 
+  /** Keeps the file that a paper was uploaded as */
+  async addOriginal(paperId, file) {
+    const response = await fetch(`${server.origin}/api/papers/${paperId}/original`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/pdf', cookie: `${READER_COOKIE}=${this.id}` },
+      body: file,
+    });
+    assert(response.ok, `The file was not kept: ${response.status}`);
+  }
+
   /** Puts a finished film of a paper in the library */
   async addFilm(paperId, film) {
     server.putFilm(this.id, paperId, film);
@@ -270,6 +280,18 @@ export async function makeTextPdf(title, paragraphs) {
   const body = paragraphs.map((p) => (p.startsWith('# ') ? `<h2>${p.slice(2)}</h2>` : `<p>${p}</p>`)).join('');
   await page.setContent(`<style>body { font: 11pt/1.4 serif } p { margin: 0 0 14pt }</style><h1>${title}</h1>${body}`);
   const pdf = await page.pdf({ margin: { top: '60px', bottom: '60px', left: '60px', right: '60px' } });
+  await page.close();
+  return pdf;
+}
+
+/** A paper of the library as a journal prints it: its title across the page and its passages in two columns */
+export async function makeJournalPdf({ title, segments, unread }) {
+  const page = await browser.newPage();
+  const html = segments.map(({ type, displayText }) => (type === 'heading' ? `<h2>${displayText}</h2>` : type === 'equation' ? '<p class="eq"><i>E = mc</i><sup>2</sup></p>' : `<p>${displayText}</p>`));
+  await page.setContent(`<style>body { font: 10pt/1.25 serif; margin: 0 } main { columns: 2; column-gap: 20pt; text-align: justify }
+    p { margin: 0 0 6pt } .eq { text-align: center } h2 { font-size: 11pt; margin: 8pt 0 4pt; break-after: avoid }</style>
+    <h1>${title}</h1><main>${html.join('')}<h2>References</h2>${(unread ?? []).map((u) => `<p>${u.text}</p>`).join('')}</main>`);
+  const pdf = await page.pdf({ format: 'Letter', margin: { top: '60px', bottom: '60px', left: '60px', right: '60px' } });
   await page.close();
   return pdf;
 }

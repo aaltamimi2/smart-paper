@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { linesOf } from '../../lib/reader/lines';
 
 /** What the reader tapped in the text, open in a card */
 export interface Cited {
@@ -16,7 +17,7 @@ const numbers = (list = '') => list.split(' ').filter(Boolean).map(Number);
 
 /** The line of a mention that was tapped, since one can go over two lines */
 function lineOf(el: HTMLElement, y?: number): Cited['line'] {
-  const lines = [...el.getClientRects()];
+  const lines = linesOf(el);
   const { top, bottom, left, right } = lines.find((l) => y !== undefined && y >= l.top - 4 && y <= l.bottom + 4) ?? lines[0] ?? el.getBoundingClientRect();
   return { top, bottom, left, right };
 }
