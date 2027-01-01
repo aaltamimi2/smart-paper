@@ -211,6 +211,7 @@
   margin: 0;
 }
 .pl-lost {
+  overflow-x: auto;
   padding: 8px 12px;
   font-size: max(15px, calc(var(--u) * 17));
   line-height: 1.45;

@@ -2,6 +2,7 @@ import { Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, us
 import { Undo2, X } from 'lucide-react';
 import type { Exchange, PaperAssetRecord, PaperDocument, PaperNote, PaperSegment } from '../../types/paper';
 import { buildReaderBlocks, captionText, equationNumber, figureName, type PlacedSegment, type ReaderBlock } from '../../lib/reader/document';
+import { boxesOf } from '../../lib/reader/lines';
 import { marksOf, notesByBlock, type Marks } from '../../lib/reader/notes';
 import { equationHtml, textHtml } from '../../lib/reader/render';
 import { linkText } from '../../lib/references/linkHtml';
@@ -298,6 +299,8 @@ export function ReaderView({ paper, pictures, player, look, annotations, keepsMa
 
 /** Draws the eye to something on the page, with a tint that fades */
 function pointOut(el: HTMLElement) {
+  const boxes = boxesOf(el);
+  if (boxes.length && !boxes.includes(el)) return boxes.forEach(pointOut);
   // The tint reaches a little past the lines, where a closed-off paragraph shows nothing
   const paragraph = el.closest('.rd-p');
   paragraph?.classList.add('is-open');

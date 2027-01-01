@@ -23,8 +23,8 @@ const look = (screen) =>
     };
   });
 
-/** Ends once a page is drawn */
-const drawn = (screen) => screen.page.waitForSelector('.pl-ink canvas');
+/** Ends once a page is drawn. That takes a processor that other tests are busy with too, so it may take long here. */
+const drawn = (screen) => screen.page.waitForSelector('.pl-ink canvas', { timeout: 60_000 });
 
 async function turnOn(screen) {
   const button = screen.page.getByRole('button', { name: 'PDF layout' });

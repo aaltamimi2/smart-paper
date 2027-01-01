@@ -48,6 +48,8 @@ export class SheetView {
   private lane: [number, number];
   /** What the notes under the pages add above each one, in pixels */
   private rooms: number[] = [];
+  private toDraw: { page: HTMLElement; draw: () => Promise<void> }[] = [];
+  private drawing = new Set<HTMLElement>();
   private wasNarrow = false;
   private onPinch: (zoom: number) => void = () => {};
   private glide: Animation | null = null;
@@ -110,6 +112,33 @@ export class SheetView {
     const share = window.devicePixelRatio || 1;
     if (!this.isNarrow()) return Math.min(INK, this.width * share);
     return Math.min(INK_PHONE, Math.max(this.width, this.widthFor(this.ground.column)) * share);
+  }
+
+  /**
+   * Draws a page when its turn has come: first the one that fills most of the view, since a page full of pictures can
+   * take seconds. One that is in view waits only for another in view.
+   */
+  draw(page: HTMLElement, draw: () => Promise<void>): void {
+    this.toDraw = [...this.toDraw.filter((d) => d.page !== page), { page, draw }];
+    // Several pages come near in the same breath
+    window.setTimeout(() => this.drawNext());
+  }
+
+  private drawNext(): void {
+    const view = this.box?.getBoundingClientRect();
+    if (!view || !this.toDraw.length) return;
+    const shownOf = (page: HTMLElement) => {
+      const { top, bottom } = page.getBoundingClientRect();
+      return Math.max(0, Math.min(bottom, view.bottom) - Math.max(top, view.top));
+    };
+    const next = this.toDraw.map((d) => ({ ...d, shown: shownOf(d.page) })).reduce((a, b) => (b.shown > a.shown ? b : a));
+    if (this.drawing.size && (!next.shown || [...this.drawing].some((page) => shownOf(page)))) return;
+    this.toDraw = this.toDraw.filter((d) => d.page !== next.page);
+    this.drawing.add(next.page);
+    void next.draw().finally(() => {
+      this.drawing.delete(next.page);
+      this.drawNext();
+    });
   }
 
   readonly camera: Camera = {
@@ -220,7 +249,8 @@ export class SheetView {
     const lane = this.lane;
     this.lane = this.laneFrom(part);
     const width = this.wanted();
-    if (Math.abs(width / was - 1) < CHANGE) {
+    const isCut = (this.lane[1] - this.lane[0]) * this.width > this.box!.clientWidth && width < this.width;
+    if (Math.abs(width / was - 1) < CHANGE && !isCut) {
       // Another column of the same width, give or take
       const middle = (this.lane[0] + this.lane[1]) / 2;
       const half = (lane[1] - lane[0]) / 2;

@@ -54,7 +54,7 @@ export function SheetInk({ page, sheets, view, isDark, style }: SheetInkProps) {
     const near = new IntersectionObserver(
       ([entry]) => {
         isNear = entry.isIntersecting;
-        if (isNear) return void draw();
+        if (isNear) return view.draw(el, draw);
         drawing?.abort();
         clear();
       },
@@ -63,7 +63,7 @@ export function SheetInk({ page, sheets, view, isDark, style }: SheetInkProps) {
     near.observe(el);
     const unsubscribe = view.subscribe(() => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(draw, SETTLED_MS);
+      timer = window.setTimeout(() => view.draw(el, draw), SETTLED_MS);
     });
     return () => {
       drawing?.abort();

@@ -38,6 +38,13 @@ function place({ tops }: Ground, page: number, x: number, y: number, w?: number,
   };
 }
 
+/** Where the page has a block in other words or not at all, its place is below what comes before it. */
+function lostPlace(ground: Ground, block: number): CSSProperties {
+  const before = ground.fragments.filter((f) => f.block <= block).at(-1) ?? { page: 1, bottom: 0.05, x0: 0.1, x1: 0.9 };
+  const [x0, x1] = laneOf(ground, before);
+  return place(ground, before.page, x0, before.bottom + 0.005, x1 - x0);
+}
+
 interface SheetArticleProps extends Pick<RunProps, 'player' | 'onPlayFrom' | 'onMove' | 'onOpenNote'> {
   paper: PaperDocument;
   pictures: PaperPictures;
@@ -90,14 +97,7 @@ export const SheetArticle = memo(function SheetArticle(props: SheetArticleProps)
         const placed = sheets.texts.get(index);
         return placed ? placedHtml(tokens, placed, tops, measure, words, marks) : null;
       },
-      lostStyle: (index) => {
-        // Where the page says it in other words or not at all, it is shown below what comes before it
-        const at = blocks.findIndex((b) => b.kind !== 'unread' && (b.kind === 'paragraph' ? b.segments.some((s) => s.index === index) : b.placed.index === index));
-        const before = ground.fragments.filter((f) => f.block <= at).at(-1);
-        const { page, bottom, ...part } = before ?? { page: 1, bottom: 0.05, x0: 0.1, x1: 0.9 };
-        const [x0, x1] = laneOf(ground, { page, ...part });
-        return place(ground, page, x0, bottom + 0.005, x1 - x0);
-      },
+      lostStyle: (index) => lostPlace(ground, blocks.findIndex((b) => b.kind !== 'unread' && (b.kind === 'paragraph' ? b.segments.some((s) => s.index === index) : b.placed.index === index))),
     };
   }, [blocks, ground, sheets]);
 
@@ -208,7 +208,7 @@ const SheetBlock = memo(function SheetBlock({ block, ground, sheets, active, pic
     <Run key={placed.segment.id} text={text} placed={placed} isActive={active === placed.index} marks={marks?.get(placed.index)} {...{ player, onPlayFrom, onMove, onOpenNote }} />
   );
   if (block.kind === 'paragraph') return <p data-block={block.key}>{block.segments.map((s) => run(s, s.segment.displayText))}</p>;
-  if (block.kind === 'unread') return <Unread block={block} tops={ground.tops} texts={sheets.texts} mark={marks?.get(block.key)?.at(-1)} onOpenNote={onOpenNote} />;
+  if (block.kind === 'unread') return <Unread block={block} ground={ground} sheets={sheets} mark={marks?.get(block.key)?.at(-1)} onOpenNote={onOpenNote} />;
   const { segment, index } = block.placed;
   if (block.kind === 'heading') {
     const Tag = block.isTitle ? 'h1' : (['h2', 'h3', 'h4'] as const)[block.level - 1];
@@ -238,19 +238,21 @@ const SheetBlock = memo(function SheetBlock({ block, ground, sheets, active, pic
 });
 
 /** References, footnotes and other parts that aren't read aloud */
-function Unread({ block, tops, texts, mark, onOpenNote }: { block: Extract<ReaderBlock, { kind: 'unread' }>; tops: number[]; texts: Sheets['texts']; mark?: Mark; onOpenNote?: (id: string) => void }) {
+function Unread({ block, ground, sheets, mark, onOpenNote }: { block: Extract<ReaderBlock, { kind: 'unread' }>; ground: Ground; sheets: Sheets; mark?: Mark; onOpenNote?: (id: string) => void }) {
   const links = useContext(LinksContext);
   const { kind, text } = block.block;
   const html = useMemo(() => {
-    const placed = texts.get(block.key);
-    if (!placed) return '';
+    const placed = sheets.texts.get(block.key);
+    if (!placed) return textHtml(text);
     const linked = linkTokens(text, tokenizeDisplay(text), links && (kind === 'prose' || kind === 'footnote') ? links.spansIn(text) : []);
-    return linked.finish(placedHtml(linked.tokens, placed, tops, measure, false));
-  }, [block.key, kind, links, text, texts, tops]);
+    return linked.finish(placedHtml(linked.tokens, placed, ground.tops, measure, false));
+  }, [block.key, ground, kind, links, sheets, text]);
+  const isLost = !sheets.texts.has(block.key);
   const entry = kind === 'reference' ? links?.references.find((r) => r.block === block.key || r.more?.includes(block.key))?.index : undefined;
   return (
     <p
-      className={`pl-unread${mark ? ' rd-mark' : ''}`}
+      className={`${isLost ? 'pl-lost' : 'pl-unread'}${mark ? ' rd-mark' : ''}`}
+      style={isLost ? lostPlace(ground, sheets.blocks.indexOf(block)) : undefined}
       data-block={block.key}
       data-note={mark?.id}
       data-lab={mark?.lab}

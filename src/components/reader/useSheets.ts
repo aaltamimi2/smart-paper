@@ -20,27 +20,32 @@ export type SheetsState =
   | { step: 'needsFile'; why?: string }
   | { step: 'failed'; why: string };
 
+const OPENING: SheetsState = { step: 'opening' };
+
 const nameOf = (err: unknown) => (err instanceof Error ? err.name : '');
 
 /** The pages of the open paper's PDF, from when they are first wanted. They stay at hand while the paper is open. */
 export function useSheets(paper: PaperDocument, source: PdfSource | null, isWanted: boolean) {
-  const [state, setState] = useState<SheetsState>({ step: 'opening' });
-  const [attempt, setAttempt] = useState<{ file?: File }>({});
+  const [{ of, state }, show] = useState<{ of: string; state: SheetsState }>({ of: '', state: OPENING });
+  const [attempt, setAttempt] = useState<{ of?: string; file?: File }>({});
   const latest = useRef({ paper, source });
   latest.current = { paper, source };
   // Once they are there, the text can be shown in between without opening them again
   const [isAsked, setAsked] = useState(isWanted);
   if (isWanted && !isAsked) setAsked(true);
-  const { id, segments, sourceRef } = paper;
+  const { id, sourceRef } = paper;
+  // The library sends the same text again as a new object, and that is no reason to open the PDF again
+  const text = `${id} ${paper.edition ?? 1} ${paper.segments.length}`;
   const isOn = isAsked && source !== null;
 
   useEffect(() => {
     if (!isOn) return;
     let isGone = false;
     let sheets: Sheets | null = null;
-    const { file } = attempt;
+    const setState = (state: SheetsState) => show({ of: text, state });
+    const file = attempt.of === text ? attempt.file : undefined;
     const open = async () => {
-      setState({ step: 'opening' });
+      setState(OPENING);
       const { paper, source } = latest.current;
       try {
         const kept = file ? null : await keptPdf(id, sourceRef);
@@ -66,9 +71,10 @@ export function useSheets(paper: PaperDocument, source: PdfSource | null, isWant
       isGone = true;
       sheets?.close();
     };
-  }, [attempt, id, isOn, segments, sourceRef]);
+  }, [attempt, id, isOn, sourceRef, text]);
 
   const retry = useCallback(() => setAttempt({}), []);
-  const choose = useCallback((file: File) => setAttempt({ file }), []);
-  return { state, retry, choose };
+  const choose = useCallback((file: File) => setAttempt({ of: text, file }), [text]);
+  // Until the next paper of the queue is opened, there are only the pages of the last one
+  return { state: of === text ? state : OPENING, retry, choose };
 }
